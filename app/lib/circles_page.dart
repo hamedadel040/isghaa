@@ -1,0 +1,792 @@
+/// صفحة «حلقات الحفظ» في «إصغاء» — حلقات جماعية محلية بلا خادم.
+///
+/// - كل البيانات على هذا الجهاز فقط (JSON محلي، انظر circles.dart):
+///   لا حسابات ولا دعوات ولا مزامنة بين الأجهزة بعد؛ المشرف يُدخل
+///   الأعضاء ويسجّل إنجاز كل عضو يدويًا. الواجهة تقول ذلك صراحة.
+/// - إنشاء حلقة (مشرف أول + جدول ورد جماعي)، أعضاء بأدوار
+///   مشرف/عضو، تسجيل إنجاز اليوم لكل عضو، وتقدم جماعي اليوم
+///   وآخر ٧ أيام مع ترتيب الأعضاء.
+///
+/// الربط من درج «المجمع»: `const CirclesPage()`، أو مرّر [palette]
+/// مبنية من Palette التطبيق كما في صفحات «العائلة» و«الزكاة».
+library;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'circles.dart';
+import 'i18n.dart';
+
+/// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم
+/// Material الحالي (نفس أسلوب صفحتَي «العائلة» و«الزكاة»).
+class CirclesPalette {
+  const CirclesPalette({
+    required this.background,
+    required this.surface,
+    required this.primary,
+    required this.accent,
+    required this.text,
+    required this.muted,
+  });
+
+  final Color background;
+  final Color surface;
+  final Color primary;
+  final Color accent;
+  final Color text;
+  final Color muted;
+}
+
+class CirclesPage extends StatefulWidget {
+  const CirclesPage({super.key, this.palette, this.store, this.today});
+
+  final CirclesPalette? palette;
+
+  /// Injectable for tests; defaults to local SharedPreferences JSON.
+  final CirclesStore? store;
+
+  /// Injectable "today" for tests; defaults to the device date.
+  final DateTime? today;
+
+  @override
+  State<CirclesPage> createState() => _CirclesPageState();
+}
+
+class _CirclesPageState extends State<CirclesPage> {
+  late final CirclesStore _store = widget.store ?? SharedPrefsCirclesStore();
+
+  CirclesState? _state;
+  String? _selectedCircleId;
+  String? _noticeTemplate;
+  List<Object?> _noticeArgs = const [];
+
+  // Dialog controllers live in State (disposed with the page), as in
+  // family_page.dart, so dialog exit animations never touch a
+  // disposed controller.
+  final _circleNameController = TextEditingController();
+  final _supervisorNameController = TextEditingController();
+  final _memberNameController = TextEditingController();
+  final _ayahsPerDayController = TextEditingController(text: '10');
+  final _checkInController = TextEditingController();
+
+  DateTime get _today => circleDateOnly(widget.today ?? DateTime.now());
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _circleNameController,
+      _supervisorNameController,
+      _memberNameController,
+      _ayahsPerDayController,
+      _checkInController,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final state = await _store.load();
+    if (mounted) setState(() => _state = state);
+  }
+
+  Future<void> _persist([
+    String? notice,
+    List<Object?> noticeArgs = const [],
+  ]) async {
+    await _store.save(_state!);
+    if (mounted) {
+      setState(() {
+        _noticeTemplate = notice;
+        _noticeArgs = noticeArgs;
+      });
+    }
+  }
+
+  CirclesPalette _palette(BuildContext context) {
+    if (widget.palette != null) return widget.palette!;
+    final scheme = Theme.of(context).colorScheme;
+    return CirclesPalette(
+      background: scheme.surface,
+      surface: scheme.surfaceContainerHighest,
+      primary: scheme.primary,
+      accent: scheme.secondary,
+      text: scheme.onSurface,
+      muted: scheme.onSurfaceVariant,
+    );
+  }
+
+  Circle? get _selected {
+    final id = _selectedCircleId;
+    if (id == null || _state == null) return null;
+    return _state!.byId(id);
+  }
+
+  // ---------- حوارات ----------
+
+  /// اختيار أيام الورد + مقدار الآيات؛ يرجع الجدول أو null عند الإلغاء.
+  Future<CircleWirdSchedule?> _scheduleDialog({
+    required String title,
+    CircleWirdSchedule? initial,
+  }) async {
+    final selectedDays = <int>{
+      ...(initial?.weekdays ?? const {1, 2, 3, 4, 5, 6, 7}),
+    };
+    _ayahsPerDayController.text = '${initial?.ayahsPerDay ?? 10}';
+    String? error;
+    return showDialog<CircleWirdSchedule>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(title),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: _ayahsPerDayController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(
+                    labelText: 'آيات الورد لكل عضو في اليوم'.tr(
+                      context.language,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text('أيام الورد:'.tr(context.language)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (var day = 1; day <= 7; day++)
+                      FilterChip(
+                        label: Text(circleWeekdayLabels[day]!),
+                        selected: selectedDays.contains(day),
+                        onSelected: (selected) => setDialogState(() {
+                          if (selected) {
+                            selectedDays.add(day);
+                          } else {
+                            selectedDays.remove(day);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text('إلغاء'.tr(context.language)),
+            ),
+            FilledButton(
+              onPressed: () {
+                final ayahs = int.tryParse(_ayahsPerDayController.text);
+                if (ayahs == null ||
+                    ayahs < 1 ||
+                    ayahs > 6236 ||
+                    selectedDays.isEmpty) {
+                  setDialogState(
+                    () => error = 'أدخل مقدار آيات صحيحًا (١–٦٢٣٦) واختر يومًا واحدًا على الأقل.'
+                        .tr(context.language),
+                  );
+                  return;
+                }
+                Navigator.pop(
+                  dialogContext,
+                  CircleWirdSchedule(
+                    ayahsPerDay: ayahs,
+                    weekdays: selectedDays,
+                    startDate: initial?.startDate ?? _today,
+                  ),
+                );
+              },
+              child: Text('حفظ'.tr(context.language)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _createCircle() async {
+    _circleNameController.clear();
+    _supervisorNameController.clear();
+    String? error;
+    final names = await showDialog<({String circle, String supervisor})>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('حلقة حفظ جديدة'.tr(context.language)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _circleNameController,
+                decoration: InputDecoration(
+                  labelText: 'اسم الحلقة'.tr(context.language),
+                ),
+              ),
+              TextField(
+                controller: _supervisorNameController,
+                decoration: InputDecoration(
+                  labelText: 'اسم المشرف'.tr(context.language),
+                ),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text('إلغاء'.tr(context.language)),
+            ),
+            FilledButton(
+              onPressed: () {
+                final circle = _circleNameController.text.trim();
+                final supervisor = _supervisorNameController.text.trim();
+                if (circle.isEmpty ||
+                    supervisor.isEmpty ||
+                    circle.length > 60 ||
+                    supervisor.length > 40) {
+                  setDialogState(
+                    () => error = 'أدخل اسم الحلقة (حتى ٦٠ حرفًا) واسم المشرف (حتى ٤٠ حرفًا).'
+                        .tr(context.language),
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, (
+                  circle: circle,
+                  supervisor: supervisor,
+                ));
+              },
+              child: Text('التالي: جدول الورد'.tr(context.language)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (names == null || !mounted) return;
+    final schedule = await _scheduleDialog(
+      title: 'جدول الورد الجماعي'.tr(context.language),
+    );
+    if (schedule == null || !mounted) return;
+    try {
+      final circle = _state!.createCircle(
+        name: names.circle,
+        supervisorName: names.supervisor,
+        schedule: schedule,
+      );
+      _selectedCircleId = circle.id;
+      await _persist('أُنشئت حلقة «{0}» على هذا الجهاز.', [circle.name]);
+    } on ArgumentError {
+      if (mounted) {
+        setState(() {
+          _noticeTemplate = 'تعذّر إنشاء الحلقة: راجع الأسماء والمقدار.';
+          _noticeArgs = const [];
+        });
+      }
+    }
+  }
+
+  Future<void> _addMember(Circle circle) async {
+    _memberNameController.clear();
+    var role = CircleRole.member;
+    String? error;
+    final result = await showDialog<({String name, CircleRole role})>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('إضافة عضو'.tr(context.language)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _memberNameController,
+                decoration: InputDecoration(
+                  labelText: 'اسم العضو'.tr(context.language),
+                ),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+              const SizedBox(height: 8),
+              SegmentedButton<CircleRole>(
+                segments: [
+                  ButtonSegment(
+                    value: CircleRole.member,
+                    label: Text('عضو'.tr(context.language)),
+                  ),
+                  ButtonSegment(
+                    value: CircleRole.supervisor,
+                    label: Text('مشرف'.tr(context.language)),
+                  ),
+                ],
+                selected: {role},
+                onSelectionChanged: (selection) =>
+                    setDialogState(() => role = selection.first),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text('إلغاء'.tr(context.language)),
+            ),
+            FilledButton(
+              onPressed: () {
+                final name = _memberNameController.text.trim();
+                if (name.isEmpty || name.length > 40) {
+                  setDialogState(
+                    () => error = 'أدخل اسم عضو صحيحًا (حتى ٤٠ حرفًا).'.tr(
+                      context.language,
+                    ),
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, (name: name, role: role));
+              },
+              child: Text('إضافة'.tr(context.language)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    try {
+      circle.addMember(name: result.name, role: result.role);
+      await _persist('أُضيف «{0}» إلى الحلقة.', [result.name]);
+    } on ArgumentError {
+      if (mounted) {
+        setState(() {
+          _noticeTemplate = 'اسم العضو غير صالح.';
+          _noticeArgs = const [];
+        });
+      }
+    } on StateError {
+      if (mounted) {
+        setState(() {
+          _noticeTemplate = 'الحلقة ممتلئة.';
+          _noticeArgs = const [];
+        });
+      }
+    }
+  }
+
+  Future<void> _editCheckIn(Circle circle, CircleMember member) async {
+    final existing = circle.checkInFor(member.id, _today);
+    _checkInController.text = '${existing?.ayahsDone ?? 0}';
+    String? error;
+    final done = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('إنجاز {0} اليوم'.trf(context.language, [member.name])),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _checkInController,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(
+                  labelText: 'آيات أنجزها من ورد اليوم ({0})'.trf(
+                    context.language,
+                    [circle.schedule.ayahsPerDay],
+                  ),
+                ),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text('إلغاء'.tr(context.language)),
+            ),
+            FilledButton(
+              onPressed: () {
+                final value = int.tryParse(_checkInController.text);
+                if (value == null || value < 0 || value > 6236) {
+                  setDialogState(
+                    () => error = 'أدخل عدد آيات صحيحًا (٠–٦٢٣٦).'.tr(
+                      context.language,
+                    ),
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, value);
+              },
+              child: Text('حفظ'.tr(context.language)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (done == null || !mounted) return;
+    circle.recordCheckIn(memberId: member.id, date: _today, ayahsDone: done);
+    await _persist('سُجّل إنجاز {0}: {1} آية اليوم.', [member.name, done]);
+  }
+
+  Future<bool> _confirm(String title, String body) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text('إلغاء'.tr(context.language)),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text('تأكيد'.tr(context.language)),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  // ---------- العرض ----------
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = _palette(context);
+    final state = _state;
+    final selected = _selected;
+    return Directionality(
+      textDirection: context.language.textDirection,
+      child: Scaffold(
+        backgroundColor: palette.background,
+        appBar: AppBar(
+          title: Text(selected?.name ?? 'حلقات الحفظ'.tr(context.language)),
+          backgroundColor: palette.background,
+          foregroundColor: palette.text,
+          leading: selected == null
+              ? null
+              : IconButton(
+                  tooltip: 'كل الحلقات'.tr(context.language),
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => setState(() => _selectedCircleId = null),
+                ),
+        ),
+        floatingActionButton: state == null
+            ? null
+            : FloatingActionButton.extended(
+                onPressed: selected == null
+                    ? _createCircle
+                    : () => _addMember(selected),
+                icon: const Icon(Icons.add),
+                label: Text(
+                  selected == null
+                      ? 'حلقة جديدة'.tr(context.language)
+                      : 'عضو جديد'.tr(context.language),
+                ),
+              ),
+        body: state == null
+            ? const Center(child: CircularProgressIndicator())
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                children: [
+                  if (_noticeTemplate != null) ...[
+                    Card(
+                      color: palette.surface,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          _noticeTemplate!.trf(context.language, _noticeArgs),
+                          style: TextStyle(color: palette.text),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  Text(
+                    'الحلقات محلية على هذا الجهاز فقط حاليًا: بلا حسابات ولا دعوات ولا مزامنة بين الأجهزة، والمشرف يسجّل إنجاز كل عضو يدويًا هنا.'
+                        .tr(context.language),
+                  ),
+                  const SizedBox(height: 16),
+                  if (selected == null)
+                    ..._circleList(palette, state)
+                  else
+                    ..._circleDetail(palette, selected),
+                ],
+              ),
+      ),
+    );
+  }
+
+  List<Widget> _circleList(CirclesPalette palette, CirclesState state) {
+    if (state.circles.isEmpty) {
+      return [
+        Text(
+          'لا حلقات بعد. أنشئ أول حلقة بزر «حلقة جديدة».'.tr(context.language),
+        ),
+      ];
+    }
+    return [
+      for (final circle in state.circles) ...[
+        Card(
+          color: palette.surface,
+          child: ListTile(
+            title: Text(circle.name),
+            subtitle: Text(
+              '{0} عضو — ورد جماعي: {1}\nتقدم اليوم: {2} من {3} آية'.trf(
+                context.language,
+                [
+                  circle.members.length,
+                  circle.schedule.summaryFor(context.language),
+                  circle.progressOn(_today).doneAyahs,
+                  circle.progressOn(_today).targetAyahs,
+                ],
+              ),
+            ),
+            isThreeLine: true,
+            trailing: Icon(context.language.forwardChevron),
+            onTap: () => setState(() => _selectedCircleId = circle.id),
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
+    ];
+  }
+
+  List<Widget> _circleDetail(CirclesPalette palette, Circle circle) {
+    final todayProgress = circle.progressOn(_today);
+    final weekStart = _today.subtract(const Duration(days: 6));
+    final weekProgress = circle.groupProgress(weekStart, _today);
+    final leaderboard = circle.memberProgress(weekStart, _today);
+    final scheduledToday = circle.schedule.isScheduledOn(_today);
+
+    Widget progressCard(String title, CircleGroupProgress progress) {
+      final percent = (progress.fraction * 100).round();
+      return Card(
+        color: palette.surface,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              LinearProgressIndicator(
+                value: progress.fraction,
+                color: palette.primary,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '{0} من {1} آية ({2}٪) — أتمّ الورد {3} من {4} تسجيلًا متوقعًا'
+                    .trf(context.language, [
+                      progress.doneAyahs,
+                      progress.targetAyahs,
+                      percent,
+                      progress.completedCheckIns,
+                      progress.expectedCheckIns,
+                    ]),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return [
+      Text(
+        'جدول الورد الجماعي: {0}'.trf(context.language, [
+          circle.schedule.summaryFor(context.language),
+        ]),
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+      if (!scheduledToday)
+        Text(
+          'اليوم ليس من أيام الورد المجدولة لهذه الحلقة.'.tr(context.language),
+        ),
+      const SizedBox(height: 12),
+      progressCard('تقدم الحلقة اليوم'.tr(context.language), todayProgress),
+      const SizedBox(height: 8),
+      progressCard('تقدم الحلقة آخر ٧ أيام'.tr(context.language), weekProgress),
+      const SizedBox(height: 16),
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              'الأعضاء وإنجاز اليوم'.tr(context.language),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () async {
+              final schedule = await _scheduleDialog(
+                title: 'تعديل جدول الورد'.tr(context.language),
+                initial: circle.schedule,
+              );
+              if (schedule == null || !mounted) return;
+              circle.schedule = schedule;
+              await _persist('حُدّث جدول الورد الجماعي.');
+            },
+            icon: const Icon(Icons.schedule),
+            label: Text('الجدول'.tr(context.language)),
+          ),
+        ],
+      ),
+      for (final member in circle.members)
+        Card(
+          color: palette.surface,
+          child: ListTile(
+            title: Text(member.name),
+            subtitle: Text(
+              '{0} — اليوم: {1} من {2} آية'.trf(context.language, [
+                member.role.labelFor(context.language),
+                circle.checkInFor(member.id, _today)?.ayahsDone ?? 0,
+                circle.schedule.ayahsPerDay,
+              ]),
+            ),
+            trailing: Wrap(
+              spacing: 4,
+              children: [
+                IconButton(
+                  tooltip: 'أنجز الورد كاملًا'.tr(context.language),
+                  icon: const Icon(Icons.check_circle_outline),
+                  onPressed: () async {
+                    circle.completeWird(member.id, _today);
+                    await _persist('أتمّ {0} ورد اليوم.', [member.name]);
+                  },
+                ),
+                IconButton(
+                  tooltip: 'تسجيل إنجاز جزئي'.tr(context.language),
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => _editCheckIn(circle, member),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'خيارات العضو'.tr(context.language),
+                  onSelected: (action) async {
+                    if (action == 'role') {
+                      final next = member.role == CircleRole.supervisor
+                          ? CircleRole.member
+                          : CircleRole.supervisor;
+                      if (circle.setRole(member.id, next)) {
+                        await _persist('أصبح {0} {1}ًا في الحلقة.', [
+                          member.name,
+                          (AppLanguage l) => next.labelFor(l),
+                        ]);
+                      } else if (mounted) {
+                        setState(() {
+                          _noticeTemplate = 'لا يمكن ترك الحلقة بلا مشرف.';
+                          _noticeArgs = const [];
+                        });
+                      }
+                    } else if (action == 'remove') {
+                      final confirmed = await _confirm(
+                        'حذف العضو؟'.tr(context.language),
+                        'سيُحذف {0} وتسجيلات إنجازه من الحلقة.'.trf(
+                          context.language,
+                          [member.name],
+                        ),
+                      );
+                      if (!confirmed || !mounted) return;
+                      if (circle.removeMember(member.id)) {
+                        await _persist('حُذف {0} من الحلقة.', [member.name]);
+                      } else if (mounted) {
+                        setState(() {
+                          _noticeTemplate = 'المشرف الوحيد لا يُحذف؛ احذف الحلقة كلها بدلًا من ذلك.';
+                          _noticeArgs = const [];
+                        });
+                      }
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'role',
+                      child: Text(
+                        member.role == CircleRole.supervisor
+                            ? 'جعله عضوًا'.tr(context.language)
+                            : 'جعله مشرفًا'.tr(context.language),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'remove',
+                      child: Text('حذف العضو'.tr(context.language)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      const SizedBox(height: 16),
+      Text(
+        'ترتيب آخر ٧ أيام'.tr(context.language),
+        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+      ),
+      const SizedBox(height: 8),
+      for (var i = 0; i < leaderboard.length; i++)
+        ListTile(
+          dense: true,
+          leading: CircleAvatar(child: Text('${i + 1}')),
+          title: Text(leaderboard[i].member.name),
+          subtitle: Text(
+            '{0} من {1} آية — أتمّ الورد {2} يومًا'.trf(context.language, [
+              leaderboard[i].doneAyahs,
+              leaderboard[i].targetAyahs,
+              leaderboard[i].daysCompleted,
+            ]),
+          ),
+        ),
+      const SizedBox(height: 16),
+      OutlinedButton.icon(
+        onPressed: () async {
+          final confirmed = await _confirm(
+            'حذف الحلقة؟'.tr(context.language),
+            'ستُحذف «{0}» وأعضاؤها وتسجيلاتها من هذا الجهاز.'.trf(
+              context.language,
+              [circle.name],
+            ),
+          );
+          if (!confirmed || !mounted) return;
+          _state!.removeCircle(circle.id);
+          _selectedCircleId = null;
+          await _persist('حُذفت الحلقة.');
+        },
+        icon: const Icon(Icons.delete_outline),
+        label: Text('حذف الحلقة'.tr(context.language)),
+      ),
+    ];
+  }
+}

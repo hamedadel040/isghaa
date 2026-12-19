@@ -1,0 +1,407 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+
+// طبقة بيانات ترجمات معاني القرآن عبر QuranEnc.com بشروط إعادة
+// نشر المصدر (نقل حرفي بلا تعديل + إسناد الناشر والمصدر ورقم
+// الإصدار + التحديث لأحدث إصدار) — انظر
+// assets/translation/SOURCE.md. الطبعات المدمجة:
+//   - الإنجليزية: ترجمة مركز روّاد، الإصدار 1.0.22.
+//   - الإندونيسية: ترجمة وزارة الشؤون الدينية الإندونيسية،
+//     الإصدار 1.0.1.
+//   - التركية: ترجمة مركز روّاد، الإصدار 1.0.4.
+//   - الأردية: ترجمة محمد إبراهيم جوناگڑھی بإشراف مركز روّاد،
+//     الإصدار 1.1.3 (اتجاه rtl كما يعلنه المصدر).
+//   - البنغالية: ترجمة مركز روّاد، الإصدار 1.1.4.
+//   - الفرنسية: ترجمة Rashid Ma’ash، الإصدار 1.0.3.
+//   - الإسبانية: ترجمة Muhammad Isa Garcia، الإصدار 1.0.2.
+//   - الصينية: ترجمة Muhammad Makeen بمراجعة Muhammad
+//     Sulaiman وخبراء لغة آخرين، الإصدار 1.0.8 (بلا حواشٍ
+//     في المصدر).
+//   - اليابانية: ترجمة Saeed Sato بإشراف مركز روّاد،
+//     الإصدار 1.0.13.
+//   - الروسية: ترجمة مركز روّاد، الإصدار 1.0.1 (غائبة عن
+//     قائمة API الترجمات رغم نشرها على الموقع الرسمي وخدمتها
+//     في API السور — انظر SOURCE.md).
+//   - البرتغالية: ترجمة Dr. Helmi Nasr بإشراف مركز روّاد،
+//     الإصدار 1.4.1.
+// الترقيم ترقيم حفص نفسه (6236 آية) فيرتبط كل مدخل بآيته في
+// assets/quran/quran.json سورةً وآية. كل شيء من الـassets، بلا
+// شبكة وقت التشغيل؛ الجلب والتحديث بأداة
+// tools/fetch_quranenc_translation.py.
+
+/// طبعة ترجمة مدمجة من QuranEnc.com.
+enum TranslationEdition {
+  english(
+    key: 'english_rwwad',
+    languageCode: 'en',
+    label: 'English',
+    assetPath: 'assets/translation/english_rwwad.json',
+    isRtl: false,
+  ),
+  indonesian(
+    key: 'indonesian_affairs',
+    languageCode: 'id',
+    label: 'Bahasa Indonesia',
+    assetPath: 'assets/translation/indonesian_affairs.json',
+    isRtl: false,
+  ),
+  turkish(
+    key: 'turkish_rwwad',
+    languageCode: 'tr',
+    label: 'Türkçe',
+    assetPath: 'assets/translation/turkish_rwwad.json',
+    isRtl: false,
+  ),
+  urdu(
+    key: 'urdu_junagarhi',
+    languageCode: 'ur',
+    label: 'اردو',
+    assetPath: 'assets/translation/urdu_junagarhi.json',
+    isRtl: true,
+    fontFamily: urduFontFamily,
+    // رموز لا يحملها النستعليق (أرقام لاتينية في الحواشي مثلًا)
+    // تسقط لخط نسخ عربي بدل مربعات.
+    fontFamilyFallback: ['Noto Naskh Arabic'],
+    // النستعليق متراكب عموديًا وصغير بصريًا: تكبير وارتفاع سطر
+    // واسع حتى لا يُقصّ أو تتداخل أسطره.
+    textSizeBump: 2,
+    textLineHeight: 2.3,
+  ),
+  bengali(
+    key: 'bengali_rwwad',
+    languageCode: 'bn',
+    label: 'বাংলা',
+    assetPath: 'assets/translation/bengali_rwwad.json',
+    isRtl: false,
+    fontFamily: bengaliFontFamily,
+    // الخط المدمج يحمل الكتلة البنغالية وبعض علامات الترقيم
+    // فقط (لا فواصل/أقواس لاتينية ولا عربي — انظر
+    // assets/fonts/SOURCE.md)، فما خارجه يسقط لخطوط نظام
+    // بنغالية ثم نسخ عربي لمقتطفات الحواشي العربية.
+    fontFamilyFallback: [
+      'Noto Sans Bengali',
+      'Kohinoor Bangla',
+      'Hind Siliguri',
+      'Noto Naskh Arabic',
+      'Roboto',
+    ],
+    // صعود/هبوط الخط نحو 0.92/0.41 من حجمه، وحروف مركّبة
+    // متراكبة: ارتفاع 1.6 يمنع قصّها دون تباعد مفرط.
+    textLineHeight: 1.6,
+  ),
+  french(
+    key: 'french_rashid',
+    languageCode: 'fr',
+    label: 'Français',
+    assetPath: 'assets/translation/french_rashid.json',
+    isRtl: false,
+  ),
+  spanish(
+    key: 'spanish_garcia',
+    languageCode: 'es',
+    label: 'Español',
+    assetPath: 'assets/translation/spanish_garcia.json',
+    isRtl: false,
+  ),
+  chinese(
+    key: 'chinese_suliman',
+    languageCode: 'zh',
+    label: '中文',
+    assetPath: 'assets/translation/chinese_suliman.json',
+    isRtl: false,
+    // لا خط صيني مدمج (حجمه كبير): تفضيل خطوط نظام صينية
+    // مبسطة للتشكيل الصحيح، وخط الثيم أساسًا لبقية الرموز.
+    fontFamilyFallback: [
+      'Noto Sans CJK SC',
+      'Noto Sans SC',
+      'PingFang SC',
+      'Microsoft YaHei',
+      'Noto Naskh Arabic',
+    ],
+  ),
+  japanese(
+    key: 'japanese_saeedsato',
+    languageCode: 'ja',
+    label: '日本語',
+    assetPath: 'assets/translation/japanese_saeedsato.json',
+    isRtl: false,
+    // لا خط ياباني مدمج (حجمه كبير): تفضيل خطوط نظام يابانية
+    // لأشكال الكانجي اليابانية الصحيحة (لا الصينية)، وخط
+    // الثيم أساسًا لبقية الرموز.
+    fontFamilyFallback: [
+      'Noto Sans CJK JP',
+      'Noto Sans JP',
+      'Hiragino Sans',
+      'Yu Gothic',
+      'Meiryo',
+      'Noto Naskh Arabic',
+    ],
+  ),
+  russian(
+    key: 'russian_rwwad',
+    languageCode: 'ru',
+    label: 'Русский',
+    assetPath: 'assets/translation/russian_rwwad.json',
+    isRtl: false,
+    // لا خط روسي مدمج: خط الثيم/النظام يحمل السيريلية،
+    // والسقوط لنسخ عربي لمقتطفات عربية في بعض الحواشي.
+    fontFamilyFallback: ['Noto Naskh Arabic'],
+  ),
+  portuguese(
+    key: 'portuguese_nasr',
+    languageCode: 'pt',
+    label: 'Português',
+    assetPath: 'assets/translation/portuguese_nasr.json',
+    isRtl: false,
+    // لا خط برتغالي مدمج: خط الثيم يحمل اللاتينية بعلاماتها،
+    // والسقوط لنسخ عربي لمقتطفات عربية في حاشيتين.
+    fontFamilyFallback: ['Noto Naskh Arabic'],
+  );
+
+  const TranslationEdition({
+    required this.key,
+    required this.languageCode,
+    required this.label,
+    required this.assetPath,
+    required this.isRtl,
+    this.fontFamily,
+    this.fontFamilyFallback,
+    this.textSizeBump = 0,
+    this.textLineHeight,
+  });
+
+  /// مفتاح الطبعة عند QuranEnc.com كما في بيانات المصدر.
+  final String key;
+  final String languageCode;
+
+  /// اسم اللغة بلغتها، لعرضه في مبدّل اللغة.
+  final String label;
+  final String assetPath;
+
+  /// اتجاه نص الترجمة كما يعلنه المصدر؛ لا يُخمَّن من اللغة.
+  final bool isRtl;
+
+  /// خط مدمج مخصص لنص هذه الطبعة إن احتاجت خطًا بعينه
+  /// (الأردية: Nastaliq، البنغالية: Noto Sans Bengali)، وnull
+  /// لبقية الطبعات فتأخذ خط الثيم. يُطبَّق على نص الترجمة
+  /// وحواشيها واسم لغتها فقط، لا على سطر الإسناد اللاتيني
+  /// ولا على واجهة التطبيق.
+  final String? fontFamily;
+
+  /// خطوط سقوط لرموز خارج الخط المدمج (ترقيم لاتيني أو
+  /// مقتطفات عربية في الحواشي مثلًا).
+  final List<String>? fontFamilyFallback;
+
+  /// تكبير حجم نص الطبعة فوق حجم نمط الثيم لخط صغير بصريًا
+  /// (النستعليق)، وصفر لغيره.
+  final double textSizeBump;
+
+  /// ارتفاع سطر نص الطبعة المناسب لمقاييس خطها المدمج، وnull
+  /// لطبعة بلا خط مدمج فتأخذ ارتفاع نمط الثيم كما هو.
+  final double? textLineHeight;
+}
+
+/// خط النستعليق المدمج لنص الأردية (Noto Nastaliq Urdu 3.009،
+/// SIL OFL 1.1 — المصدر والبصمة في assets/fonts/SOURCE.md).
+const urduFontFamily = 'NotoNastaliqUrdu';
+
+/// خط البنغالية المدمج لنص الترجمة البنغالية (Noto Sans
+/// Bengali 3.011، SIL OFL 1.1 — المصدر والبصمة في
+/// assets/fonts/SOURCE.md).
+const bengaliFontFamily = 'NotoSansBengali';
+
+/// مسار الطبعة الإنجليزية (الافتراضية) — للتوافق مع المستدعين
+/// القدامى؛ الجديد يستخدم [TranslationEdition.assetPath].
+const translationAssetPath = 'assets/translation/english_rwwad.json';
+
+/// بيانات مصدر الترجمة، لعرض الإسناد شرطًا من شروط إعادة النشر.
+class TranslationSource {
+  const TranslationSource({
+    required this.title,
+    required this.publisher,
+    required this.source,
+    required this.key,
+    required this.version,
+    required this.url,
+    required this.attribution,
+    this.languageCode,
+    this.direction,
+  });
+
+  final String title;
+  final String publisher;
+  final String source;
+  final String key;
+  final String version;
+  final String url;
+
+  /// رمز لغة الترجمة واتجاهها كما في بيانات المصدر؛ قد يغيبان في
+  /// ملفات أقدم (الطبعة الإنجليزية الأولى) فيُؤخذان من الطبعة.
+  final String? languageCode;
+  final String? direction;
+
+  /// سطر الإسناد الجاهز للعرض مع كل ترجمة.
+  final String attribution;
+
+  factory TranslationSource.fromJson(Map<String, dynamic> json) =>
+      TranslationSource(
+        title: json['title'] as String,
+        publisher: json['publisher'] as String,
+        source: json['source'] as String,
+        key: json['key'] as String,
+        version: json['version'] as String,
+        url: json['url'] as String,
+        attribution: json['attribution'] as String,
+        languageCode: json['languageCode'] as String?,
+        direction: json['direction'] as String?,
+      );
+}
+
+/// ترجمة آية واحدة وحواشيها كما في المصدر حرفيًا.
+class AyahTranslation {
+  const AyahTranslation({required this.text, required this.footnotes});
+
+  final String text;
+
+  /// حواشي المصدر (قد تكون فارغة)، منقولة حرفيًا بلا حذف.
+  final String footnotes;
+
+  bool get hasFootnotes => footnotes.trim().isNotEmpty;
+}
+
+/// الترجمة كاملة مربوطة بالسورة والآية (ترقيم حفص، 1-based).
+class TranslationData {
+  TranslationData._(this.edition, this.source, this._surahs);
+
+  final TranslationEdition edition;
+  final TranslationSource source;
+  final List<List<AyahTranslation>> _surahs;
+
+  static final Map<TranslationEdition, TranslationData> _cache = {};
+
+  /// تحميل كسول لطبعة واحدة عند فتحها فقط. الكاش يحتفظ بأحدث
+  /// طبعة محللة فقط (كل طبعة نحو 1MB خامًا) بدل تراكم كل الطبعات
+  /// في الذاكرة؛ الصفحة المفتوحة تحتفظ بمرجعها، وإعادة فتح طبعة
+  /// مُخلاة تعيد قراءتها من الـasset.
+  static Future<TranslationData> load([
+    TranslationEdition edition = TranslationEdition.english,
+    AssetBundle? bundle,
+  ]) async {
+    final cached = _cache[edition];
+    if (cached != null) return cached;
+    final assets = bundle ?? rootBundle;
+    final raw = await assets.loadString(edition.assetPath);
+    try {
+      final data = parse(raw, edition: edition);
+      _cache
+        ..clear()
+        ..[edition] = data;
+      return data;
+    } finally {
+      assets.evict(edition.assetPath);
+    }
+  }
+
+  @visibleForTesting
+  static int get cachedCountForTesting => _cache.length;
+
+  /// إخلاء عند ضغط الذاكرة: الطبعة المحللة الوحيدة المحتجزة
+  /// (الأردية وحدها نحو 5.9MB خامًا) تُسقط ويُعاد تحميلها عند
+  /// الفتح التالي؛ الصفحة المفتوحة تحتفظ بمرجعها.
+  static void releaseCache() => _cache.clear();
+
+  @visibleForTesting
+  static void clearCacheForTesting() => _cache.clear();
+
+  /// يحلّل ملف البيانات ويتحقق من سلامته: مفتاح المصدر يطابق
+  /// الطبعة المطلوبة، و114 سورة مرقمة بالتتابع مجموع مداخلها
+  /// 6236، ولا ترجمة فارغة. يرمي [FormatException] عند أي خلل
+  /// حتى لا تُعرض ترجمة منسوبة لآية غير آيتها أو لغة غير لغتها.
+  static TranslationData parse(
+    String raw, {
+    TranslationEdition edition = TranslationEdition.english,
+  }) {
+    final json = jsonDecode(raw) as Map<String, dynamic>;
+    final source = TranslationSource.fromJson(
+      json['source'] as Map<String, dynamic>,
+    );
+    if (source.key != edition.key) {
+      throw FormatException(
+        'translation data key ${source.key} does not match ${edition.key}',
+      );
+    }
+    if (source.languageCode != null &&
+        source.languageCode != edition.languageCode) {
+      throw FormatException(
+        'translation language ${source.languageCode} does not match '
+        '${edition.languageCode}',
+      );
+    }
+    if (source.direction != null &&
+        (source.direction == 'rtl') != edition.isRtl) {
+      throw FormatException(
+        'translation direction ${source.direction} does not match '
+        'edition ${edition.key}',
+      );
+    }
+    final entries = json['surahs'] as List<dynamic>;
+    if (entries.length != 114) {
+      throw FormatException(
+        'translation data must hold 114 surahs, found ${entries.length}',
+      );
+    }
+    final surahs = <List<AyahTranslation>>[];
+    var total = 0;
+    for (var i = 0; i < entries.length; i++) {
+      final entry = entries[i] as Map<String, dynamic>;
+      if (entry['n'] != i + 1) {
+        throw FormatException(
+          'translation surah out of order at index $i: n=${entry['n']}',
+        );
+      }
+      final verses = <AyahTranslation>[];
+      for (final v in entry['verses'] as List<dynamic>) {
+        final verse = v as Map<String, dynamic>;
+        final text = verse['t'] as String;
+        if (text.trim().isEmpty) {
+          throw FormatException('translation surah ${i + 1} has empty entry');
+        }
+        verses.add(
+          AyahTranslation(text: text, footnotes: verse['f'] as String),
+        );
+      }
+      if (verses.isEmpty) {
+        throw FormatException('translation surah ${i + 1} is empty');
+      }
+      total += verses.length;
+      surahs.add(List.unmodifiable(verses));
+    }
+    if (total != 6236) {
+      throw FormatException(
+        'translation data must hold 6236 entries, found $total',
+      );
+    }
+    return TranslationData._(edition, source, List.unmodifiable(surahs));
+  }
+
+  int get surahCount => _surahs.length;
+
+  int get totalEntries => _surahs.fold(0, (sum, verses) => sum + verses.length);
+
+  int ayahCount(int surah) =>
+      (surah < 1 || surah > _surahs.length) ? 0 : _surahs[surah - 1].length;
+
+  /// ترجمة آية بعينها حرفيًا، أو null خارج النطاق. لا يُرجع بديلًا.
+  AyahTranslation? translationFor(int surah, int ayah) {
+    if (surah < 1 || surah > _surahs.length) return null;
+    final verses = _surahs[surah - 1];
+    if (ayah < 1 || ayah > verses.length) return null;
+    return verses[ayah - 1];
+  }
+
+  /// ترجمة سورة كاملة بترتيب الآيات، أو قائمة فارغة خارج النطاق.
+  List<AyahTranslation> surahTranslation(int surah) =>
+      (surah < 1 || surah > _surahs.length) ? const [] : _surahs[surah - 1];
+}

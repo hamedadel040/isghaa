@@ -1,0 +1,701 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'adhkar.dart';
+import 'quran_data.dart';
+import 'quiz.dart';
+import 'i18n.dart';
+
+// شاشة المسابقات والاختبارات في «إصغاء»: عربية RTL كاملة.
+//
+// الأسئلة مولّدة من المصحف والأذكار المحلية فقط (انظر quiz.dart)،
+// والإجابة فورية مع شرح مصدره البيانات، والنتائج محلية على الجهاز
+// (أفضل نتائج المستخدم وتاريخ جلساته) بلا مقارنة مع أي شخص آخر.
+//
+// الربط: ادفعها كصفحة مستقلة:
+//   Navigator.of(context).push(
+//     MaterialPageRoute<void>(builder: (_) => const QuizPage()),
+//   );
+
+enum _QuizScope {
+  all('الكل', null),
+  quran('آيات', QuizQuestionType.quranTypes),
+  surahs('سور', QuizQuestionType.surahTypes),
+  adhkar('أذكار', QuizQuestionType.adhkarTypes);
+
+  const _QuizScope(this.label, this.types);
+
+  /// Arabic source label; display via [labelFor].
+  final String label;
+  final Set<QuizQuestionType>? types;
+
+  String labelFor(AppLanguage language) => label.tr(language);
+}
+
+enum _Phase { loading, error, setup, question, result }
+
+class QuizPage extends StatefulWidget {
+  const QuizPage({
+    super.key,
+    this.store,
+    this.quranLoader,
+    this.adhkarLoader,
+    this.seedFactory,
+  });
+
+  /// مخزن النتائج؛ الافتراضي SharedPreferences محلي.
+  final QuizScoreStore? store;
+
+  /// قابلان للحقن في الاختبارات؛ الافتراضي التحميل من الـassets.
+  final Future<QuranData> Function()? quranLoader;
+  final Future<AdhkarData> Function()? adhkarLoader;
+
+  /// بذرة توليد الأسئلة؛ الافتراضي من الوقت الحالي.
+  final int Function()? seedFactory;
+
+  @override
+  State<QuizPage> createState() => _QuizPageState();
+}
+
+class _QuizPageState extends State<QuizPage> {
+  late final QuizScoreStore _store =
+      widget.store ?? SharedPrefsQuizScoreStore();
+
+  _Phase _phase = _Phase.loading;
+  QuranData? _quran;
+  AdhkarData? _adhkar;
+  QuizHistory _history = QuizHistory();
+
+  // إعدادات الجلسة.
+  QuizDifficulty _difficulty = QuizDifficulty.medium;
+  int _count = 10;
+  _QuizScope _scope = _QuizScope.all;
+  bool _timerEnabled = false;
+
+  // حالة الجلسة الجارية.
+  QuizSession? _session;
+  QuizAnswerOutcome? _outcome;
+  Timer? _timer;
+  int _secondsLeft = 0;
+  final Stopwatch _questionWatch = Stopwatch();
+  final Stopwatch _sessionWatch = Stopwatch();
+  bool _savedResult = false;
+  bool _isNewBest = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _phase = _Phase.loading);
+    try {
+      final results = await Future.wait<Object>([
+        (widget.quranLoader ?? QuranData.load)(),
+        (widget.adhkarLoader ?? AdhkarData.load)(),
+        _store.load(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _quran = results[0] as QuranData;
+        _adhkar = results[1] as AdhkarData;
+        _history = results[2] as QuizHistory;
+        _phase = _Phase.setup;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _phase = _Phase.error);
+    }
+  }
+
+  void _start() {
+    final generator = QuizGenerator(
+      quran: _quran!,
+      adhkar: _adhkar!,
+      seed: widget.seedFactory?.call() ?? DateTime.now().millisecondsSinceEpoch,
+    );
+    final questions = generator.generate(
+      count: _count,
+      difficulty: _difficulty,
+      types: _scope.types,
+    );
+    if (questions.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'تعذّر توليد أسئلة الآن، حاول مرة أخرى'.tr(context.language),
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _session = QuizSession(
+        questions,
+        secondsPerQuestion: _timerEnabled ? _difficulty.timerSeconds : null,
+      );
+      _outcome = null;
+      _savedResult = false;
+      _isNewBest = false;
+      _phase = _Phase.question;
+    });
+    _sessionWatch
+      ..reset()
+      ..start();
+    _startQuestionTimer();
+  }
+
+  void _startQuestionTimer() {
+    _timer?.cancel();
+    _questionWatch
+      ..reset()
+      ..start();
+    final limit = _session?.secondsPerQuestion;
+    if (limit == null) return;
+    _secondsLeft = limit;
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() => _secondsLeft--);
+      if (_secondsLeft <= 0) {
+        timer.cancel();
+        _answer(null);
+      }
+    });
+  }
+
+  /// [optionIndex] null يعني انتهى الوقت دون إجابة.
+  void _answer(int? optionIndex) {
+    final session = _session;
+    if (session == null || _outcome != null) return;
+    _timer?.cancel();
+    _questionWatch.stop();
+    final outcome = optionIndex == null
+        ? session.timeout()
+        : session.answer(optionIndex, elapsed: _questionWatch.elapsed);
+    if (outcome == null) return;
+    setState(() => _outcome = outcome);
+  }
+
+  void _next() {
+    final session = _session!;
+    final hasMore = session.next();
+    if (hasMore) {
+      setState(() => _outcome = null);
+      _startQuestionTimer();
+    } else {
+      _finish();
+    }
+  }
+
+  Future<void> _finish() async {
+    _timer?.cancel();
+    _sessionWatch.stop();
+    final session = _session!;
+    if (!_savedResult) {
+      _savedResult = true;
+      final previousBest = _history.best();
+      final record = session.toRecord(
+        DateTime.now(),
+        duration: _sessionWatch.elapsed,
+      );
+      _isNewBest = previousBest == null || record.score > previousBest.score;
+      _history.add(record);
+      try {
+        await _store.save(_history);
+      } catch (_) {
+        // فشل الحفظ المحلي لا يجب أن يحجب عرض النتيجة.
+      }
+    }
+    if (!mounted) return;
+    setState(() => _phase = _Phase.result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: context.language.textDirection,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text('المسابقات والاختبارات'.tr(context.language)),
+        ),
+        body: switch (_phase) {
+          _Phase.loading => const Center(child: CircularProgressIndicator()),
+          _Phase.error => _buildError(),
+          _Phase.setup => _buildSetup(context),
+          _Phase.question => _buildQuestion(context),
+          _Phase.result => _buildResult(context),
+        },
+      ),
+    );
+  }
+
+  Widget _buildError() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('تعذّر تحميل المصحف والأذكار المحلية'.tr(context.language)),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: _load,
+            child: Text('حاول مرة أخرى'.tr(context.language)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // الإعداد
+  // ------------------------------------------------------------------
+
+  Widget _buildSetup(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          'اختبر حفظك بأسئلة مولّدة من المصحف والأذكار المحلية فقط، مع شرح فوري ومصدر كل سؤال.'
+              .tr(context.language),
+          style: theme.textTheme.bodyLarge,
+        ),
+        const SizedBox(height: 20),
+        Text(
+          'المستوى'.tr(context.language),
+          style: theme.textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final difficulty in QuizDifficulty.values)
+              ChoiceChip(
+                label: Text(
+                  '{0} ({1} نقاط للسؤال)'.trf(context.language, [
+                    difficulty.labelFor(context.language),
+                    difficulty.points,
+                  ]),
+                ),
+                selected: _difficulty == difficulty,
+                onSelected: (_) => setState(() => _difficulty = difficulty),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'عدد الأسئلة'.tr(context.language),
+          style: theme.textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final count in [5, 10, 15, 20])
+              ChoiceChip(
+                label: Text('$count'),
+                selected: _count == count,
+                onSelected: (_) => setState(() => _count = count),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'نوع الأسئلة'.tr(context.language),
+          style: theme.textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final scope in _QuizScope.values)
+              ChoiceChip(
+                label: Text(scope.labelFor(context.language)),
+                selected: _scope == scope,
+                onSelected: (_) => setState(() => _scope = scope),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('مؤقت لكل سؤال'.tr(context.language)),
+          subtitle: Text(
+            '{0} ثانية في المستوى {1}، والإجابة الأسرع تمنح نقاطًا إضافية'.trf(
+              context.language,
+              [
+                _difficulty.timerSeconds,
+                _difficulty.labelFor(context.language),
+              ],
+            ),
+          ),
+          value: _timerEnabled,
+          onChanged: (value) => setState(() => _timerEnabled = value),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          key: const Key('quiz-start'),
+          onPressed: _start,
+          icon: const Icon(Icons.play_arrow),
+          label: Text('ابدأ المسابقة'.tr(context.language)),
+        ),
+        if (!_history.isEmpty) ...[
+          const SizedBox(height: 24),
+          _buildHistoryCard(context),
+        ],
+      ],
+    );
+  }
+
+  /// أفضل نتائج المستخدم وتاريخ جلساته على هذا الجهاز فقط.
+  Widget _buildHistoryCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final best = _history.best();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'نتائجك على هذا الجهاز'.tr(context.language),
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            if (best != null)
+              Text(
+                'أفضل نتيجة: {0} نقطة ({1} من {2} — المستوى {3})'.trf(
+                  context.language,
+                  [
+                    best.score,
+                    best.correctCount,
+                    best.questionCount,
+                    best.difficulty.labelFor(context.language),
+                  ],
+                ),
+              ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final difficulty in QuizDifficulty.values)
+                  if (_history.best(difficulty: difficulty) case final record?)
+                    Chip(
+                      label: Text(
+                        '{0}: {1} نقطة'.trf(context.language, [
+                          difficulty.labelFor(context.language),
+                          record.score,
+                        ]),
+                      ),
+                    ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            for (final record in _history.recent(5))
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.history),
+                title: Text(
+                  '{0} نقطة — {1} من {2} ({3})'.trf(context.language, [
+                    record.score,
+                    record.correctCount,
+                    record.questionCount,
+                    record.difficulty.labelFor(context.language),
+                  ]),
+                ),
+                subtitle: Text(_formatDate(record.finishedAt)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatDate(DateTime date) {
+    final local = date.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${local.day}/${local.month}/${local.year} — '
+        '${two(local.hour)}:${two(local.minute)}';
+  }
+
+  // ------------------------------------------------------------------
+  // السؤال
+  // ------------------------------------------------------------------
+
+  Widget _buildQuestion(BuildContext context) {
+    final theme = Theme.of(context);
+    final session = _session!;
+    final question = session.current;
+    final outcome = _outcome;
+    final letters = [
+      'أ'.tr(context.language),
+      'ب'.tr(context.language),
+      'ج'.tr(context.language),
+      'د'.tr(context.language),
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          children: [
+            Text(
+              'سؤال {0} من {1}'.trf(context.language, [
+                session.index + 1,
+                session.total,
+              ]),
+            ),
+            const Spacer(),
+            if (session.secondsPerQuestion != null && outcome == null)
+              Chip(
+                avatar: const Icon(Icons.timer_outlined, size: 18),
+                label: Text('{0} ثانية'.trf(context.language, [_secondsLeft])),
+                backgroundColor: _secondsLeft <= 5
+                    ? theme.colorScheme.errorContainer
+                    : null,
+              ),
+            const SizedBox(width: 8),
+            Chip(
+              avatar: const Icon(Icons.stars_outlined, size: 18),
+              label: Text('{0} نقطة'.trf(context.language, [session.score])),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        LinearProgressIndicator(
+          value: (session.index + (outcome == null ? 0 : 1)) / session.total,
+        ),
+        const SizedBox(height: 16),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Chip(label: Text(question.type.labelFor(context.language))),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          question.prompt,
+          textDirection: TextDirection.rtl,
+          style: theme.textTheme.titleLarge,
+        ),
+        if (question.quote != null) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                question.quote!,
+                textDirection: TextDirection.rtl,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontFamily: 'AmiriQuran',
+                  height: 1.9,
+                ),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        for (var i = 0; i < question.options.length; i++) ...[
+          _buildOption(context, question, i, letters[i]),
+          const SizedBox(height: 8),
+        ],
+        if (outcome != null) ...[
+          const SizedBox(height: 8),
+          Card(
+            key: const Key('quiz-feedback'),
+            color: outcome.correct
+                ? theme.colorScheme.primaryContainer
+                : theme.colorScheme.surfaceContainerHighest,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        outcome.correct
+                            ? Icons.check_circle_outline
+                            : Icons.info_outline,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          outcome.correct
+                              ? 'إجابة صحيحة، أحسنت! +{0} نقطة'.trf(
+                                  context.language,
+                                  [outcome.earnedPoints],
+                                )
+                              : outcome.timedOut
+                              ? 'انتهى الوقت. الصواب: {0}'.trf(
+                                  context.language,
+                                  [question.correctOption],
+                                )
+                              : 'ليست الإجابة الصحيحة. الصواب: {0}'.trf(
+                                  context.language,
+                                  [question.correctOption],
+                                ),
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(question.explanation, textDirection: TextDirection.rtl),
+                  const SizedBox(height: 4),
+                  Text(
+                    'المصدر: {0}'.trf(context.language, [question.source]),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            key: const Key('quiz-next'),
+            onPressed: _next,
+            child: Text(
+              session.index + 1 < session.total
+                  ? 'السؤال التالي'.tr(context.language)
+                  : 'عرض النتيجة'.tr(context.language),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildOption(
+    BuildContext context,
+    QuizQuestion question,
+    int index,
+    String letter,
+  ) {
+    final theme = Theme.of(context);
+    final outcome = _outcome;
+    final isCorrect = index == question.correctIndex;
+    final isChosen = outcome?.chosenIndex == index;
+
+    Color? background;
+    IconData? trailing;
+    if (outcome != null && isCorrect) {
+      background = theme.colorScheme.primaryContainer;
+      trailing = Icons.check_circle;
+    } else if (outcome != null && isChosen) {
+      background = theme.colorScheme.errorContainer;
+      trailing = Icons.cancel_outlined;
+    }
+
+    return Card(
+      color: background,
+      child: ListTile(
+        key: Key('quiz-option-$index'),
+        leading: CircleAvatar(child: Text(letter)),
+        title: Text(
+          question.options[index],
+          textDirection: TextDirection.rtl,
+          style: theme.textTheme.bodyLarge?.copyWith(
+            height: 1.7,
+            // تكملات الآيات والأذكار بخط المصحف مثل النص المعروض.
+            fontFamily:
+                question.type == QuizQuestionType.ayahCompletion ||
+                    question.type == QuizQuestionType.dhikrCompletion
+                ? 'AmiriQuran'
+                : null,
+          ),
+        ),
+        trailing: trailing == null ? null : Icon(trailing),
+        onTap: outcome == null ? () => _answer(index) : null,
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // النتيجة
+  // ------------------------------------------------------------------
+
+  Widget _buildResult(BuildContext context) {
+    final theme = Theme.of(context);
+    final session = _session!;
+    final percent = (session.percent * 100).round();
+
+    return ListView(
+      key: const Key('quiz-result'),
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                const Icon(Icons.emoji_events_outlined, size: 56),
+                const SizedBox(height: 12),
+                Text(
+                  'النتيجة'.tr(context.language),
+                  style: theme.textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '{0} نقطة'.trf(context.language, [session.score]),
+                  style: theme.textTheme.displaySmall,
+                ),
+                Text(
+                  '{0} إجابة صحيحة من {1} ({2}٪) — المستوى {3}'.trf(
+                    context.language,
+                    [
+                      session.correctCount,
+                      session.total,
+                      percent,
+                      _difficulty.labelFor(context.language),
+                    ],
+                  ),
+                ),
+                if (_isNewBest && _history.totalSessions > 1) ...[
+                  const SizedBox(height: 8),
+                  Chip(
+                    avatar: Icon(Icons.auto_awesome, size: 18),
+                    label: Text(
+                      'أفضل نتيجة جديدة لك على هذا الجهاز!'.tr(
+                        context.language,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Text(
+                  QuizHistory.encouragementFor(session.percent),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyLarge,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          key: const Key('quiz-again'),
+          onPressed: _start,
+          icon: const Icon(Icons.replay),
+          label: Text('جلسة جديدة بنفس الإعدادات'.tr(context.language)),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton(
+          onPressed: () => setState(() => _phase = _Phase.setup),
+          child: Text('تغيير الإعدادات'.tr(context.language)),
+        ),
+        const SizedBox(height: 24),
+        _buildHistoryCard(context),
+      ],
+    );
+  }
+}

@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Isghaa CI — LOCAL FILE ONLY until the project is pushed to GitHub.
+# Nothing here deploys, publishes, or uploads artifacts; jobs only run
+# the same tools/ci/*.sh scripts used locally and print the summary.
+# Integration runs ONLY on manual dispatch with the input enabled,
+# against targets configured as repository secrets (ISGHAA_IT_*).
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      integration:
+        description: "Run opt-in integration checks (needs ISGHAA_IT_* secrets)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # CI runners may use the network for dependency fetch; local runs
+  # default to offline (see tools/ci/README.md).
+  CI_ALLOW_NETWORK: "1"
+
+jobs:
+  static:
+    name: Static / hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PyYAML (workflow parse check)
+        run: pip install pyyaml
+      - name: Run static checks
+        run: bash tools/ci/check-static.sh
+      - name: Summary
+        if: always()
+        run: |
+          report="$(cat tools/ci/reports/LATEST.txt 2>/dev/null || true)"
+          [ -n "$report" ] && cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+  backend:
+    name: Backend (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install backend dev dependencies
+        run: pip install -r backend/requirements-dev.txt
+      - name: Run backend checks
+        env:
+          PYTHON_BIN: python
+        run: bash tools/ci/check-backend.sh
+      - name: Summary
+        if: always()
+        run: |
+          report="$(cat tools/ci/reports/LATEST.txt 2>/dev/null || true)"
+          [ -n "$report" ] && cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+  app:
+    name: Flutter app (analyze + test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          # Matches the local SDK this repo is developed with
+          # (pubspec requires Dart ^3.14.3).
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+      - name: Run app checks
+        run: bash tools/ci/check-app.sh
+      - name: Summary
+        if: always()
+        run: |
+          report="$(cat tools/ci/reports/LATEST.txt 2>/dev/null || true)"
+          [ -n "$report" ] && cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+  integration:
+    name: Integration (manual, opt-in)
+    # Never on push/PR. Only when a maintainer dispatches manually
+    # AND ticks the integration input.
+    if: github.event_name == 'workflow_dispatch' && inputs.integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install store clients (redis/postgres checks)
+        run: pip install -r backend/requirements-store.txt
+      - name: Run integration checks
+        env:
+          CI_INTEGRATION: "1"
+          PYTHON_BIN: python
+          ISGHAA_IT_BACKEND_URL: ${{ secrets.ISGHAA_IT_BACKEND_URL }}
+          ISGHAA_IT_API_TOKEN: ${{ secrets.ISGHAA_IT_API_TOKEN }}
+          ISGHAA_IT_REDIS_URL: ${{ secrets.ISGHAA_IT_REDIS_URL }}
+          ISGHAA_IT_POSTGRES_DSN: ${{ secrets.ISGHAA_IT_POSTGRES_DSN }}
+          # ISGHAA_IT_ANALYZE intentionally unset: health-only by default.
+        run: bash tools/ci/integration.sh
+      - name: Summary
+        if: always()
+        run: |
+          report="$(cat tools/ci/reports/LATEST.txt 2>/dev/null || true)"
+          [ -n "$report" ] && cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY" || true

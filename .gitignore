@@ -1,0 +1,37 @@
+# أسرار — لا تدخل المستودع أبدًا
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+key.properties
+*.pem
+*.key
+
+# بيئات وأدوات محلية
+.venv/
+__pycache__/
+.pytest_cache/
+.dart_tool/
+build/
+.flutter-plugins-dependencies
+.pip-tmp/
+build-tmp/
+.tmp/
+
+# ملفات إدارة داخلية لا تُنشر
+GOAL.md
+crons/
+hidden_files/
+
+# أوزان نماذج (تراخيص منفصلة، تُنزَّل خارج git)
+models/
+*.safetensors
+*.onnx
+
+# نظام ومحررات
+.DS_Store
+.idea/
+.vscode/
+*.iml
+.tmp-ci/

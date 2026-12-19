@@ -1,0 +1,237 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+
+// طبقة بيانات روايات ورش وقالون عن نافع والدوري عن أبي عمرو
+// (قراءة يدوية فقط): نص مجمع الملك فهد لطباعة المصحف الشريف
+// (KFGQPC) Uthmanic Data وخطوطه، دون أي تعديل — ورش وقالون
+// الإصدار 0.10، والدوري الإصدار 0.09. انظر
+// assets/riwayat/SOURCE.md للترخيص (استخدام/نسخ/توزيع مجانًا،
+// دون بيع أو تعديل، مع الإسناد).
+//
+// التصحيح بالذكاء الاصطناعي لحفص فقط: هذه الطبقة للقراءة اليدوية،
+// ولا تُمرَّر نصوصها إلى نموذج التصحيح أبدًا، حتى لا تُخطَّأ قراءة
+// صحيحة برواية أخرى. ترقيم الآيات هنا بعدّ الرواية نفسها (ورش
+// وقالون 6214 آية، والدوري 6217) ويختلف عن ترقيم حفص في مواضع،
+// فلا يُربط رقم آية هنا برقمها في حفص ولا برقمها في رواية أخرى.
+//
+// الـassets والخطوط مسجلة في pubspec.yaml.
+
+/// الروايات المتاحة للقراءة اليدوية في هذه الطبقة.
+enum Riwaya {
+  warsh(
+    'ورش عن نافع',
+    'Warsh from Nafi',
+    'Warsy dari Nafi',
+    assetPath: 'assets/riwayat/warsh.json',
+    fontFamily: 'KFGQPCWarsh',
+    expectedAyahs: 6214,
+  ),
+  qaloon(
+    'قالون عن نافع',
+    'Qalun from Nafi',
+    'Qalun dari Nafi',
+    assetPath: 'assets/riwayat/qaloon.json',
+    fontFamily: 'KFGQPCQaloon',
+    expectedAyahs: 6214,
+  ),
+  doori(
+    'الدوري عن أبي عمرو',
+    'al-Duri from Abu Amr',
+    'ad-Duri dari Abu Amr',
+    assetPath: 'assets/riwayat/doori.json',
+    fontFamily: 'KFGQPCDoori',
+    expectedAyahs: 6217,
+  );
+
+  const Riwaya(
+    this.label,
+    this.englishLabel,
+    this.indonesianLabel, {
+    required this.assetPath,
+    required this.fontFamily,
+    required this.expectedAyahs,
+  });
+
+  final String label;
+  final String englishLabel;
+  final String indonesianLabel;
+  final String assetPath;
+
+  /// اسم الرواية بلغة الواجهة (كود نصي حتى يبقى ملف البيانات بلا i18n).
+  String labelForCode(String code) => switch (code) {
+    'en' => englishLabel,
+    'id' => indonesianLabel,
+    _ => label,
+  };
+
+  /// خط المجمع الخاص بالرواية؛ النص مضبوط عليه ولا يُعرض بخط حفص.
+  final String fontFamily;
+
+  /// مجموع الآيات بعدّ هذه الرواية في بيانات المجمع؛ يتحقق منه
+  /// التحليل حتى لا يُعرض نص ناقص أو مخلوط برواية أخرى.
+  final int expectedAyahs;
+
+  /// التصحيح الذكي لحفص فقط حاليًا؛ هذه الروايات قراءة يدوية.
+  bool get aiCorrectionAvailable => false;
+}
+
+/// بيانات مصدر نص الرواية، لعرض الإسناد شرطًا من شروط المجمع.
+class RiwayaSource {
+  const RiwayaSource({
+    required this.title,
+    required this.publisher,
+    required this.key,
+    required this.version,
+    required this.url,
+    required this.fontFamily,
+    required this.attribution,
+  });
+
+  final String title;
+  final String publisher;
+  final String key;
+  final String version;
+  final String url;
+  final String fontFamily;
+  final String attribution;
+
+  factory RiwayaSource.fromJson(Map<String, dynamic> json) => RiwayaSource(
+    title: json['title'] as String,
+    publisher: json['publisher'] as String,
+    key: json['key'] as String,
+    version: json['version'] as String,
+    url: json['url'] as String,
+    fontFamily: json['fontFamily'] as String,
+    attribution: json['attribution'] as String,
+  );
+}
+
+class RiwayaSurah {
+  const RiwayaSurah({
+    required this.number,
+    required this.nameAr,
+    required this.nameEn,
+    required this.verses,
+  });
+
+  final int number;
+
+  /// اسم السورة كما في بيانات المجمع.
+  final String nameAr;
+  final String nameEn;
+
+  /// نصوص الآيات حرفيًا كما في المصدر (تشمل علامة رقم الآية في
+  /// آخر كل آية كما أصدرها المجمع)، بترتيب آيات الرواية.
+  final List<String> verses;
+
+  int get ayahCount => verses.length;
+}
+
+/// نص رواية كاملة مربوطًا بالسورة والآية بترقيم الرواية نفسها
+/// (1-based).
+class RiwayaData {
+  RiwayaData._(this.riwaya, this.source, this.surahs);
+
+  final Riwaya riwaya;
+  final RiwayaSource source;
+  final List<RiwayaSurah> surahs;
+
+  static final Map<Riwaya, RiwayaData> _cache = {};
+
+  /// تحميل كسول لرواية واحدة عند فتحها فقط. الكاش يحتفظ بأحدث
+  /// رواية محللة فقط (كل رواية نحو 1.5MB خامًا): التنقل بين
+  /// الروايات الثلاث لا يراكمها كلها في الذاكرة، والصفحة المفتوحة
+  /// تحتفظ بمرجعها فلا تتأثر بإخلاء الكاش. إعادة فتح رواية
+  /// مُخلاة تعيد قراءتها وتحليلها من الـasset.
+  static Future<RiwayaData> load(Riwaya riwaya, {AssetBundle? bundle}) async {
+    final cached = _cache[riwaya];
+    if (cached != null) return cached;
+    final assets = bundle ?? rootBundle;
+    final raw = await assets.loadString(riwaya.assetPath);
+    try {
+      final data = parse(riwaya, raw);
+      _cache
+        ..clear()
+        ..[riwaya] = data;
+      return data;
+    } finally {
+      assets.evict(riwaya.assetPath);
+    }
+  }
+
+  @visibleForTesting
+  static int get cachedCountForTesting => _cache.length;
+
+  /// إخلاء عند ضغط الذاكرة: الرواية المحللة الوحيدة المحتجزة
+  /// تُسقط ويُعاد تحميلها عند الفتح التالي.
+  static void releaseCache() => _cache.clear();
+
+  @visibleForTesting
+  static void clearCacheForTesting() => _cache.clear();
+
+  /// يحلّل ملف البيانات ويتحقق من سلامته: 114 سورة مرقمة بالتتابع،
+  /// مجموع آياتها [Riwaya.expectedAyahs] بعدّ الرواية نفسها في
+  /// بيانات المجمع، ولا آية فارغة. يرمي [FormatException] عند أي خلل.
+  static RiwayaData parse(Riwaya riwaya, String raw) {
+    final json = jsonDecode(raw) as Map<String, dynamic>;
+    final source = RiwayaSource.fromJson(
+      json['source'] as Map<String, dynamic>,
+    );
+    if (source.key != riwaya.name) {
+      throw FormatException(
+        'riwaya data key ${source.key} does not match ${riwaya.name}',
+      );
+    }
+    final entries = json['surahs'] as List<dynamic>;
+    if (entries.length != 114) {
+      throw FormatException(
+        'riwaya data must hold 114 surahs, found ${entries.length}',
+      );
+    }
+    final surahs = <RiwayaSurah>[];
+    var total = 0;
+    for (var i = 0; i < entries.length; i++) {
+      final entry = entries[i] as Map<String, dynamic>;
+      if (entry['n'] != i + 1) {
+        throw FormatException(
+          'riwaya surah out of order at index $i: n=${entry['n']}',
+        );
+      }
+      final verses = (entry['verses'] as List<dynamic>).cast<String>();
+      if (verses.isEmpty || verses.any((v) => v.trim().isEmpty)) {
+        throw FormatException('riwaya surah ${i + 1} has empty verses');
+      }
+      total += verses.length;
+      surahs.add(
+        RiwayaSurah(
+          number: i + 1,
+          nameAr: entry['nameAr'] as String,
+          nameEn: entry['nameEn'] as String,
+          verses: List.unmodifiable(verses),
+        ),
+      );
+    }
+    if (total != riwaya.expectedAyahs) {
+      throw FormatException(
+        'riwaya ${riwaya.name} data must hold ${riwaya.expectedAyahs} '
+        'ayahs, found $total',
+      );
+    }
+    return RiwayaData._(riwaya, source, List.unmodifiable(surahs));
+  }
+
+  int get totalAyahs => surahs.fold(0, (sum, s) => sum + s.ayahCount);
+
+  RiwayaSurah? surah(int number) =>
+      (number < 1 || number > surahs.length) ? null : surahs[number - 1];
+
+  /// نص آية بترقيم الرواية حرفيًا، أو null خارج النطاق. لا يُرجع
+  /// نص حفص ولا أي بديل أبدًا.
+  String? ayahText(int surah, int ayah) {
+    final s = this.surah(surah);
+    if (s == null || ayah < 1 || ayah > s.ayahCount) return null;
+    return s.verses[ayah - 1];
+  }
+}

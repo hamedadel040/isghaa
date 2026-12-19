@@ -1,0 +1,633 @@
+/// واجهة التقويم الهجري عربيًا RTL: بطاقة مختصرة لقسم «العبادة»
+/// ([HijriCard]) وصفحة كاملة ([HijriPage]) فيها تاريخ اليوم الهجري
+/// الحسابي، المناسبة القادمة وعدّها، العدّ التنازلي لرمضان، قائمة
+/// المناسبات القادمة، واقتراح ورد ختمة رمضاني.
+///
+/// الحساب كله في `hijri.dart` (حسابي مدني محلي بلا إنترنت)؛ وهنا
+/// التنبيه ظاهر دائمًا: قد يفرق يومًا عن أم القرى وعن رؤية بلدك،
+/// وبدايات رمضان والعيدين تثبت بالإعلان الرسمي لا بهذه الصفحة.
+/// تصحيح الرؤية ±يوم يُحفظ محليًا على الجهاز (SharedPreferences)
+/// حتى لا يعيد المستخدم ضبطه كل زيارة؛ لا يغادر الجهاز أبدًا.
+///
+/// الربط المقترح (يتركه المنسق، لا تعديل هنا على main.dart):
+/// - في «العبادة»: `HijriCard(onTap: () => Navigator...push(HijriPage))`
+///   فوق بطاقة مواقيت الصلاة أو تحتها.
+/// - في درج «المجمع»: مدخل «التقويم الهجري» بأيقونة
+///   `Icons.nightlight_round` يفتح `const HijriPage()`.
+library;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'safe_prefs.dart';
+
+import 'hijri.dart';
+import 'i18n.dart';
+
+/// ألوان بسيطة للويدجت، تُبنى من Palette التطبيق عند الربط،
+/// وإن لم تُمرَّر أُخذت من ثيم Material الحالي (نفس أسلوب بقية الصفحات).
+class HijriPalette {
+  const HijriPalette({
+    required this.surface,
+    required this.primary,
+    required this.accent,
+    required this.text,
+    required this.muted,
+  });
+
+  final Color surface;
+  final Color primary;
+  final Color accent;
+  final Color text;
+  final Color muted;
+
+  factory HijriPalette.fromTheme(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return HijriPalette(
+      surface: scheme.surface,
+      primary: scheme.primary,
+      accent: scheme.secondary,
+      text: scheme.onSurface,
+      muted: scheme.onSurfaceVariant,
+    );
+  }
+}
+
+/// «يوم واحد»/«يومان»/«5 أيام»/«20 يومًا» بصياغة عربية سليمة.
+String _daysCountLabel(int days, AppLanguage language) => switch (days) {
+  1 => 'يوم واحد'.tr(language),
+  2 => 'يومان'.tr(language),
+  >= 3 && <= 10 => '{0} أيام'.trf(language, [days]),
+  _ => '{0} يومًا'.trf(language, [days]),
+};
+
+String _ramadanLine(RamadanCountdown countdown, AppLanguage language) {
+  if (countdown.isRamadan) {
+    return 'أنت في رمضان {0} هـ: اليوم {1}، والمتبقي {2} حسابيًا'.trf(
+      language,
+      [
+        countdown.hijriYear,
+        countdown.dayOfRamadan,
+        _daysCountLabel(countdown.daysRemainingIncludingToday!, language),
+      ],
+    );
+  }
+  return 'رمضان {0} هـ {1} ({2} حسابيًا)'.trf(language, [
+    countdown.hijriYear,
+    countdownLabelForCode(countdown.daysUntilStart, language.code),
+    formatGregorianForCode(
+      countdown.startGregorian,
+      language.code,
+      withWeekday: false,
+    ),
+  ]);
+}
+
+/// مفتاح حفظ تصحيح الرؤية المحلية على الجهاز.
+const String _offsetPrefsKey = 'isghaa.hijri.offset_days.v1';
+
+/// يقرأ تصحيح الرؤية المحفوظ (-1/0/+1)، وصفر عند غيابه أو فشل القراءة.
+Future<int> _loadSavedOffset() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = safePrefsInt(prefs, _offsetPrefsKey);
+    return (saved != null && saved >= -1 && saved <= 1) ? saved : 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+/// بطاقة مختصرة: تاريخ اليوم الهجري، المناسبة القادمة وعدّها،
+/// والعدّ التنازلي لرمضان. صالحة للعبادة أو الرئيسية؛ و[onTap]
+/// يفتح الصفحة الكاملة عند الربط.
+class HijriCard extends StatefulWidget {
+  const HijriCard({super.key, this.palette, this.today, this.onTap});
+
+  final HijriPalette? palette;
+
+  /// لتثبيت تاريخ اليوم في الاختبارات؛ الافتراضي اليوم الفعلي.
+  final DateTime? today;
+  final VoidCallback? onTap;
+
+  @override
+  State<HijriCard> createState() => _HijriCardState();
+}
+
+class _HijriCardState extends State<HijriCard> {
+  /// نفس تصحيح الرؤية المحفوظ الذي تطبّقه الصفحة الكاملة، حتى لا
+  /// تعرض البطاقة تاريخًا والصفحة تاريخًا آخر.
+  int _offsetDays = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedOffset().then((value) {
+      if (mounted && value != _offsetDays) {
+        setState(() => _offsetDays = value);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = widget.palette;
+    final today = widget.today;
+    final onTap = widget.onTap;
+    final p = palette ?? HijriPalette.fromTheme(context);
+    final now = today ?? DateTime.now();
+    final hijri = hijriFromGregorian(now, offsetDays: _offsetDays);
+    final next = nextOccasion(now, offsetDays: _offsetDays);
+    final countdown = ramadanCountdown(now, offsetDays: _offsetDays);
+    final todayOccasions = occasionsOn(hijri);
+
+    final s = context.strings;
+    return Directionality(
+      textDirection: context.language.textDirection,
+      child: Card(
+        color: p.surface,
+        child: Semantics(
+          button: onTap != null,
+          child: MergeSemantics(
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.nightlight_round, color: p.accent, size: 28),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                hijri.formatForCode(context.language.code),
+                                style: TextStyle(
+                                  color: p.text,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                formatGregorianForCode(
+                                  now,
+                                  context.language.code,
+                                ),
+                                style: TextStyle(color: p.muted, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (onTap != null)
+                          Icon(context.language.forwardChevron, color: p.muted),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (todayOccasions.isNotEmpty)
+                      Text(
+                        s.fmt(s.hijriTodayTemplate, {
+                          'names': todayOccasions
+                              .map((o) => o.nameForCode(context.language.code))
+                              .join(
+                                context.language == AppLanguage.ar
+                                    ? '، '
+                                    : ', ',
+                              ),
+                        }),
+                        style: TextStyle(
+                          color: p.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      )
+                    else
+                      Text(
+                        s.fmt(s.hijriNextOccasionTemplate, {
+                          'name': next.occasion.nameForCode(
+                            context.language.code,
+                          ),
+                          'date': next.hijriDate.formatForCode(
+                            context.language.code,
+                          ),
+                          'countdown': countdownLabelForCode(
+                            next.daysUntil,
+                            context.language.code,
+                          ),
+                        }),
+                        style: TextStyle(color: p.text),
+                      ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _ramadanLine(countdown, context.language),
+                      style: TextStyle(color: p.text),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      s.hijriCardNote,
+                      style: TextStyle(
+                        color: p.muted,
+                        fontSize: 12,
+                        height: 1.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// صفحة التقويم الهجري الكاملة.
+class HijriPage extends StatefulWidget {
+  const HijriPage({super.key, this.palette, this.today});
+
+  final HijriPalette? palette;
+
+  /// لتثبيت تاريخ اليوم في الاختبارات؛ الافتراضي اليوم الفعلي.
+  final DateTime? today;
+
+  @override
+  State<HijriPage> createState() => _HijriPageState();
+}
+
+class _HijriPageState extends State<HijriPage> {
+  /// تصحيح الرؤية المحلية: -1 إن بدأ الشهر عندك بعد الحساب بيوم،
+  /// و+1 إن بدأ قبله بيوم. يُحفظ على الجهاز فقط.
+  int _offsetDays = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedOffset().then((value) {
+      if (mounted && value != _offsetDays) {
+        setState(() => _offsetDays = value);
+      }
+    });
+  }
+
+  Future<void> _setOffset(int value) async {
+    setState(() => _offsetDays = value);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_offsetPrefsKey, value);
+    } catch (_) {
+      // الحفظ تحسين لا شرط؛ العرض الحالي مضبوط على أي حال.
+    }
+  }
+
+  int _khatmas = 1;
+  int _monthDays = 30;
+
+  DateTime get _today => widget.today ?? DateTime.now();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette ?? HijriPalette.fromTheme(context);
+    final today = _today;
+    final hijri = hijriFromGregorian(today, offsetDays: _offsetDays);
+    final next = nextOccasion(today, offsetDays: _offsetDays);
+    final countdown = ramadanCountdown(today, offsetDays: _offsetDays);
+    final upcoming = upcomingOccasions(
+      today,
+      count: 8,
+      offsetDays: _offsetDays,
+    );
+    final wirdDays = countdown.isRamadan
+        ? countdown.daysRemainingIncludingToday!
+        : _monthDays;
+    final wird = RamadanWirdPlan.suggest(days: wirdDays, khatmas: _khatmas);
+
+    return Directionality(
+      textDirection: context.language.textDirection,
+      child: Scaffold(
+        appBar: AppBar(title: Text('التقويم الهجري'.tr(context.language))),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              color: p.surface,
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    Icon(Icons.nightlight_round, color: p.accent, size: 40),
+                    const SizedBox(height: 12),
+                    Text(
+                      hijri.formatForCode(context.language.code),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: p.text,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      formatGregorianForCode(today, context.language.code),
+                      style: TextStyle(color: p.muted, fontSize: 15),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'اليوم {0} من {1} في {2}، والسنة {3} هـ {4} حسابيًا'.trf(
+                        context.language,
+                        [
+                          hijri.day,
+                          hijri.daysInMonth,
+                          hijri.monthNameForCode(context.language.code),
+                          hijri.year,
+                          hijri.isLeapYear
+                              ? 'كبيسة (٣٥٥ يومًا)'.tr(context.language)
+                              : '(٣٥٤ يومًا)'.tr(context.language),
+                        ],
+                      ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: p.muted, fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _sectionTitle(p, 'تصحيح الرؤية المحلية'.tr(context.language)),
+            Text(
+              'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-1»، وإن بدأ قبله بيوم اختر «+1»، فينضبط العرض والعدّ معًا.'
+                  .tr(context.language),
+              style: TextStyle(color: p.muted, fontSize: 13, height: 1.6),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final value in const [-1, 0, 1])
+                  ChoiceChip(
+                    label: Text(
+                      value == 0 ? 'بلا تصحيح'.tr(context.language) : '$value',
+                    ),
+                    selected: _offsetDays == value,
+                    onSelected: (_) => _setOffset(value),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Card(
+              color: p.surface,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'المناسبة القادمة: {0}'.trf(context.language, [
+                        next.occasion.nameForCode(context.language.code),
+                      ]),
+                      style: TextStyle(
+                        color: p.text,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '{0} — {1} حسابيًا — {2}'.trf(context.language, [
+                        next.hijriDate.formatForCode(context.language.code),
+                        formatGregorianForCode(
+                          next.gregorianDate,
+                          context.language.code,
+                        ),
+                        countdownLabelForCode(
+                          next.daysUntil,
+                          context.language.code,
+                        ),
+                      ]),
+                      style: TextStyle(color: p.muted),
+                    ),
+                    if (next.occasion.noteForCode(context.language.code) !=
+                        null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        next.occasion.noteForCode(context.language.code)!,
+                        style: TextStyle(color: p.muted, fontSize: 13),
+                      ),
+                    ],
+                    const Divider(height: 24),
+                    Text(
+                      _ramadanLine(countdown, context.language),
+                      style: TextStyle(
+                        color: p.primary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            _sectionTitle(p, 'مناسبات قادمة'.tr(context.language)),
+            Card(
+              color: p.surface,
+              child: Column(
+                children: [
+                  for (var i = 0; i < upcoming.length; i++) ...[
+                    if (i > 0) const Divider(height: 1),
+                    ListTile(
+                      title: Text(
+                        upcoming[i].occasion.nameForCode(context.language.code),
+                        style: TextStyle(
+                          color: p.text,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '{0} — {1} حسابيًا{2}'.trf(context.language, [
+                          upcoming[i].hijriDate.formatForCode(
+                            context.language.code,
+                          ),
+                          formatGregorianForCode(
+                            upcoming[i].gregorianDate,
+                            context.language.code,
+                            withWeekday: false,
+                          ),
+                          upcoming[i].occasion.noteForCode(
+                                    context.language.code,
+                                  ) ==
+                                  null
+                              ? ''
+                              : '\n${upcoming[i].occasion.noteForCode(context.language.code)}',
+                        ]),
+                        style: TextStyle(color: p.muted, height: 1.5),
+                      ),
+                      trailing: Text(
+                        countdownLabelForCode(
+                          upcoming[i].daysUntil,
+                          context.language.code,
+                        ),
+                        style: TextStyle(
+                          color: p.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            _sectionTitle(
+              p,
+              'ورد رمضان: ختمة على أيام الشهر'.tr(context.language),
+            ),
+            Text(
+              countdown.isRamadan
+                  ? 'توزيع مقترح على ما تبقى من رمضان شاملًا اليوم ({0} حسابيًا) من صفحات المصحف المدني (٦٠٤ صفحات).'
+                        .trf(context.language, [
+                          _daysCountLabel(wirdDays, context.language),
+                        ])
+                  : 'توزيع مقترح على أيام رمضان من صفحات المصحف المدني (٦٠٤ صفحات)؛ اختر ٢٩ احتياطًا إن ثبت الشهر تسعة وعشرين بالرؤية.'
+                        .tr(context.language),
+              style: TextStyle(color: p.muted, fontSize: 13, height: 1.6),
+            ),
+            const SizedBox(height: 10),
+            if (!countdown.isRamadan) ...[
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final days in const [29, 30])
+                    ChoiceChip(
+                      label: Text('{0} يومًا'.trf(context.language, [days])),
+                      selected: _monthDays == days,
+                      onSelected: (_) => setState(() => _monthDays = days),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final khatmas in const [1, 2, 3])
+                  ChoiceChip(
+                    label: Text(
+                      khatmas == 1
+                          ? 'ختمة واحدة'.tr(context.language)
+                          : khatmas == 2
+                          ? 'ختمتان'.tr(context.language)
+                          : '٣ ختمات'.tr(context.language),
+                    ),
+                    selected: _khatmas == khatmas,
+                    onSelected: (_) => setState(() => _khatmas = khatmas),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Card(
+              color: p.surface,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'وردك اليومي: {0} صفحة (نحو {1} جزء)، أي نحو {2} صفحات بعد كل صلاة من الصلوات الخمس.'
+                          .trf(context.language, [
+                            wird.minPagesPerDay == wird.maxPagesPerDay
+                                ? '${wird.maxPagesPerDay}'
+                                : '${wird.minPagesPerDay}–${wird.maxPagesPerDay}',
+                            wird.averageJuzPerDay.toStringAsFixed(1),
+                            wird.entries.first.pagesPerPrayer.first,
+                          ]),
+                      style: TextStyle(color: p.text, height: 1.6),
+                    ),
+                    const SizedBox(height: 8),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: Text(
+                        'جدول الأيام ({0})'.trf(context.language, [
+                          _daysCountLabel(wird.days, context.language),
+                        ]),
+                        style: TextStyle(
+                          color: p.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      children: [
+                        for (final day in wird.entries)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              'اليوم {0}: من صفحة {1} إلى {2}{3}'.trf(
+                                context.language,
+                                [
+                                  day.dayIndex,
+                                  day.startPage,
+                                  day.endPage,
+                                  wird.khatmas > 1
+                                      ? ' (الختمة {0}{1})'.trf(
+                                          context.language,
+                                          [
+                                            day.startKhatma,
+                                            day.endKhatma != day.startKhatma
+                                                ? ' إلى {0}'.trf(
+                                                    context.language,
+                                                    [day.endKhatma],
+                                                  )
+                                                : '',
+                                          ],
+                                        )
+                                      : '',
+                                ],
+                              ),
+                              style: TextStyle(color: p.text),
+                            ),
+                            trailing: Text(
+                              '{0} صفحة'.trf(context.language, [day.pages]),
+                              style: TextStyle(color: p.muted),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Card(
+              color: p.primary.withValues(alpha: 0.08),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  'تنبيه: هذا تقويم حسابي مدني يعمل على الجهاز بلا إنترنت، للتنظيم والتخطيط. قد يفرق يومًا عن تقويم أم القرى وعن رؤية الهلال في بلدك، وبدايات رمضان وشوال وذي الحجة تثبت بالرؤية وإعلان الجهة المختصة، لا بهذا الحساب. واليوم الهجري شرعًا يبدأ بالمغرب، بينما يبدّل هذا العرض المدني التاريخ عند منتصف الليل.'
+                      .tr(context.language),
+                  style: TextStyle(color: p.text, height: 1.7, fontSize: 13),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(HijriPalette p, String title) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: TextStyle(
+          color: p.text,
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    ),
+  );
+}

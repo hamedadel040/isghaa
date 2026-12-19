@@ -1,0 +1,381 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:muaalem_app/hifz_plan.dart';
+import 'package:muaalem_app/hifz_today_page.dart';
+import 'package:muaalem_app/local_store.dart';
+import 'package:muaalem_app/quran_data.dart';
+import 'package:muaalem_app/wird.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late QuranData data;
+  late WirdMushafIndex index;
+  final day0 = DateTime(2026, 1, 1);
+  DateTime day(int n) => day0.add(Duration(days: n));
+
+  setUpAll(() async {
+    data = await QuranData.load();
+    index = WirdMushafIndex.fromData(data);
+  });
+
+  HifzPlan freshPlan({
+    HifzSettings? settings,
+    Set<AyahPosition> memorized = const {},
+  }) => HifzPlan.create(
+    index: index,
+    settings: settings ?? HifzSettings(amountPerDay: 10),
+    startDate: day0,
+    memorized: memorized,
+  );
+
+  Set<AyahPosition> ayahs(int fromGlobal, int toGlobal) => {
+    for (var g = fromGlobal; g <= toGlobal; g++) index.positionAt(g),
+  };
+
+  void expectNoOverlapOrDup(HifzDayTasks tasks) {
+    final seen = <int>{};
+    for (final range in tasks.all) {
+      for (var g = range.startGlobal; g <= range.endGlobal; g++) {
+        expect(seen.add(g), isTrue, reason: 'آية $g مكررة في مهام اليوم');
+      }
+    }
+  }
+
+  group('توليد مهام اليوم', () {
+    test('خطة جديدة: سبق فقط من أول المصحف، بلا سبقي أو منزل', () {
+      final tasks = freshPlan().tasksFor(day0);
+      expect(tasks.sabaq, isNotNull);
+      expect(tasks.sabaq!.start, const AyahPosition(surah: 1, ayah: 1));
+      expect(tasks.sabaq!.ayahCount, 10);
+      expect(tasks.sabaq!.done, isFalse);
+      expect(tasks.sabqi, isEmpty);
+      expect(tasks.manzil, isEmpty);
+      expectNoOverlapOrDup(tasks);
+    });
+
+    test(
+      'إنجاز السبق لا يولّد سبقًا ثانيًا في اليوم نفسه، ويدخل السبقي غدًا',
+      () {
+        var plan = freshPlan().completeSabaq(day0, ReviewOutcome.passed);
+        final today = plan.tasksFor(day0);
+        expect(today.sabaq!.done, isTrue);
+        expect(today.sabaq!.startGlobal, 0);
+        expect(plan.memorizedAyahs, 10);
+
+        // محاولة ثانية في اليوم نفسه بلا أثر.
+        expect(
+          identical(plan.completeSabaq(day0, ReviewOutcome.mastered), plan),
+          isTrue,
+        );
+
+        final tomorrow = plan.tasksFor(day(1));
+        expect(tomorrow.sabaq!.startGlobal, 10);
+        expect(tomorrow.sabqi, hasLength(1));
+        expect(tomorrow.sabqi.single.startGlobal, 0);
+        expect(tomorrow.manzil, isEmpty);
+        expectNoOverlapOrDup(tomorrow);
+      },
+    );
+
+    test('بعد أسبوع: السبقي آخر الدروس والمنزل الأقدم، بلا تكرار', () {
+      var plan = freshPlan();
+      for (var d = 0; d < 10; d++) {
+        plan = plan.completeSabaq(day(d), ReviewOutcome.passed);
+      }
+      final tasks = plan.tasksFor(day(10));
+      expect(tasks.sabaq!.startGlobal, 100);
+      // دروس الأيام ٣..٩ (عمر ١..٧) في السبقي.
+      expect(tasks.sabqi.map((r) => r.startGlobal), [
+        30,
+        40,
+        50,
+        60,
+        70,
+        80,
+        90,
+      ]);
+      // دروس الأيام ٠..٢ أقدم من السبقي ففي المنزل (حصة أو مستحقة).
+      expect(
+        tasks.manzil.map((r) => r.startGlobal).toSet(),
+        containsAll([0, 10, 20]),
+      );
+      expectNoOverlapOrDup(tasks);
+    });
+
+    test('مقدار بالصفحات: السبق يكمل صفحات كاملة', () {
+      var plan = freshPlan(
+        settings: HifzSettings(mode: HifzAmountMode.pages, amountPerDay: 1),
+      );
+      final first = plan.tasksFor(day0).sabaq!;
+      expect(first.startPage, 1);
+      expect(first.endPage, 1);
+      expect(first.end, const AyahPosition(surah: 1, ayah: 7));
+
+      plan = plan.completeSabaq(day0, ReviewOutcome.passed);
+      final second = plan.tasksFor(day(1)).sabaq!;
+      expect(second.startPage, 2);
+      expect(second.endPage, 2);
+      expect(second.startGlobal, first.endGlobal + 1);
+    });
+
+    test('الحفظ من الناس رجوعًا', () {
+      var plan = freshPlan(
+        settings: HifzSettings(
+          amountPerDay: 5,
+          start: const AyahPosition(surah: 114, ayah: 6),
+          direction: HifzDirection.backward,
+        ),
+      );
+      final first = plan.tasksFor(day0).sabaq!;
+      expect(first.end, const AyahPosition(surah: 114, ayah: 6));
+      expect(first.start, const AyahPosition(surah: 114, ayah: 2));
+
+      plan = plan.completeSabaq(day0, ReviewOutcome.passed);
+      final second = plan.tasksFor(day(1)).sabaq!;
+      expect(second.endGlobal, first.startGlobal - 1);
+      expect(second.ayahCount, 5);
+    });
+
+    test('السبق يملأ الفجوات ولا يتجاوز محفوظًا', () {
+      // محفوظ: ٠..١٩ و٣٠..٣٩، والفجوة ٢٠..٢٩.
+      final plan = freshPlan(memorized: {...ayahs(0, 19), ...ayahs(30, 39)});
+      expect(plan.memorizedAyahs, 30);
+      final sabaq = plan.tasksFor(day0).sabaq!;
+      expect(sabaq.startGlobal, 20);
+      expect(sabaq.endGlobal, 29);
+
+      // فجوة أصغر من المقدار: لا يتجاوز المحفوظ بعدها.
+      final smallGap = freshPlan(
+        memorized: {...ayahs(0, 19), ...ayahs(25, 39)},
+      );
+      final capped = smallGap.tasksFor(day0).sabaq!;
+      expect(capped.startGlobal, 20);
+      expect(capped.endGlobal, 24);
+    });
+
+    test('المحفوظ السابق يدخل المنزل مباشرة لا السبقي', () {
+      final plan = freshPlan(memorized: ayahs(0, 69));
+      final tasks = plan.tasksFor(day0);
+      expect(tasks.sabqi, isEmpty);
+      expect(tasks.manzil, isNotEmpty);
+      expect(tasks.sabaq!.startGlobal, 70);
+      expectNoOverlapOrDup(tasks);
+    });
+  });
+
+  group('المنزل الدوري', () {
+    test('دورة كاملة تغطي القديم كله بلا تكرار أو فجوات', () {
+      // ٧٠٠ آية محفوظة = ٧٠ نطاقًا قديمًا، دورة ٧ أيام.
+      var plan = freshPlan(memorized: ayahs(0, 699));
+      final seen = <int>{};
+      for (var d = 0; d < 7; d++) {
+        final manzil = plan.tasksFor(day(d)).manzil;
+        expect(manzil, isNotEmpty, reason: 'منزل اليوم $d فارغ');
+        for (final range in manzil) {
+          expect(
+            seen.add(range.startGlobal),
+            isTrue,
+            reason: 'نطاق ${range.startGlobal} تكرر في الدورة',
+          );
+          // التقييم الناجح يدفع الاستحقاق فلا يعود كمستحق متأخر.
+          plan = plan.gradeChunk(
+            range.startGlobal,
+            ReviewOutcome.passed,
+            day(d),
+          );
+        }
+      }
+      expect(seen, hasLength(70));
+      expect(seen, {for (var i = 0; i < 70; i++) i * 10});
+    });
+
+    test('المستحق المتأخر يُضاف للمنزل ولو لم يكن في حصة اليوم', () {
+      var plan = freshPlan(memorized: ayahs(0, 699));
+      // بلا أي تقييم لأسبوعين: كل النطاقات فات استحقاقها،
+      // فيجب أن تظهر كلها في منزل اليوم الرابع عشر.
+      final manzil = plan.tasksFor(day(14)).manzil;
+      expect(manzil.map((r) => r.startGlobal).toSet(), hasLength(70));
+      expect(manzil.where((r) => r.overdue), isNotEmpty);
+    });
+  });
+
+  group('المراجعة المتباعدة', () {
+    test('الفاصل يطول مع النجاح والإتقان ويقصر مع التعثر', () {
+      var plan = freshPlan().completeSabaq(day0, ReviewOutcome.passed);
+      int interval() => plan.chunks.single.intervalDays;
+      expect(interval(), 1);
+
+      plan = plan.gradeChunk(0, ReviewOutcome.passed, day(1));
+      expect(interval(), 2);
+      plan = plan.gradeChunk(0, ReviewOutcome.passed, day(2));
+      expect(interval(), 5); // ٢ × ٢٫٥
+      plan = plan.gradeChunk(0, ReviewOutcome.mastered, day(3));
+      expect(interval(), 16); // ٥ × ٢٫٥ × ١٫٢٥
+      expect(plan.chunks.single.easeFactor, greaterThan(2.5));
+      expect(plan.chunks.single.dueOn, DateTime.utc(2026, 1, 20));
+
+      plan = plan.gradeChunk(0, ReviewOutcome.struggled, day(4));
+      expect(interval(), 8);
+      expect(plan.chunks.single.lapses, 1);
+      expect(plan.chunks.single.easeFactor, lessThan(2.65));
+      plan = plan.gradeChunk(0, ReviewOutcome.struggled, day(5));
+      expect(interval(), 4);
+    });
+
+    test('التقييم الثاني في اليوم نفسه بلا أثر', () {
+      var plan = freshPlan().completeSabaq(day0, ReviewOutcome.passed);
+      plan = plan.gradeChunk(0, ReviewOutcome.passed, day(1));
+      final again = plan.gradeChunk(0, ReviewOutcome.mastered, day(1));
+      expect(identical(again, plan), isTrue);
+      expect(plan.tasksFor(day(1)).sabqi.single.done, isTrue);
+    });
+
+    test('نجاح نطاق محفوظ سابق للخطة لا يقصّر فاصله', () {
+      var plan = freshPlan(memorized: ayahs(0, 9));
+      expect(plan.chunks.single.intervalDays, 7);
+      plan = plan.gradeChunk(0, ReviewOutcome.passed, day0);
+      expect(plan.chunks.single.intervalDays, greaterThan(7));
+    });
+
+    test('تعثر السبق نفسه يُسجَّل ويقصر السهولة', () {
+      final plan = freshPlan().completeSabaq(day0, ReviewOutcome.struggled);
+      expect(plan.chunks.single.lapses, 1);
+      expect(plan.chunks.single.intervalDays, 1);
+      expect(plan.chunks.single.easeFactor, lessThan(2.5));
+    });
+  });
+
+  group('المزامنة والحفظ', () {
+    test('ضمّ المحفوظ مرتين لا يكرر، والمواضع غير الصحيحة تُتجاهل', () {
+      var plan = freshPlan();
+      plan = plan.absorbMemorized({
+        ...ayahs(0, 29),
+        const AyahPosition(surah: 2, ayah: 999),
+      }, on: day0);
+      expect(plan.memorizedAyahs, 30);
+      final again = plan.absorbMemorized(ayahs(0, 29), on: day(1));
+      expect(identical(again, plan), isTrue);
+      expect(plan.tasksFor(day0).sabaq!.startGlobal, 30);
+    });
+
+    test('حفظ JSON واستعادته يحفظان الحالة والمهام', () {
+      var plan = freshPlan(memorized: ayahs(0, 99));
+      plan = plan.completeSabaq(day0, ReviewOutcome.mastered);
+      plan = plan.gradeChunk(0, ReviewOutcome.struggled, day0);
+
+      final restored = HifzPlan.decode(index, plan.encode());
+      expect(restored, isNotNull);
+      expect(restored!.settings, plan.settings);
+      expect(restored.startDate, plan.startDate);
+      expect(restored.chunks, plan.chunks);
+      expect(restored.events, plan.events);
+      expect(
+        restored.tasksFor(day(1)).sabaq!.startGlobal,
+        plan.tasksFor(day(1)).sabaq!.startGlobal,
+      );
+    });
+
+    test('بيانات تالفة ترجع null ولا تنهار', () {
+      expect(HifzPlan.decode(index, null), isNull);
+      expect(HifzPlan.decode(index, ''), isNull);
+      expect(HifzPlan.decode(index, 'not json'), isNull);
+      expect(HifzPlan.decode(index, '{"v":1}'), isNull);
+      // نطاقات متداخلة.
+      final plan = freshPlan(memorized: ayahs(0, 19));
+      final json = plan.toJson();
+      (json['chunks'] as List).add((json['chunks'] as List).first);
+      expect(HifzPlan.fromJson(index, json), isNull);
+    });
+
+    test('إعدادات غير صحيحة تُرفض', () {
+      expect(() => HifzSettings(amountPerDay: 0), throwsArgumentError);
+      expect(() => HifzSettings(sabqiDays: 31), throwsArgumentError);
+      expect(() => HifzSettings(manzilCycleDays: 0), throwsArgumentError);
+      // نقطة بداية تتجاوز طول السورة تُرفض عند الإنشاء.
+      expect(
+        () => freshPlan(
+          settings: HifzSettings(
+            start: const AyahPosition(surah: 2, ayah: 999),
+          ),
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('سلسلة الأيام المتتالية', () {
+      var plan = freshPlan();
+      for (var d = 0; d < 3; d++) {
+        plan = plan.completeSabaq(day(d), ReviewOutcome.passed);
+      }
+      expect(plan.streakDays(day(2)), 3);
+      expect(plan.streakDays(day(3)), 3); // لم ينجز اليوم بعد
+      expect(plan.streakDays(day(5)), 0);
+    });
+  });
+
+  group('واجهة اليوم', () {
+    testWidgets('إنشاء خطة من الشاشة ثم إنجاز السبق', (tester) async {
+      // بطاقة التكييف الرحيم أطالت الشاشة؛ viewport أطول لعرض الأقسام.
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      HifzPlan? changed;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HifzTodayPage(
+              data: data,
+              today: day0,
+              onPlanChanged: (p) => changed = p,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('خطة حفظ جديدة'), findsOneWidget);
+      await tester.tap(find.text('ابدأ الخطة'));
+      await tester.pump();
+
+      expect(changed, isNotNull);
+      expect(find.text('السبق'), findsOneWidget);
+      expect(find.text('السبقي'), findsOneWidget);
+      expect(find.text('المنزل'), findsOneWidget);
+
+      await tester.tap(find.text('أنجزت السبق: ناجح'));
+      await tester.pump();
+      expect(changed!.memorizedAyahs, 10);
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    });
+
+    testWidgets('خطة بمحفوظ سابق تعرض منزلًا قابلًا للتقييم', (tester) async {
+      // بطاقة التكييف الرحيم أطالت الشاشة؛ viewport أطول لعرض الأقسام.
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final plan = freshPlan(memorized: ayahs(0, 699));
+      HifzPlan? changed;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HifzTodayPage(
+              data: data,
+              plan: plan,
+              today: day0,
+              onPlanChanged: (p) => changed = p,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('المنزل'), findsOneWidget);
+      // أزرار تقييم المنزل ظاهرة (قد تحتاج تمريرًا في القائمة).
+      await tester.scrollUntilVisible(find.text('متقن').first, 200);
+      await tester.ensureVisible(find.text('متقن').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('متقن').first);
+      await tester.pump();
+      expect(changed, isNotNull);
+      expect(changed!.events, hasLength(1));
+      expect(changed!.events.single.outcome, ReviewOutcome.mastered);
+    });
+  });
+}

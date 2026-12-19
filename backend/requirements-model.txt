@@ -1,0 +1,30 @@
+# Real Quran Muaalem model dependencies (CPU) — NOT needed for the
+# fake backend or the test suite. Install in two steps:
+#
+#   .venv/bin/pip install -r requirements-model.txt
+#   .venv/bin/pip install --no-deps quran-muaalem==0.4.6
+#
+# Why --no-deps: quran-muaalem 0.4.6 declares nemo-toolkit[asr] as a
+# hard dependency, which drags in the full CUDA stack (several GB).
+# The Wav2Vec2-BERT inference path we use (quran_muaalem.Muaalem)
+# never imports nemo — only the separate FastConformer variant does —
+# so we install quran-muaalem without deps and list the packages its
+# inference path actually imports here instead.
+#
+# Torch must come from the CPU wheel index (the default PyPI wheel
+# bundles CUDA):
+--extra-index-url https://download.pytorch.org/whl/cpu
+# GPU deployment: replace the torch line above (and the index) with
+# the CUDA torch build matching the card's driver from the official
+# PyTorch index (e.g. https://download.pytorch.org/whl/cu124) —
+# install one torch build only, never both. Device/dtype selection
+# itself is ISGHAA_MODEL_DEVICE / ISGHAA_MODEL_DTYPE (README "GPU"
+# section); the CUDA build has not been measured in production yet.
+# Pinned to the exact versions measured in
+# files/muaalem-cpu-benchmark-2026-12-18.md (2026-12-18).
+torch==2.16.0+cpu
+transformers==5.27.1
+quran-transcript==0.11.0
+numpy==2.5.5
+diff-match-patch==20241021
+rich==15.0.0

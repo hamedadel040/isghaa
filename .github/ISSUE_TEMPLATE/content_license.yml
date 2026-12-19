@@ -1,0 +1,31 @@
+name: محتوى ديني أو ترخيص / Content or license
+description: خطأ في نص ديني، أو مصدر/ترخيص محتوى، أو إسناد ناقص
+title: "[Content] "
+labels: ["content", "license"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        هذه القضايا أولوية. المحتوى الديني لا يُصحَّح من الذاكرة؛
+        يلزم مصدر موثق. تراخيص المحتوى منفصلة عن AGPL (انظر
+        app/assets/*/SOURCE.md).
+  - type: input
+    id: where
+    attributes:
+      label: أين؟ / Where?
+      description: القسم والسورة/الآية أو الحديث أو الملف المعني
+    validations:
+      required: true
+  - type: textarea
+    id: issue
+    attributes:
+      label: ما الخطأ أو النقص؟ / What is wrong?
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: المصدر الموثق / Authoritative source
+      description: رابط أو مرجع دقيق وترخيصه إن كان محتوى جديدًا
+    validations:
+      required: true

@@ -1,0 +1,28 @@
+name: اقتراح ميزة / Feature request
+description: اقتراح تحسين ضمن مبادئ المشروع
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        تذكير: التطبيق مجاني AGPL بلا إعلانات أو اشتراكات، والتصحيح
+        AI لحفص فقط حاليًا، والفتاوى وبث صوت القراء مؤجلان لتراخيص
+        وإذن موثق. اقتراحات تخالف ذلك ستُغلق مع الشرح.
+  - type: textarea
+    id: problem
+    attributes:
+      label: المشكلة أو الحاجة / Problem or need
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: الاقتراح / Proposal
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: أثر على الخصوصية أو التراخيص أو الصلاحيات؟
+      description: هل يحتاج بيانات تُرسل لخادم، أو محتوى جديدًا، أو إذن جهاز جديدًا؟

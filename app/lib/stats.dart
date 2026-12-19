@@ -1,0 +1,568 @@
+// إحصاءات وتقارير تقدم «إصغاء» — تجميع محلي فقط، بلا خادم وبلا حزم.
+//
+// ما البيانات المتاحة فعلًا اليوم (قُرئ قبل الكتابة):
+// - LocalStore/LocalState: مجموعة الآيات المحفوظة والإشارات وآخر
+//   موضع — بلا أي تواريخ وبلا جلسات. تصلح للإجماليات فقط.
+// - خطة الحفظ (hifz_plan.dart، مفتاح main.dart: ‏isghaa_hifz_plan):
+//   نطاقات محفوظة بيوم حفظها (learnedOn) وأحداث سبق/سبقي/منزل
+//   مؤرخة. هذه هي السلسلة الزمنية الحقيقية الوحيدة حاليًا.
+//   ملحوظة صدق: المحفوظ السابق لإنشاء الخطة يُبذر بيوم إنشاء
+//   الخطة، فيظهر كله في ذلك اليوم؛ الواجهة تنبّه لذلك.
+// - خطة الورد (wird.dart، مفتاح main.dart: ‏isghaa_wird_plan):
+//   عدد أيام منجزة إجمالًا بلا تواريخ إنجاز لكل يوم.
+// - لا سجل جلسات تسميع محفوظ بعد؛ [StatsLog] أدناه سجل محلي
+//   جديد تستطيع طبقات التسميع/الورد الإضافة إليه عند الدمج،
+//   فيظهر في التقارير من يوم تفعيله.
+//
+// الفترات نوافذ متدحرجة متماثلة حتى تكون المقارنة عادلة:
+// أسبوع = آخر ٧ أيام مقابل الـ٧ التي قبلها، وشهر = آخر ٣٠ يومًا
+// مقابل الـ٣٠ التي قبلها.
+
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'safe_prefs.dart';
+
+import 'hifz_plan.dart' show HifzChunk, HifzEvent, HifzTaskKind;
+import 'local_store.dart';
+import 'wird.dart' show WirdPlan;
+import 'i18n.dart';
+
+/// نوع نشاط مؤرخ يدخل التقارير.
+enum StatsKind {
+  /// آيات حُفظت جديدًا.
+  memorized,
+
+  /// آيات ورد قراءة/مراجعة يومية.
+  wird,
+
+  /// مراجعة نطاق محفوظ (سبقي/منزل).
+  review,
+
+  /// جلسة تسميع/تحليل.
+  session,
+}
+
+extension StatsKindLabel on StatsKind {
+  String get arabicLabel => switch (this) {
+    StatsKind.memorized => 'حفظ جديد',
+    StatsKind.wird => 'ورد',
+    StatsKind.review => 'مراجعة',
+    StatsKind.session => 'جلسة تسميع',
+  };
+
+  String labelFor(AppLanguage language) => arabicLabel.tr(language);
+}
+
+DateTime statsDateOnly(DateTime date) =>
+    DateTime.utc(date.year, date.month, date.day);
+
+String _formatDate(DateTime date) {
+  final d = statsDateOnly(date);
+  final month = d.month.toString().padLeft(2, '0');
+  final day = d.day.toString().padLeft(2, '0');
+  return '${d.year}-$month-$day';
+}
+
+DateTime? _parseDate(Object? raw) {
+  if (raw is! String) return null;
+  final parts = raw.split('-');
+  if (parts.length != 3) return null;
+  final year = int.tryParse(parts[0]);
+  final month = int.tryParse(parts[1]);
+  final day = int.tryParse(parts[2]);
+  if (year == null || month == null || day == null) return null;
+  final date = DateTime.utc(year, month, day);
+  if (date.year != year || date.month != month || date.day != day) return null;
+  return date;
+}
+
+/// نشاط واحد في يوم واحد. [ayahs] آياته، و[count] عدد الجلسات/
+/// المراجعات، و[minutes] مدته إن عُرفت.
+class StatsEvent {
+  StatsEvent({
+    required DateTime date,
+    required this.kind,
+    this.ayahs = 0,
+    this.count = 1,
+    this.minutes = 0,
+  }) : date = statsDateOnly(date) {
+    if (ayahs < 0 || count < 0 || minutes < 0) {
+      throw ArgumentError('ayahs, count and minutes must be >= 0');
+    }
+  }
+
+  final DateTime date;
+  final StatsKind kind;
+  final int ayahs;
+  final int count;
+  final int minutes;
+
+  Map<String, dynamic> toJson() => {
+    'date': _formatDate(date),
+    'kind': kind.name,
+    'ayahs': ayahs,
+    'count': count,
+    'minutes': minutes,
+  };
+
+  static StatsEvent? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    final date = _parseDate(json['date']);
+    final kind = StatsKind.values.asNameMap()[json['kind']];
+    final ayahs = json['ayahs'];
+    final count = json['count'];
+    final minutes = json['minutes'];
+    if (date == null ||
+        kind == null ||
+        ayahs is! int ||
+        count is! int ||
+        minutes is! int ||
+        ayahs > 100000 ||
+        count > 10000 ||
+        minutes > 100000) {
+      return null;
+    }
+    try {
+      return StatsEvent(
+        date: date,
+        kind: kind,
+        ayahs: ayahs,
+        count: count,
+        minutes: minutes,
+      );
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is StatsEvent &&
+      other.date == date &&
+      other.kind == kind &&
+      other.ayahs == ayahs &&
+      other.count == count &&
+      other.minutes == minutes;
+
+  @override
+  int get hashCode => Object.hash(date, kind, ayahs, count, minutes);
+}
+
+/// إجماليات غير مؤرخة من الحالة المحلية الحالية.
+class StatsSnapshot {
+  const StatsSnapshot({
+    this.memorizedAyahs = 0,
+    this.totalAyahs = LocalState.totalAyahs,
+    this.bookmarks = 0,
+    this.wirdCompletedDays = 0,
+    this.wirdTotalDays = 0,
+  });
+
+  final int memorizedAyahs;
+  final int totalAyahs;
+  final int bookmarks;
+
+  /// أيام ورد الختمة المنجزة/الكلية (بلا تواريخ — انظر رأس الملف).
+  final int wirdCompletedDays;
+  final int wirdTotalDays;
+
+  double get memorizedFraction =>
+      totalAyahs <= 0 ? 0 : (memorizedAyahs / totalAyahs).clamp(0, 1);
+
+  double get wirdFraction =>
+      wirdTotalDays <= 0 ? 0 : (wirdCompletedDays / wirdTotalDays).clamp(0, 1);
+
+  factory StatsSnapshot.fromLocalState(LocalState state) => StatsSnapshot(
+    memorizedAyahs: state.memorized.length,
+    bookmarks: state.bookmarks.length,
+  );
+
+  StatsSnapshot withWirdPlan(WirdPlan? plan) => plan == null
+      ? this
+      : StatsSnapshot(
+          memorizedAyahs: memorizedAyahs,
+          totalAyahs: totalAyahs,
+          bookmarks: bookmarks,
+          wirdCompletedDays: plan.completedDays,
+          wirdTotalDays: plan.totalDays,
+        );
+}
+
+/// كل ما تحتاجه صفحة الإحصاءات: إجماليات + أحداث مؤرخة.
+class StatsData {
+  const StatsData({
+    this.snapshot = const StatsSnapshot(),
+    this.events = const [],
+  });
+
+  final StatsSnapshot snapshot;
+  final List<StatsEvent> events;
+
+  bool get hasDatedHistory => events.isNotEmpty;
+}
+
+/// استخراج الأحداث المؤرخة من JSON خطة الحفظ المحفوظة، دون الحاجة
+/// لفهرس المصحف (HifzPlan.decode يتطلبه؛ هنا نقرأ النطاقات والأحداث
+/// فقط عبر fromJson العامة في hifz_plan.dart).
+///
+/// - كل نطاق محفوظ = حدث حفظ جديد بيوم learnedOn وعدد آياته.
+/// - أحداث السبقي/المنزل = مراجعات بعدد آيات نطاقها.
+/// - حدث السبق لا يضيف آيات (نطاقه محسوب أصلًا في learnedOn)
+///   ويُحسب جلسة إنجاز فقط حتى لا يتضاعف الحفظ.
+List<StatsEvent> statsEventsFromHifzJson(String? raw) {
+  if (raw == null || raw.isEmpty) return const [];
+  try {
+    final json = jsonDecode(raw);
+    if (json is! Map<String, dynamic> || json['v'] != 1) return const [];
+    final rawChunks = json['chunks'];
+    final rawEvents = json['events'];
+    if (rawChunks is! List || rawEvents is! List) return const [];
+
+    final events = <StatsEvent>[];
+    final chunkAyahsByStart = <int, int>{};
+    // حدود ضد خطة مصنوعة متضخمة: نطاقات لا تتجاوز آيات المصحف،
+    // وأحداث بسقف واسع لسنوات من الاستخدام اليومي.
+    for (final entry in rawChunks.take(6236)) {
+      final chunk = HifzChunk.fromJson(entry);
+      if (chunk == null) continue;
+      chunkAyahsByStart[chunk.startGlobal] = chunk.ayahCount;
+      events.add(
+        StatsEvent(
+          date: chunk.learnedOn,
+          kind: StatsKind.memorized,
+          ayahs: chunk.ayahCount,
+          count: 0,
+        ),
+      );
+    }
+    for (final entry in rawEvents.take(20000)) {
+      final event = HifzEvent.fromJson(entry);
+      if (event == null) continue;
+      switch (event.kind) {
+        case HifzTaskKind.sabaq:
+          events.add(
+            StatsEvent(date: event.date, kind: StatsKind.session, count: 1),
+          );
+        case HifzTaskKind.sabqi || HifzTaskKind.manzil:
+          events.add(
+            StatsEvent(
+              date: event.date,
+              kind: StatsKind.review,
+              ayahs: chunkAyahsByStart[event.chunkStartGlobal] ?? 0,
+              count: 1,
+            ),
+          );
+      }
+    }
+    return events;
+  } catch (_) {
+    // بيانات محلية تالفة لا تمنع عرض الإحصاءات.
+    return const [];
+  }
+}
+
+/// سجل نشاط محلي جديد (جلسات/ورد مؤرخ) تُضيف إليه الطبقات عند
+/// الدمج. يُقصّ عند [maxEntries] الأحدث.
+class StatsLog {
+  StatsLog({List<StatsEvent>? entries}) : entries = entries ?? [];
+
+  static const maxEntries = 5000;
+
+  final List<StatsEvent> entries;
+
+  void append(StatsEvent event) {
+    entries.add(event);
+    if (entries.length > maxEntries) {
+      entries.removeRange(0, entries.length - maxEntries);
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+    'v': 1,
+    'entries': [for (final e in entries) e.toJson()],
+  };
+
+  String encode() => jsonEncode(toJson());
+
+  static StatsLog decode(String? raw) {
+    if (raw == null || raw.isEmpty) return StatsLog();
+    try {
+      final json = jsonDecode(raw);
+      if (json is! Map<String, dynamic> || json['v'] != 1) return StatsLog();
+      final rawEntries = json['entries'];
+      if (rawEntries is! List) return StatsLog();
+      // Keep the newest entries when over capacity (append() trims the
+      // oldest; decode must not resurrect them by taking from the head).
+      final tail = rawEntries.length > maxEntries
+          ? rawEntries.sublist(rawEntries.length - maxEntries)
+          : rawEntries;
+      return StatsLog(
+        entries: [for (final entry in tail) ?StatsEvent.fromJson(entry)],
+      );
+    } catch (_) {
+      return StatsLog();
+    }
+  }
+}
+
+abstract interface class StatsLogStore {
+  Future<StatsLog> load();
+  Future<void> save(StatsLog log);
+}
+
+class SharedPrefsStatsLogStore implements StatsLogStore {
+  static const _key = 'isghaa.stats_log.v1';
+
+  @override
+  Future<StatsLog> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return StatsLog.decode(safePrefsString(prefs, _key));
+  }
+
+  @override
+  Future<void> save(StatsLog log) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, log.encode());
+  }
+}
+
+class MemoryStatsLogStore implements StatsLogStore {
+  MemoryStatsLogStore([StatsLog? initial]) : _log = initial ?? StatsLog();
+
+  StatsLog _log;
+  int saveCount = 0;
+
+  @override
+  Future<StatsLog> load() async => StatsLog.decode(_log.encode());
+
+  @override
+  Future<void> save(StatsLog log) async {
+    saveCount++;
+    _log = StatsLog.decode(log.encode());
+  }
+}
+
+/// تسجيل نشاط اليوم في السجل المحلي (نقطة الدمج لطبقات التسميع
+/// والورد: تُستدعى بعد جلسة أو إنجاز ورد).
+Future<void> recordStatsEvent(StatsEvent event, {StatsLogStore? store}) async {
+  final effective = store ?? SharedPrefsStatsLogStore();
+  final log = await effective.load();
+  log.append(event);
+  await effective.save(log);
+}
+
+/// مفاتيح خطتَي الورد والحفظ كما يحفظهما main.dart حاليًا.
+/// إن تغيّرت هناك يجب تحديثها هنا (اقتران موثّق، لا خفي).
+const statsWirdPlanPrefsKey = 'isghaa_wird_plan';
+const statsHifzPlanPrefsKey = 'isghaa_hifz_plan';
+
+/// تحميل كل البيانات المحلية للإحصاءات: LocalState + خطة الورد +
+/// أحداث خطة الحفظ + سجل النشاط. كل مصدر غائب/تالف يُتخطى بهدوء.
+Future<StatsData> loadLocalStatsData({
+  LocalStore? localStore,
+  StatsLogStore? statsLogStore,
+}) async {
+  final prefs = await SharedPreferences.getInstance();
+  final local = await (localStore ?? SharedPrefsLocalStore()).load();
+  final wirdPlan = WirdPlan.decode(
+    safePrefsString(prefs, statsWirdPlanPrefsKey),
+  );
+  final hifzEvents = statsEventsFromHifzJson(
+    safePrefsString(prefs, statsHifzPlanPrefsKey),
+  );
+  final log = await (statsLogStore ?? SharedPrefsStatsLogStore()).load();
+  return StatsData(
+    snapshot: StatsSnapshot.fromLocalState(local).withWirdPlan(wirdPlan),
+    events: [...hifzEvents, ...log.entries],
+  );
+}
+
+/// فترة التقرير: نافذة متدحرجة تنتهي اليوم.
+enum StatsPeriod {
+  week(days: 7, bucketDays: 1),
+  month(days: 30, bucketDays: 5);
+
+  const StatsPeriod({required this.days, required this.bucketDays});
+
+  final int days;
+
+  /// أيام كل عمود في الرسم (أسبوع: يوم/عمود، شهر: ٥ أيام/عمود).
+  final int bucketDays;
+
+  String get arabicLabel => switch (this) {
+    StatsPeriod.week => 'آخر ٧ أيام',
+    StatsPeriod.month => 'آخر ٣٠ يومًا',
+  };
+
+  String labelFor(AppLanguage language) => arabicLabel.tr(language);
+}
+
+/// مجاميع فترة أو عمود واحد.
+class StatsTotals {
+  const StatsTotals({
+    this.memorizedAyahs = 0,
+    this.wirdAyahs = 0,
+    this.reviewAyahs = 0,
+    this.reviews = 0,
+    this.sessions = 0,
+    this.minutes = 0,
+    this.activeDays = 0,
+  });
+
+  final int memorizedAyahs;
+  final int wirdAyahs;
+  final int reviewAyahs;
+  final int reviews;
+  final int sessions;
+  final int minutes;
+
+  /// أيام فيها أي نشاط.
+  final int activeDays;
+
+  int get totalAyahs => memorizedAyahs + wirdAyahs + reviewAyahs;
+}
+
+/// عمود واحد في الرسم: فترة جزئية بمجاميعها.
+class StatsBucket {
+  const StatsBucket({
+    required this.start,
+    required this.end,
+    required this.totals,
+  });
+
+  /// أول يوم في العمود وآخر يوم (شاملًا الطرفين).
+  final DateTime start;
+  final DateTime end;
+  final StatsTotals totals;
+}
+
+/// تقرير فترة كاملة مع مقارنة بالفترة السابقة المماثلة.
+class StatsReport {
+  const StatsReport({
+    required this.period,
+    required this.start,
+    required this.end,
+    required this.buckets,
+    required this.totals,
+    required this.previousTotals,
+  });
+
+  final StatsPeriod period;
+
+  /// أول يوم وآخر يوم (اليوم) في النافذة الحالية.
+  final DateTime start;
+  final DateTime end;
+  final List<StatsBucket> buckets;
+  final StatsTotals totals;
+
+  /// مجاميع النافذة السابقة مباشرة بنفس الطول.
+  final StatsTotals previousTotals;
+
+  /// نسبة التغير عن الفترة السابقة (0.5 = +٥٠٪)؛ null إن كانت
+  /// السابقة صفرًا فلا معنى للنسبة.
+  static double? _delta(int current, int previous) =>
+      previous == 0 ? null : (current - previous) / previous;
+
+  double? get memorizedDelta =>
+      _delta(totals.memorizedAyahs, previousTotals.memorizedAyahs);
+  double? get wirdDelta => _delta(totals.wirdAyahs, previousTotals.wirdAyahs);
+  double? get totalAyahsDelta =>
+      _delta(totals.totalAyahs, previousTotals.totalAyahs);
+  double? get sessionsDelta => _delta(totals.sessions, previousTotals.sessions);
+  double? get activeDaysDelta =>
+      _delta(totals.activeDays, previousTotals.activeDays);
+}
+
+StatsTotals _totalsBetween(
+  List<StatsEvent> events,
+  DateTime from,
+  DateTime to,
+) {
+  var memorized = 0;
+  var wird = 0;
+  var reviewAyahs = 0;
+  var reviews = 0;
+  var sessions = 0;
+  var minutes = 0;
+  final active = <DateTime>{};
+  for (final e in events) {
+    if (e.date.isBefore(from) || e.date.isAfter(to)) continue;
+    active.add(e.date);
+    minutes += e.minutes;
+    switch (e.kind) {
+      case StatsKind.memorized:
+        memorized += e.ayahs;
+      case StatsKind.wird:
+        wird += e.ayahs;
+      case StatsKind.review:
+        reviewAyahs += e.ayahs;
+        reviews += e.count;
+      case StatsKind.session:
+        sessions += e.count;
+    }
+  }
+  return StatsTotals(
+    memorizedAyahs: memorized,
+    wirdAyahs: wird,
+    reviewAyahs: reviewAyahs,
+    reviews: reviews,
+    sessions: sessions,
+    minutes: minutes,
+    activeDays: active.length,
+  );
+}
+
+/// بناء تقرير [period] المنتهي في [today] (شاملًا) من أحداث مؤرخة.
+/// أحداث المستقبل بعد [today] تُتجاهل.
+StatsReport buildStatsReport(
+  List<StatsEvent> events, {
+  required StatsPeriod period,
+  required DateTime today,
+}) {
+  final end = statsDateOnly(today);
+  final start = end.subtract(Duration(days: period.days - 1));
+  final previousEnd = start.subtract(const Duration(days: 1));
+  final previousStart = previousEnd.subtract(Duration(days: period.days - 1));
+
+  final buckets = <StatsBucket>[];
+  var cursor = start;
+  while (!cursor.isAfter(end)) {
+    final bucketEnd = cursor.add(Duration(days: period.bucketDays - 1));
+    final clampedEnd = bucketEnd.isAfter(end) ? end : bucketEnd;
+    buckets.add(
+      StatsBucket(
+        start: cursor,
+        end: clampedEnd,
+        totals: _totalsBetween(events, cursor, clampedEnd),
+      ),
+    );
+    cursor = clampedEnd.add(const Duration(days: 1));
+  }
+
+  return StatsReport(
+    period: period,
+    start: start,
+    end: end,
+    buckets: buckets,
+    totals: _totalsBetween(events, start, end),
+    previousTotals: _totalsBetween(events, previousStart, previousEnd),
+  );
+}
+
+/// سلسلة أيام النشاط المتتالية المنتهية اليوم أو أمس.
+int statsStreakDays(List<StatsEvent> events, DateTime today) {
+  final days = {for (final e in events) e.date};
+  var cursor = statsDateOnly(today);
+  if (!days.contains(cursor)) {
+    cursor = cursor.subtract(const Duration(days: 1));
+    if (!days.contains(cursor)) return 0;
+  }
+  var streak = 0;
+  while (days.contains(cursor)) {
+    streak++;
+    cursor = cursor.subtract(const Duration(days: 1));
+  }
+  return streak;
+}

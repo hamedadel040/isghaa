@@ -1,0 +1,3 @@
+# CI reports are local run output — never committed.
+*
+!.gitignore

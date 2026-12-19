@@ -1,0 +1,2 @@
+{"sample_id": "TEMPLATE-0001", "predicted_errors": []}
+{"sample_id": "TEMPLATE-0002", "predicted_errors": [{"category": "word_deletion", "word_index": 2, "detail": "optional model explanation"}]}

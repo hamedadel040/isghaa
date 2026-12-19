@@ -1,0 +1,13 @@
+{
+  "id": "YOUR_KAGGLE_USERNAME/muaalem-benchmark",
+  "title": "Muaalem Benchmark",
+  "code_file": "muaalem-benchmark.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": []
+}

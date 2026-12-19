@@ -1,0 +1,1168 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'safe_prefs.dart';
+
+import 'adhkar.dart';
+import 'quran_data.dart';
+import 'i18n.dart';
+
+// طبقة المسابقات والاختبارات في «إصغاء».
+//
+// كل الأسئلة مولّدة حتميًا (ببذرة) من البيانات المحلية القائمة فقط:
+// المصحف (QuranData) والأذكار (AdhkarData). لا أسئلة فقه أو فتاوى،
+// ولا أي محتوى مخترع: كل إجابة وشرحها مأخوذان من نص الآية/الذكر أو
+// من بيانات السورة في المصحف المحلي، ويُذكر مصدر كل سؤال صراحة.
+//
+// النتائج محلية على الجهاز فقط (أفضل نتائج + تاريخ جلسات المستخدم
+// نفسه)، بلا مقارنة مع أي شخص آخر وبلا ترتيب مهين.
+
+enum QuizDifficulty {
+  easy('سهل', points: 10, timerSeconds: 60),
+  medium('متوسط', points: 20, timerSeconds: 45),
+  hard('صعب', points: 30, timerSeconds: 30);
+
+  const QuizDifficulty(
+    this.label, {
+    required this.points,
+    required this.timerSeconds,
+  });
+
+  final String label;
+
+  String labelFor(AppLanguage language) => label.tr(language);
+
+  /// نقاط السؤال الصحيح قبل مكافأة الوقت.
+  final int points;
+
+  /// المؤقت الافتراضي لكل سؤال عند تفعيله.
+  final int timerSeconds;
+}
+
+enum QuizQuestionType {
+  ayahCompletion('إكمال آية'),
+  ayahSurah('آية من أي سورة؟'),
+  surahType('مكية أم مدنية؟'),
+  surahOrder('ترتيب السورة'),
+  surahStartJuz('جزء بداية السورة'),
+  surahAyahCount('عدد آيات السورة'),
+  dhikrCompletion('إكمال ذكر'),
+  dhikrRepeat('عدد تكرار الذكر');
+
+  const QuizQuestionType(this.label);
+
+  final String label;
+
+  String labelFor(AppLanguage language) => label.tr(language);
+
+  static const quranTypes = {
+    QuizQuestionType.ayahCompletion,
+    QuizQuestionType.ayahSurah,
+  };
+
+  static const surahTypes = {
+    QuizQuestionType.surahType,
+    QuizQuestionType.surahOrder,
+    QuizQuestionType.surahStartJuz,
+    QuizQuestionType.surahAyahCount,
+  };
+
+  static const adhkarTypes = {
+    QuizQuestionType.dhikrCompletion,
+    QuizQuestionType.dhikrRepeat,
+  };
+}
+
+class QuizQuestion {
+  const QuizQuestion({
+    required this.id,
+    required this.type,
+    required this.difficulty,
+    required this.prompt,
+    required this.options,
+    required this.correctIndex,
+    required this.explanation,
+    required this.source,
+    required this.points,
+    this.quote,
+    this.surahNumber,
+    this.ayahNumber,
+    this.categoryId,
+    this.dhikrId,
+  });
+
+  /// معرّف ثابت للسؤال داخل الجلسة (لمنع التكرار وللاختبارات).
+  final String id;
+  final QuizQuestionType type;
+  final QuizDifficulty difficulty;
+
+  /// نص السؤال، مثل «أكمل الآية:» أو «كم عدد آيات سورة الكهف؟».
+  final String prompt;
+
+  /// نص الآية/الذكر المعروض مع السؤال إن وجد.
+  final String? quote;
+
+  final List<String> options;
+  final int correctIndex;
+
+  /// شرح الإجابة، مصدره البيانات المحلية نفسها.
+  final String explanation;
+
+  /// مصدر السؤال، مثل «سورة البقرة، الآية 255 — المصحف المحلي».
+  final String source;
+
+  final int points;
+
+  // موضوع السؤال في البيانات (للتحقق والربط لاحقًا بالمصحف/الأذكار).
+  final int? surahNumber;
+  final int? ayahNumber;
+  final String? categoryId;
+  final String? dhikrId;
+
+  String get correctOption => options[correctIndex];
+  bool isCorrect(int optionIndex) => optionIndex == correctIndex;
+}
+
+/// مولّد أسئلة حتمي قابل للبذر.
+///
+/// نفس البذرة + نفس المعطيات = نفس الأسئلة بنفس الترتيب والاختيارات،
+/// على أي منصة (مولّد أرقام خاص بنا، لا يعتمد على تنفيذ Random).
+/// استدعاء [generate] مرة ثانية على نفس المولّد يكمل التسلسل فيعطي
+/// أسئلة مختلفة؛ أنشئ مولّدًا جديدًا بنفس البذرة لإعادة الإنتاج.
+class QuizGenerator {
+  QuizGenerator({required this.quran, required this.adhkar, required int seed})
+    : _rng = _Rng(seed);
+
+  final QuranData quran;
+  final AdhkarData adhkar;
+  final _Rng _rng;
+
+  // فهارس تُبنى مرة واحدة لكل نسخة بيانات وتُشارك بين الجلسات.
+  static final Expando<_QuranIndex> _quranIndexes = Expando();
+  static final Expando<_AdhkarIndex> _adhkarIndexes = Expando();
+
+  _QuranIndex get _qi => _quranIndexes[quran] ??= _QuranIndex(quran);
+  _AdhkarIndex get _ai => _adhkarIndexes[adhkar] ??= _AdhkarIndex(adhkar);
+
+  /// يولّد [count] سؤالًا بلا تكرار للموضوع نفسه داخل الجلسة،
+  /// موزعة بالتناوب على [types] (الافتراضي: كل الأنواع).
+  ///
+  /// قد يعيد أقل من [count] فقط إن استُنفدت الموضوعات المتاحة
+  /// (لا يحدث عمليًا مع البيانات الكاملة وcount <= 50).
+  List<QuizQuestion> generate({
+    required int count,
+    required QuizDifficulty difficulty,
+    Set<QuizQuestionType>? types,
+  }) {
+    if (count < 1 || count > 50) {
+      throw ArgumentError.value(count, 'count', 'must be 1..50');
+    }
+    final allowed = types ?? QuizQuestionType.values.toSet();
+    if (allowed.isEmpty) {
+      throw ArgumentError.value(types, 'types', 'must not be empty');
+    }
+    // ترتيب الأنواع ثابت (ترتيب الـenum) ثم يُخلط بالبذرة، حتى لا
+    // يؤثر ترتيب إدخال الـSet على الحتمية.
+    final cycle = [
+      for (final t in QuizQuestionType.values)
+        if (allowed.contains(t)) t,
+    ];
+    _rng.shuffle(cycle);
+
+    final questions = <QuizQuestion>[];
+    final usedSubjects = <String>{};
+    var cursor = 0;
+    while (questions.length < count) {
+      var progressed = false;
+      for (var step = 0; step < cycle.length; step++) {
+        final type = cycle[(cursor + step) % cycle.length];
+        final question = _tryGenerate(type, difficulty, usedSubjects);
+        if (question != null) {
+          questions.add(question);
+          cursor = (cursor + step + 1) % cycle.length;
+          progressed = true;
+          break;
+        }
+      }
+      if (!progressed) break; // استُنفدت الموضوعات المتاحة.
+    }
+    return questions;
+  }
+
+  QuizQuestion? _tryGenerate(
+    QuizQuestionType type,
+    QuizDifficulty difficulty,
+    Set<String> usedSubjects,
+  ) {
+    for (var attempt = 0; attempt < 80; attempt++) {
+      final question = switch (type) {
+        QuizQuestionType.ayahCompletion => _ayahCompletion(difficulty),
+        QuizQuestionType.ayahSurah => _ayahSurah(difficulty),
+        QuizQuestionType.surahType => _surahType(difficulty),
+        QuizQuestionType.surahOrder => _surahOrder(difficulty),
+        QuizQuestionType.surahStartJuz => _surahStartJuz(difficulty),
+        QuizQuestionType.surahAyahCount => _surahAyahCount(difficulty),
+        QuizQuestionType.dhikrCompletion => _dhikrCompletion(difficulty),
+        QuizQuestionType.dhikrRepeat => _dhikrRepeat(difficulty),
+      };
+      if (question == null) continue;
+      if (!usedSubjects.add(_subjectOf(question))) continue;
+      return question;
+    }
+    return null;
+  }
+
+  /// موضوع واحد لا يتكرر في الجلسة ولو اختلف نوع السؤال عنه.
+  String _subjectOf(QuizQuestion q) => switch (q.type) {
+    QuizQuestionType.ayahCompletion ||
+    QuizQuestionType.ayahSurah => 'ayah:${q.surahNumber}:${q.ayahNumber}',
+    QuizQuestionType.surahType ||
+    QuizQuestionType.surahOrder ||
+    QuizQuestionType.surahStartJuz ||
+    QuizQuestionType.surahAyahCount => 'surah:${q.surahNumber}',
+    QuizQuestionType.dhikrCompletion ||
+    QuizQuestionType.dhikrRepeat => 'dhikr:${q.id.split(':').last}',
+  };
+
+  // ------------------------------------------------------------------
+  // مساعدات اختيار
+  // ------------------------------------------------------------------
+
+  /// سور قصيرة نسبيًا للمستوى السهل (الأقرب للحفظ عادة)، وتتسع
+  /// الدائرة مع الصعوبة. هذا اختيار تربوي في التوليد، لا حكم شرعي.
+  List<Surah> _surahPool(QuizDifficulty difficulty) {
+    final maxAyahs = switch (difficulty) {
+      QuizDifficulty.easy => 50,
+      QuizDifficulty.medium => 120,
+      QuizDifficulty.hard => 286,
+    };
+    return [
+      for (final s in quran.surahs)
+        if (s.ayahCount <= maxAyahs) s,
+    ];
+  }
+
+  Surah _pickSurah(QuizDifficulty difficulty) =>
+      _rng.pick(_surahPool(difficulty));
+
+  (Surah, int) _pickAyah(QuizDifficulty difficulty) {
+    final surah = _pickSurah(difficulty);
+    return (surah, _rng.nextInt(surah.ayahCount) + 1);
+  }
+
+  /// يبني الاختيارات مخلوطة ويعيد (options, correctIndex).
+  (List<String>, int) _options(String correct, List<String> distractors) {
+    final options = [correct, ...distractors];
+    _rng.shuffle(options);
+    return (options, options.indexOf(correct));
+  }
+
+  /// مشتتات رقمية حول [correct] داخل [min]..[max]؛ تقترب مع الصعوبة.
+  List<String> _numericDistractors(
+    int correct, {
+    required int min,
+    required int max,
+    required QuizDifficulty difficulty,
+    String Function(int)? format,
+  }) {
+    final offsets = switch (difficulty) {
+      QuizDifficulty.easy => [10, -10, 20, -5, 5, -20, 3, -3, 1, -1],
+      QuizDifficulty.medium => [2, -2, 5, -5, 1, -1, 10, -10, 3, -3],
+      QuizDifficulty.hard => [1, -1, 2, -2, 3, -3, 5, -5, 10, -10],
+    };
+    final values = <int>{};
+    for (final offset in offsets) {
+      final value = correct + offset;
+      if (value >= min && value <= max && value != correct) {
+        values.add(value);
+      }
+      if (values.length == 3) break;
+    }
+    // احتياط عند الحدود (مثل الجزء 1 أو 30): املأ بأقرب قيم صالحة.
+    var step = 1;
+    while (values.length < 3 && step <= max - min) {
+      for (final value in [correct + step, correct - step]) {
+        if (value >= min && value <= max && value != correct) {
+          values.add(value);
+        }
+        if (values.length == 3) break;
+      }
+      step++;
+    }
+    final fmt = format ?? (int v) => '$v';
+    return [for (final v in values) fmt(v)];
+  }
+
+  // ------------------------------------------------------------------
+  // أسئلة الآيات
+  // ------------------------------------------------------------------
+
+  QuizQuestion? _ayahCompletion(QuizDifficulty difficulty) {
+    final maxWords = switch (difficulty) {
+      QuizDifficulty.easy => 14,
+      QuizDifficulty.medium => 22,
+      QuizDifficulty.hard => 32,
+    };
+    final (surah, ayah) = _pickAyah(difficulty);
+    final text = surah.verses[ayah - 1];
+    final words = _displayWords(text);
+    if (words.length < 6 || words.length > maxWords) return null;
+
+    final promptCount = (words.length * 0.55).round().clamp(
+      3,
+      words.length - 3,
+    );
+    final promptWords = words.sublist(0, promptCount);
+    final tailWords = words.sublist(promptCount);
+    final shownTail = tailWords.length > 10
+        ? [...tailWords.sublist(0, 10), '…']
+        : tailWords;
+    final correct = shownTail.join(' ');
+
+    // منع اللبس: إن وُجدت آية أخرى تبدأ بنفس المعروض وتكملتها مختلفة،
+    // فالسؤال ملتبس ويُرفض.
+    final promptNorm = _normalizedWords(promptWords.join(' '));
+    final tailNorm = _normalizedWords(tailWords.join(' '));
+    for (final (otherSurah, otherAyah) in _qi.sharingPrefix(promptNorm)) {
+      if (otherSurah == surah.number && otherAyah == ayah) continue;
+      final otherWords = _qi.normalizedWords(otherSurah, otherAyah);
+      if (!_startsWith(otherWords, promptNorm)) continue;
+      final otherTail = otherWords.sublist(promptNorm.length);
+      if (!_listEquals(otherTail, tailNorm)) return null;
+    }
+
+    final distractors = _ayahTailDistractors(
+      correct: correct,
+      tailLength: shownTail.where((w) => w != '…').length,
+      difficulty: difficulty,
+      sameSurah: surah,
+    );
+    if (distractors.length < 3) return null;
+
+    final (options, correctIndex) = _options(correct, distractors);
+    return QuizQuestion(
+      id: 'ayahCompletion:${surah.number}:$ayah:$promptCount',
+      type: QuizQuestionType.ayahCompletion,
+      difficulty: difficulty,
+      prompt: 'أكمل الآية:',
+      quote: '${promptWords.join(' ')} …',
+      options: options,
+      correctIndex: correctIndex,
+      explanation: 'الآية كاملة: «$text» — سورة ${surah.name}، الآية $ayah.',
+      source: 'سورة ${surah.name}، الآية $ayah — المصحف المحلي',
+      points: difficulty.points,
+      surahNumber: surah.number,
+      ayahNumber: ayah,
+    );
+  }
+
+  /// تكملات مشتتة من نهايات آيات حقيقية أخرى، بطول قريب من الصحيحة.
+  /// في المستوى الصعب تُفضَّل آيات من السورة نفسها.
+  List<String> _ayahTailDistractors({
+    required String correct,
+    required int tailLength,
+    required QuizDifficulty difficulty,
+    required Surah sameSurah,
+  }) {
+    final correctNorm = normalizeArabic(correct.replaceAll('…', ''));
+    final result = <String>[];
+    final seen = <String>{correctNorm};
+    for (var attempt = 0; attempt < 200 && result.length < 3; attempt++) {
+      final Surah surah;
+      final int ayah;
+      if (difficulty == QuizDifficulty.hard && attempt < 80) {
+        surah = sameSurah;
+        ayah = _rng.nextInt(surah.ayahCount) + 1;
+      } else {
+        (surah, ayah) = _pickAyah(difficulty);
+      }
+      final words = _displayWords(surah.verses[ayah - 1]);
+      if (words.length < tailLength + 2) continue;
+      final tail = words.sublist(words.length - tailLength).join(' ');
+      if (!seen.add(normalizeArabic(tail))) continue;
+      result.add(tail);
+    }
+    return result;
+  }
+
+  QuizQuestion? _ayahSurah(QuizDifficulty difficulty) {
+    final maxWords = switch (difficulty) {
+      QuizDifficulty.easy => 10,
+      QuizDifficulty.medium => 16,
+      QuizDifficulty.hard => 28,
+    };
+    final (surah, ayah) = _pickAyah(difficulty);
+    final text = surah.verses[ayah - 1];
+    final words = _displayWords(text);
+    if (words.length < 3 || words.length > maxWords) return null;
+    // آية تتكرر بنصها في سور أخرى تجعل السؤال ملتبسًا.
+    if (_qi.surahsContaining(text).length > 1) return null;
+
+    final distractors = <String>[];
+    final seen = <int>{surah.number};
+    for (var attempt = 0; attempt < 100 && distractors.length < 3; attempt++) {
+      final int number;
+      if (difficulty == QuizDifficulty.hard) {
+        // سور مجاورة في المصحف أصعب تمييزًا.
+        number = surah.number + _rng.pick([-3, -2, -1, 1, 2, 3, 4, -4]);
+        if (number < 1 || number > quran.surahs.length) continue;
+      } else {
+        number = _pickSurah(difficulty).number;
+      }
+      if (!seen.add(number)) continue;
+      distractors.add('سورة ${quran.surah(number).name}');
+    }
+    if (distractors.length < 3) return null;
+
+    final (options, correctIndex) = _options('سورة ${surah.name}', distractors);
+    return QuizQuestion(
+      id: 'ayahSurah:${surah.number}:$ayah',
+      type: QuizQuestionType.ayahSurah,
+      difficulty: difficulty,
+      prompt: 'هذه الآية من أي سورة؟',
+      quote: text,
+      options: options,
+      correctIndex: correctIndex,
+      explanation:
+          'هذه الآية $ayah من سورة ${surah.name}، '
+          'وهي في الجزء ${quran.juzOf(surah.number, ayah)}.',
+      source: 'سورة ${surah.name}، الآية $ayah — المصحف المحلي',
+      points: difficulty.points,
+      surahNumber: surah.number,
+      ayahNumber: ayah,
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // أسئلة موضع السورة وبياناتها
+  // ------------------------------------------------------------------
+
+  QuizQuestion _surahType(QuizDifficulty difficulty) {
+    final surah = _pickSurah(difficulty);
+    final (options, correctIndex) = _options(surah.typeLabel, [
+      surah.isMeccan ? 'مدنية' : 'مكية',
+    ]);
+    return QuizQuestion(
+      id: 'surahType:${surah.number}',
+      type: QuizQuestionType.surahType,
+      difficulty: difficulty,
+      prompt: 'سورة ${surah.name}: هل هي مكية أم مدنية؟',
+      options: options,
+      correctIndex: correctIndex,
+      explanation:
+          'سورة ${surah.name} سورة ${surah.typeLabel} كما في بيانات '
+          'المصحف المحلي، وترتيبها في المصحف ${surah.number}، '
+          'وترتيب نزولها ${surah.revelationOrder}.',
+      source: 'بيانات سورة ${surah.name} — المصحف المحلي',
+      // اختياران فقط، فنقاطها نصف نقاط السؤال الرباعي.
+      points: difficulty.points ~/ 2,
+      surahNumber: surah.number,
+    );
+  }
+
+  QuizQuestion _surahOrder(QuizDifficulty difficulty) {
+    final surah = _pickSurah(difficulty);
+    final (options, correctIndex) = _options(
+      '${surah.number}',
+      _numericDistractors(
+        surah.number,
+        min: 1,
+        max: quran.surahs.length,
+        difficulty: difficulty,
+      ),
+    );
+    return QuizQuestion(
+      id: 'surahOrder:${surah.number}',
+      type: QuizQuestionType.surahOrder,
+      difficulty: difficulty,
+      prompt: 'ما ترتيب سورة ${surah.name} في المصحف؟',
+      options: options,
+      correctIndex: correctIndex,
+      explanation:
+          'سورة ${surah.name} هي السورة رقم ${surah.number} في المصحف، '
+          'وعدد آياتها ${surah.ayahCount}، وهي ${surah.typeLabel}.',
+      source: 'بيانات سورة ${surah.name} — المصحف المحلي',
+      points: difficulty.points,
+      surahNumber: surah.number,
+    );
+  }
+
+  QuizQuestion _surahStartJuz(QuizDifficulty difficulty) {
+    final surah = _pickSurah(difficulty);
+    final juz = quran.juzOf(surah.number, 1);
+    final (options, correctIndex) = _options(
+      'الجزء $juz',
+      _numericDistractors(
+        juz,
+        min: 1,
+        max: quran.juzCount,
+        difficulty: difficulty,
+        format: (v) => 'الجزء $v',
+      ),
+    );
+    return QuizQuestion(
+      id: 'surahStartJuz:${surah.number}',
+      type: QuizQuestionType.surahStartJuz,
+      difficulty: difficulty,
+      prompt: 'في أي جزء تبدأ سورة ${surah.name}؟',
+      options: options,
+      correctIndex: correctIndex,
+      explanation:
+          'تبدأ سورة ${surah.name} في الجزء $juz، '
+          'وهي السورة رقم ${surah.number} في المصحف.',
+      source: 'بيانات سورة ${surah.name} — المصحف المحلي',
+      points: difficulty.points,
+      surahNumber: surah.number,
+    );
+  }
+
+  QuizQuestion _surahAyahCount(QuizDifficulty difficulty) {
+    final surah = _pickSurah(difficulty);
+    final (options, correctIndex) = _options(
+      '${surah.ayahCount}',
+      _numericDistractors(
+        surah.ayahCount,
+        min: 1,
+        max: 286,
+        difficulty: difficulty,
+      ),
+    );
+    return QuizQuestion(
+      id: 'surahAyahCount:${surah.number}',
+      type: QuizQuestionType.surahAyahCount,
+      difficulty: difficulty,
+      prompt: 'كم عدد آيات سورة ${surah.name}؟',
+      options: options,
+      correctIndex: correctIndex,
+      explanation:
+          'عدد آيات سورة ${surah.name} هو ${surah.ayahCount} آية '
+          'كما في المصحف المحلي، وهي ${surah.typeLabel}.',
+      source: 'بيانات سورة ${surah.name} — المصحف المحلي',
+      points: difficulty.points,
+      surahNumber: surah.number,
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // أسئلة الأذكار
+  // ------------------------------------------------------------------
+
+  QuizQuestion? _dhikrCompletion(QuizDifficulty difficulty) {
+    final maxWords = switch (difficulty) {
+      QuizDifficulty.easy => 32,
+      QuizDifficulty.medium => 48,
+      QuizDifficulty.hard => 90,
+    };
+    // الاختيار من المؤهلة مباشرة: الأذكار الفريدة قليلة نسبيًا،
+    // والاختيار العشوائي من الكل يهدر المحاولات على القصيرة جدًا.
+    final pool = _ai.withWordCount(8, maxWords);
+    if (pool.isEmpty) return null;
+    final entry = _rng.pick(pool);
+    final words = _displayWords(entry.dhikr.text);
+
+    final promptCount = (words.length ~/ 2).clamp(4, 12);
+    if (words.length - promptCount < 3) return null;
+    final promptWords = words.sublist(0, promptCount);
+    final tailWords = words.sublist(promptCount);
+    final shownTail = tailWords.length > 8
+        ? [...tailWords.sublist(0, 8), '…']
+        : tailWords;
+    final correct = shownTail.join(' ');
+
+    // منع اللبس مع ذكر آخر يبدأ بنفس المعروض ويكملته مختلفة.
+    final promptNorm = _normalizedWords(promptWords.join(' '));
+    final tailNorm = _normalizedWords(tailWords.join(' '));
+    for (final other in _ai.entries) {
+      if (identical(other.dhikr, entry.dhikr)) continue;
+      final otherWords = _normalizedWords(other.dhikr.text);
+      if (!_startsWith(otherWords, promptNorm)) continue;
+      final otherTail = otherWords.sublist(promptNorm.length);
+      if (!_listEquals(otherTail, tailNorm)) return null;
+    }
+
+    final tailLength = shownTail.where((w) => w != '…').length;
+    final correctNorm = normalizeArabic(correct.replaceAll('…', ''));
+    final distractors = <String>[];
+    final seen = <String>{correctNorm};
+    for (var attempt = 0; attempt < 200 && distractors.length < 3; attempt++) {
+      final other = _rng.pick(_ai.entries);
+      final otherWords = _displayWords(other.dhikr.text);
+      if (otherWords.length < tailLength + 2) continue;
+      final tail = otherWords.sublist(otherWords.length - tailLength).join(' ');
+      if (!seen.add(normalizeArabic(tail))) continue;
+      distractors.add(tail);
+    }
+    if (distractors.length < 3) return null;
+
+    final (options, correctIndex) = _options(correct, distractors);
+    final reference = entry.dhikr.reference;
+    return QuizQuestion(
+      id: 'dhikrCompletion:${_textKey(entry.dhikr.text)}',
+      type: QuizQuestionType.dhikrCompletion,
+      difficulty: difficulty,
+      prompt: 'أكمل الذكر من «${entry.category.title}»:',
+      quote: '${promptWords.join(' ')} …',
+      options: options,
+      correctIndex: correctIndex,
+      explanation:
+          'الذكر من «${entry.category.title}»'
+          '${reference == null ? '' : ' ($reference)'}: '
+          '«${_excerpt(entry.dhikr.text, 40)}»',
+      source:
+          '${entry.category.title}'
+          '${reference == null ? '' : ' — $reference'} — الأذكار المحلية',
+      points: difficulty.points,
+      categoryId: entry.category.id,
+      dhikrId: entry.dhikr.id,
+    );
+  }
+
+  QuizQuestion? _dhikrRepeat(QuizDifficulty difficulty) {
+    final entry = _rng.pick(_ai.entries);
+    final words = _displayWords(entry.dhikr.text);
+    if (words.isEmpty) return null;
+    final excerptWords = words.length > 10 ? words.sublist(0, 10) : words;
+    final excerptNorm = _normalizedWords(excerptWords.join(' '));
+
+    // إن بدأ ذكر آخر بنفس المعروض وعدد تكراره مختلف، فالسؤال ملتبس.
+    for (final other in _ai.entries) {
+      if (identical(other.dhikr, entry.dhikr)) continue;
+      if (other.dhikr.repeat == entry.dhikr.repeat) continue;
+      if (_startsWith(_normalizedWords(other.dhikr.text), excerptNorm)) {
+        return null;
+      }
+    }
+
+    // مشتتات من قيم التكرار الواردة فعلًا في بيانات الأذكار.
+    final values =
+        _ai.repeatValues.where((v) => v != entry.dhikr.repeat).toList()..sort(
+          (a, b) => (a - entry.dhikr.repeat).abs().compareTo(
+            (b - entry.dhikr.repeat).abs(),
+          ),
+        );
+    if (values.length < 3) return null;
+    final chosen = switch (difficulty) {
+      QuizDifficulty.hard => values.sublist(0, 3),
+      QuizDifficulty.medium => [
+        values[0],
+        values[values.length ~/ 2],
+        values.last,
+      ],
+      QuizDifficulty.easy => values.sublist(values.length - 3),
+    }.toSet();
+    // قد تتكرر القيم في اختيار المتوسط عند قلة القيم؛ أكمل من الأقرب.
+    for (final v in values) {
+      if (chosen.length >= 3) break;
+      chosen.add(v);
+    }
+    if (chosen.length < 3) return null;
+
+    final (options, correctIndex) = _options('${entry.dhikr.repeat}', [
+      for (final v in chosen) '$v',
+    ]);
+    final reference = entry.dhikr.reference;
+    return QuizQuestion(
+      id: 'dhikrRepeat:${_textKey(entry.dhikr.text)}',
+      type: QuizQuestionType.dhikrRepeat,
+      difficulty: difficulty,
+      prompt: 'كم مرة يُكرَّر هذا الذكر في «${entry.category.title}»؟',
+      quote: '${excerptWords.join(' ')}${words.length > 10 ? ' …' : ''}',
+      options: options,
+      correctIndex: correctIndex,
+      explanation:
+          'عدد تكرار هذا الذكر في «${entry.category.title}» '
+          'هو ${entry.dhikr.repeat}'
+          '${reference == null ? '' : ' ($reference)'}.',
+      source:
+          '${entry.category.title}'
+          '${reference == null ? '' : ' — $reference'} — الأذكار المحلية',
+      points: difficulty.points,
+      categoryId: entry.category.id,
+      dhikrId: entry.dhikr.id,
+    );
+  }
+}
+
+// --------------------------------------------------------------------
+// جلسة ونقاط
+// --------------------------------------------------------------------
+
+class QuizAnswerOutcome {
+  const QuizAnswerOutcome({
+    required this.correct,
+    required this.earnedPoints,
+    required this.chosenIndex,
+    required this.correctIndex,
+    required this.timedOut,
+  });
+
+  final bool correct;
+
+  /// النقاط المكتسبة (تشمل مكافأة الوقت إن وجدت).
+  final int earnedPoints;
+
+  /// null عند انتهاء الوقت دون إجابة.
+  final int? chosenIndex;
+  final int correctIndex;
+  final bool timedOut;
+}
+
+/// جلسة مسابقة واحدة: أسئلة مرتبة، إجابة فورية، نقاط، ومؤقت اختياري.
+///
+/// مكافأة الوقت: عند تفعيل المؤقت وتمرير زمن الإجابة، تُضاف حتى
+/// نصف نقاط السؤال تناسبيًا مع الوقت المتبقي.
+class QuizSession {
+  QuizSession(this.questions, {this.secondsPerQuestion}) {
+    if (questions.isEmpty) {
+      throw ArgumentError.value(questions, 'questions', 'must not be empty');
+    }
+  }
+
+  final List<QuizQuestion> questions;
+
+  /// null يعني بلا مؤقت.
+  final int? secondsPerQuestion;
+
+  int _index = 0;
+  final List<QuizAnswerOutcome> _outcomes = [];
+
+  int get index => _index;
+  int get total => questions.length;
+  bool get isFinished => _index >= questions.length;
+  QuizQuestion get current => questions[_index];
+  bool get currentAnswered => _outcomes.length > _index;
+  List<QuizAnswerOutcome> get outcomes => List.unmodifiable(_outcomes);
+
+  int get score => _outcomes.fold(0, (sum, o) => sum + o.earnedPoints);
+
+  /// مجموع نقاط الأسئلة دون مكافآت الوقت.
+  int get maxScore => questions.fold(0, (sum, q) => sum + q.points);
+
+  int get correctCount => _outcomes.where((o) => o.correct).length;
+  double get percent => total == 0 ? 0 : correctCount / total;
+
+  /// يجيب عن السؤال الحالي. يعيد null إن انتهت الجلسة أو سبقت
+  /// الإجابة عن هذا السؤال (لا تُحتسب إجابة ثانية).
+  QuizAnswerOutcome? answer(int optionIndex, {Duration? elapsed}) {
+    if (isFinished || currentAnswered) return null;
+    final question = current;
+    final correct = question.isCorrect(optionIndex);
+    var earned = 0;
+    if (correct) {
+      earned = question.points;
+      final limit = secondsPerQuestion;
+      if (limit != null && limit > 0 && elapsed != null) {
+        final fraction = (1 - elapsed.inMilliseconds / (limit * 1000)).clamp(
+          0.0,
+          1.0,
+        );
+        earned += (question.points * 0.5 * fraction).round();
+      }
+    }
+    final outcome = QuizAnswerOutcome(
+      correct: correct,
+      earnedPoints: earned,
+      chosenIndex: optionIndex,
+      correctIndex: question.correctIndex,
+      timedOut: false,
+    );
+    _outcomes.add(outcome);
+    return outcome;
+  }
+
+  /// انتهاء وقت السؤال الحالي دون إجابة: صفر نقاط، ويظهر الصواب.
+  QuizAnswerOutcome? timeout() {
+    if (isFinished || currentAnswered) return null;
+    final outcome = QuizAnswerOutcome(
+      correct: false,
+      earnedPoints: 0,
+      chosenIndex: null,
+      correctIndex: current.correctIndex,
+      timedOut: true,
+    );
+    _outcomes.add(outcome);
+    return outcome;
+  }
+
+  /// الانتقال للسؤال التالي (بعد الإجابة فقط).
+  /// يعيد true إن بقي سؤال آخر.
+  bool next() {
+    if (isFinished || !currentAnswered) return !isFinished;
+    _index++;
+    return !isFinished;
+  }
+
+  QuizResultRecord toRecord(DateTime finishedAt, {Duration? duration}) {
+    return QuizResultRecord(
+      finishedAt: finishedAt,
+      difficulty: questions.first.difficulty,
+      questionCount: total,
+      correctCount: correctCount,
+      score: score,
+      maxScore: maxScore,
+      durationSeconds: duration?.inSeconds,
+    );
+  }
+}
+
+// --------------------------------------------------------------------
+// سجل النتائج المحلي (أفضل نتائج + تاريخ، للمستخدم وحده)
+// --------------------------------------------------------------------
+
+class QuizResultRecord {
+  const QuizResultRecord({
+    required this.finishedAt,
+    required this.difficulty,
+    required this.questionCount,
+    required this.correctCount,
+    required this.score,
+    required this.maxScore,
+    this.durationSeconds,
+  });
+
+  final DateTime finishedAt;
+  final QuizDifficulty difficulty;
+  final int questionCount;
+  final int correctCount;
+  final int score;
+  final int maxScore;
+  final int? durationSeconds;
+
+  double get percent => questionCount == 0 ? 0 : correctCount / questionCount;
+
+  Map<String, dynamic> toJson() => {
+    'finishedAt': finishedAt.toIso8601String(),
+    'difficulty': difficulty.name,
+    'questionCount': questionCount,
+    'correctCount': correctCount,
+    'score': score,
+    'maxScore': maxScore,
+    'durationSeconds': durationSeconds,
+  };
+
+  static QuizResultRecord? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    final finishedAt = DateTime.tryParse('${json['finishedAt']}');
+    final difficulty = QuizDifficulty.values
+        .where((d) => d.name == json['difficulty'])
+        .firstOrNull;
+    final questionCount = json['questionCount'];
+    final correctCount = json['correctCount'];
+    final score = json['score'];
+    final maxScore = json['maxScore'];
+    if (finishedAt == null ||
+        difficulty == null ||
+        questionCount is! int ||
+        correctCount is! int ||
+        score is! int ||
+        maxScore is! int ||
+        questionCount < 1 ||
+        questionCount > 1000 ||
+        correctCount < 0 ||
+        correctCount > questionCount ||
+        score < 0 ||
+        maxScore < 0 ||
+        score > maxScore ||
+        maxScore > 1000000) {
+      return null;
+    }
+    final duration = json['durationSeconds'];
+    return QuizResultRecord(
+      finishedAt: finishedAt,
+      difficulty: difficulty,
+      questionCount: questionCount,
+      correctCount: correctCount,
+      score: score,
+      maxScore: maxScore,
+      durationSeconds: duration is int && duration >= 0 && duration <= 86400
+          ? duration
+          : null,
+    );
+  }
+}
+
+/// تاريخ جلسات المستخدم على هذا الجهاز، الأحدث أولًا، بحد أقصى
+/// [maxRecords] جلسة. لا مقارنة مع أي شخص آخر.
+class QuizHistory {
+  QuizHistory([List<QuizResultRecord>? records])
+    : _records = ([...?records]
+        ..sort((a, b) => b.finishedAt.compareTo(a.finishedAt))) {
+    // السقف يطبق على البناء أيضًا لا على add فقط: decode من بيانات
+    // متضخمة لا يحتفظ بآلاف السجلات.
+    if (_records.length > maxRecords) {
+      _records.removeRange(maxRecords, _records.length);
+    }
+  }
+
+  static const maxRecords = 100;
+
+  final List<QuizResultRecord> _records;
+
+  List<QuizResultRecord> get records => List.unmodifiable(_records);
+  bool get isEmpty => _records.isEmpty;
+  int get totalSessions => _records.length;
+
+  List<QuizResultRecord> recent(int count) => _records.take(count).toList();
+
+  /// أفضل نتيجة (بالنقاط، ثم بالنسبة) عمومًا أو لمستوى بعينه.
+  QuizResultRecord? best({QuizDifficulty? difficulty}) {
+    QuizResultRecord? best;
+    for (final record in _records) {
+      if (difficulty != null && record.difficulty != difficulty) continue;
+      if (best == null ||
+          record.score > best.score ||
+          (record.score == best.score && record.percent > best.percent)) {
+        best = record;
+      }
+    }
+    return best;
+  }
+
+  void add(QuizResultRecord record) {
+    _records.insert(0, record);
+    _records.sort((a, b) => b.finishedAt.compareTo(a.finishedAt));
+    if (_records.length > maxRecords) {
+      _records.removeRange(maxRecords, _records.length);
+    }
+  }
+
+  String encode() => jsonEncode({
+    'v': 1,
+    'records': [for (final r in _records) r.toJson()],
+  });
+
+  static QuizHistory decode(String? raw) {
+    if (raw == null || raw.isEmpty) return QuizHistory();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return QuizHistory();
+      final rawRecords = decoded['records'];
+      if (rawRecords is! List) return QuizHistory();
+      return QuizHistory([
+        for (final entry in rawRecords.take(maxRecords * 20))
+          ?QuizResultRecord.fromJson(entry),
+      ]);
+    } catch (_) {
+      // بيانات محلية تالفة لا يجب أن تمنع فتح المسابقات.
+      return QuizHistory();
+    }
+  }
+
+  /// رسالة تشجيع إيجابية دائمًا، مهما كانت النتيجة.
+  static String encouragementFor(double percent) {
+    if (percent >= 0.9) {
+      return 'ما شاء الله، أداء ممتاز! واصل التثبيت والمراجعة.';
+    }
+    if (percent >= 0.7) {
+      return 'أحسنت! تقدّم واضح، والمراجعة القصيرة تثبّته.';
+    }
+    if (percent >= 0.5) {
+      return 'بداية طيبة! راجع ما فاتك وستتحسن النتيجة سريعًا.';
+    }
+    return 'كل محاولة خطوة في الحفظ. راجع الآيات والأذكار ثم حاول مرة أخرى.';
+  }
+}
+
+/// واجهة تخزين النتائج القابلة للدمج: التنفيذ الافتراضي
+/// SharedPreferences محلي، ويمكن استبداله لاحقًا بقاعدة بيانات
+/// أو مزامنة حساب اختيارية دون لمس الواجهة أو المنطق.
+abstract interface class QuizScoreStore {
+  Future<QuizHistory> load();
+  Future<void> save(QuizHistory history);
+}
+
+class SharedPrefsQuizScoreStore implements QuizScoreStore {
+  static const _key = 'isghaa.quiz_history.v1';
+
+  @override
+  Future<QuizHistory> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return QuizHistory.decode(safePrefsString(prefs, _key));
+  }
+
+  @override
+  Future<void> save(QuizHistory history) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, history.encode());
+  }
+}
+
+/// مخزن في الذاكرة للاختبارات والمعاينة.
+class MemoryQuizScoreStore implements QuizScoreStore {
+  MemoryQuizScoreStore([QuizHistory? initial])
+    : _history = QuizHistory.decode((initial ?? QuizHistory()).encode());
+
+  QuizHistory _history;
+  int saveCount = 0;
+
+  @override
+  Future<QuizHistory> load() async => QuizHistory.decode(_history.encode());
+
+  @override
+  Future<void> save(QuizHistory history) async {
+    saveCount++;
+    _history = QuizHistory.decode(history.encode());
+  }
+}
+
+// --------------------------------------------------------------------
+// داخلي: مولّد أرقام حتمي وفهارس نصية
+// --------------------------------------------------------------------
+
+/// xorshift32: تسلسل واحد ثابت لنفس البذرة على كل المنصات.
+class _Rng {
+  _Rng(int seed)
+    : _state = (seed & 0xFFFFFFFF) == 0 ? 0x9E3779B9 : seed & 0xFFFFFFFF;
+
+  int _state;
+
+  int _next() {
+    var x = _state;
+    x ^= (x << 13) & 0xFFFFFFFF;
+    x ^= x >> 17;
+    x ^= (x << 5) & 0xFFFFFFFF;
+    return _state = x & 0xFFFFFFFF;
+  }
+
+  int nextInt(int bound) {
+    assert(bound > 0);
+    // رفض القيم الزائدة حتى لا تنحاز النتيجة لبقايا القسمة.
+    final limit = 0x100000000 - (0x100000000 % bound);
+    var value = _next();
+    while (value >= limit) {
+      value = _next();
+    }
+    return value % bound;
+  }
+
+  T pick<T>(List<T> items) => items[nextInt(items.length)];
+
+  void shuffle<T>(List<T> items) {
+    for (var i = items.length - 1; i > 0; i--) {
+      final j = nextInt(i + 1);
+      final tmp = items[i];
+      items[i] = items[j];
+      items[j] = tmp;
+    }
+  }
+}
+
+class _QuranIndex {
+  _QuranIndex(QuranData quran) {
+    for (final surah in quran.surahs) {
+      final surahWords = <List<String>>[];
+      for (var i = 0; i < surah.verses.length; i++) {
+        final text = surah.verses[i];
+        final words = _normalizedWords(text);
+        surahWords.add(words);
+        (_textToSurahs[normalizeArabic(text)] ??= {}).add(surah.number);
+        if (words.length >= 3) {
+          (_prefix3[words.sublist(0, 3).join(' ')] ??= []).add((
+            surah.number,
+            i + 1,
+          ));
+        }
+      }
+      _words.add(surahWords);
+    }
+  }
+
+  final List<List<List<String>>> _words = [];
+  final Map<String, Set<int>> _textToSurahs = {};
+  final Map<String, List<(int, int)>> _prefix3 = {};
+
+  List<String> normalizedWords(int surahNumber, int ayah) =>
+      _words[surahNumber - 1][ayah - 1];
+
+  Set<int> surahsContaining(String ayahText) =>
+      _textToSurahs[normalizeArabic(ayahText)] ?? const {};
+
+  /// آيات تشارك أول ثلاث كلمات مع المعروض (مرشحات اللبس).
+  List<(int, int)> sharingPrefix(List<String> promptNorm) {
+    if (promptNorm.length < 3) return const [];
+    return _prefix3[promptNorm.sublist(0, 3).join(' ')] ?? const [];
+  }
+}
+
+class _AdhkarEntry {
+  const _AdhkarEntry(this.category, this.dhikr);
+  final AdhkarCategory category;
+  final Dhikr dhikr;
+}
+
+class _AdhkarIndex {
+  _AdhkarIndex(AdhkarData adhkar)
+    : entries = [
+        for (final category in adhkar.categories)
+          for (final dhikr in category.items) _AdhkarEntry(category, dhikr),
+      ],
+      repeatValues = {
+        for (final category in adhkar.categories)
+          for (final dhikr in category.items) dhikr.repeat,
+      }.toList()..sort();
+
+  final List<_AdhkarEntry> entries;
+
+  /// قيم التكرار الواردة فعلًا في البيانات، مرتبة.
+  final List<int> repeatValues;
+
+  /// أذكار عدد كلمات عرضها بين [min] و[max].
+  List<_AdhkarEntry> withWordCount(int min, int max) => [
+    for (final entry in entries)
+      if (_displayWords(entry.dhikr.text).length case final count
+          when count >= min && count <= max)
+        entry,
+  ];
+}
+
+/// كلمات العرض: رموز فيها حرف عربي، دون علامات الوقف المنفصلة (ۚ ۖ...).
+List<String> _displayWords(String text) => [
+  for (final token in text.split(RegExp(r'\s+')))
+    if (token.runes.any(
+      (r) =>
+          (r >= 0x0621 && r <= 0x064A) ||
+          (r >= 0x066E && r <= 0x06D3) ||
+          (r >= 0x06FA && r <= 0x06FC) ||
+          r == 0x06FF,
+    ))
+      token,
+];
+
+List<String> _normalizedWords(String text) => [
+  for (final word in normalizeArabic(text).split(' '))
+    if (word.isNotEmpty) word,
+];
+
+bool _startsWith(List<String> words, List<String> prefix) {
+  if (words.length < prefix.length) return false;
+  for (var i = 0; i < prefix.length; i++) {
+    if (words[i] != prefix[i]) return false;
+  }
+  return true;
+}
+
+bool _listEquals(List<String> a, List<String> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+String _excerpt(String text, int maxWords) {
+  final words = _displayWords(text);
+  if (words.length <= maxWords) return text;
+  return '${words.sublist(0, maxWords).join(' ')} …';
+}
+
+/// مفتاح ثابت لنص الذكر (FNV-1a) حتى لا يتكرر الذكر نفسه في الجلسة
+/// ولو ورد في فئتين (صباح/مساء).
+String _textKey(String text) {
+  var hash = 0x811C9DC5;
+  for (final rune in normalizeArabic(text).runes) {
+    hash ^= rune;
+    hash = (hash * 0x01000193) & 0xFFFFFFFF;
+  }
+  return hash.toRadixString(16);
+}

@@ -1,0 +1,707 @@
+/// تصفح المصحف بالصفحات (١..٦٠٤) لتطبيق «إصغاء».
+///
+/// الحدود من بيانات تنزيل المحلية نفسها (`QuranData.pageAyahs`):
+/// الصفحة تضم الآيات التي تبدأ فيها حتى بداية الصفحة التالية،
+/// والآية لا تُقسَّم أبدًا — إن امتدت آية طويلة في المصحف المطبوع
+/// إلى الصفحة التالية تُعرض كاملة في صفحة بدايتها، ويُنبَّه لذلك.
+///
+/// خط الآيات: Amiri Quran بترخيص OFL-1.1، مصدره وتوثيقه في
+/// `assets/fonts/SOURCE.md`.
+library;
+
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
+import 'package:material_ui/material_ui.dart';
+
+import 'accessibility.dart';
+import 'focus_mode.dart';
+import 'i18n.dart';
+import 'notifications.dart' show SharedPrefsNotificationSettingsStore;
+import 'quran_data.dart';
+import 'settings.dart' show MushafTextSettings, SharedPrefsSettingsStore;
+
+/// Font family registered in pubspec.yaml for ayah text only.
+const quranFontFamily = 'AmiriQuran';
+
+/// Simple colors for these widgets, built from the app palette at the
+/// wiring point; falls back to the Material theme (same style as the
+/// about/prayer pages).
+class MushafPagesPalette {
+  const MushafPagesPalette({
+    required this.background,
+    required this.surface,
+    required this.primary,
+    required this.accent,
+    required this.text,
+    required this.muted,
+  });
+
+  final Color background;
+  final Color surface;
+  final Color primary;
+  final Color accent;
+  final Color text;
+  final Color muted;
+
+  static MushafPagesPalette of(BuildContext context, MushafPagesPalette? p) {
+    if (p != null) return p;
+    final scheme = Theme.of(context).colorScheme;
+    return MushafPagesPalette(
+      background: scheme.surface,
+      surface: scheme.surfaceContainerLow,
+      primary: scheme.primary,
+      accent: scheme.secondary,
+      text: scheme.onSurface,
+      muted: scheme.onSurfaceVariant,
+    );
+  }
+}
+
+/// Called with (surah, ayah) whenever the reader's position changes,
+/// so the host can persist «last reading position» without this file
+/// owning storage.
+typedef MushafPositionCallback = void Function(int surah, int ayah);
+
+/// Parses a page number typed in Western or Arabic-Indic digits.
+/// Returns null when the text is not a page in 1..[pageCount].
+int? parsePageNumber(String raw, int pageCount) {
+  final western = String.fromCharCodes(
+    raw.trim().runes.map(
+      (r) => (r >= 0x0660 && r <= 0x0669)
+          ? 0x30 +
+                (r - 0x0660) // ٠-٩
+          : (r >= 0x06F0 && r <= 0x06F9)
+          ? 0x30 +
+                (r - 0x06F0) // ۰-۹
+          : r,
+    ),
+  );
+  final page = int.tryParse(western);
+  if (page == null || page < 1 || page > pageCount) return null;
+  return page;
+}
+
+class _PageJumpField extends StatefulWidget {
+  const _PageJumpField({
+    required this.pageCount,
+    required this.palette,
+    required this.onJump,
+  });
+
+  final int pageCount;
+  final MushafPagesPalette palette;
+  final ValueChanged<int> onJump;
+
+  @override
+  State<_PageJumpField> createState() => _PageJumpFieldState();
+}
+
+class _PageJumpFieldState extends State<_PageJumpField> {
+  final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final page = parsePageNumber(_controller.text, widget.pageCount);
+    if (page == null) {
+      setState(
+        () => _error = context.strings.fmt(
+          context.strings.mushafPageJumpErrorTemplate,
+          {'count': widget.pageCount},
+        ),
+      );
+      return;
+    }
+    setState(() => _error = null);
+    widget.onJump(page);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9٠-٩۰-۹]')),
+                ],
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  hintText: context.strings.fmt(
+                    context.strings.mushafPageJumpHintTemplate,
+                    {'count': widget.pageCount},
+                  ),
+                  prefixIcon: const Icon(Icons.menu_book_outlined),
+                  filled: true,
+                  fillColor: p.surface,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            FilledButton(
+              onPressed: _submit,
+              style: FilledButton.styleFrom(
+                backgroundColor: p.primary,
+                foregroundColor: p.background,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 14,
+                ),
+              ),
+              child: Text(context.strings.commonOpenPage),
+            ),
+          ],
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            _error!,
+            // accent الذهبي وحده دون 4.5:1 كنص في dawn/paper.
+            style: TextStyle(color: ensureContrast(p.accent, p.background)),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// «الصفحات» tab content: jump-to-page plus a grid of all pages,
+/// each labelled with the surah it starts in. Tapping opens
+/// [MushafPageReaderPage].
+///
+/// صندوق قائم بذاته (تمريره الخاص) لمن يستخدمه خارج قائمة
+/// منزلقة؛ داخل شاشة المصحف تُستخدم [MushafPagesSliver] حتى
+/// تكون الشبكة جزءًا من تمرير الشاشة نفسه.
+class MushafPagesTab extends StatelessWidget {
+  const MushafPagesTab({
+    super.key,
+    required this.data,
+    this.palette,
+    this.onPosition,
+  });
+
+  final QuranData data;
+  final MushafPagesPalette? palette;
+  final MushafPositionCallback? onPosition;
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: context.language.textDirection,
+      child: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+            sliver: MushafPagesSliver(
+              data: data,
+              palette: palette,
+              onPosition: onPosition,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// محتوى تبويب «الصفحات» كسلايفر كسول: شبكة الصفحات الـ604
+/// تبني المرئي ومحيطه فقط. قبل ذلك كانت `GridView` بـ
+/// `shrinkWrap` داخل قائمة الشاشة فبنت البلاطات كلها دفعة
+/// واحدة (نحو 27 ألف عنصر و~3 ثوانٍ أول إطار في بيئة
+/// الاختبار) كلما فُتح التبويب أو أُعيد بناء الشاشة.
+class MushafPagesSliver extends StatelessWidget {
+  const MushafPagesSliver({
+    super.key,
+    required this.data,
+    this.palette,
+    this.onPosition,
+  });
+
+  final QuranData data;
+  final MushafPagesPalette? palette;
+  final MushafPositionCallback? onPosition;
+
+  void _open(BuildContext context, int page) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MushafPageReaderPage(
+          data: data,
+          initialPage: page,
+          palette: palette,
+          onPosition: onPosition,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = MushafPagesPalette.of(context, palette);
+    final s = context.strings;
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Directionality(
+            textDirection: context.language.textDirection,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _PageJumpField(
+                  pageCount: data.pageCount,
+                  palette: p,
+                  onJump: (page) => _open(context, page),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  s.fmt(s.mushafPagesIntroTemplate, {'count': data.pageCount}),
+                  style: TextStyle(color: p.muted, height: 1.6),
+                ),
+                const SizedBox(height: 14),
+              ],
+            ),
+          ),
+        ),
+        SliverGrid.builder(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 4,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 0.92,
+          ),
+          itemCount: data.pageCount,
+          itemBuilder: (context, index) {
+            final page = index + 1;
+            final (surahNumber, ayah) = data.pageStart(page);
+            final surah = data.surah(surahNumber);
+            return Material(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(18),
+              // بلاطة الصفحة زر واحد بتسمية كاملة لقارئ الشاشة.
+              child: Semantics(
+                button: true,
+                label: s.fmt(s.mushafPageTileLabelTemplate, {
+                  'page': page,
+                  'name': context.language.surahName(
+                    surah.number,
+                    surah.name,
+                    surah.englishName,
+                  ),
+                  'ayah': ayah,
+                }),
+                hint: s.mushafPageTileHint,
+                onTap: () => _open(context, page),
+                child: ExcludeSemantics(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => _open(context, page),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: p.accent.withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            '$page',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: p.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            context.language.surahName(
+                              surah.number,
+                              surah.name,
+                              surah.englishName,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: p.text),
+                          ),
+                          Text(
+                            s.fmt(s.ayahLabelTemplate, {'ayah': ayah}),
+                            style: TextStyle(fontSize: 11, color: p.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Reader for one mushaf page at a time: full ayahs of the page,
+/// previous/next navigation and jump-to-page. Opening a page (or
+/// tapping an ayah) reports the position via [onPosition] so the
+/// host's «continue reading» stays in sync.
+class MushafPageReaderPage extends StatefulWidget {
+  const MushafPageReaderPage({
+    super.key,
+    required this.data,
+    required this.initialPage,
+    this.palette,
+    this.onPosition,
+  });
+
+  final QuranData data;
+  final int initialPage;
+  final MushafPagesPalette? palette;
+  final MushafPositionCallback? onPosition;
+
+  @override
+  State<MushafPageReaderPage> createState() => _MushafPageReaderPageState();
+}
+
+class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
+  late int _page = widget.initialPage.clamp(1, widget.data.pageCount);
+
+  final _scrollController = ScrollController();
+
+  /// كاش آيات الصفحة الحالية وجاريها فقط (٣ صفحات كحد أقصى):
+  /// إعادة البناء (وصول الإعدادات مثلًا) لا تعيد اشتقاق قائمة
+  /// الآيات، و«التالي/السابق» يجد جاره محمّلًا مسبقًا، وما بَعُد
+  /// عن الصفحة الحالية يُخلى فورًا فلا يتراكم مع التنقل الطويل.
+  final _ayahsCache = <int, List<AyahRef>>{};
+
+  List<AyahRef> _ayahsFor(int page) =>
+      _ayahsCache.putIfAbsent(page, () => widget.data.pageAyahs(page));
+
+  void _prefetchNeighbors() {
+    _ayahsCache.removeWhere((page, _) => (page - _page).abs() > 1);
+    if (_page > 1) _ayahsFor(_page - 1);
+    _ayahsFor(_page);
+    if (_page < widget.data.pageCount) _ayahsFor(_page + 1);
+  }
+
+  /// خط المصحف وخط التركيز وعدم الإزعاج من الإعدادات المحفوظة؛
+  /// الافتراضيات تعمل فورًا وتُستبدل عند وصول المحفوظ.
+  MushafTextSettings _text = MushafTextSettings();
+  FocusReadingSettings _focus = FocusReadingSettings();
+  DoNotDisturbSettings _dnd = DoNotDisturbSettings();
+
+  @override
+  void initState() {
+    super.initState();
+    _prefetchNeighbors();
+    _reportFirstAyah();
+    _loadSettings();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    _ayahsCache.clear();
+    super.dispose();
+  }
+
+  Future<void> _loadSettings() async {
+    try {
+      final settings = await const SharedPrefsSettingsStore().load();
+      final notif = await SharedPrefsNotificationSettingsStore().load();
+      if (!mounted) return;
+      setState(() {
+        _text = settings.mushafText;
+        _focus = settings.focusReading;
+        _dnd = notif.doNotDisturb;
+      });
+    } catch (_) {
+      // تعذّر قراءة الإعدادات لا يمنع القراءة بالافتراضيات.
+    }
+  }
+
+  FocusContent _focusContent(BuildContext context, int page) {
+    final s = context.strings;
+    final ayahs = _ayahsFor(page);
+    return FocusContent(
+      title: s.fmt(s.mushafPageOfTemplate, {
+        'page': page,
+        'count': widget.data.pageCount,
+      }),
+      ayahs: [
+        for (var i = 0; i < ayahs.length; i++)
+          FocusAyah(
+            text: ayahs[i].text,
+            number: ayahs[i].ayah,
+            heading:
+                i == 0 || ayahs[i].surah.number != ayahs[i - 1].surah.number
+                ? s.surahLabel(
+                    context.language.surahName(
+                      ayahs[i].surah.number,
+                      ayahs[i].surah.name,
+                      ayahs[i].surah.englishName,
+                    ),
+                  )
+                : null,
+          ),
+      ],
+    );
+  }
+
+  Future<void> _saveFocusSettings(FocusReadingSettings focus) async {
+    _focus = focus;
+    try {
+      const store = SharedPrefsSettingsStore();
+      final current = await store.load();
+      await store.save(current.copyWith(focusReading: focus));
+    } catch (_) {
+      // فشل الحفظ لا يقطع جلسة القراءة؛ يبقى الاختيار لهذه الجلسة.
+    }
+  }
+
+  void _openFocus(BuildContext context) {
+    final language = context.language;
+    final p = MushafPagesPalette.of(context, widget.palette);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (focusContext) => FocusReadingPage(
+          content: _focusContent(focusContext, _page),
+          palette: FocusPalette(
+            background: p.background,
+            surface: p.surface,
+            primary: p.primary,
+            accent: p.accent,
+            text: p.text,
+            muted: p.muted,
+          ),
+          settings: _focus,
+          onSettingsChanged: _saveFocusSettings,
+          mutedNote: _dnd.muteDuringFocus
+              ? (_dnd.includePrayerNotifications
+                        ? 'إشعارات إصغاء مكتومة أثناء التركيز، بما فيها إشعارات الصلاة.'
+                        : 'إشعارات إصغاء مكتومة أثناء التركيز، عدا إشعارات الصلاة.')
+                    .tr(language)
+              : null,
+          onPrevious: () {
+            if (_page <= 1) return null;
+            _goTo(_page - 1);
+            return _focusContent(focusContext, _page);
+          },
+          onNext: () {
+            if (_page >= widget.data.pageCount) return null;
+            _goTo(_page + 1);
+            return _focusContent(focusContext, _page);
+          },
+        ),
+      ),
+    );
+  }
+
+  void _reportFirstAyah() {
+    final (surah, ayah) = widget.data.pageStart(_page);
+    widget.onPosition?.call(surah, ayah);
+  }
+
+  void _goTo(int page) {
+    final clamped = page.clamp(1, widget.data.pageCount);
+    if (clamped == _page) return;
+    setState(() => _page = clamped);
+    _prefetchNeighbors();
+    // الصفحة الجديدة تبدأ من أعلاها دائمًا: زر «التالي» أسفل
+    // الصفحة، وبلا إعادة ضبط كان القارئ يهبط قرب أسفل الصفحة
+    // الجديدة (قياس بيئة الاختبار: إزاحة 1493 بعد «التالي»)
+    // فيضطر للتمرير صعودًا قبل أن يقرأ.
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    _reportFirstAyah();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = MushafPagesPalette.of(context, widget.palette);
+    final data = widget.data;
+    final ayahs = _ayahsFor(_page);
+    final first = ayahs.first;
+    final last = ayahs.last;
+    final juzFirst = data.juzOf(first.surah.number, first.ayah);
+    final juzLast = data.juzOf(last.surah.number, last.ayah);
+    final surahNames = <String>{
+      for (final ref in ayahs)
+        context.language.surahName(
+          ref.surah.number,
+          ref.surah.name,
+          ref.surah.englishName,
+        ),
+    }.join(context.language == AppLanguage.ar ? '، ' : ', ');
+
+    final s = context.strings;
+    return Directionality(
+      textDirection: context.language.textDirection,
+      child: Scaffold(
+        backgroundColor: p.background,
+        appBar: AppBar(
+          backgroundColor: p.background,
+          foregroundColor: p.text,
+          elevation: 0,
+          centerTitle: true,
+          title: Text(
+            s.fmt(s.mushafPageOfTemplate, {
+              'page': _page,
+              'count': data.pageCount,
+            }),
+          ),
+          actions: [
+            AccessibleIconButton(
+              key: const ValueKey('mushaf-open-focus'),
+              label: 'وضع تركيز القراءة'.tr(context.language),
+              icon: Icons.fullscreen,
+              color: ensureContrast(p.primary, p.background),
+              onPressed: () => _openFocus(context),
+            ),
+          ],
+        ),
+        body: ListView(
+          controller: _scrollController,
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          children: [
+            Text(
+              s.fmt(s.mushafPageMetaTemplate, {
+                'juz':
+                    s.juzLabel(juzFirst == juzLast ? juzFirst : juzFirst) +
+                    (juzFirst == juzLast ? '' : '–$juzLast'),
+                'names': surahNames,
+                'count': ayahs.length,
+              }),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: p.muted),
+            ),
+            const SizedBox(height: 14),
+            _PageJumpField(
+              pageCount: data.pageCount,
+              palette: p,
+              onJump: _goTo,
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: p.accent.withValues(alpha: 0.2)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < ayahs.length; i++) ...[
+                    if (i == 0 ||
+                        ayahs[i].surah.number != ayahs[i - 1].surah.number)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12, bottom: 4),
+                        child: Text(
+                          s.surahLabel(
+                            context.language.surahName(
+                              ayahs[i].surah.number,
+                              ayahs[i].surah.name,
+                              ayahs[i].surah.englishName,
+                            ),
+                          ),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: p.primary,
+                          ),
+                        ),
+                      ),
+                    // الآية زر: تُقرأ كاملة، والتلميح يشرح أثر الضغط.
+                    Semantics(
+                      button: widget.onPosition != null,
+                      hint: widget.onPosition == null
+                          ? null
+                          : s.mushafAyahTapHint,
+                      child: MergeSemantics(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => widget.onPosition?.call(
+                            ayahs[i].surah.number,
+                            ayahs[i].ayah,
+                          ),
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4 + _text.ayahSpacing / 2,
+                            ),
+                            child: Directionality(
+                              textDirection: TextDirection.rtl,
+                              child: Text(
+                                '${ayahs[i].text}  ۝${ayahs[i].ayah}',
+                                style: _text.ayahTextStyle(color: p.text),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              s.mushafPageBoundaryNote,
+              style: TextStyle(fontSize: 12, color: p.muted, height: 1.6),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _page > 1 ? () => _goTo(_page - 1) : null,
+                    icon: Icon(context.language.backChevron),
+                    label: Text(s.commonPrevious),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.primary,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: _page < data.pageCount
+                        ? () => _goTo(_page + 1)
+                        : null,
+                    icon: Icon(context.language.forwardChevron),
+                    label: Text(s.commonNext),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: p.primary,
+                      foregroundColor: p.background,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

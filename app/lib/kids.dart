@@ -1,0 +1,620 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'safe_prefs.dart';
+
+import 'quran_data.dart';
+
+// Kids mode for Isghaa — local only, by design:
+// - No child account, no chat, no ads, no ranking/comparison, no punishment.
+// - A profile is just an optional nickname + optional approximate age,
+//   stored on this device as JSON. Nothing leaves the device.
+// - Stars only ever increase; there is no API to remove them.
+// - Ayah text always comes from the bundled Tanzil mushaf (quran_data.dart),
+//   never from memory or hardcoded strings.
+// - Exiting kids mode / editing settings needs a parent PIN, stored only
+//   as a salted, iterated SHA-256 hash — never in plain text.
+
+/// Short surahs suitable for young memorizers (numbers only; all text and
+/// names are read from the real mushaf data at runtime).
+const kidsSurahNumbers = <int>[
+  1,
+  103,
+  105,
+  106,
+  107,
+  108,
+  109,
+  110,
+  111,
+  112,
+  113,
+  114,
+];
+
+/// The kids surahs, resolved from the bundled mushaf data.
+List<Surah> kidsSurahs(QuranData data) => [
+  for (final n in kidsSurahNumbers) data.surah(n),
+];
+
+String _clampNickname(String raw) {
+  final trimmed = raw.trim();
+  return trimmed.length <= 30 ? trimmed : trimmed.substring(0, 30);
+}
+
+class KidsProfile {
+  KidsProfile({
+    this.nickname = '',
+    this.approxAge,
+    int stars = 0,
+    Set<String>? completedAyahs,
+    Set<int>? completedSurahs,
+    Set<String>? completedActivities,
+  }) : _stars = stars < 0 ? 0 : stars,
+       completedAyahs = completedAyahs ?? <String>{},
+       completedSurahs = completedSurahs ?? <int>{},
+       completedActivities = completedActivities ?? <String>{};
+
+  /// Optional nickname (not a real name requirement). May be empty.
+  String nickname;
+
+  /// Optional approximate age, 3-17. May be null.
+  int? approxAge;
+
+  /// Encouragement stars. Invariant: never decreases — there is no
+  /// setter and no removal API; only [awardStars]/[completeAyah] add.
+  int _stars;
+  int get stars => _stars;
+
+  /// "surah:ayah" keys the child completed at least once.
+  final Set<String> completedAyahs;
+
+  /// Surah numbers fully completed at least once (bonus already given).
+  final Set<int> completedSurahs;
+
+  /// Generated-activity content ids completed at least once
+  /// (kids_activities.dart). Star already given for each.
+  final Set<String> completedActivities;
+
+  static String ayahKey(int surah, int ayah) => '$surah:$ayah';
+
+  bool isAyahCompleted(int surah, int ayah) =>
+      completedAyahs.contains(ayahKey(surah, ayah));
+
+  /// Adds encouragement stars. Non-positive amounts are ignored, so stars
+  /// can never go down through this API. Returns the new total.
+  int awardStars(int count) {
+    if (count > 0) _stars += count;
+    return _stars;
+  }
+
+  /// Marks an ayah completed. First completion earns 1 star; completing
+  /// every ayah of [surah] for the first time earns 2 bonus stars.
+  /// Repeating an ayah earns praise in the UI but no extra stars, and
+  /// nothing is ever taken away. Returns stars earned by this call.
+  int completeAyah(Surah surah, int ayah) {
+    if (ayah < 1 || ayah > surah.ayahCount) return 0;
+    if (!completedAyahs.add(ayahKey(surah.number, ayah))) return 0;
+    var earned = 1;
+    final allDone = [for (var a = 1; a <= surah.ayahCount; a++) a]
+        .every((a) => isAyahCompleted(surah.number, a));
+    if (allDone && completedSurahs.add(surah.number)) earned += 2;
+    awardStars(earned);
+    return earned;
+  }
+
+  /// Marks a generated activity's content completed. First completion
+  /// earns 1 star; repeats earn praise in the UI but no extra stars,
+  /// and nothing is ever taken away. Returns stars earned by this call.
+  int completeActivity(String activityId) {
+    final id = activityId.trim();
+    if (id.isEmpty || id.length > 120) return 0;
+    if (!completedActivities.add(id)) return 0;
+    awardStars(1);
+    return 1;
+  }
+
+  Map<String, dynamic> toJson() => {
+    'nickname': nickname,
+    'approxAge': approxAge,
+    'stars': stars,
+    'completedAyahs': completedAyahs.toList()..sort(),
+    'completedSurahs': completedSurahs.toList()..sort(),
+    'completedActivities': completedActivities.toList()..sort(),
+  };
+
+  /// سقف نجوم معقول ضد قيمة مصنوعة متضخمة (النجوم الحقيقية بحدود
+  /// آلاف الآيات والأنشطة).
+  static const int maxStars = 1000000;
+
+  static KidsProfile? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    // إنقاذ حقل-بحقل: نوع خاطئ في حقل لا يرمي فيُسقط الملف كله
+    // (ومعه قفل الوالدين في KidsState.decode).
+    final age = json['approxAge'];
+    final nickname = json['nickname'];
+    final stars = json['stars'];
+    Set<T> boundedSet<T>(
+      Object? raw,
+      int maxItems,
+      T? Function(Object?) parse,
+    ) {
+      if (raw is! List) return <T>{};
+      final out = <T>{};
+      var scanned = 0;
+      for (final entry in raw) {
+        if (++scanned > maxItems * 4 || out.length >= maxItems) break;
+        final value = parse(entry);
+        if (value != null) out.add(value);
+      }
+      return out;
+    }
+
+    bool validAyahKey(String key) {
+      if (key.length > 8) return false;
+      final parts = key.split(':');
+      if (parts.length != 2) return false;
+      final surah = int.tryParse(parts[0]);
+      final ayah = int.tryParse(parts[1]);
+      return surah != null &&
+          ayah != null &&
+          surah >= 1 &&
+          surah <= 114 &&
+          ayah >= 1 &&
+          ayah <= 286;
+    }
+
+    return KidsProfile(
+      nickname: _clampNickname(nickname is String ? nickname : ''),
+      approxAge: (age is int && age >= 3 && age <= 17) ? age : null,
+      stars: stars is int ? stars.clamp(0, maxStars) : 0,
+      completedAyahs: boundedSet(
+        json['completedAyahs'],
+        6236,
+        (e) => e is String && validAyahKey(e) ? e : null,
+      ),
+      completedSurahs: boundedSet(
+        json['completedSurahs'],
+        114,
+        (e) => e is int && e >= 1 && e <= 114 ? e : null,
+      ),
+      // Absent in profiles saved before activities existed: empty.
+      completedActivities: boundedSet(
+        json['completedActivities'],
+        5000,
+        (e) => e is String && e.isNotEmpty && e.length <= 120 ? e : null,
+      ),
+    );
+  }
+}
+
+/// Creates a validated profile. Nickname and age are both optional.
+KidsProfile createKidsProfile({String nickname = '', int? approxAge}) {
+  final name = nickname.trim();
+  if (name.length > 30) {
+    throw ArgumentError.value(nickname, 'nickname', 'too long (max 30)');
+  }
+  if (approxAge != null && (approxAge < 3 || approxAge > 17)) {
+    throw ArgumentError.value(approxAge, 'approxAge', 'must be 3..17');
+  }
+  return KidsProfile(nickname: name, approxAge: approxAge);
+}
+
+/// Parent PIN lock. Only a salted, iterated SHA-256 hash is kept.
+class ParentLock {
+  ParentLock({this.saltHex, this.hashHex});
+
+  String? saltHex;
+  String? hashHex;
+
+  /// KDF iterations for [hashHex], stored so cost can rise without
+  /// locking out existing PINs (legacy records: 4096).
+  int iterations = _pinIterations;
+
+  bool get hasPin => saltHex != null && hashHex != null;
+
+  static bool isValidPin(String pin) =>
+      pin.length >= 4 && pin.length <= 8 && RegExp(r'^\d+$').hasMatch(pin);
+
+  /// Sets (or replaces) the PIN. Throws [ArgumentError] on a bad format.
+  void setPin(String pin, {Random? random}) {
+    if (!isValidPin(pin)) {
+      throw ArgumentError.value(pin, 'pin', 'must be 4-8 digits');
+    }
+    final rng = random ?? Random.secure();
+    final salt = [for (var i = 0; i < 16; i++) rng.nextInt(256)];
+    saltHex = _toHex(salt);
+    iterations = _pinIterations;
+    hashHex = _hashPin(saltHex!, pin, iterations);
+  }
+
+  bool verify(String pin) {
+    if (!hasPin || !isValidPin(pin)) return false;
+    return _constantTimeEquals(_hashPin(saltHex!, pin, iterations), hashHex!);
+  }
+
+  Map<String, dynamic> toJson() => {
+    'salt': saltHex,
+    'hash': hashHex,
+    'iterations': iterations,
+  };
+
+  static ParentLock fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return ParentLock();
+    final salt = json['salt'];
+    final hash = json['hash'];
+    final stored = json['iterations'];
+    // ملح ١٦ بايت وبصمة SHA-256 بصيغة hex فقط: قفل مشوّه الشكل لا
+    // يدّعي وجود PIN (كان يحبس الخروج من وضع الأطفال بلا تحقق
+    // ممكن)، ونص متضخم لا يدخل الذاكرة/المقارنة.
+    bool isHexOfLength(Object? value, int length) =>
+        value is String &&
+        value.length == length &&
+        RegExp(r'^[0-9a-fA-F]+$').hasMatch(value);
+    final valid = isHexOfLength(salt, 32) && isHexOfLength(hash, 64);
+    return ParentLock(
+        saltHex: valid ? salt as String : null,
+        hashHex: valid ? hash as String : null,
+      )
+      // سقف التكرارات يمنع DoS عند كل تحقق من ملف مصنع، ويترك
+      // مجالًا لرفع الكلفة مستقبلًا فوق الحالية (60k).
+      ..iterations = stored is int && stored >= 1 && stored <= 250000
+          ? stored
+          : _legacyPinIterations;
+  }
+}
+
+/// PINs are 4-8 digits: offline resistance comes from KDF cost if
+/// local storage is extracted. 60k pure-Dart SHA-256 rounds balances
+/// low-end phones; this is a parental gate, not account security.
+const _pinIterations = 60000;
+const _legacyPinIterations = 4096;
+
+String _hashPin(String saltHex, String pin, int iterations) {
+  var digest = sha256Hex(utf8.encode('$saltHex:$pin'));
+  for (var i = 1; i < iterations; i++) {
+    digest = sha256Hex(utf8.encode('$saltHex:$digest'));
+  }
+  return digest;
+}
+
+bool _constantTimeEquals(String a, String b) {
+  if (a.length != b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) {
+    diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+  }
+  return diff == 0;
+}
+
+String _toHex(List<int> bytes) =>
+    bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+
+/// Whole kids-mode state: one local profile + the parent lock.
+class KidsState {
+  KidsState({this.profile, ParentLock? lock}) : lock = lock ?? ParentLock();
+
+  KidsProfile? profile;
+  final ParentLock lock;
+
+  bool get isSetUp => profile != null && lock.hasPin;
+
+  String encode() =>
+      jsonEncode({'v': 1, 'profile': profile?.toJson(), 'lock': lock.toJson()});
+
+  static KidsState decode(String? raw) {
+    if (raw == null || raw.isEmpty) return KidsState();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return KidsState();
+      // الملف والقفل يُنقَذان مستقلين: تلف أحدهما لا يُسقط الآخر.
+      return KidsState(
+        profile: KidsProfile.fromJson(decoded['profile']),
+        lock: ParentLock.fromJson(decoded['lock']),
+      );
+    } catch (_) {
+      // Corrupt local data must never trap anyone in kids mode.
+      return KidsState();
+    }
+  }
+}
+
+abstract interface class KidsStore {
+  Future<KidsState> load();
+  Future<void> save(KidsState state);
+}
+
+/// SharedPreferences-backed store: local JSON, offline, no account.
+class SharedPrefsKidsStore implements KidsStore {
+  static const _key = 'isghaa.kids.v1';
+
+  @override
+  Future<KidsState> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return KidsState.decode(safePrefsString(prefs, _key));
+  }
+
+  @override
+  Future<void> save(KidsState state) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, state.encode());
+  }
+}
+
+/// In-memory store for tests and previews.
+class MemoryKidsStore implements KidsStore {
+  MemoryKidsStore([KidsState? initial]) : _state = initial ?? KidsState();
+
+  KidsState _state;
+  int saveCount = 0;
+
+  @override
+  Future<KidsState> load() async => KidsState.decode(_state.encode());
+
+  @override
+  Future<void> save(KidsState state) async {
+    saveCount++;
+    _state = KidsState.decode(state.encode());
+  }
+}
+
+// --- Exercises (pure functions over real mushaf text) ---
+
+/// Ayah text as shown to the child. In the Tanzil data the bismillah is
+/// merged into the first ayah of most surahs; for kids it is shown as
+/// part of the surah opening, not as words to memorize/hide, so its
+/// four words (taken from the data itself: surah 1, ayah 1) are
+/// stripped for ayah 1 of every surah except Al-Fatiha, where it IS
+/// the first ayah. Surahs 95 and 97 spell its first word with an
+/// extra shadda in the data, so that one mark is ignored when
+/// matching the first word — the remaining text is untouched real
+/// mushaf text, and a surah without the prefix (At-Tawba) is returned
+/// exactly as stored.
+String kidsAyahText(QuranData data, Surah surah, int ayah) {
+  final text = surah.verses[ayah - 1];
+  if (ayah != 1 || surah.number == 1) return text;
+  final bismillahWords = splitAyahWords(data.surah(1).verses[0]);
+  final matches = RegExp(r'\S+').allMatches(text).toList();
+  if (matches.length <= bismillahWords.length) return text;
+  String withoutShadda(String word) => word.replaceAll('\u0651', '');
+  for (var i = 0; i < bismillahWords.length; i++) {
+    final word = matches[i].group(0)!;
+    final expected = bismillahWords[i];
+    final same = i == 0
+        ? withoutShadda(word) == withoutShadda(expected)
+        : word == expected;
+    if (!same) return text;
+  }
+  return text.substring(matches[bismillahWords.length].start).trim();
+}
+
+List<String> splitAyahWords(String ayahText) =>
+    ayahText.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+
+/// Ayah text with some words hidden behind '…' for recall practice.
+/// [hideEvery] 2 hides every second word; the first word stays visible
+/// as a starting cue. Purely presentational — the real text is untouched.
+String maskedAyah(String ayahText, {int hideEvery = 2}) {
+  final words = splitAyahWords(ayahText);
+  if (words.length < 2 || hideEvery < 2) return ayahText.trim();
+  return [
+    for (var i = 0; i < words.length; i++)
+      (i > 0 && (i + 1) % hideEvery == 0) ? '…' : words[i],
+  ].join(' ');
+}
+
+class CompletionExercise {
+  const CompletionExercise({
+    required this.prompt,
+    required this.options,
+    required this.correctIndex,
+  });
+
+  /// Ayah text without its last word, ending with '…'.
+  final String prompt;
+
+  /// Big-tap answer choices; exactly one is the real last word.
+  final List<String> options;
+  final int correctIndex;
+
+  String get correctWord => options[correctIndex];
+  bool isCorrect(int index) => index == correctIndex;
+}
+
+/// "Complete the ayah": hide the last word of [ayah] in [surah] and offer
+/// it among distractors taken from real ayah endings in the kids surahs.
+/// Deterministic for a given ayah, so tests and retries are stable.
+/// Returns null when the ayah has fewer than 2 words.
+CompletionExercise? completionExercise(
+  QuranData data,
+  Surah surah,
+  int ayah, {
+  int optionCount = 3,
+}) {
+  if (ayah < 1 || ayah > surah.ayahCount) return null;
+  final words = splitAyahWords(kidsAyahText(data, surah, ayah));
+  if (words.length < 2) return null;
+  final correct = words.last;
+  final correctNorm = normalizeArabic(correct);
+
+  final pool = <String>[];
+  final seen = <String>{correctNorm};
+  void consider(String text) {
+    final w = splitAyahWords(text);
+    if (w.isEmpty) return;
+    if (seen.add(normalizeArabic(w.last))) pool.add(w.last);
+  }
+
+  // Prefer endings from the same surah, then other kids surahs.
+  for (var a = 1; a <= surah.ayahCount; a++) {
+    if (a != ayah) consider(surah.verses[a - 1]);
+  }
+  for (final s in kidsSurahs(data)) {
+    if (s.number == surah.number) continue;
+    for (final verse in s.verses) {
+      consider(verse);
+    }
+  }
+
+  final needed = min(optionCount - 1, pool.length);
+  if (needed < 1) return null;
+  // Deterministic pick + placement seeded by the ayah reference.
+  var seed = surah.number * 1000 + ayah;
+  int next(int bound) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed % bound;
+  }
+
+  final distractors = <String>[];
+  final candidates = [...pool];
+  while (distractors.length < needed) {
+    distractors.add(candidates.removeAt(next(candidates.length)));
+  }
+  final options = [...distractors];
+  final correctIndex = next(options.length + 1);
+  options.insert(correctIndex, correct);
+
+  return CompletionExercise(
+    prompt: '${words.sublist(0, words.length - 1).join(' ')} …',
+    options: options,
+    correctIndex: correctIndex,
+  );
+}
+
+// --- SHA-256 (FIPS 180-4), implemented locally so no extra dependency
+// is needed just to hash the parent PIN. Verified against known vectors
+// in test/kids_test.dart. ---
+
+const _shaK = <int>[
+  0x428a2f98,
+  0x71374491,
+  0xb5c0fbcf,
+  0xe9b5dba5,
+  0x3956c25b,
+  0x59f111f1,
+  0x923f82a4,
+  0xab1c5ed5,
+  0xd807aa98,
+  0x12835b01,
+  0x243185be,
+  0x550c7dc3,
+  0x72be5d74,
+  0x80deb1fe,
+  0x9bdc06a7,
+  0xc19bf174,
+  0xe49b69c1,
+  0xefbe4786,
+  0x0fc19dc6,
+  0x240ca1cc,
+  0x2de92c6f,
+  0x4a7484aa,
+  0x5cb0a9dc,
+  0x76f988da,
+  0x983e5152,
+  0xa831c66d,
+  0xb00327c8,
+  0xbf597fc7,
+  0xc6e00bf3,
+  0xd5a79147,
+  0x06ca6351,
+  0x14292967,
+  0x27b70a85,
+  0x2e1b2138,
+  0x4d2c6dfc,
+  0x53380d13,
+  0x650a7354,
+  0x766a0abb,
+  0x81c2c92e,
+  0x92722c85,
+  0xa2bfe8a1,
+  0xa81a664b,
+  0xc24b8b70,
+  0xc76c51a3,
+  0xd192e819,
+  0xd6990624,
+  0xf40e3585,
+  0x106aa070,
+  0x19a4c116,
+  0x1e376c08,
+  0x2748774c,
+  0x34b0bcb5,
+  0x391c0cb3,
+  0x4ed8aa4a,
+  0x5b9cca4f,
+  0x682e6ff3,
+  0x748f82ee,
+  0x78a5636f,
+  0x84c87814,
+  0x8cc70208,
+  0x90befffa,
+  0xa4506ceb,
+  0xbef9a3f7,
+  0xc67178f2,
+];
+
+String sha256Hex(List<int> input) {
+  const mask = 0xffffffff;
+  int rotr(int x, int n) => ((x >> n) | (x << (32 - n))) & mask;
+
+  final h = <int>[
+    0x6a09e667,
+    0xbb67ae85,
+    0x3c6ef372,
+    0xa54ff53a,
+    0x510e527f,
+    0x9b05688c,
+    0x1f83d9ab,
+    0x5be0cd19,
+  ];
+
+  final bitLength = input.length * 8;
+  final padded = [...input, 0x80];
+  while (padded.length % 64 != 56) {
+    padded.add(0);
+  }
+  for (var i = 7; i >= 0; i--) {
+    padded.add((bitLength >> (8 * i)) & 0xff);
+  }
+
+  final w = List<int>.filled(64, 0);
+  for (var chunk = 0; chunk < padded.length; chunk += 64) {
+    for (var i = 0; i < 16; i++) {
+      final j = chunk + i * 4;
+      w[i] =
+          (padded[j] << 24) |
+          (padded[j + 1] << 16) |
+          (padded[j + 2] << 8) |
+          padded[j + 3];
+    }
+    for (var i = 16; i < 64; i++) {
+      final s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+      final s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) & mask;
+    }
+    var [a, b, c, d, e, f, g, hh] = h;
+    for (var i = 0; i < 64; i++) {
+      final s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      final ch = (e & f) ^ ((~e & mask) & g);
+      final temp1 = (hh + s1 + ch + _shaK[i] + w[i]) & mask;
+      final s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      final maj = (a & b) ^ (a & c) ^ (b & c);
+      final temp2 = (s0 + maj) & mask;
+      hh = g;
+      g = f;
+      f = e;
+      e = (d + temp1) & mask;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) & mask;
+    }
+    final vars = [a, b, c, d, e, f, g, hh];
+    for (var i = 0; i < 8; i++) {
+      h[i] = (h[i] + vars[i]) & mask;
+    }
+  }
+
+  return h.map((v) => v.toRadixString(16).padLeft(8, '0')).join();
+}

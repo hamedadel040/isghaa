@@ -1,0 +1,168 @@
+name: muaalem_app
+description: "Free open-source Quran memorization app with AI recitation correction."
+# The following line prevents the package from being accidentally published to
+# pub.dev using `flutter pub publish`. This is preferred for private packages.
+publish_to: 'none' # Remove this line if you wish to publish to pub.dev
+
+# The following defines the version and build number for your application.
+# A version number is three numbers separated by dots, like 1.2.43
+# followed by an optional build number separated by a +.
+# Both the version and the builder number may be overridden in flutter
+# build by specifying --build-name and --build-number, respectively.
+# In Android, build-name is used as versionName while build-number used as versionCode.
+# Read more about Android versioning at https://developer.android.com/studio/publish/versioning
+# In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
+# Read more about iOS versioning at
+# https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
+# In Windows, build-name is used as the major, minor, and patch parts
+# of the product and file versions while build-number is used as the build suffix.
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.3
+
+# Dependencies specify other packages that your package needs in order to work.
+# To automatically upgrade your package dependencies to the latest versions
+# consider running `flutter pub upgrade --major-versions`. Alternatively,
+# dependencies can be manually updated by changing the version numbers below to
+# the latest version available on pub.dev. To see which dependencies have newer
+# versions available, run `flutter pub outdated`.
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+
+  # The following adds the Cupertino Icons font to your application.
+  # Use with the CupertinoIcons class for iOS style icons.
+  cupertino_icons: ^1.0.8
+  shared_preferences: ^2.5.6
+  record: ^7.2.0
+  path_provider: ^2.1.7
+  http: ^1.7.0
+  audioplayers: ^6.8.1
+  flutter_local_notifications: ^23.2.0
+  timezone: ^0.11.2
+  geolocator: ^14.0.1
+  cryptography: ^2.9.0
+  file_picker: ^13.6.3
+  flutter_secure_storage: ^11.2.0
+  # System share sheet for the progress-report PDF only (explicit user
+  # tap after the privacy notice; never automatic). Standard
+  # fluttercommunity plugin, BSD-3-Clause, compatible with this app's
+  # AGPL-3.0-or-later. Rationale and limits: lib/progress_report_share.dart.
+  share_plus: ^13.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  # The "flutter_lints" package below contains a set of recommended lints to
+  # encourage good coding practices. The lint set provided by the package is
+  # activated in the `analysis_options.yaml` file located at the root of your
+  # package. See that file for information about deactivating specific lint
+  # rules and activating additional ones.
+  flutter_lints: ^6.0.0
+
+# For information on the generic Dart part of this file, see the
+# following page: https://dart.dev/tools/pub/pubspec
+
+# The following section is specific to Flutter packages.
+flutter:
+
+  # The following line ensures that the Material Icons font is
+  # included with your application, so that you can use the icons in
+  # the material Icons class.
+  uses-material-design: true
+
+  assets:
+    - assets/quran/quran.json
+    # Compact surah metadata (no ayah text) for fast startup;
+    # derived from quran.json, same Tanzil source (assets/quran/SOURCE.md).
+    - assets/quran/surah_index.json
+    - assets/adhkar/adhkar.json
+    - assets/hadith/hadith.json
+    - assets/tafsir/tafsir_muyassar.json
+    - assets/tajweed/tajweed.json
+    - assets/knowledge/knowledge.json
+    - assets/riwayat/warsh.json
+    - assets/riwayat/qaloon.json
+    - assets/riwayat/doori.json
+    - assets/translation/english_rwwad.json
+    - assets/translation/indonesian_affairs.json
+    - assets/translation/turkish_rwwad.json
+    - assets/translation/urdu_junagarhi.json
+    - assets/translation/bengali_rwwad.json
+    - assets/translation/french_rashid.json
+    - assets/translation/spanish_garcia.json
+    - assets/translation/chinese_suliman.json
+    - assets/translation/japanese_saeedsato.json
+    - assets/translation/russian_rwwad.json
+    - assets/translation/portuguese_nasr.json
+    # OFL license text shipped with the bundled mushaf font
+    # (see assets/fonts/SOURCE.md).
+    - assets/fonts/OFL.txt
+    # OFL license text shipped with the bundled Urdu Nastaliq font
+    # (see assets/fonts/SOURCE.md).
+    - assets/fonts/OFL-NotoNastaliqUrdu.txt
+    # OFL license text shipped with the bundled Bengali font
+    # (see assets/fonts/SOURCE.md).
+    - assets/fonts/OFL-NotoSansBengali.txt
+
+  # Amiri Quran 1.003 (SIL OFL 1.1) for ayah text only;
+  # provenance and license in assets/fonts/SOURCE.md + OFL.txt.
+  fonts:
+    - family: AmiriQuran
+      fonts:
+        - asset: assets/fonts/AmiriQuran.ttf
+    # Noto Nastaliq Urdu 3.009 Regular (SIL OFL 1.1) for Urdu
+    # translation text only; provenance in assets/fonts/SOURCE.md.
+    - family: NotoNastaliqUrdu
+      fonts:
+        - asset: assets/fonts/NotoNastaliqUrdu-Regular.ttf
+    # Noto Sans Bengali 3.011 Regular (SIL OFL 1.1) for Bengali
+    # translation text only; provenance in assets/fonts/SOURCE.md.
+    - family: NotoSansBengali
+      fonts:
+        - asset: assets/fonts/NotoSansBengali-Regular.ttf
+    # KFGQPC Warsh/Qaloon Uthmanic Script 0.10 and Doori 0.09;
+    # EULA in font files, provenance in assets/riwayat/SOURCE.md.
+    - family: KFGQPCWarsh
+      fonts:
+        - asset: assets/riwayat/warsh.10.ttf
+    - family: KFGQPCQaloon
+      fonts:
+        - asset: assets/riwayat/qaloon.10.ttf
+    - family: KFGQPCDoori
+      fonts:
+        - asset: assets/riwayat/doori.9.ttf
+
+  # To add assets to your application, add an assets section, like this:
+  # assets:
+  #   - images/a_dot_burr.jpeg
+  #   - images/a_dot_ham.jpeg
+
+  # An image asset can refer to one or more resolution-specific "variants", see
+  # https://flutter.dev/to/resolution-aware-images
+
+  # For details regarding adding assets from package dependencies, see
+  # https://flutter.dev/to/asset-from-package
+
+  # To add custom fonts to your application, add a fonts section here,
+  # in this "flutter" section. Each entry in this list should have a
+  # "family" key with the font family name, and a "fonts" key with a
+  # list giving the asset and other descriptors for the font. For
+  # example:
+  # fonts:
+  #   - family: Schyler
+  #     fonts:
+  #       - asset: fonts/Schyler-Regular.ttf
+  #       - asset: fonts/Schyler-Italic.ttf
+  #         style: italic
+  #   - family: Trajan Pro
+  #     fonts:
+  #       - asset: fonts/TrajanPro.ttf
+  #       - asset: fonts/TrajanPro_Bold.ttf
+  #         weight: 700
+  #
+  # For details regarding fonts from package dependencies,
+  # see https://flutter.dev/to/font-from-package

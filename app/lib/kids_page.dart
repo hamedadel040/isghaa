@@ -1,0 +1,1720 @@
+/// وضع الأطفال في «إصغاء» — آمن وبسيط ومحلي بالكامل.
+///
+/// - لا حساب طفل، لا محادثات، لا إعلانات، لا ترتيب ولا مقارنة ولا عقاب.
+/// - خط كبير وأهداف لمس كبيرة، وآيات قصار السور من المصحف المحلي الحقيقي.
+/// - نجوم تشجيع على الإنجاز فقط، ولا تنقص أبدًا.
+/// - الخروج من الوضع وتعديل الإعدادات برقم سري لولي الأمر (مجزّأ محليًا).
+///
+/// الربط من درج «المجمع»: `const KidsPage()`، أو مرّر [palette].
+library;
+
+import 'package:material_ui/material_ui.dart';
+
+import 'accessibility.dart';
+import 'adhkar.dart';
+import 'kids.dart';
+import 'kids_activities.dart';
+import 'quran_data.dart';
+import 'i18n.dart';
+
+/// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم Material
+/// الحالي (نفس أسلوب صفحة «حول»).
+class KidsPalette {
+  const KidsPalette({
+    required this.background,
+    required this.surface,
+    required this.primary,
+    required this.accent,
+    required this.text,
+    required this.muted,
+  });
+
+  final Color background;
+  final Color surface;
+  final Color primary;
+  final Color accent;
+  final Color text;
+  final Color muted;
+}
+
+class KidsPage extends StatefulWidget {
+  const KidsPage({
+    super.key,
+    this.palette,
+    this.store,
+    this.dataLoader,
+    this.adhkarLoader,
+  });
+
+  final KidsPalette? palette;
+
+  /// Injectable for tests; defaults to local SharedPreferences JSON.
+  final KidsStore? store;
+
+  /// Injectable for tests; defaults to the bundled Tanzil mushaf.
+  final Future<QuranData> Function()? dataLoader;
+
+  /// Injectable for tests; defaults to the bundled local adhkar.
+  /// If it fails, only the dhikr activity is hidden — kids mode and
+  /// the parent PIN keep working.
+  final Future<AdhkarData> Function()? adhkarLoader;
+
+  @override
+  State<KidsPage> createState() => _KidsPageState();
+}
+
+class _KidsPageState extends State<KidsPage> {
+  late final KidsStore _store = widget.store ?? SharedPrefsKidsStore();
+
+  KidsState? _state;
+  QuranData? _data;
+  AdhkarData? _adhkar;
+  Surah? _openSurah;
+  KidsActivityKind? _openActivity;
+  bool _loadError = false;
+
+  // Generated-activity session state (never persisted except stars).
+  int _activitySeed = 1;
+  String? _activityFeedback;
+  bool _activityDone = false;
+  final _orderSelected = <int>[];
+  bool _memoryHidden = false;
+  KidsDhikrActivity? _openDhikr;
+  int _dhikrCount = 0;
+
+  // Setup-form controllers live in State so a rebuild (e.g. the keyboard
+  // opening) can never wipe what the parent typed.
+  final _setupNickname = TextEditingController();
+  final _setupAge = TextEditingController();
+  final _setupPin = TextEditingController();
+  final _setupPinAgain = TextEditingController();
+
+  // Failed parent-PIN attempts this session, for escalating delay.
+  int _pinFailures = 0;
+
+  // Dialog controllers also live in State (disposed with the page):
+  // disposing them when showDialog returns would crash the exit
+  // animation, which still builds the text fields.
+  final _pinController = TextEditingController();
+  final _settingsNickname = TextEditingController();
+  final _settingsAge = TextEditingController();
+  final _settingsNewPin = TextEditingController();
+
+  // Per-ayah exercise UI state, keyed "surah:ayah".
+  final _masked = <String>{};
+  final _revealed = <String>{};
+  final _exercising = <String>{};
+  final _feedback = <String, String>{};
+
+  @override
+  void dispose() {
+    _setupNickname.dispose();
+    _setupAge.dispose();
+    _setupPin.dispose();
+    _setupPinAgain.dispose();
+    _pinController.dispose();
+    _settingsNickname.dispose();
+    _settingsAge.dispose();
+    _settingsNewPin.dispose();
+    super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final state = await _store.load();
+      final data = await (widget.dataLoader ?? QuranData.load)();
+      AdhkarData? adhkar;
+      try {
+        adhkar = await (widget.adhkarLoader ?? AdhkarData.load)();
+      } catch (_) {
+        adhkar = null; // Optional activity; never blocks kids mode.
+      }
+      if (!mounted) return;
+      setState(() {
+        _state = state;
+        _data = data;
+        _adhkar = adhkar;
+        _loadError = false;
+      });
+    } catch (_) {
+      // A load failure must not trap anyone on a spinner: show a
+      // retry, and the PIN exit in the app bar still applies once
+      // the state is known.
+      if (mounted) setState(() => _loadError = true);
+    }
+  }
+
+  Future<void> _save() async {
+    final state = _state;
+    if (state != null) await _store.save(state);
+  }
+
+  KidsPalette _palette(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return widget.palette ??
+        KidsPalette(
+          background: scheme.surface,
+          surface: scheme.surfaceContainerHighest,
+          primary: scheme.primary,
+          accent: scheme.secondary,
+          text: scheme.onSurface,
+          muted: scheme.onSurfaceVariant,
+        );
+  }
+
+  bool get _locked => _state?.isSetUp ?? false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _palette(context);
+    return Directionality(
+      textDirection: context.language.textDirection,
+      child: PopScope(
+        // Once set up, leaving kids mode always needs the parent PIN —
+        // including the system back button/gesture.
+        canPop: !_locked,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _askPinToExit(p);
+        },
+        child: Scaffold(
+          backgroundColor: p.background,
+          appBar: AppBar(
+            backgroundColor: p.background,
+            foregroundColor: p.text,
+            elevation: 0,
+            automaticallyImplyLeading: false,
+            title: Text(
+              'وضع الأطفال'.tr(context.language),
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+            ),
+            actions: [
+              if (_locked) ...[
+                IconButton(
+                  iconSize: 32,
+                  tooltip: 'إعدادات ولي الأمر'.tr(context.language),
+                  icon: const Icon(Icons.settings_outlined),
+                  onPressed: () => _askPinForSettings(p),
+                ),
+                IconButton(
+                  iconSize: 32,
+                  tooltip: 'الخروج برقم ولي الأمر'.tr(context.language),
+                  icon: const Icon(Icons.lock_outline),
+                  onPressed: () => _askPinToExit(p),
+                ),
+              ],
+            ],
+          ),
+          body: _body(p),
+        ),
+      ),
+    );
+  }
+
+  Widget _body(KidsPalette p) {
+    final state = _state;
+    final data = _data;
+    if (state == null || data == null) {
+      if (_loadError) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'تعذّر تحميل البيانات المحلية.'.tr(context.language),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 22, color: p.text),
+                ),
+                const SizedBox(height: 16),
+                _bigButton(
+                  p,
+                  label: 'حاول مجددًا'.tr(context.language),
+                  onPressed: () {
+                    setState(() => _loadError = false);
+                    _load();
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (!state.isSetUp) return _setupForm(p, state);
+    final activity = _openActivity;
+    if (activity != null) return _activityView(p, state, data, activity);
+    final surah = _openSurah;
+    if (surah != null) return _surahView(p, state, data, surah);
+    return _home(p, state, data);
+  }
+
+  // --- Parent setup (first entry) ---
+
+  Widget _setupForm(KidsPalette p, KidsState state) {
+    final nickname = _setupNickname;
+    final age = _setupAge;
+    final pin = _setupPin;
+    final pinAgain = _setupPinAgain;
+    String? error;
+    return StatefulBuilder(
+      builder: (context, setLocal) => ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text(
+            'إعداد ولي الأمر'.tr(context.language),
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: p.text,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'ملف شخصي محلي على هذا الجهاز فقط: بلا حساب وبلا محادثات وبلا إعلانات. الاسم المستعار والعمر التقريبي اختياريان.'
+                .tr(context.language),
+            style: TextStyle(fontSize: 17, height: 1.6, color: p.muted),
+          ),
+          const SizedBox(height: 20),
+          TextField(
+            controller: nickname,
+            style: const TextStyle(fontSize: 20),
+            decoration: InputDecoration(
+              labelText: 'اسم مستعار (اختياري)'.tr(context.language),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: age,
+            keyboardType: TextInputType.number,
+            style: const TextStyle(fontSize: 20),
+            decoration: InputDecoration(
+              labelText: 'العمر التقريبي (اختياري)'.tr(context.language),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: pin,
+            keyboardType: TextInputType.number,
+            obscureText: true,
+            style: const TextStyle(fontSize: 20),
+            decoration: InputDecoration(
+              labelText: 'رقم سري لولي الأمر (٤–٨ أرقام)'.tr(context.language),
+              helperText: 'به تخرج من وضع الأطفال وتعدّل الإعدادات.'.tr(
+                context.language,
+              ),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: pinAgain,
+            keyboardType: TextInputType.number,
+            obscureText: true,
+            style: const TextStyle(fontSize: 20),
+            decoration: InputDecoration(
+              labelText: 'أعد الرقم السري'.tr(context.language),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              error!,
+              style: TextStyle(
+                fontSize: 17,
+                color: ensureContrast(p.accent, p.background),
+              ),
+            ),
+          ],
+          const SizedBox(height: 22),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(64),
+              textStyle: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            onPressed: () async {
+              final ageValue = int.tryParse(age.text.trim());
+              if (!ParentLock.isValidPin(pin.text.trim())) {
+                setLocal(
+                  () => error = 'الرقم السري من ٤ إلى ٨ أرقام.'.tr(
+                    context.language,
+                  ),
+                );
+                return;
+              }
+              if (pin.text.trim() != pinAgain.text.trim()) {
+                setLocal(
+                  () => error = 'الرقمان غير متطابقين.'.tr(context.language),
+                );
+                return;
+              }
+              try {
+                state.profile = createKidsProfile(
+                  nickname: nickname.text,
+                  approxAge: age.text.trim().isEmpty ? null : ageValue,
+                );
+              } on ArgumentError {
+                setLocal(
+                  () => error = 'راجع الاسم أو العمر (العمر من ٣ إلى ١٧).'.tr(
+                    context.language,
+                  ),
+                );
+                return;
+              }
+              state.lock.setPin(pin.text.trim());
+              pin.clear();
+              pinAgain.clear();
+              await _save();
+              if (mounted) setState(() {});
+            },
+            child: Text('ابدأ وضع الأطفال'.tr(context.language)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- Kids home: greeting, stars, big surah cards ---
+
+  Widget _home(KidsPalette p, KidsState state, QuranData data) {
+    final profile = state.profile!;
+    final greeting = profile.nickname.isEmpty
+        ? 'أهلًا بك'.tr(context.language)
+        : 'أهلًا {0}'.trf(context.language, [profile.nickname]);
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(
+          greeting,
+          style: TextStyle(
+            fontSize: 34,
+            fontWeight: FontWeight.w900,
+            color: p.text,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Icon(Icons.star, size: 40, color: p.accent),
+            const SizedBox(width: 8),
+            Text(
+              '${profile.stars}',
+              style: TextStyle(
+                fontSize: 32,
+                fontWeight: FontWeight.w900,
+                color: p.text,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'نجمة تشجيع'.tr(context.language),
+              style: TextStyle(fontSize: 20, color: p.muted),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        Text(
+          'أنشطة ممتعة'.tr(context.language),
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: p.text,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'حروف وكلمات وآيات من المصحف، وذكر قصير من الأذكار — كلها على هذا الجهاز.'
+              .tr(context.language),
+          style: TextStyle(fontSize: 17, height: 1.5, color: p.muted),
+        ),
+        const SizedBox(height: 14),
+        for (final (kind, icon, title) in _activityCards) ...[
+          if (kind != KidsActivityKind.dhikrCount || _adhkar != null) ...[
+            _bigCard(
+              p,
+              onTap: () => setState(() {
+                _openActivity = kind;
+                _activityFeedback = null;
+                _activityDone = false;
+                _orderSelected.clear();
+                _memoryHidden = false;
+                _openDhikr = null;
+                _dhikrCount = 0;
+              }),
+              child: Row(
+                children: [
+                  Icon(icon, size: 40, color: p.primary),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      title.tr(context.language),
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                        color: p.text,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+        ],
+        const SizedBox(height: 24),
+        Text(
+          'اختر سورة قصيرة'.tr(context.language),
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: p.text,
+          ),
+        ),
+        const SizedBox(height: 14),
+        for (final surah in kidsSurahs(data)) ...[
+          _bigCard(
+            p,
+            onTap: () => setState(() => _openSurah = surah),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'سورة {0}'.trf(context.language, [surah.name]),
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      color: p.text,
+                    ),
+                  ),
+                ),
+                if (profile.completedSurahs.contains(surah.number))
+                  Icon(Icons.star, size: 34, color: p.accent),
+                const SizedBox(width: 8),
+                Text(
+                  '{0} آيات'.trf(context.language, [surah.ayahCount]),
+                  style: TextStyle(fontSize: 19, color: p.muted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+      ],
+    );
+  }
+
+  // --- One surah: big ayahs + simple exercises ---
+
+  Widget _surahView(
+    KidsPalette p,
+    KidsState state,
+    QuranData data,
+    Surah surah,
+  ) {
+    final profile = state.profile!;
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Row(
+          children: [
+            IconButton(
+              iconSize: 36,
+              tooltip: 'رجوع للسور'.tr(context.language),
+              icon: const Icon(Icons.arrow_back),
+              onPressed: () => setState(() => _openSurah = null),
+            ),
+            Expanded(
+              child: Text(
+                'سورة {0}'.trf(context.language, [surah.name]),
+                style: TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.w900,
+                  color: p.text,
+                ),
+              ),
+            ),
+            Icon(Icons.star, size: 32, color: p.accent),
+            const SizedBox(width: 6),
+            Text(
+              '${profile.stars}',
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w900,
+                color: p.text,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        for (var ayah = 1; ayah <= surah.ayahCount; ayah++) ...[
+          _ayahCard(p, state, data, surah, ayah),
+          const SizedBox(height: 16),
+        ],
+      ],
+    );
+  }
+
+  Widget _ayahCard(
+    KidsPalette p,
+    KidsState state,
+    QuranData data,
+    Surah surah,
+    int ayah,
+  ) {
+    final profile = state.profile!;
+    final key = KidsProfile.ayahKey(surah.number, ayah);
+    final text = kidsAyahText(data, surah, ayah);
+    final isMasked = _masked.contains(key) && !_revealed.contains(key);
+    final exercise = _exercising.contains(key)
+        ? completionExercise(data, surah, ayah)
+        : null;
+    final feedback = _feedback[key];
+
+    return _bigCard(
+      p,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                'الآية {0}'.trf(context.language, [ayah]),
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: p.muted,
+                ),
+              ),
+              const Spacer(),
+              if (profile.isAyahCompleted(surah.number, ayah))
+                Icon(Icons.star, size: 30, color: p.accent),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            isMasked ? maskedAyah(text) : text,
+            textDirection: TextDirection.rtl,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: 'AmiriQuran',
+              fontSize: 36,
+              height: 1.9,
+              color: p.text,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              _bigButton(
+                p,
+                label: isMasked
+                    ? 'أظهر الكلمات'.tr(context.language)
+                    : 'أخفِ بعض الكلمات'.tr(context.language),
+                onPressed: () => setState(() {
+                  if (isMasked) {
+                    _revealed.add(key);
+                  } else {
+                    _masked.add(key);
+                    _revealed.remove(key);
+                  }
+                }),
+              ),
+              if (exercise == null)
+                _bigButton(
+                  p,
+                  label: 'أكمل الآية'.tr(context.language),
+                  onPressed: () => setState(() {
+                    _exercising.add(key);
+                    _feedback.remove(key);
+                  }),
+                ),
+            ],
+          ),
+          if (exercise != null) ...[
+            const SizedBox(height: 18),
+            Text(
+              exercise.prompt,
+              textDirection: TextDirection.rtl,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'AmiriQuran',
+                fontSize: 34,
+                height: 1.9,
+                color: p.text,
+              ),
+            ),
+            const SizedBox(height: 14),
+            for (var i = 0; i < exercise.options.length; i++) ...[
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(72),
+                  backgroundColor: p.surface,
+                  foregroundColor: p.text,
+                  textStyle: const TextStyle(
+                    fontFamily: 'AmiriQuran',
+                    fontSize: 30,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                onPressed: () => _answer(p, state, surah, ayah, exercise, i),
+                child: Text(
+                  exercise.options[i],
+                  textDirection: TextDirection.rtl,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+          ],
+          if (feedback != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              feedback.tr(context.language),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+                color: p.primary,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _answer(
+    KidsPalette p,
+    KidsState state,
+    Surah surah,
+    int ayah,
+    CompletionExercise exercise,
+    int index,
+  ) async {
+    final key = KidsProfile.ayahKey(surah.number, ayah);
+    if (!exercise.isCorrect(index)) {
+      // Gentle retry only: no star loss, no penalty, no pressure.
+      setState(() => _feedback[key] = 'قريب! حاول مرة أخرى');
+      return;
+    }
+    final earned = state.profile!.completeAyah(surah, ayah);
+    await _save();
+    if (!mounted) return;
+    setState(() {
+      _exercising.remove(key);
+      _feedback[key] = earned > 0
+          ? 'أحسنت! نجمة جديدة لك'
+          : 'أحسنت! قراءة جميلة';
+    });
+  }
+
+  // --- Generated activities (kids_activities.dart) ---
+  // All content is verbatim from the local mushaf/adhkar data; wrong
+  // answers only invite a gentle retry — no star loss, no timer, no
+  // comparison with anyone.
+
+  static const _activityCards = <(KidsActivityKind, IconData, String)>[
+    (KidsActivityKind.letterStart, Icons.abc, 'حرف وكلمة'),
+    (KidsActivityKind.wordFind, Icons.search, 'ابحث عن الكلمة'),
+    (KidsActivityKind.wordCount, Icons.pin_outlined, 'عدّ كلمات الآية'),
+    (KidsActivityKind.ayahOrder, Icons.swap_horiz, 'رتّب كلمات الآية'),
+    (KidsActivityKind.dhikrCount, Icons.fingerprint, 'عدّاد ذكر قصير'),
+    (KidsActivityKind.missingWord, Icons.spellcheck, 'الكلمة الناقصة'),
+    (KidsActivityKind.ayahEnding, Icons.menu_book_outlined, 'نهاية الآية'),
+    (KidsActivityKind.wordMemory, Icons.psychology_outlined, 'ذاكرة الكلمات'),
+    (KidsActivityKind.repeatedWord, Icons.repeat, 'عدّ الكلمة المتكررة'),
+    (
+      KidsActivityKind.surahOrder,
+      Icons.format_list_numbered,
+      'رتّب آيات السورة',
+    ),
+  ];
+
+  String _activityTitle(KidsActivityKind kind) => switch (kind) {
+    KidsActivityKind.letterStart => 'حرف وكلمة',
+    KidsActivityKind.wordFind => 'ابحث عن الكلمة',
+    KidsActivityKind.wordCount => 'عدّ كلمات الآية',
+    KidsActivityKind.ayahOrder => 'رتّب كلمات الآية',
+    KidsActivityKind.dhikrCount => 'عدّاد ذكر قصير',
+    KidsActivityKind.missingWord => 'الكلمة الناقصة',
+    KidsActivityKind.ayahEnding => 'نهاية الآية',
+    KidsActivityKind.wordMemory => 'ذاكرة الكلمات',
+    KidsActivityKind.repeatedWord => 'عدّ الكلمة المتكررة',
+    KidsActivityKind.surahOrder => 'رتّب آيات السورة',
+  };
+
+  void _nextActivity() {
+    setState(() {
+      _activitySeed++;
+      _activityFeedback = null;
+      _activityDone = false;
+      _orderSelected.clear();
+      _memoryHidden = false;
+    });
+  }
+
+  Future<void> _completeActivity(KidsState state, String activityId) async {
+    final earned = state.profile!.completeActivity(activityId);
+    await _save();
+    if (!mounted) return;
+    setState(() {
+      _activityDone = true;
+      _activityFeedback = earned > 0
+          ? 'أحسنت! نجمة جديدة لك'
+          : 'أحسنت! قراءة جميلة';
+    });
+  }
+
+  Widget _activityView(
+    KidsPalette p,
+    KidsState state,
+    QuranData data,
+    KidsActivityKind kind,
+  ) {
+    final profile = state.profile!;
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Row(
+          children: [
+            IconButton(
+              iconSize: 36,
+              tooltip: 'رجوع للأنشطة'.tr(context.language),
+              icon: const Icon(Icons.arrow_back),
+              onPressed: () => setState(() {
+                _openActivity = null;
+                _openDhikr = null;
+                _activityFeedback = null;
+                _activityDone = false;
+                _orderSelected.clear();
+                _memoryHidden = false;
+              }),
+            ),
+            Expanded(
+              child: Text(
+                _activityTitle(kind).tr(context.language),
+                style: TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.w900,
+                  color: p.text,
+                ),
+              ),
+            ),
+            Icon(Icons.star, size: 32, color: p.accent),
+            const SizedBox(width: 6),
+            Text(
+              '${profile.stars}',
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w900,
+                color: p.text,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        switch (kind) {
+          KidsActivityKind.letterStart ||
+          KidsActivityKind.wordFind ||
+          KidsActivityKind.wordCount ||
+          KidsActivityKind.missingWord ||
+          KidsActivityKind.ayahEnding ||
+          KidsActivityKind.wordMemory ||
+          KidsActivityKind.repeatedWord => _choiceActivityView(
+            p,
+            state,
+            data,
+            kind,
+          ),
+          KidsActivityKind.ayahOrder => _orderActivityView(p, state, data),
+          KidsActivityKind.surahOrder => _surahOrderActivityView(
+            p,
+            state,
+            data,
+          ),
+          KidsActivityKind.dhikrCount => _dhikrActivityView(p, state),
+        },
+        if (_activityFeedback != null) ...[
+          const SizedBox(height: 18),
+          Text(
+            _activityFeedback!.tr(context.language),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: p.primary,
+            ),
+          ),
+        ],
+        if (_activityDone && kind != KidsActivityKind.dhikrCount) ...[
+          const SizedBox(height: 16),
+          _bigButton(
+            p,
+            label: 'نشاط آخر'.tr(context.language),
+            onPressed: _nextActivity,
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _sourceLine(KidsPalette p, String surahName, int ayah) => Text(
+    ayah == 0
+        ? 'من سورة {0}'.trf(context.language, [surahName])
+        : 'من سورة {0}، الآية {1}'.trf(context.language, [surahName, ayah]),
+    textAlign: TextAlign.center,
+    style: TextStyle(fontSize: 16, color: p.muted),
+  );
+
+  Widget _choiceActivityView(
+    KidsPalette p,
+    KidsState state,
+    QuranData data,
+    KidsActivityKind kind,
+  ) {
+    final activity = switch (kind) {
+      KidsActivityKind.letterStart => letterStartActivity(
+        data,
+        seed: _activitySeed,
+      ),
+      KidsActivityKind.wordFind => wordFindActivity(data, seed: _activitySeed),
+      KidsActivityKind.missingWord => missingWordActivity(
+        data,
+        seed: _activitySeed,
+      ),
+      KidsActivityKind.ayahEnding => ayahEndingActivity(
+        data,
+        seed: _activitySeed,
+      ),
+      KidsActivityKind.wordMemory => wordMemoryActivity(
+        data,
+        seed: _activitySeed,
+      ),
+      KidsActivityKind.repeatedWord => repeatedWordActivity(
+        data,
+        seed: _activitySeed,
+      ),
+      _ => wordCountActivity(data, seed: _activitySeed),
+    };
+    if (activity == null) {
+      return Text(
+        'لا نشاط متاحًا الآن.'.tr(context.language),
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 22, color: p.text),
+      );
+    }
+    // ذاكرة الكلمات: الآية ظاهرة حتى يطلب الطفل إخفاءها بنفسه
+    // (لا مؤقت)، وتعود للظهور عند الطلب أو بعد الإتمام.
+    final memoryWaiting =
+        kind == KidsActivityKind.wordMemory && !_memoryHidden && !_activityDone;
+    final question = switch (kind) {
+      KidsActivityKind.letterStart => 'أي كلمة تبدأ بحرف {0}؟'.trf(
+        context.language,
+        [activity.prompt],
+      ),
+      KidsActivityKind.wordFind => 'ابحث عن نفس الكلمة'.tr(context.language),
+      KidsActivityKind.missingWord => 'ما الكلمة الناقصة؟'.tr(context.language),
+      KidsActivityKind.ayahEnding => 'ما نهاية الآية؟'.tr(context.language),
+      KidsActivityKind.wordMemory =>
+        memoryWaiting
+            ? 'اقرأ الآية جيدًا، ثم أخفِها عندما تكون جاهزًا'.tr(
+                context.language,
+              )
+            : 'أي كلمة كانت في الآية؟'.tr(context.language),
+      KidsActivityKind.repeatedWord => 'كم مرة تظهر كلمة {0} في السورة؟'.trf(
+        context.language,
+        [activity.promptWord ?? ''],
+      ),
+      _ => 'كم كلمة في هذه الآية؟'.tr(context.language),
+    };
+    final showPrompt =
+        kind != KidsActivityKind.letterStart &&
+        !(kind == KidsActivityKind.wordMemory &&
+            _memoryHidden &&
+            !_activityDone);
+    return _bigCard(
+      p,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            question,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: p.text,
+            ),
+          ),
+          if (showPrompt) ...[
+            const SizedBox(height: 14),
+            Text(
+              activity.prompt,
+              textDirection: TextDirection.rtl,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'AmiriQuran',
+                fontSize: kind == KidsActivityKind.repeatedWord ? 30 : 38,
+                height: 1.9,
+                color: p.text,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          _sourceLine(p, activity.surahName, activity.ayah),
+          const SizedBox(height: 18),
+          if (memoryWaiting)
+            _bigButton(
+              p,
+              label: 'أنا جاهز، أخفِ الآية'.tr(context.language),
+              onPressed: () => setState(() => _memoryHidden = true),
+            )
+          else ...[
+            for (var i = 0; i < activity.options.length; i++) ...[
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(76),
+                  backgroundColor: p.surface,
+                  foregroundColor: p.text,
+                  textStyle: TextStyle(
+                    fontFamily: 'AmiriQuran',
+                    fontSize: kind == KidsActivityKind.ayahEnding ? 26 : 32,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                onPressed: _activityDone
+                    ? null
+                    : () {
+                        if (!activity.isCorrect(i)) {
+                          setState(
+                            () => _activityFeedback = 'قريب! حاول مرة أخرى',
+                          );
+                          return;
+                        }
+                        _completeActivity(state, activity.id);
+                      },
+                child: Text(
+                  activity.options[i],
+                  textDirection: TextDirection.rtl,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (kind == KidsActivityKind.wordMemory && !_activityDone)
+              _bigButton(
+                p,
+                label: 'أظهر الآية من جديد'.tr(context.language),
+                onPressed: () => setState(() {
+                  _memoryHidden = false;
+                  _activityFeedback = null;
+                }),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _orderActivityView(KidsPalette p, KidsState state, QuranData data) {
+    final activity = ayahOrderActivity(data, seed: _activitySeed);
+    if (activity == null) {
+      return Text(
+        'لا نشاط متاحًا الآن.'.tr(context.language),
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 22, color: p.text),
+      );
+    }
+    final selectedText = _orderSelected.isEmpty
+        ? 'اختر الكلمات بالترتيب'.tr(context.language)
+        : [for (final i in _orderSelected) activity.words[i]].join(' ');
+    return _bigCard(
+      p,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'رتّب كلمات الآية'.tr(context.language),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: p.text,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              selectedText,
+              textDirection: TextDirection.rtl,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'AmiriQuran',
+                fontSize: 34,
+                height: 1.9,
+                color: _orderSelected.isEmpty ? p.muted : p.text,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _sourceLine(p, activity.surahName, activity.ayah),
+          const SizedBox(height: 18),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (final index in activity.shuffledIndices)
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(120, 72),
+                    backgroundColor: p.surface,
+                    foregroundColor: p.text,
+                    textStyle: const TextStyle(
+                      fontFamily: 'AmiriQuran',
+                      fontSize: 30,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  onPressed: _activityDone || _orderSelected.contains(index)
+                      ? null
+                      : () {
+                          setState(() {
+                            _orderSelected.add(index);
+                            _activityFeedback = null;
+                          });
+                          if (_orderSelected.length == activity.words.length) {
+                            if (activity.isCorrectOrder(_orderSelected)) {
+                              _completeActivity(state, activity.id);
+                            } else {
+                              setState(() {
+                                _activityFeedback = 'قريب! حاول مرة أخرى';
+                                _orderSelected.clear();
+                              });
+                            }
+                          }
+                        },
+                  child: Text(
+                    activity.words[index],
+                    textDirection: TextDirection.rtl,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              _bigButton(
+                p,
+                label: 'امسح آخر كلمة'.tr(context.language),
+                onPressed: _orderSelected.isEmpty || _activityDone
+                    ? null
+                    : () => setState(() => _orderSelected.removeLast()),
+              ),
+              _bigButton(
+                p,
+                label: 'ابدأ من جديد'.tr(context.language),
+                onPressed: () => setState(() {
+                  _orderSelected.clear();
+                  _activityFeedback = null;
+                  _activityDone = false;
+                }),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _surahOrderActivityView(
+    KidsPalette p,
+    KidsState state,
+    QuranData data,
+  ) {
+    final activity = surahOrderActivity(data, seed: _activitySeed);
+    if (activity == null) {
+      return Text(
+        'لا نشاط متاحًا الآن.'.tr(context.language),
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 22, color: p.text),
+      );
+    }
+    return _bigCard(
+      p,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'رتّب آيات السورة'.tr(context.language),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: p.text,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _sourceLine(p, activity.surahName, 0),
+          const SizedBox(height: 10),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              'اخترت {0} من {1}'.trf(context.language, [
+                _orderSelected.length,
+                activity.ayahs.length,
+              ]),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 20, color: p.muted),
+            ),
+          ),
+          const SizedBox(height: 18),
+          for (final index in activity.shuffledIndices) ...[
+            FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(84),
+                backgroundColor: p.surface,
+                foregroundColor: p.text,
+                textStyle: const TextStyle(
+                  fontFamily: 'AmiriQuran',
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              onPressed: _activityDone || _orderSelected.contains(index)
+                  ? null
+                  : () {
+                      setState(() {
+                        _orderSelected.add(index);
+                        _activityFeedback = null;
+                      });
+                      if (_orderSelected.length == activity.ayahs.length) {
+                        if (activity.isCorrectOrder(_orderSelected)) {
+                          _completeActivity(state, activity.id);
+                        } else {
+                          setState(() {
+                            _activityFeedback = 'قريب! حاول مرة أخرى';
+                            _orderSelected.clear();
+                          });
+                        }
+                      }
+                    },
+              child: Row(
+                children: [
+                  // رقم الاختيار خارج نص الآية نفسه.
+                  SizedBox(
+                    width: 36,
+                    child: Text(
+                      _orderSelected.contains(index)
+                          ? '${_orderSelected.indexOf(index) + 1}'
+                          : '',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 24, color: p.primary),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      activity.ayahs[index],
+                      textDirection: TextDirection.rtl,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  const SizedBox(width: 36),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          const SizedBox(height: 6),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              _bigButton(
+                p,
+                label: 'امسح آخر آية'.tr(context.language),
+                onPressed: _orderSelected.isEmpty || _activityDone
+                    ? null
+                    : () => setState(() => _orderSelected.removeLast()),
+              ),
+              _bigButton(
+                p,
+                label: 'ابدأ من جديد'.tr(context.language),
+                onPressed: () => setState(() {
+                  _orderSelected.clear();
+                  _activityFeedback = null;
+                  _activityDone = false;
+                }),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dhikrActivityView(KidsPalette p, KidsState state) {
+    final adhkar = _adhkar;
+    if (adhkar == null) {
+      return Text(
+        'لا نشاط متاحًا الآن.'.tr(context.language),
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 22, color: p.text),
+      );
+    }
+    final open = _openDhikr;
+    if (open == null) {
+      final items = kidsShortAdhkar(adhkar);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'اختر ذكرًا قصيرًا وعدّه بهدوء'.tr(context.language),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+              color: p.text,
+            ),
+          ),
+          const SizedBox(height: 16),
+          for (final item in items) ...[
+            _bigCard(
+              p,
+              onTap: () => setState(() {
+                _openDhikr = item;
+                _dhikrCount = 0;
+                _activityFeedback = null;
+                _activityDone = false;
+              }),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    item.dhikr.text,
+                    textDirection: TextDirection.rtl,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'AmiriQuran',
+                      fontSize: 30,
+                      height: 1.9,
+                      color: p.text,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '{0} • {1} • ×{2}'.trf(context.language, [
+                      item.categoryTitle,
+                      item.dhikr.reference ?? '',
+                      item.dhikr.repeat,
+                    ]),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 16, color: p.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+        ],
+      );
+    }
+    final repeat = open.dhikr.repeat;
+    return _bigCard(
+      p,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            open.dhikr.text,
+            textDirection: TextDirection.rtl,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: 'AmiriQuran',
+              fontSize: 36,
+              height: 1.9,
+              color: p.text,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '{0} • {1}'.trf(context.language, [
+              open.categoryTitle,
+              open.dhikr.reference ?? '',
+            ]),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 16, color: p.muted),
+          ),
+          const SizedBox(height: 18),
+          Semantics(
+            liveRegion: true,
+            label: '{0} من {1}'.trf(context.language, [_dhikrCount, repeat]),
+            child: Text(
+              '$_dhikrCount / $repeat',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 44,
+                fontWeight: FontWeight.w900,
+                color: p.text,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(96),
+              textStyle: const TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            onPressed: _activityDone
+                ? null
+                : () {
+                    setState(() => _dhikrCount++);
+                    if (_dhikrCount >= repeat) {
+                      _completeActivity(state, open.id);
+                    }
+                  },
+            child: Text('اضغط للعدّ'.tr(context.language)),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              _bigButton(
+                p,
+                label: 'عدّ من جديد'.tr(context.language),
+                onPressed: () => setState(() {
+                  _dhikrCount = 0;
+                  _activityFeedback = null;
+                  _activityDone = false;
+                }),
+              ),
+              _bigButton(
+                p,
+                label: 'ذكر آخر'.tr(context.language),
+                onPressed: () => setState(() {
+                  _openDhikr = null;
+                  _dhikrCount = 0;
+                  _activityFeedback = null;
+                  _activityDone = false;
+                }),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- Parent PIN gates ---
+
+  Future<bool> _askPin(KidsPalette p, String title) async {
+    final controller = _pinController..clear();
+    String? error;
+    var busy = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setLocal) => Directionality(
+          textDirection: context.language.textDirection,
+          child: AlertDialog(
+            title: Text(title, style: const TextStyle(fontSize: 22)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: controller,
+                  keyboardType: TextInputType.number,
+                  obscureText: true,
+                  autofocus: true,
+                  style: const TextStyle(fontSize: 24),
+                  decoration: InputDecoration(
+                    labelText: 'الرقم السري لولي الأمر'.tr(context.language),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    error!,
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: ensureContrast(p.accent, p.surface),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: Text(
+                  'إلغاء'.tr(context.language),
+                  style: TextStyle(fontSize: 18),
+                ),
+              ),
+              FilledButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        if (_state!.lock.verify(controller.text.trim())) {
+                          _pinFailures = 0;
+                          Navigator.of(dialogContext).pop(true);
+                          return;
+                        }
+                        _pinFailures++;
+                        setLocal(
+                          () => error = 'الرقم غير صحيح، حاول مجددًا.'.tr(
+                            context.language,
+                          ),
+                        );
+                        // Brute-force friction: from the 3rd failure,
+                        // wait 2s, 4s, 8s... capped at 30s.
+                        if (_pinFailures >= 3) {
+                          setLocal(() => busy = true);
+                          final seconds = _pinFailures >= 7
+                              ? 30
+                              : 1 << (_pinFailures - 2);
+                          await Future<void>.delayed(
+                            Duration(seconds: seconds),
+                          );
+                          if (dialogContext.mounted) {
+                            setLocal(() => busy = false);
+                          }
+                        }
+                      },
+                child: Text(
+                  'تأكيد'.tr(context.language),
+                  style: TextStyle(fontSize: 18),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    controller.clear();
+    return ok ?? false;
+  }
+
+  Future<void> _askPinToExit(KidsPalette p) async {
+    if (await _askPin(p, 'الخروج من وضع الأطفال'.tr(context.language)) &&
+        mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _askPinForSettings(KidsPalette p) async {
+    if (!await _askPin(p, 'إعدادات ولي الأمر'.tr(context.language)) ||
+        !mounted) {
+      return;
+    }
+    final state = _state!;
+    final profile = state.profile!;
+    final nickname = _settingsNickname..text = profile.nickname;
+    final age = _settingsAge..text = profile.approxAge?.toString() ?? '';
+    final newPin = _settingsNewPin..clear();
+    String? error;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setLocal) => Directionality(
+          textDirection: context.language.textDirection,
+          child: AlertDialog(
+            title: Text(
+              'إعدادات ولي الأمر'.tr(context.language),
+              style: TextStyle(fontSize: 22),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nickname,
+                    style: const TextStyle(fontSize: 20),
+                    decoration: InputDecoration(
+                      labelText: 'اسم مستعار (اختياري)'.tr(context.language),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: age,
+                    keyboardType: TextInputType.number,
+                    style: const TextStyle(fontSize: 20),
+                    decoration: InputDecoration(
+                      labelText: 'العمر التقريبي (اختياري)'.tr(
+                        context.language,
+                      ),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: newPin,
+                    keyboardType: TextInputType.number,
+                    obscureText: true,
+                    style: const TextStyle(fontSize: 20),
+                    decoration: InputDecoration(
+                      labelText: 'رقم سري جديد (اتركه فارغًا للإبقاء)'.tr(
+                        context.language,
+                      ),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      error!,
+                      style: TextStyle(
+                        fontSize: 16,
+                        color: ensureContrast(p.accent, p.surface),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  // Parent-only full deletion of the local profile + PIN.
+                  state.profile = null;
+                  state.lock
+                    ..saltHex = null
+                    ..hashHex = null;
+                  await _save();
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop();
+                  }
+                  if (mounted) {
+                    setState(() {
+                      _openSurah = null;
+                      _openActivity = null;
+                      _openDhikr = null;
+                      _orderSelected.clear();
+                    });
+                  }
+                },
+                child: Text(
+                  'حذف الملف الشخصي'.tr(context.language),
+                  style: TextStyle(fontSize: 18),
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: Text(
+                  'إلغاء'.tr(context.language),
+                  style: TextStyle(fontSize: 18),
+                ),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final ageValue = int.tryParse(age.text.trim());
+                  if (age.text.trim().isNotEmpty &&
+                      (ageValue == null || ageValue < 3 || ageValue > 17)) {
+                    setLocal(
+                      () => error = 'العمر من ٣ إلى ١٧ أو فارغ.'.tr(
+                        context.language,
+                      ),
+                    );
+                    return;
+                  }
+                  if (newPin.text.trim().isNotEmpty &&
+                      !ParentLock.isValidPin(newPin.text.trim())) {
+                    setLocal(
+                      () => error = 'الرقم السري من ٤ إلى ٨ أرقام.'.tr(
+                        context.language,
+                      ),
+                    );
+                    return;
+                  }
+                  profile.nickname = nickname.text.trim();
+                  profile.approxAge = age.text.trim().isEmpty ? null : ageValue;
+                  if (newPin.text.trim().isNotEmpty) {
+                    state.lock.setPin(newPin.text.trim());
+                  }
+                  await _save();
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop();
+                  }
+                  if (mounted) setState(() {});
+                },
+                child: Text(
+                  'حفظ'.tr(context.language),
+                  style: TextStyle(fontSize: 18),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    newPin.clear();
+  }
+
+  // --- Big, kid-friendly building blocks ---
+
+  Widget _bigCard(KidsPalette p, {required Widget child, VoidCallback? onTap}) {
+    final card = Container(
+      constraints: const BoxConstraints(minHeight: 88),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: child,
+    );
+    if (onTap == null) return card;
+    // البطاقة الكبيرة زر واحد لقارئ الشاشة بمحتواها مدمجًا.
+    return Semantics(
+      button: true,
+      child: MergeSemantics(
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(24),
+          child: card,
+        ),
+      ),
+    );
+  }
+
+  Widget _bigButton(
+    KidsPalette p, {
+    required String label,
+    required VoidCallback? onPressed,
+  }) {
+    return FilledButton(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(180, 64),
+        backgroundColor: p.primary,
+        textStyle: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+      ),
+      onPressed: onPressed,
+      child: Text(label),
+    );
+  }
+}

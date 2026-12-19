@@ -1,0 +1,3736 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'safe_prefs.dart';
+
+import 'about_page.dart';
+import 'adhkar.dart';
+import 'hifz_ai_signal.dart';
+import 'hifz_plan.dart';
+import 'hifz_today_page.dart';
+import 'kids_page.dart';
+import 'location.dart';
+import 'mutashabihat.dart';
+import 'notifications.dart';
+import 'analysis_client.dart';
+import 'local_store.dart';
+import 'memory_caches.dart';
+import 'mushaf_pages.dart';
+import 'prayer_times.dart';
+import 'qibla.dart';
+import 'reciters.dart';
+import 'reciters_page.dart';
+import 'recording.dart';
+import 'quran_data.dart';
+import 'tasmee_session.dart';
+import 'wird.dart';
+import 'hadith_page.dart';
+import 'tajweed_page.dart';
+import 'tafsir_page.dart';
+import 'quiz_page.dart';
+import 'family_page.dart' as family_ui;
+import 'dev_endpoint.dart';
+import 'hijri_page.dart';
+import 'knowledge_page.dart';
+import 'zakat_page.dart';
+import 'accessibility.dart';
+import 'settings_page.dart';
+import 'unified_search_page.dart';
+import 'volunteers_page.dart';
+import 'i18n.dart';
+import 'language_switcher.dart';
+import 'circles_page.dart';
+import 'stats_page.dart';
+import 'riwayat_page.dart';
+import 'translation_page.dart';
+import 'local_player_page.dart';
+import 'onboarding.dart';
+import 'content_packs_page.dart';
+import 'focus_mode.dart';
+import 'settings.dart' show MushafTextSettings, SharedPrefsSettingsStore;
+
+// تطبيق حفظ قرآن مجاني مفتوح المصدر — AGPLv3
+// النسخة الأولى: الهيكل والتصميم والأقسام الخمسة، بلا حسابات، والتقدم محلي.
+
+void main() {
+  // بدء جلسة تركيز القراءة وإنهاؤها يعيدان جدولة إشعارات «إصغاء»
+  // فورًا: الدخول يستبعد ما داخل نافذة الكتم، والخروج يعيد
+  // الإشعارات المستقبلية (انظر focus_mode.dart لحدود الكتم).
+  FocusSessionController.instance.onSessionChanged =
+      _rescheduleNotificationsFromPrefs;
+  runApp(const MuaalemApp());
+}
+
+enum AppThemeMode { dawn, night, paper, contrast, contrastDark }
+
+/// مفتاح حفظ اختيار الثيم محليًا (مسجّل في سجلّ البيانات المحلية
+/// في settings.dart فيدخل النسخة الاحتياطية والحذف الشامل).
+const String kThemePrefsKey = 'isghaa.theme.v1';
+
+/// منفذ ومجدول إشعارات واحد يعيش مع التطبيق: إعادة الجدولة من أي
+/// قسم (العبادة/التقدم/الإعدادات) تمر بالتسلسل نفسه فلا تتداخل
+/// إلغاءات وجدولات متزامنة من نسختين.
+final FlutterLocalNotificationsPort _sharedNotifPort =
+    FlutterLocalNotificationsPort();
+final NotificationScheduler _sharedNotifications = NotificationScheduler(
+  port: _sharedNotifPort,
+  focusMuteUntilProvider: () => FocusSessionController.instance.muteUntil,
+);
+
+Future<WirdMushafIndex>? _mushafIndexFuture;
+
+/// فهرس المصحف مرة واحدة لقراءة خطة الحفظ عند تقييم التذكيرات
+/// الذكية؛ لا يُبنى إلا إن كانت مفعّلة ووُجدت خطة محفوظة.
+Future<WirdMushafIndex> _mushafIndex() =>
+    _mushafIndexFuture ??= QuranData.load().then(WirdMushafIndex.fromData);
+
+/// تغذية نتيجة تسميع AI مكتملة لخطة الحفظ المتكيفة المحفوظة:
+/// تُقرأ الخطة من التخزين لحظة النتيجة (لا نسخة صفحة قديمة)،
+/// وتُحفظ إن سُجّلت إشارة مؤكدة. غير المؤكد والتجريبي لا يغيّران
+/// شيئًا (hifz_ai_signal.dart). فشل التخزين لا يكسر التسميع:
+/// النتيجة معروضة للمستخدم أصلًا، والخطة تبقى كما هي.
+Future<AiPlanFeedback> _feedAiResultToHifzPlan(AnalysisJob job) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final plan = HifzPlan.decode(
+      await _mushafIndex(),
+      safePrefsString(prefs, kHifzPlanKey),
+    );
+    final (updated, feedback) = applyAiJobToPlan(
+      plan,
+      job,
+      date: DateTime.now(),
+    );
+    if (updated != null && !identical(updated, plan)) {
+      await prefs.setString(kHifzPlanKey, updated.encode());
+    }
+    return feedback;
+  } catch (_) {
+    return AiPlanFeedback.notRecorded;
+  }
+}
+
+/// خطط الحفظ/الورد الحالية من التخزين المحلي لتقييم التذكيرات
+/// الذكية؛ بلا تفعيلها لا تُقرأ الخطط أصلًا.
+Future<(HifzPlan?, WirdPlan?)> _loadSmartPlans(
+  NotificationSettings settings,
+) async {
+  if (!settings.smart.anyKindEnabled) return (null, null);
+  final prefs = await SharedPreferences.getInstance();
+  final wirdPlan = WirdPlan.decode(safePrefsString(prefs, 'isghaa_wird_plan'));
+  final hifzRaw = safePrefsString(prefs, 'isghaa_hifz_plan');
+  final hifzPlan = hifzRaw == null
+      ? null
+      : HifzPlan.decode(await _mushafIndex(), hifzRaw);
+  return (hifzPlan, wirdPlan);
+}
+
+/// إعادة جدولة كل الإشعارات من الحالة المحفوظة (موقع/إعدادات/خطط):
+/// تُستدعى بعد تغيير خطة الورد أو الحفظ أو إعدادات الإشعارات من
+/// الإعدادات، حتى يُلغى أي تذكير ذكي زال سببه قبل إطلاقه. فشل
+/// المنصة هنا لا يصعد خطأً غير ملتقط؛ ستُعاد الجدولة في الفتح
+/// التالي لقسم العبادة.
+Future<void> _rescheduleNotificationsFromPrefs() async {
+  try {
+    final location =
+        await const SharedPrefsLocationChoiceStore().load() ??
+        LocationChoice.defaultCairo;
+    final settings = await _sharedNotifications.store.load();
+    final (hifzPlan, wirdPlan) = await _loadSmartPlans(settings);
+    await _sharedNotifications.reschedule(
+      calculator: PrayerCalculator(
+        latitude: location.latitude,
+        longitude: location.longitude,
+        timezoneOffsetHours: DateTime.now().timeZoneOffset.inMinutes / 60,
+      ),
+      settings: settings,
+      hifzPlan: hifzPlan,
+      wirdPlan: wirdPlan,
+    );
+  } catch (e) {
+    debugPrint('تعذّرت إعادة جدولة الإشعارات: $e');
+  }
+}
+
+class Palette {
+  const Palette({
+    required this.background,
+    required this.surface,
+    required this.primary,
+    required this.accent,
+    required this.text,
+    required this.muted,
+    required this.brightness,
+  });
+
+  final Color background;
+  final Color surface;
+  final Color primary;
+  final Color accent;
+  final Color text;
+  final Color muted;
+  final Brightness brightness;
+
+  static const dawn = Palette(
+    background: Color(0xFFFBF6EC),
+    surface: Color(0xFFFFFFFF),
+    primary: Color(0xFF14532D),
+    accent: Color(0xFFB08D3C),
+    text: Color(0xFF1C2420),
+    muted: Color(0xFF5C6B62),
+    brightness: Brightness.light,
+  );
+
+  static const night = Palette(
+    background: Color(0xFF0B1712),
+    surface: Color(0xFF13231B),
+    primary: Color(0xFF7FBF9A),
+    accent: Color(0xFFC9A85C),
+    text: Color(0xFFF2EBDD),
+    muted: Color(0xFFA8B8AD),
+    brightness: Brightness.dark,
+  );
+
+  static const paper = Palette(
+    background: Color(0xFFF3EAD8),
+    surface: Color(0xFFFBF4E4),
+    primary: Color(0xFF3E4A3D),
+    accent: Color(0xFF8A6D3B),
+    text: Color(0xFF2A2418),
+    muted: Color(0xFF6E6350),
+    brightness: Brightness.light,
+  );
+
+  static const contrast = Palette(
+    background: Color(0xFFFFFFFF),
+    surface: Color(0xFFFFFFFF),
+    primary: Color(0xFF003B1F),
+    accent: Color(0xFF6B4E00),
+    text: Color(0xFF000000),
+    muted: Color(0xFF333333),
+    brightness: Brightness.light,
+  );
+
+  /// تباين عالٍ داكن: أبيض على أسود خالص 21:1، وprimary/accent/muted
+  /// كلها ≥12.5:1 على الخلفية والسطح (AAA). مرآتها في
+  /// A11yPalette.highContrastDark واختبارات التباين تحرس النسب.
+  static const contrastDark = Palette(
+    background: Color(0xFF000000),
+    surface: Color(0xFF000000),
+    primary: Color(0xFF00E676),
+    accent: Color(0xFFFFD600),
+    text: Color(0xFFFFFFFF),
+    muted: Color(0xFFD9D9D9),
+    brightness: Brightness.dark,
+  );
+
+  static Palette of(AppThemeMode mode) => switch (mode) {
+    AppThemeMode.dawn => dawn,
+    AppThemeMode.night => night,
+    AppThemeMode.paper => paper,
+    AppThemeMode.contrast => contrast,
+    AppThemeMode.contrastDark => contrastDark,
+  };
+}
+
+/// Forward chevron for the current UI direction (left in RTL Arabic,
+/// right in LTR English).
+IconData forwardChevron(BuildContext context) =>
+    Directionality.of(context) == TextDirection.rtl
+    ? Icons.chevron_left
+    : Icons.chevron_right;
+
+class MuaalemApp extends StatefulWidget {
+  const MuaalemApp({super.key});
+
+  @override
+  State<MuaalemApp> createState() => _MuaalemAppState();
+}
+
+class _MuaalemAppState extends State<MuaalemApp> with WidgetsBindingObserver {
+  AppThemeMode _mode = AppThemeMode.dawn;
+
+  /// اختيار لمسه المستخدم في هذه الجلسة يغلب المحفوظ إن وصل التحميل
+  /// بعده، فلا يُستبدل اختيار جديد بقيمة قديمة.
+  bool _themeChosen = false;
+  final _language = LanguageController.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _language.load();
+    _loadTheme();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// ضغط ذاكرة النظام: إخلاء الكاشات القابلة لإعادة البناء من
+  /// الـassets (بحث موحّد/تفسير/معرفة/رواية/ترجمة/مصحف...) بدل
+  /// أن يقتل النظام العملية وتضيع جلسة القراءة. الصفحات
+  /// المفتوحة تحتفظ بمراجعها، وإعادة الفتح تعيد التحميل كسولًا.
+  /// فهرس الورد المحتجِز لبيانات المصحف يُسقط معها.
+  @override
+  void didHaveMemoryPressure() {
+    _mushafIndexFuture = null;
+    releaseReconstructibleCaches();
+  }
+
+  Future<void> _loadTheme() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = safePrefsString(prefs, kThemePrefsKey);
+      final mode = AppThemeMode.values
+          .where((m) => m.name == saved)
+          .firstOrNull;
+      if (!mounted || _themeChosen || mode == null) return;
+      setState(() => _mode = mode);
+    } catch (_) {
+      // فشل قراءة المحفوظ لا يمنع فتح التطبيق بالثيم الافتراضي.
+    }
+  }
+
+  void _setTheme(AppThemeMode mode) {
+    _themeChosen = true;
+    setState(() => _mode = mode);
+    // الحفظ أفضل-جهد: اختيار الجلسة يعمل حتى لو فشلت الكتابة.
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setString(kThemePrefsKey, mode.name))
+        .catchError((Object _) => false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // إعدادات النظام فوق اختيار الثيم: تباين عالٍ من النظام يفرض لوحة
+    // تباين عالٍ، داكنة إن كان اختيار المستخدم داكنًا (night أو
+    // contrastDark) وفاتحة فيما عدا ذلك، واختيار المستخدم محفوظ في
+    // _mode ويعود عند إيقاف إعداد النظام.
+    final system = MediaQueryData.fromView(View.of(context));
+    final userPrefersDark =
+        _mode == AppThemeMode.night || _mode == AppThemeMode.contrastDark;
+    final effectiveMode = system.highContrast
+        ? (userPrefersDark ? AppThemeMode.contrastDark : AppThemeMode.contrast)
+        : _mode;
+    final palette = Palette.of(effectiveMode);
+    return ListenableBuilder(
+      listenable: _language,
+      builder: (context, _) => MaterialApp(
+        title: _language.strings.appName,
+        locale: _language.language.locale,
+        supportedLocales: const [Locale('ar'), Locale('en'), Locale('id')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        debugShowCheckedModeBanner: false,
+        theme: accessibleTheme(
+          A11yPalette(
+            background: palette.background,
+            surface: palette.surface,
+            primary: palette.primary,
+            accent: palette.accent,
+            text: palette.text,
+            muted: palette.muted,
+            brightness: palette.brightness,
+          ),
+          highContrast:
+              effectiveMode == AppThemeMode.contrast ||
+              effectiveMode == AppThemeMode.contrastDark,
+          boldText: system.boldText,
+        ),
+        builder: (context, child) => AccessibleTextScale(
+          child: AppLanguageScope(
+            language: _language.language,
+            child: LocalizedDirectionality(
+              language: _language.language,
+              child: child!,
+            ),
+          ),
+        ),
+        home: HomeShell(
+          palette: palette,
+          mode: effectiveMode,
+          onThemeChanged: _setTheme,
+        ),
+      ),
+    );
+  }
+}
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({
+    super.key,
+    required this.palette,
+    required this.mode,
+    required this.onThemeChanged,
+  });
+
+  final Palette palette;
+  final AppThemeMode mode;
+  final ValueChanged<AppThemeMode> onThemeChanged;
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final pages = <Widget>[
+      HomePage(palette: p, onGo: (i) => setState(() => _index = i)),
+      MushafPage(palette: p),
+      TasmeePage(palette: p),
+      ProgressPage(palette: p),
+      WorshipPage(
+        palette: p,
+        mode: widget.mode,
+        onThemeChanged: widget.onThemeChanged,
+      ),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: p.background,
+        foregroundColor: p.text,
+        elevation: 0,
+        title: Text(context.strings.appName),
+        centerTitle: true,
+      ),
+      drawer: AppDrawer(
+        palette: p,
+        mode: widget.mode,
+        onThemeChanged: widget.onThemeChanged,
+      ),
+      body: AnimatedSwitcher(
+        duration: motionDuration(context, const Duration(milliseconds: 280)),
+        child: KeyedSubtree(key: ValueKey(_index), child: pages[_index]),
+      ),
+      bottomNavigationBar: NavigationBar(
+        // ارتفاع ينمو مع تكبير الخط حتى لا تُقصّ التسميات عند 200%.
+        height: navigationBarHeightFor(
+          MediaQuery.textScalerOf(context).scale(1),
+        ),
+        selectedIndex: _index,
+        onDestinationSelected: (i) => setState(() => _index = i),
+        backgroundColor: p.surface,
+        indicatorColor: p.accent.withValues(alpha: 0.22),
+        destinations: [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: context.strings.navHome,
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.menu_book_outlined),
+            selectedIcon: Icon(Icons.menu_book),
+            label: context.strings.navMushaf,
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.mic_none_outlined),
+            selectedIcon: Icon(Icons.mic),
+            label: context.strings.navTasmee,
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.insights_outlined),
+            selectedIcon: Icon(Icons.insights),
+            label: context.strings.navProgress,
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.nightlight_outlined),
+            selectedIcon: Icon(Icons.nightlight),
+            label: context.strings.navWorship,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class PageShell extends StatelessWidget {
+  const PageShell({
+    super.key,
+    required this.palette,
+    required this.title,
+    required this.subtitle,
+    required this.children,
+  });
+
+  final Palette palette;
+  final String title;
+  final String subtitle;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        children: [
+          AccessibleHeading(
+            title,
+            style: TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w800,
+              color: palette.text,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(subtitle, style: TextStyle(fontSize: 15, color: palette.muted)),
+          const SizedBox(height: 20),
+          ...children,
+        ],
+      ),
+    );
+  }
+}
+
+class SoftCard extends StatelessWidget {
+  const SoftCard({
+    super.key,
+    required this.palette,
+    required this.child,
+    this.onTap,
+  });
+
+  final Palette palette;
+  final Widget child;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final card = Material(
+      color: palette.surface,
+      borderRadius: BorderRadius.circular(24),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            // في ثيمي التباين العالي السطح = الخلفية، فالحد الخفيف
+            // يختفي وتذوب البطاقة؛ حدّ بلون النص وبسمك 2 يفصلها.
+            border: Border.all(
+              color: palette.background == palette.surface
+                  ? palette.text
+                  : palette.accent.withValues(alpha: 0.18),
+              width: palette.background == palette.surface ? 2 : 1,
+            ),
+          ),
+          child: child,
+        ),
+      ),
+    );
+    if (onTap == null) return card;
+    return Semantics(button: true, child: MergeSemantics(child: card));
+  }
+}
+
+class HomePage extends StatelessWidget {
+  const HomePage({super.key, required this.palette, required this.onGo});
+
+  final Palette palette;
+  final ValueChanged<int> onGo;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final s = context.strings;
+    return PageShell(
+      palette: p,
+      title: s.homeTitle,
+      subtitle: s.homeSubtitle,
+      children: [
+        // ترحيب أول فتح فقط؛ يختفي نهائيًا بعد التخطي أو البدء منه.
+        OnboardingCard(onStartTasmee: () => onGo(2)),
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            gradient: LinearGradient(
+              // alpha لا يقل عن 0.88: عند 0.72 يهبط نص التدرج تحت
+              // 4.5:1 في dawn/night/paper مهما كان لون النص.
+              colors: [p.primary, p.primary.withValues(alpha: 0.88)],
+              begin: AlignmentDirectional.topEnd,
+              end: AlignmentDirectional.bottomStart,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.homeIntentionTitle,
+                style: TextStyle(
+                  color: onColorFor(p.primary).withValues(alpha: 0.85),
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                s.homeIntentionBody,
+                style: TextStyle(
+                  color: onColorFor(p.primary),
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => onGo(2),
+                icon: const Icon(Icons.mic),
+                label: Text(s.homeStartTasmee),
+                style: FilledButton.styleFrom(
+                  backgroundColor: p.accent,
+                  foregroundColor: onColorFor(p.accent),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        _ContinueReadingCard(palette: p),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: SoftCard(
+                palette: p,
+                onTap: () => onGo(1),
+                child: _MiniStat(
+                  palette: p,
+                  icon: Icons.menu_book_outlined,
+                  title: s.homeTodayWird,
+                  value: s.homeTodayWirdValue,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: SoftCard(
+                palette: p,
+                onTap: () => onGo(3),
+                child: _MiniStat(
+                  palette: p,
+                  icon: Icons.insights_outlined,
+                  title: s.homeHifzProgress,
+                  value: s.homeHifzProgressValue,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        SoftCard(
+          palette: p,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.homeReadinessTitle,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: p.text,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                s.homeReadinessBody,
+                style: TextStyle(color: p.muted, height: 1.6),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({
+    required this.palette,
+    required this.icon,
+    required this.title,
+    required this.value,
+  });
+
+  final Palette palette;
+  final IconData icon;
+  final String title;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, color: palette.accent, size: 28),
+        const SizedBox(height: 12),
+        Text(title, style: TextStyle(color: palette.muted)),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: palette.text,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// «أكمل من حيث وقفت»: opens the reader at the locally saved position,
+/// restored across restarts with no account.
+class _ContinueReadingCard extends StatefulWidget {
+  const _ContinueReadingCard({required this.palette});
+
+  final Palette palette;
+
+  @override
+  State<_ContinueReadingCard> createState() => _ContinueReadingCardState();
+}
+
+class _ContinueReadingCardState extends State<_ContinueReadingCard> {
+  // بدء التشغيل يقرأ فهرس السور المضغوط (نحو 13KB) لعرض الاسم فقط؛
+  // نص المصحف الكامل (1.39MB) يُحمَّل عند الضغط لفتح القارئ فعلًا.
+  late Future<(SurahIndex, LocalState)> _future = _load();
+  bool _opening = false;
+
+  Future<(SurahIndex, LocalState)> _load() async {
+    // بالتوازي: فهرس السور من asset وحالة المستخدم من التخزين
+    // المحلي مستقلان، فلا تنتظر البطاقة مجموعهما متسلسلًا.
+    final (index, state) = await (
+      SurahIndex.load(),
+      LocalStateController.instance.load(),
+    ).wait;
+    return (index, state);
+  }
+
+  Future<void> _open(AyahPosition position) async {
+    if (_opening) return;
+    setState(() => _opening = true);
+    final QuranData data;
+    try {
+      data = await QuranData.load();
+    } catch (_) {
+      if (mounted) setState(() => _opening = false);
+      return;
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        // UI follows the app language/direction; ayah text inside the
+        // reader is wrapped in explicit RTL there.
+        builder: (_) => SurahReaderPage(
+          palette: widget.palette,
+          data: data,
+          surah: data.surah(position.surah),
+          highlightAyah: position.ayah,
+        ),
+      ),
+    );
+    if (mounted) {
+      setState(() {
+        _opening = false;
+        _future = _load();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return FutureBuilder<(SurahIndex, LocalState)>(
+      future: _future,
+      builder: (context, snapshot) {
+        final loaded = snapshot.data;
+        final position =
+            loaded?.$2.lastPosition ?? const AyahPosition(surah: 1, ayah: 1);
+        final strings = context.strings;
+        final surah = loaded?.$1.surah(position.surah);
+        final surahName = surah == null
+            ? context.language.surahName(1, 'الفاتحة', 'Al-Fatiha')
+            : context.language.surahName(
+                surah.number,
+                surah.name,
+                surah.englishName,
+              );
+        final hasPosition = loaded?.$2.lastPosition != null;
+        return SoftCard(
+          palette: p,
+          onTap: loaded == null || _opening ? null : () => _open(position),
+          child: Row(
+            children: [
+              Icon(Icons.play_circle_fill, color: p.primary, size: 40),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.homeContinueTitle,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: p.text,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      hasPosition
+                          ? strings.surahAyah(surahName, position.ayah)
+                          : strings.homeContinueStart,
+                      style: TextStyle(color: p.muted),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(forwardChevron(context), color: p.muted),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class MushafPage extends StatefulWidget {
+  const MushafPage({super.key, required this.palette});
+
+  final Palette palette;
+
+  @override
+  State<MushafPage> createState() => _MushafPageState();
+}
+
+class _MushafPageState extends State<MushafPage> {
+  late Future<QuranData> _future = QuranData.load();
+  String _query = '';
+
+  /// 0 = surahs, 1 = ajza, 2 = bookmarks, 3 = pages.
+  int _tab = 0;
+
+  /// نتائج البحث محسوبة مرة لكل استعلام: إعادة البناء لسبب آخر
+  /// (تبديل تبويب، عودة من القارئ) لا تعيد مسح 6236 آية ولا
+  /// مطابقة أسماء السور الـ114 من جديد.
+  String? _searchedQuery;
+  QuranData? _searchedData;
+  List<Surah> _searchedSurahs = const [];
+  AyahSearchOutcome _searchedAyahs = AyahSearchOutcome.empty;
+
+  void _ensureSearch(QuranData data) {
+    if (_searchedQuery == _query && identical(_searchedData, data)) return;
+    _searchedQuery = _query;
+    _searchedData = data;
+    _searchedSurahs = data.searchSurahs(_query);
+    _searchedAyahs = _query.trim().length >= 2
+        ? data.searchDetailed(_query)
+        : AyahSearchOutcome.empty;
+  }
+
+  Future<void> _openSurah(
+    QuranData data,
+    Surah surah, {
+    int? highlightAyah,
+  }) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SurahReaderPage(
+          palette: widget.palette,
+          data: data,
+          surah: surah,
+          highlightAyah: highlightAyah,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return FutureBuilder<QuranData>(
+      future: _future,
+      builder: (context, snapshot) {
+        final s = context.strings;
+        if (snapshot.hasError) {
+          return PageShell(
+            palette: p,
+            title: s.mushafTitle,
+            subtitle: s.mushafSubtitle,
+            children: [
+              SoftCard(
+                palette: p,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      color: ensureContrast(Colors.red.shade700, p.surface),
+                      size: 36,
+                    ),
+                    const SizedBox(height: 12),
+                    LiveRegionText(
+                      s.mushafLoadError,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: p.text, height: 1.6),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: () =>
+                          setState(() => _future = QuranData.load()),
+                      icon: const Icon(Icons.refresh),
+                      label: Text(s.tasmeeTryAgain),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        }
+        final data = snapshot.data;
+        if (data == null) {
+          return PageShell(
+            palette: p,
+            title: s.mushafTitle,
+            subtitle: s.mushafLoading,
+            children: [
+              Center(child: CircularProgressIndicator(color: p.primary)),
+            ],
+          );
+        }
+
+        _ensureSearch(data);
+        final searching = _query.trim().length >= 2;
+        final surahs = _searchedSurahs;
+        final ayahSearch = _searchedAyahs;
+        final ayahResults = ayahSearch.results;
+
+        // تمرير واحد بسلايفرات كسولة بدل PageShell/ListView
+        // بأطفال جاهزين: فهرس السور (114) والأجزاء ونتائج البحث
+        // وشبكة الصفحات (604) تبني المرئي فقط، فلا تُنشأ مئات
+        // البطاقات/البلاطات عند كل إعادة بناء (ضغطة بحث، تبديل
+        // تبويب، عودة من قارئ). المظهر والمسافات كما كانت.
+        return SafeArea(
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          AccessibleHeading(
+                            s.mushafTitle,
+                            style: TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w800,
+                              color: p.text,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            s.mushafSubtitle,
+                            style: TextStyle(fontSize: 15, color: p.muted),
+                          ),
+                          const SizedBox(height: 20),
+                          TextField(
+                            onChanged: (value) =>
+                                setState(() => _query = value),
+                            // حقل نصي عادي: إملاء لوحة مفاتيح النظام (زر
+                            // الميكروفون فيها إن وُجد) يعمل فيه كما في أي حقل؛
+                            // التطبيق نفسه لا يسجّل ولا يتعرّف على الصوت
+                            // (docs/voice-search.md).
+                            keyboardType: TextInputType.text,
+                            textInputAction: TextInputAction.search,
+                            decoration: InputDecoration(
+                              // hint وحده ليس تسمية لقارئ الشاشة، وحدّ none يجعل
+                              // موضع الإدخال شبه غير مرئي على الخلفية.
+                              // التسمية قصيرة («بحث») حتى لا تُقصّ في
+                              // الحقل الضيق، والتعليمة الكاملة hint يلفّ
+                              // حتى 3 أسطر؛ helper بلا سقف أسطر حتى لا
+                              // يُقصّ تنبيه الخصوصية عند خط 200%.
+                              labelText: s.commonSearch,
+                              hintText: s.mushafSearchHint,
+                              hintMaxLines: 3,
+                              helperText: 'يمكنك الإملاء بزر الميكروفون في لوحة مفاتيح جهازك إن وُجد؛ التطبيق نفسه لا يسجّل صوتك ولا يتعرّف عليه، لكن إملاء لوحة المفاتيح خدمة جهازك وقد يعالج الصوت خارج الجهاز بحسب إعداداتها.'
+                                  .tr(context.language),
+                              helperStyle: TextStyle(
+                                color: p.muted,
+                                height: 1.5,
+                              ),
+                              prefixIcon: const Icon(Icons.search),
+                              filled: true,
+                              fillColor: p.surface,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(999),
+                                borderSide: BorderSide(color: p.muted),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(999),
+                                borderSide: BorderSide(color: p.muted),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(999),
+                                borderSide: BorderSide(
+                                  color: p.primary,
+                                  width: 2,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          if (searching) ...[
+                            Text(
+                              s.ayahResults(ayahResults.length),
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                color: p.text,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            if (ayahSearch.approximate &&
+                                ayahResults.isNotEmpty) ...[
+                              LiveRegionText(
+                                'لا مطابقة حرفية؛ هذه نتائج تقريبية لما يشبه نطق ما كتبته أو أمليته، فتحقق من النص قبل الاعتماد عليه.'
+                                    .tr(context.language),
+                                style: TextStyle(color: p.muted, height: 1.6),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                            if (ayahResults.isEmpty)
+                              LiveRegionText(
+                                s.mushafNoResults,
+                                style: TextStyle(color: p.muted, height: 1.6),
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (searching)
+                      SliverList.builder(
+                        itemCount: ayahResults.length,
+                        itemBuilder: (context, index) {
+                          final ref = ayahResults[index];
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: SoftCard(
+                              palette: p,
+                              onTap: () => _openSurah(
+                                data,
+                                ref.surah,
+                                highlightAyah: ref.ayah,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Directionality(
+                                    textDirection: TextDirection.rtl,
+                                    child: Text(
+                                      ref.text,
+                                      style: TextStyle(
+                                        fontFamily: quranFontFamily,
+                                        fontSize: 21,
+                                        height: 1.8,
+                                        color: p.text,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    s.refMeta(
+                                      context.language.surahName(
+                                        ref.surah.number,
+                                        ref.surah.name,
+                                        ref.surah.englishName,
+                                      ),
+                                      ref.ayah,
+                                      data.juzOf(ref.surah.number, ref.ayah),
+                                      data.pageOf(ref.surah.number, ref.ayah),
+                                    ),
+                                    style: TextStyle(color: p.muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (searching) const SizedBox(height: 8),
+                          SegmentedButton<int>(
+                            segments: [
+                              ButtonSegment(
+                                value: 0,
+                                label: Text(s.mushafTabSurahs),
+                              ),
+                              ButtonSegment(
+                                value: 1,
+                                label: Text(s.mushafTabJuz),
+                              ),
+                              ButtonSegment(
+                                value: 2,
+                                label: Text(s.mushafTabBookmarks),
+                              ),
+                              ButtonSegment(
+                                value: 3,
+                                label: Text(s.mushafTabPages),
+                              ),
+                            ],
+                            selected: {_tab},
+                            onSelectionChanged: (s) =>
+                                setState(() => _tab = s.first),
+                          ),
+                          const SizedBox(height: 16),
+                          if (_tab == 0) ...[
+                            Text(
+                              s.mushafIndex,
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                color: p.text,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (_tab == 1)
+                      SliverList.builder(
+                        itemCount: data.juzCount,
+                        itemBuilder: (context, index) {
+                          final juz = index + 1;
+                          final (surahNumber, ayah) = data.juzStart(juz);
+                          final surah = data.surah(surahNumber);
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: SoftCard(
+                              palette: p,
+                              onTap: () =>
+                                  _openSurah(data, surah, highlightAyah: ayah),
+                              child: Row(
+                                children: [
+                                  CircleAvatar(
+                                    backgroundColor: p.accent.withValues(
+                                      alpha: 0.18,
+                                    ),
+                                    foregroundColor: p.primary,
+                                    child: Text(
+                                      '$juz',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          s.juzLabel(juz),
+                                          style: TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.text,
+                                          ),
+                                        ),
+                                        Text(
+                                          s.juzStarts(
+                                            context.language.surahName(
+                                              surah.number,
+                                              surah.name,
+                                              surah.englishName,
+                                            ),
+                                            ayah,
+                                            data.pageOf(surahNumber, ayah),
+                                          ),
+                                          style: TextStyle(color: p.muted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Icon(forwardChevron(context), color: p.muted),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      )
+                    else if (_tab == 3)
+                      MushafPagesSliver(
+                        data: data,
+                        palette: MushafPagesPalette(
+                          background: p.background,
+                          surface: p.surface,
+                          primary: p.primary,
+                          accent: p.accent,
+                          text: p.text,
+                          muted: p.muted,
+                        ),
+                        onPosition: (surah, ayah) =>
+                            LocalStateController.instance.setLastPosition(
+                              AyahPosition(surah: surah, ayah: ayah),
+                            ),
+                      )
+                    else if (_tab == 2)
+                      SliverToBoxAdapter(
+                        child: FutureBuilder<LocalState>(
+                          future: LocalStateController.instance.load(),
+                          builder: (context, snap) {
+                            final bookmarks =
+                                snap.data?.sortedBookmarks ??
+                                const <AyahPosition>[];
+                            if (bookmarks.isEmpty) {
+                              return LiveRegionText(
+                                s.mushafNoBookmarks,
+                                style: TextStyle(color: p.muted, height: 1.6),
+                              );
+                            }
+                            return Column(
+                              children: [
+                                for (final b in bookmarks) ...[
+                                  SoftCard(
+                                    palette: p,
+                                    onTap: () => _openSurah(
+                                      data,
+                                      data.surah(b.surah),
+                                      highlightAyah: b.ayah,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.bookmark, color: p.accent),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Text(
+                                            s.surahAyah(
+                                              context.language.surahName(
+                                                b.surah,
+                                                data.surah(b.surah).name,
+                                                data.surah(b.surah).englishName,
+                                              ),
+                                              b.ayah,
+                                            ),
+                                            style: TextStyle(
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.w700,
+                                              color: p.text,
+                                            ),
+                                          ),
+                                        ),
+                                        Icon(
+                                          forwardChevron(context),
+                                          color: p.muted,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
+                              ],
+                            );
+                          },
+                        ),
+                      )
+                    else
+                      SliverList.builder(
+                        itemCount: surahs.length,
+                        itemBuilder: (context, index) {
+                          final surah = surahs[index];
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: SoftCard(
+                              palette: p,
+                              onTap: () => _openSurah(data, surah),
+                              child: Row(
+                                children: [
+                                  CircleAvatar(
+                                    backgroundColor: p.accent.withValues(
+                                      alpha: 0.18,
+                                    ),
+                                    foregroundColor: p.primary,
+                                    child: Text(
+                                      '${surah.number}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          context.language.surahName(
+                                            surah.number,
+                                            surah.name,
+                                            surah.englishName,
+                                          ),
+                                          style: TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.text,
+                                          ),
+                                        ),
+                                        Text(
+                                          s.surahMeta(
+                                            surah.isMeccan
+                                                ? s.mushafMeccan
+                                                : s.mushafMedinan,
+                                            data.juzOf(surah.number, 1),
+                                            data.pageOf(surah.number, 1),
+                                          ),
+                                          style: TextStyle(color: p.muted),
+                                        ),
+                                        // عدد الآيات داخل العمود المرن لا
+                                        // نصًا جانبيًا غير قابل للكسر يفيض
+                                        // بالصف عند خط كبير/عرض ضيق.
+                                        Text(
+                                          s.ayahCount(surah.ayahCount),
+                                          style: TextStyle(color: p.muted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Icon(forwardChevron(context), color: p.muted),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SizedBox(height: 4),
+                          Text(
+                            s.mushafSourceNote,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: p.muted,
+                              height: 1.6,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class SurahReaderPage extends StatefulWidget {
+  const SurahReaderPage({
+    super.key,
+    required this.palette,
+    required this.data,
+    required this.surah,
+    this.highlightAyah,
+  });
+
+  final Palette palette;
+  final QuranData data;
+  final Surah surah;
+  final int? highlightAyah;
+
+  @override
+  State<SurahReaderPage> createState() => _SurahReaderPageState();
+}
+
+class _SurahReaderPageState extends State<SurahReaderPage> {
+  /// السورة المعروضة حاليًا: التنقل للتالية/السابقة يبدّلها في
+  /// مكانها بلا عودة لفهرس السور وإعادة بنائه والتمرير فيه.
+  late Surah _surah = widget.surah;
+  late int? _highlight = widget.highlightAyah;
+  final _highlightKey = GlobalKey();
+  final _scrollController = ScrollController();
+
+  /// مفاتيح صفوف الآيات المبنية حاليًا، لمعرفة اتجاه آية
+  /// التمييز إن لم تكن مبنية بعد في القائمة الكسولة.
+  final _rowKeys = <int, GlobalKey>{};
+  final _local = LocalStateController.instance;
+
+  /// خط المصحف وخط التركيز وعدم الإزعاج من الإعدادات المحفوظة؛
+  /// الافتراضيات تعمل فورًا وتُستبدل عند وصول المحفوظ.
+  MushafTextSettings _text = MushafTextSettings();
+  FocusReadingSettings _focus = FocusReadingSettings();
+  DoNotDisturbSettings _dnd = DoNotDisturbSettings();
+
+  Future<void> _loadSettings() async {
+    try {
+      final settings = await const SharedPrefsSettingsStore().load();
+      final notif = await SharedPrefsNotificationSettingsStore().load();
+      if (!mounted) return;
+      setState(() {
+        _text = settings.mushafText;
+        _focus = settings.focusReading;
+        _dnd = notif.doNotDisturb;
+      });
+    } catch (_) {
+      // تعذّر قراءة الإعدادات لا يمنع القراءة بالافتراضيات.
+    }
+  }
+
+  Future<void> _saveFocusSettings(FocusReadingSettings focus) async {
+    _focus = focus;
+    try {
+      const store = SharedPrefsSettingsStore();
+      final current = await store.load();
+      await store.save(current.copyWith(focusReading: focus));
+    } catch (_) {
+      // فشل الحفظ لا يقطع جلسة القراءة؛ يبقى الاختيار لهذه الجلسة.
+    }
+  }
+
+  void _openFocus(BuildContext context) {
+    final p = widget.palette;
+    final surah = _surah;
+    final s = context.strings;
+    final language = context.language;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FocusReadingPage(
+          content: FocusContent(
+            title: s.surahLabel(
+              language.surahName(surah.number, surah.name, surah.englishName),
+            ),
+            ayahs: [
+              for (var i = 0; i < surah.verses.length; i++)
+                FocusAyah(text: surah.verses[i], number: i + 1),
+            ],
+          ),
+          palette: FocusPalette(
+            background: p.background,
+            surface: p.surface,
+            primary: p.primary,
+            accent: p.accent,
+            text: p.text,
+            muted: p.muted,
+          ),
+          settings: _focus,
+          onSettingsChanged: _saveFocusSettings,
+          mutedNote: _dnd.muteDuringFocus
+              ? (_dnd.includePrayerNotifications
+                        ? 'إشعارات إصغاء مكتومة أثناء التركيز، بما فيها إشعارات الصلاة.'
+                        : 'إشعارات إصغاء مكتومة أثناء التركيز، عدا إشعارات الصلاة.')
+                    .tr(language)
+              : null,
+        ),
+      ),
+    );
+  }
+
+  AyahPosition _position(int ayah) =>
+      AyahPosition(surah: _surah.number, ayah: ayah);
+
+  @override
+  void initState() {
+    super.initState();
+    // Opening a surah/ayah is the new «where I stopped», saved locally.
+    _local.setLastPosition(_position(_highlight ?? 1));
+    _local.load().then((_) {
+      if (mounted) setState(() {});
+    });
+    _loadSettings();
+    if (_highlight != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToHighlight(0));
+    }
+  }
+
+  @override
+  void didUpdateWidget(SurahReaderPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // الأب غيّر السورة صراحة: تُعتمد ولو كنا تنقلنا داخليًا
+    // قبلها؛ التنقل الداخلي وحده لا يغيّر widget.surah.
+    if (widget.surah.number != oldWidget.surah.number) {
+      _surah = widget.surah;
+      _highlight = widget.highlightAyah;
+      _rowKeys.clear();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollController.hasClients) return;
+        if (_highlight != null) {
+          _jumpToHighlight(0);
+        } else {
+          _scrollController.jumpTo(0);
+        }
+      });
+    }
+  }
+
+  /// سورة تالية/سابقة في المكان نفسه: تمرير للأعلى، تمييز
+  /// سابق يُلغى، وموضع أخير جديد عند أول آية من السورة.
+  void _goToSurah(int number) {
+    if (number < 1 || number > widget.data.surahs.length) return;
+    if (number == _surah.number) return;
+    setState(() {
+      _surah = widget.data.surah(number);
+      _highlight = null;
+      _rowKeys.clear();
+    });
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    _local.setLastPosition(_position(1));
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  /// القائمة كسولة (SliverList.builder) فآية التمييز البعيدة
+  /// غير مبنية عند الفتح: قفزة أولى بتقدير نسبة حروف ما قبلها
+  /// من مجموع السورة (ارتفاع الآية يتناسب تقريبًا مع طولها)،
+  /// ثم تصحيح باتجاه الصفوف المبنية فعلًا حتى تُبنى الآية
+  /// فيُمرَّر إليها بدقة. قبل الكسل كانت البقرة وحدها تبني
+  /// 286 صفًا بنحو 41 ألف عنصر دفعة واحدة (قياس منطقي في
+  /// بيئة الاختبار)؛ الآن يُبنى المرئي ومحيطه فقط.
+  void _jumpToHighlight(int attempt) {
+    if (!mounted || !_scrollController.hasClients) return;
+    final highlight = _highlight;
+    if (highlight == null) return;
+    final ctx = _highlightKey.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.3,
+        duration: motionDuration(context, const Duration(milliseconds: 400)),
+      );
+      return;
+    }
+    if (attempt >= 10) return;
+    final position = _scrollController.position;
+    final verses = _surah.verses;
+    if (attempt == 0) {
+      var before = 0;
+      var total = 0;
+      for (var i = 0; i < verses.length; i++) {
+        total += verses[i].length;
+        if (i + 1 < highlight) before += verses[i].length;
+      }
+      final fraction = total == 0 ? 0.0 : before / total;
+      _scrollController.jumpTo(
+        (fraction * position.maxScrollExtent).clamp(
+          0.0,
+          position.maxScrollExtent,
+        ),
+      );
+    } else {
+      final built = <int>[
+        for (final entry in _rowKeys.entries)
+          if (entry.value.currentContext != null) entry.key,
+      ]..sort();
+      if (built.isEmpty) return;
+      // متوسط ارتفاع صف تقريبي من امتداد التمرير الكلي.
+      final avgRow = position.maxScrollExtent / verses.length;
+      final target = highlight - 1;
+      final delta = target < built.first
+          ? -(built.first - target) * avgRow
+          : (target - built.last) * avgRow;
+      _scrollController.jumpTo(
+        (position.pixels + delta).clamp(0.0, position.maxScrollExtent),
+      );
+    }
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _jumpToHighlight(attempt + 1),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final surah = _surah;
+    final s = context.strings;
+    return Scaffold(
+      backgroundColor: p.background,
+      appBar: AppBar(
+        backgroundColor: p.background,
+        foregroundColor: p.text,
+        elevation: 0,
+        title: Text(
+          s.surahLabel(
+            context.language.surahName(
+              surah.number,
+              surah.name,
+              surah.englishName,
+            ),
+          ),
+        ),
+        centerTitle: true,
+        actions: [
+          AccessibleIconButton(
+            key: const ValueKey('surah-previous'),
+            label: 'السورة السابقة'.tr(context.language),
+            icon: context.language.backChevron,
+            color: ensureContrast(p.primary, p.background),
+            onPressed: surah.number > 1
+                ? () => _goToSurah(surah.number - 1)
+                : null,
+          ),
+          AccessibleIconButton(
+            key: const ValueKey('surah-next'),
+            label: 'السورة التالية'.tr(context.language),
+            icon: context.language.forwardChevron,
+            color: ensureContrast(p.primary, p.background),
+            onPressed: surah.number < widget.data.surahs.length
+                ? () => _goToSurah(surah.number + 1)
+                : null,
+          ),
+          AccessibleIconButton(
+            key: const ValueKey('surah-open-focus'),
+            label: 'وضع تركيز القراءة'.tr(context.language),
+            icon: Icons.fullscreen,
+            color: ensureContrast(p.primary, p.background),
+            onPressed: () => _openFocus(context),
+          ),
+        ],
+      ),
+      // قائمة كسولة: يُبنى المرئي من الآيات فقط مهما طالت
+      // السورة؛ مظهر البطاقة الواحدة محفوظ بقطع متصلة
+      // (سطح وحدود جانبية وزوايا عند الطرفين فقط).
+      body: CustomScrollView(
+        controller: _scrollController,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+            sliver: SliverToBoxAdapter(
+              child: Text(
+                s.readerMeta(
+                  surah.isMeccan ? s.mushafMeccan : s.mushafMedinan,
+                  surah.ayahCount,
+                  widget.data.juzOf(surah.number, 1),
+                  widget.data.pageOf(surah.number, 1),
+                ),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: p.muted),
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            sliver: SliverList.builder(
+              itemCount: surah.verses.length,
+              itemBuilder: (context, i) {
+                // مفاتيح الصفوف لا تتراكم مع تمرير سورة طويلة
+                // كاملة: ما خرج من الشجرة يُقلم، فيبقى المحتجز
+                // بحدود المرئي ومحيطه لا بعدد آيات السورة.
+                if (_rowKeys.length > 80) {
+                  _rowKeys.removeWhere((_, key) => key.currentContext == null);
+                }
+                final isFirst = i == 0;
+                final isLast = i == surah.verses.length - 1;
+                final borderColor = p.background == p.surface
+                    ? p.text
+                    : p.accent.withValues(alpha: 0.18);
+                final borderWidth = p.background == p.surface ? 2.0 : 1.0;
+                return Container(
+                  key: _highlight == i + 1
+                      ? _highlightKey
+                      : _rowKeys.putIfAbsent(i, GlobalKey.new),
+                  padding: EdgeInsets.fromLTRB(
+                    18,
+                    isFirst ? 18 : 0,
+                    18,
+                    isLast ? 18 : 0,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    border: Border(
+                      left: BorderSide(color: borderColor, width: borderWidth),
+                      right: BorderSide(color: borderColor, width: borderWidth),
+                      top: isFirst
+                          ? BorderSide(color: borderColor, width: borderWidth)
+                          : BorderSide.none,
+                      bottom: isLast
+                          ? BorderSide(color: borderColor, width: borderWidth)
+                          : BorderSide.none,
+                    ),
+                    borderRadius: BorderRadius.vertical(
+                      top: isFirst ? const Radius.circular(24) : Radius.zero,
+                      bottom: isLast ? const Radius.circular(24) : Radius.zero,
+                    ),
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: _highlight == i + 1
+                        ? BoxDecoration(
+                            color: p.accent.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(12),
+                          )
+                        : null,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Semantics(
+                            container: true,
+                            button: true,
+                            hint: s.mushafAyahTapHint,
+                            child: MergeSemantics(
+                              child: InkWell(
+                                onTap: () =>
+                                    _local.setLastPosition(_position(i + 1)),
+                                onLongPress: () => showTafsirSheet(
+                                  context,
+                                  surah: surah.number,
+                                  ayah: i + 1,
+                                  surahName: surah.name,
+                                  ayahText: surah.verses[i],
+                                ),
+                                child: Directionality(
+                                  textDirection: TextDirection.rtl,
+                                  child: Text(
+                                    '${surah.verses[i]}  ۝${i + 1}',
+                                    style: _text.ayahTextStyle(color: p.text),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        AccessibleIconButton(
+                          label:
+                              '${s.mushafBookmarkTooltip} — ${s.ayahLabel(i + 1)}',
+                          tooltip: s.mushafBookmarkTooltip,
+                          selected: _local.isBookmarked(_position(i + 1)),
+                          icon: _local.isBookmarked(_position(i + 1))
+                              ? Icons.bookmark
+                              : Icons.bookmark_border,
+                          color: ensureContrast(p.accent, p.surface),
+                          onPressed: () async {
+                            await _local.toggleBookmark(_position(i + 1));
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                        AccessibleIconButton(
+                          label:
+                              '${s.mushafMemorizedTooltip} — ${s.ayahLabel(i + 1)}',
+                          tooltip: s.mushafMemorizedTooltip,
+                          selected: _local.isMemorized(_position(i + 1)),
+                          icon: _local.isMemorized(_position(i + 1))
+                              ? Icons.check_circle
+                              : Icons.check_circle_outline,
+                          color: p.primary,
+                          onPressed: () async {
+                            await _local.toggleMemorized(_position(i + 1));
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          // نهاية السورة تقود للتالية مباشرة (والسابقة تحتها)
+          // بدل الرجوع للفهرس؛ الأسماء ظاهرة حتى يعرف القارئ
+          // وجهته قبل الضغط، وعند الطرفين تُحذف غير الموجودة.
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (surah.number < widget.data.surahs.length)
+                    FilledButton.icon(
+                      key: const ValueKey('surah-footer-next'),
+                      onPressed: () => _goToSurah(surah.number + 1),
+                      icon: Icon(context.language.forwardChevron),
+                      label: Text(
+                        '${'السورة التالية'.tr(context.language)}: '
+                        '${s.surahLabel(context.language.surahName(surah.number + 1, widget.data.surah(surah.number + 1).name, widget.data.surah(surah.number + 1).englishName))}',
+                        // بلا قصّ: اسم السورة يلفّ عند خط كبير/عرض ضيق.
+                        textAlign: TextAlign.center,
+                      ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.primary,
+                        foregroundColor: p.background,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                    ),
+                  if (surah.number > 1) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      key: const ValueKey('surah-footer-previous'),
+                      onPressed: () => _goToSurah(surah.number - 1),
+                      icon: Icon(context.language.backChevron),
+                      label: Text(
+                        '${'السورة السابقة'.tr(context.language)}: '
+                        '${s.surahLabel(context.language.surahName(surah.number - 1, widget.data.surah(surah.number - 1).name, widget.data.surah(surah.number - 1).englishName))}',
+                        // بلا قصّ: اسم السورة يلفّ عند خط كبير/عرض ضيق.
+                        textAlign: TextAlign.center,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.primary,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// قسم التسميع: جلسة حقيقية واحدة فقط (اختيار سورة/نطاق/رواية،
+/// آيات مخفية، تسجيل، تحليل، تقرير). كانت تحته بطاقة تجريبية
+/// بميكروفون وهمي وآية ثابتة ومحدد رواية ثانٍ يربك أول مستخدم
+/// ويخفي الجلسة كلها عند اختيار رواية بلا AI؛ حُذفت، ومحدد
+/// الرواية داخل الجلسة نفسها يبقي التسميع اليدوي متاحًا لغير حفص
+/// مع تعطيل التحليل وحده.
+class TasmeePage extends StatefulWidget {
+  const TasmeePage({super.key, required this.palette});
+
+  final Palette palette;
+
+  @override
+  State<TasmeePage> createState() => _TasmeePageState();
+}
+
+class _TasmeePageState extends State<TasmeePage> {
+  final _recordingController = RecordingController(
+    recorder: DeviceRecorder(),
+    playback: AudioPlayback(),
+  );
+  final _analysisController = AnalysisController(
+    AnalysisClient.fromEnvironment(),
+  );
+
+  // Future ثابت لا يُنشأ في build حتى لا يعيد FutureBuilder
+  // الاشتراك (ووميض مؤشر التحميل) عند كل إعادة بناء.
+  late Future<QuranData> _quranFuture = QuranData.load();
+
+  /// الرواية الافتراضية من الإعداد الاختياري إن اختارها المستخدم؛
+  /// التصحيح الذكي يبقى لحفص فقط داخل الجلسة نفسها.
+  TasmeeRiwaya _initialRiwaya = TasmeeRiwaya.hafs;
+
+  @override
+  void initState() {
+    super.initState();
+    const SharedPrefsOnboardingStore()
+        .loadProfile()
+        .then((profile) {
+          if (!mounted || profile == null) return;
+          setState(() => _initialRiwaya = profile.riwaya.tasmeeRiwaya);
+        })
+        .catchError((Object _) {});
+  }
+
+  @override
+  void dispose() {
+    _recordingController.dispose();
+    _analysisController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final s = context.strings;
+    return PageShell(
+      palette: p,
+      title: s.tasmeeTitle,
+      subtitle: s.tasmeeSubtitle,
+      children: [
+        FutureBuilder<QuranData>(
+          future: _quranFuture,
+          builder: (context, snap) {
+            if (snap.hasError) {
+              // بلا هذا الفرع يدور مؤشر التحميل للأبد عند فشل التحميل.
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LiveRegionText(
+                    s.mushafLoadError,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: p.text, height: 1.6),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () =>
+                        setState(() => _quranFuture = QuranData.load()),
+                    icon: const Icon(Icons.refresh),
+                    label: Text(s.tasmeeTryAgain),
+                  ),
+                ],
+              );
+            }
+            return snap.hasData
+                ? TasmeeSessionView(
+                    data: snap.data!,
+                    recordingController: _recordingController,
+                    analysisController: _analysisController,
+                    onAiAnalysisResult: _feedAiResultToHifzPlan,
+                    initialRiwaya: _initialRiwaya,
+                  )
+                : Semantics(
+                    label: s.mushafLoading,
+                    child: const Center(child: CircularProgressIndicator()),
+                  );
+          },
+        ),
+        const SizedBox(height: 16),
+        SoftCard(
+          palette: p,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline, color: p.accent),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  s.tasmeeDisclaimer,
+                  style: TextStyle(color: p.muted, height: 1.6),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class ProgressPage extends StatelessWidget {
+  const ProgressPage({super.key, required this.palette});
+
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final s = context.strings;
+    return PageShell(
+      palette: p,
+      title: s.progressTitle,
+      subtitle: s.progressSubtitle,
+      children: [
+        FutureBuilder<LocalState>(
+          future: LocalStateController.instance.load(),
+          builder: (context, snap) {
+            final state = snap.data;
+            final fraction = state?.memorizedFraction ?? 0;
+            final count = state?.memorized.length ?? 0;
+            return SoftCard(
+              palette: p,
+              child: Column(
+                children: [
+                  // رقم كبير غير قابل للكسر: يُصغَّر ليناسب البطاقة
+                  // الضيقة بدل أن يفيض عنها عند خط 200%.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      s.percentLabel((fraction * 100).toStringAsFixed(1)),
+                      style: TextStyle(
+                        fontSize: 64,
+                        fontWeight: FontWeight.w900,
+                        color: p.primary,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    s.memorizedOfTotal(count, 6236),
+                    style: TextStyle(color: p.muted),
+                  ),
+                  const SizedBox(height: 18),
+                  Semantics(
+                    container: true,
+                    label: s.progressTitle,
+                    value: s.percentLabel((fraction * 100).toStringAsFixed(1)),
+                    child: ExcludeSemantics(
+                      child: LinearProgressIndicator(
+                        value: fraction,
+                        minHeight: 12,
+                        borderRadius: BorderRadius.circular(999),
+                        color: ensureContrast(p.accent, p.surface),
+                        backgroundColor: p.accent.withValues(alpha: 0.16),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 16),
+        const _HifzSection(),
+        const SizedBox(height: 16),
+        _MutashabihatSection(palette: p),
+        const SizedBox(height: 16),
+        for (final item in [
+          (
+            s.progressFocusTitle,
+            s.progressFocusBody,
+            Icons.fact_check_outlined,
+          ),
+        ]) ...[
+          SoftCard(
+            palette: p,
+            child: Row(
+              children: [
+                Icon(item.$3, color: p.accent, size: 28),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.$1,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: p.text,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(item.$2, style: TextStyle(color: p.muted)),
+                    ],
+                  ),
+                ),
+                Icon(forwardChevron(context), color: p.muted),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+}
+
+class WorshipPage extends StatefulWidget {
+  const WorshipPage({
+    super.key,
+    required this.palette,
+    required this.mode,
+    required this.onThemeChanged,
+  });
+
+  final Palette palette;
+  final AppThemeMode mode;
+  final ValueChanged<AppThemeMode> onThemeChanged;
+
+  @override
+  State<WorshipPage> createState() => _WorshipPageState();
+}
+
+class _WorshipPageState extends State<WorshipPage> {
+  LocationChoice _location = LocationChoice.defaultCairo;
+  final _notifPort = _sharedNotifPort;
+  final _notifications = _sharedNotifications;
+  NotificationSettings _notifSettings = NotificationSettings();
+
+  PrayerCalculator _calc() => PrayerCalculator(
+    latitude: _location.latitude,
+    longitude: _location.longitude,
+    timezoneOffsetHours: DateTime.now().timeZoneOffset.inMinutes / 60,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _initLocationAndNotifications();
+  }
+
+  Future<void> _initLocationAndNotifications() async {
+    final saved = await const SharedPrefsLocationChoiceStore().load();
+    if (!mounted) return;
+    if (saved != null) setState(() => _location = saved);
+    _notifSettings = await _notifications.store.load();
+    if (!mounted) return;
+    setState(() {});
+    // تمديد أفق الإشعارات عند كل فتح، بلا طلب أي إذن هنا.
+    await _rescheduleNotifications();
+  }
+
+  /// إعادة جدولة الإشعارات عمل خلفي: فشل المنصة فيه (إذن، قناة،
+  /// منبه دقيق) لا يجوز أن يصعد خطأً غير ملتقط عند فتح القسم أو
+  /// تغيير الموقع؛ الإعدادات محفوظة وستُعاد الجدولة في الفتح التالي.
+  Future<void> _rescheduleNotifications() async {
+    try {
+      final settings = await _notifications.store.load();
+      final (hifzPlan, wirdPlan) = await _loadSmartPlans(settings);
+      await _notifications.reschedule(
+        calculator: _calc(),
+        settings: settings,
+        hifzPlan: hifzPlan,
+        wirdPlan: wirdPlan,
+      );
+    } catch (e) {
+      debugPrint('تعذّرت إعادة جدولة الإشعارات: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final mode = widget.mode;
+    final onThemeChanged = widget.onThemeChanged;
+    final s = context.strings;
+    return PageShell(
+      palette: p,
+      title: s.worshipTitle,
+      subtitle: s.worshipSubtitle,
+      children: [
+        PrayerTimesCard(
+          latitude: _location.latitude,
+          longitude: _location.longitude,
+          locationName: _location.displayLabelForLanguage(context.language),
+          palette: PrayerTimesPalette(
+            surface: p.surface,
+            primary: p.primary,
+            accent: p.accent,
+            text: p.text,
+            muted: p.muted,
+          ),
+        ),
+        const SizedBox(height: 16),
+        HijriCard(
+          palette: HijriPalette(
+            surface: p.surface,
+            primary: p.primary,
+            accent: p.accent,
+            text: p.text,
+            muted: p.muted,
+          ),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => HijriPage(
+                palette: HijriPalette(
+                  surface: p.surface,
+                  primary: p.primary,
+                  accent: p.accent,
+                  text: p.text,
+                  muted: p.muted,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        LocationPickerCard(
+          initialChoice: _location,
+          store: const SharedPrefsLocationChoiceStore(),
+          palette: LocationPalette(
+            surface: p.surface,
+            primary: p.primary,
+            accent: p.accent,
+            text: p.text,
+            muted: p.muted,
+          ),
+          onChanged: (choice) async {
+            setState(() => _location = choice);
+            await _rescheduleNotifications();
+          },
+        ),
+        const SizedBox(height: 16),
+        NotificationSettingsCard(
+          settings: _notifSettings,
+          onChanged: (settings) async {
+            setState(() => _notifSettings = settings);
+            if (settings.anyEnabled) {
+              try {
+                await _notifPort.requestPermissions(exactAlarm: true);
+              } catch (e) {
+                // رفض/فشل الإذن لا يمنع حفظ اختيار المستخدم.
+                debugPrint('تعذّر طلب إذن الإشعارات: $e');
+              }
+            }
+            try {
+              final (hifzPlan, wirdPlan) = await _loadSmartPlans(settings);
+              await _notifications.applySettings(
+                calculator: _calc(),
+                settings: settings,
+                hifzPlan: hifzPlan,
+                wirdPlan: wirdPlan,
+              );
+            } catch (e) {
+              debugPrint('تعذّرت جدولة الإشعارات بالإعدادات الجديدة: $e');
+            }
+          },
+        ),
+        const SizedBox(height: 16),
+        const AdhkarView(),
+        const SizedBox(height: 16),
+        const _WirdSection(),
+        const SizedBox(height: 16),
+        // عمود واحد عند عرض ضيق أو خط كبير: خليتان ضيقتان تجعلان
+        // العنوان يلتف لأسطر كثيرة فيفيض أسفل الخلية مهما طالت،
+        // وارتفاع الخلية ينمو مع مقياس الخط لا نسبة عرض ثابتة.
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final scale = MediaQuery.textScalerOf(context).scale(1);
+            final singleColumn = constraints.maxWidth < 340 || scale >= 1.3;
+            return GridView.count(
+              crossAxisCount: singleColumn ? 1 : 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              mainAxisExtent: singleColumn ? 128 + 80 * scale : 152,
+              children: [
+                for (final item in [
+                  ('adhkar', s.worshipAdhkar, Icons.wb_sunny_outlined),
+                  ('prayer', s.worshipPrayerTimes, Icons.schedule_outlined),
+                  ('qibla', s.worshipQibla, Icons.explore_outlined),
+                  ('sunan', s.worshipSunan, Icons.auto_stories_outlined),
+                  ('teacher', s.worshipLiveTeacher, Icons.school_outlined),
+                  (
+                    'tajweed',
+                    s.worshipTajweedLessons,
+                    Icons.record_voice_over_outlined,
+                  ),
+                ])
+                  SoftCard(
+                    palette: p,
+                    onTap: item.$1 == 'qibla'
+                        ? () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => QiblaPage(
+                                latitude: _location.latitude,
+                                longitude: _location.longitude,
+                                locationName: _location.displayLabelForLanguage(
+                                  context.language,
+                                ),
+                              ),
+                            ),
+                          )
+                        : null,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(item.$3, color: p.accent, size: 30),
+                        const SizedBox(height: 12),
+                        Text(
+                          item.$2,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: p.text,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 20),
+        Text(
+          s.themeTitle,
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: p.text,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final entry in [
+              (AppThemeMode.dawn, s.themeDawn),
+              (AppThemeMode.night, s.themeNight),
+              (AppThemeMode.paper, s.themePaper),
+              (AppThemeMode.contrast, s.themeContrast),
+              (AppThemeMode.contrastDark, s.themeContrastDark),
+            ])
+              ChoiceChip(
+                label: Text(entry.$2),
+                selected: mode == entry.$1,
+                onSelected: (_) => onThemeChanged(entry.$1),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// قسم الورد/الختمة في العبادة: يحمّل المصحف والخطة المحفوظة محليًا.
+class _WirdSection extends StatefulWidget {
+  const _WirdSection();
+
+  @override
+  State<_WirdSection> createState() => _WirdSectionState();
+}
+
+class _WirdSectionState extends State<_WirdSection> {
+  static const _key = kWirdPlanKey;
+  QuranData? _data;
+  WirdPlan? _plan;
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final data = await QuranData.load();
+    final prefs = await SharedPreferences.getInstance();
+    var plan = WirdPlan.decode(safePrefsString(prefs, _key));
+    if (plan == null) {
+      // اختيارات إعداد محفوظة بلا خطة ورد (مثلًا بعد استعادة
+      // نسخة): تُنشأ الخطة منها هنا، ولا تُستبدل خطة موجودة.
+      final profile = await const SharedPrefsOnboardingStore()
+          .loadProfile()
+          .catchError((Object _) => null);
+      if (profile != null) {
+        plan = onboardingWirdPlan(
+          profile: profile,
+          index: WirdMushafIndex.fromData(data),
+        );
+        if (plan != null) await prefs.setString(_key, plan.encode());
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _data = data;
+      _plan = plan;
+      _loaded = true;
+    });
+  }
+
+  Future<void> _save(WirdPlan plan) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, plan.encode());
+    if (mounted) setState(() => _plan = plan);
+    // إنجاز الورد يزيل سبب تذكير التأخر؛ إعادة الجدولة تلغيه قبل
+    // إطلاقه (والعكس: خطة جديدة متأخرة تُقيَّم فورًا).
+    await _rescheduleNotificationsFromPrefs();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_loaded || _data == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return WirdPage(data: _data!, plan: _plan, onPlanChanged: _save);
+  }
+}
+
+/// خطة الحفظ في التقدم: سبق/سبقي/منزل ومراجعة متباعدة من المحفوظ المحلي.
+class _HifzSection extends StatefulWidget {
+  const _HifzSection();
+
+  @override
+  State<_HifzSection> createState() => _HifzSectionState();
+}
+
+class _HifzSectionState extends State<_HifzSection> {
+  static const _key = kHifzPlanKey;
+  QuranData? _data;
+  HifzPlan? _plan;
+  Set<AyahPosition> _memorized = {};
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final data = await QuranData.load();
+    final prefs = await SharedPreferences.getInstance();
+    final local = await LocalStateController.instance.load();
+    final index = WirdMushafIndex.fromData(data);
+    var plan = HifzPlan.decode(index, safePrefsString(prefs, _key));
+    if (plan == null) {
+      // اختيارات إعداد محفوظة بلا خطة حفظ: تُنشأ الخطة من الهدف
+      // والمستوى مبذورة بالمحفوظ، ولا تُستبدل خطة موجودة.
+      final profile = await const SharedPrefsOnboardingStore()
+          .loadProfile()
+          .catchError((Object _) => null);
+      if (profile != null) {
+        plan = onboardingHifzPlan(
+          profile: profile,
+          index: index,
+          memorized: local.memorized,
+        );
+        if (plan != null) await prefs.setString(_key, plan.encode());
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _data = data;
+      _plan = plan;
+      _memorized = local.memorized;
+      _loaded = true;
+    });
+  }
+
+  Future<void> _save(HifzPlan plan) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, plan.encode());
+    if (mounted) setState(() => _plan = plan);
+    // تقييم مراجعة يزيل استحقاقها؛ إعادة الجدولة تلغي تذكيرها
+    // قبل إطلاقه بدل تذكير بسبب أُنجز.
+    await _rescheduleNotificationsFromPrefs();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_loaded || _data == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return HifzTodayPage(
+      data: _data!,
+      plan: _plan,
+      memorized: _memorized,
+      onPlanChanged: _save,
+    );
+  }
+}
+
+/// متشابهات آخر آية وقفت عندها، مستخرجة آليًا من نص المصحف المحلي.
+class _MutashabihatSection extends StatefulWidget {
+  const _MutashabihatSection({required this.palette});
+
+  final Palette palette;
+
+  @override
+  State<_MutashabihatSection> createState() => _MutashabihatSectionState();
+}
+
+class _MutashabihatSectionState extends State<_MutashabihatSection> {
+  List<MutashabihMatch>? _matches;
+  AyahPosition? _position;
+  bool _loading = false;
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final local = await LocalStateController.instance.load();
+    final position =
+        local.lastPosition ?? const AyahPosition(surah: 1, ayah: 1);
+    final index = await MutashabihatIndex.loadInBackground();
+    if (!mounted) return;
+    setState(() {
+      _position = position;
+      _matches = index.similarTo(position.surah, position.ayah);
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final s = context.strings;
+    return SoftCard(
+      palette: p,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            s.progressMutashabihat,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: p.text,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _position == null
+                ? s.progressMutashabihatHint
+                : s.mutashabihatFor(_position!.surah, _position!.ayah),
+            style: TextStyle(color: p.muted, height: 1.6),
+          ),
+          const SizedBox(height: 12),
+          if (_matches == null)
+            FilledButton(
+              onPressed: _loading ? null : _load,
+              child: Text(
+                _loading ? s.progressSearching : s.progressShowMutashabihat,
+              ),
+            )
+          else
+            MutashabihatList(matches: _matches!),
+        ],
+      ),
+    );
+  }
+}
+
+class AppDrawer extends StatelessWidget {
+  const AppDrawer({
+    super.key,
+    required this.palette,
+    this.mode,
+    this.onThemeChanged,
+  });
+
+  final Palette palette;
+
+  /// اختيار الثيم الحالي و callback تغييره، ليصل قسم الثيم في صفحة
+  /// الإعدادات؛ غيابهما يخفي القسم هناك.
+  final AppThemeMode? mode;
+  final ValueChanged<AppThemeMode>? onThemeChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    // Titles/subtitles come from i18n (ar/en); routing below keys on the
+    // stable section id, never on the translated title.
+    final sections = context.strings.drawerSections;
+    const icons = <String, IconData>{
+      'unifiedSearch': Icons.search_outlined,
+      'hadith': Icons.auto_stories_outlined,
+      'fatwa': Icons.balance_outlined,
+      'tajweed': Icons.record_voice_over_outlined,
+      'liveTeacher': Icons.school_outlined,
+      'volunteers': Icons.event_available_outlined,
+      'reciters': Icons.headphones_outlined,
+      'localPlayer': Icons.library_music_outlined,
+      'competitions': Icons.emoji_events_outlined,
+      'exams': Icons.quiz_outlined,
+      'tafsir': Icons.translate_outlined,
+      'kids': Icons.child_care_outlined,
+      'family': Icons.family_restroom_outlined,
+      'knowledge': Icons.library_books_outlined,
+      'hijri': Icons.nightlight_round,
+      'zakat': Icons.savings_outlined,
+      'backup': Icons.backup_outlined,
+      'settings': Icons.tune_outlined,
+      'devSettings': Icons.settings_outlined,
+      'riwayat': Icons.menu_book_outlined,
+      'translation': Icons.translate_outlined,
+      'contentPacks': Icons.inventory_2_outlined,
+      'circles': Icons.groups_outlined,
+      'stats': Icons.insights_outlined,
+      'about': Icons.volunteer_activism_outlined,
+    };
+    return Drawer(
+      backgroundColor: p.background,
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+          children: [
+            AccessibleHeading(
+              context.strings.drawerTitle,
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w900,
+                color: p.text,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              context.strings.drawerSubtitle,
+              style: TextStyle(color: p.muted),
+            ),
+            const SizedBox(height: 12),
+            const LanguageSwitcherTile(),
+            const SizedBox(height: 18),
+            for (final section in sections) ...[
+              SoftCard(
+                palette: p,
+                onTap: () {
+                  Navigator.of(context).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => section.id == 'unifiedSearch'
+                          ? const UnifiedSearchPage()
+                          : section.id == 'volunteers'
+                          ? const VolunteersPage()
+                          : section.id == 'settings'
+                          ? SettingsPage(
+                              notificationPort: _sharedNotifPort,
+                              onNotificationSettingsChanged: (_) =>
+                                  _rescheduleNotificationsFromPrefs(),
+                              // الاستعادة تستبدل الإعدادات والخطط
+                              // والسجلّ والموقع: بلا إعادة جدولة تبقى
+                              // إشعارات الحالة السابقة (منها ذكية
+                              // أطفأتها النسخة) مجدولة وتُطلق.
+                              onRestored: () =>
+                                  _rescheduleNotificationsFromPrefs(),
+                              themeModeName: mode?.name,
+                              onThemeModeNameChanged: onThemeChanged == null
+                                  ? null
+                                  : (name) => onThemeChanged!(
+                                      AppThemeMode.values.byName(name),
+                                    ),
+                            )
+                          : section.id == 'liveTeacher'
+                          ? VolunteerHubPage(palette: p)
+                          : section.id == 'hadith'
+                          ? const HadithPage()
+                          : section.id == 'tajweed'
+                          ? const TajweedPage()
+                          : section.id == 'competitions' ||
+                                section.id == 'exams'
+                          ? const QuizPage()
+                          : section.id == 'tafsir'
+                          ? TafsirPage(
+                              surah: 1,
+                              ayah: 1,
+                              surahName: context.language.surahName(
+                                1,
+                                'الفاتحة',
+                                'Al-Fatiha',
+                              ),
+                            )
+                          : section.id == 'family' || section.id == 'backup'
+                          ? const family_ui.FamilyPage()
+                          : section.id == 'reciters'
+                          ? RecitersPage(
+                              manager: ReciterDownloadManager.production(),
+                            )
+                          : section.id == 'localPlayer'
+                          ? const LocalPlayerPage()
+                          : section.id == 'kids'
+                          ? KidsPage(
+                              palette: KidsPalette(
+                                background: p.background,
+                                surface: p.surface,
+                                primary: p.primary,
+                                accent: p.accent,
+                                text: p.text,
+                                muted: p.muted,
+                              ),
+                            )
+                          : section.id == 'knowledge'
+                          ? KnowledgePage(
+                              palette: KnowledgePalette(
+                                surface: p.surface,
+                                primary: p.primary,
+                                accent: p.accent,
+                                text: p.text,
+                                muted: p.muted,
+                              ),
+                            )
+                          : section.id == 'hijri'
+                          ? HijriPage(
+                              palette: HijriPalette(
+                                surface: p.surface,
+                                primary: p.primary,
+                                accent: p.accent,
+                                text: p.text,
+                                muted: p.muted,
+                              ),
+                            )
+                          : section.id == 'zakat'
+                          ? ZakatPage(
+                              palette: ZakatPalette(
+                                background: p.background,
+                                surface: p.surface,
+                                primary: p.primary,
+                                accent: p.accent,
+                                text: p.text,
+                                muted: p.muted,
+                              ),
+                            )
+                          // Dev-tunnel settings: debug builds only.
+                          // The drawer omits the section outside
+                          // debug; this route gate is belt-and-braces
+                          // so the screen is unreachable (and
+                          // tree-shaken) in profile/release.
+                          : section.id == 'devSettings' && kDebugMode
+                          ? Scaffold(
+                              backgroundColor: p.background,
+                              appBar: AppBar(
+                                backgroundColor: p.background,
+                                foregroundColor: p.text,
+                                elevation: 0,
+                                title: Text(
+                                  context.strings.drawerDevSettingsTitle,
+                                ),
+                              ),
+                              body: const SingleChildScrollView(
+                                padding: EdgeInsets.all(16),
+                                child: DevEndpointSettingsView(),
+                              ),
+                            )
+                          : section.id == 'riwayat'
+                          ? const RiwayatPage()
+                          : section.id == 'translation'
+                          ? const TranslationPage()
+                          : section.id == 'contentPacks'
+                          ? const ContentPacksRoutePage()
+                          : section.id == 'circles'
+                          ? const CirclesPage()
+                          : section.id == 'stats'
+                          ? const StatsPage()
+                          : section.id == 'about'
+                          ? const AboutPage()
+                          : SectionPage(
+                              palette: p,
+                              title: section.title,
+                              subtitle: section.subtitle,
+                              sectionId: section.id,
+                            ),
+                    ),
+                  );
+                },
+                child: Row(
+                  children: [
+                    Icon(
+                      icons[section.id] ?? Icons.circle_outlined,
+                      color: p.accent,
+                      size: 28,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            section.title,
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: p.text,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            section.subtitle,
+                            style: TextStyle(color: p.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Directionality.of(context) == TextDirection.rtl
+                          ? Icons.chevron_left
+                          : Icons.chevron_right,
+                      color: p.muted,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class SectionPage extends StatelessWidget {
+  const SectionPage({
+    super.key,
+    required this.palette,
+    required this.title,
+    required this.subtitle,
+    this.sectionId = '',
+  });
+
+  final Palette palette;
+  final String title;
+  final String subtitle;
+
+  /// Stable drawer section id; behavior keys on this, never on the
+  /// translated [title].
+  final String sectionId;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: p.background,
+        foregroundColor: p.text,
+        elevation: 0,
+        title: Text(title),
+      ),
+      body: PageShell(
+        palette: p,
+        title: title,
+        subtitle: subtitle,
+        children: [
+          SoftCard(
+            palette: p,
+            child: Text(
+              sectionId == 'fatwa'
+                  ? 'قسم الفتاوى مؤجل حتى اكتمال بناء التطبيق، ثم بحث تكامل رسمي مع إسلام ويب وأخذ إذن قبل أي استخدام لمحتواهم. لا محتوى منسوخ هنا.'
+                        .tr(context.language)
+                  : 'هذا القسم ضمن خطة المجمع، وسيبنى بمحتوى مرخص ومراجع قبل الإطلاق.'
+                        .tr(context.language),
+              style: TextStyle(color: p.muted, height: 1.7),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class VolunteerHubPage extends StatelessWidget {
+  const VolunteerHubPage({super.key, required this.palette});
+
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final entries = <(String, String, IconData, Widget)>[
+      (
+        'بث مباشر'.tr(context.language),
+        'شيخ يبدأ لايف والمستخدمون يشاركون بمايك وكاميرا'.tr(context.language),
+        Icons.live_tv_outlined,
+        LiveRoomPage(palette: p),
+      ),
+      (
+        'دروس مسجلة'.tr(context.language),
+        'دروس شيوخ مراجعة ومصنفة وقابلة للتنزيل'.tr(context.language),
+        Icons.play_lesson_outlined,
+        RecordedLessonsPage(palette: p),
+      ),
+      (
+        'تقديم متطوع'.tr(context.language),
+        'إثبات هوية وإجازة واختبار تلاوة حي'.tr(context.language),
+        Icons.verified_user_outlined,
+        VolunteerApplyPage(palette: p),
+      ),
+      (
+        'مراجعة الاعتماد'.tr(context.language),
+        'لجنة تحقق وفترة تجربة مشرفة وشارات مستوى'.tr(context.language),
+        Icons.fact_check_outlined,
+        VolunteerReviewPage(palette: p),
+      ),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: p.background,
+        foregroundColor: p.text,
+        elevation: 0,
+        title: Text('المعلم والمتطوعون'.tr(context.language)),
+      ),
+      body: PageShell(
+        palette: p,
+        title: 'المعلم والمتطوعون'.tr(context.language),
+        subtitle: 'لا لقب بلا إثبات، ولا جلسة بلا إشراف.'.tr(context.language),
+        children: [
+          for (final entry in entries) ...[
+            SoftCard(
+              palette: p,
+              onTap: () =>
+                  Navigator.of(context)
+                      .push(MaterialPageRoute<void>(builder: (_) => entry.$4)),
+              child: Row(
+                children: [
+                  Icon(entry.$3, color: p.accent, size: 30),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          entry.$1,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: p.text,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(entry.$2, style: TextStyle(color: p.muted)),
+                      ],
+                    ),
+                  ),
+                  Icon(context.language.forwardChevron, color: p.muted),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class LiveRoomPage extends StatefulWidget {
+  const LiveRoomPage({super.key, required this.palette});
+
+  final Palette palette;
+
+  @override
+  State<LiveRoomPage> createState() => _LiveRoomPageState();
+}
+
+class _LiveRoomPageState extends State<LiveRoomPage> {
+  bool _mic = false;
+  bool _camera = false;
+  bool _hand = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: p.background,
+        foregroundColor: p.text,
+        elevation: 0,
+        title: Text('بث مباشر'.tr(context.language)),
+      ),
+      body: PageShell(
+        palette: p,
+        title: 'حلقة تسميع مباشرة'.tr(context.language),
+        subtitle: 'الشيخ موثق، والمشاركة بإذن وإشراف.'.tr(context.language),
+        children: [
+          Container(
+            // حد أدنى لا ارتفاع ثابت: عند 200% كان المحتوى يفيض عموديًا.
+            constraints: const BoxConstraints(minHeight: 260),
+            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(28),
+              gradient: LinearGradient(
+                colors: [p.primary, p.primary.withValues(alpha: 0.88)],
+                begin: AlignmentDirectional.topEnd,
+                end: AlignmentDirectional.bottomStart,
+              ),
+            ),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircleAvatar(
+                    radius: 42,
+                    backgroundColor: onColorFor(p.primary)
+                        .withValues(alpha: 0.16),
+                    child: Icon(
+                      Icons.person,
+                      size: 46,
+                      color: onColorFor(p.primary),
+                    ),
+                  ),
+                  SizedBox(height: 14),
+                  Text(
+                    'الشيخ المقرئ'.tr(context.language),
+                    style: TextStyle(
+                      color: onColorFor(p.primary),
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  SizedBox(height: 4),
+                  Text(
+                    'مجاز وموثق الهوية'.tr(context.language),
+                    style: TextStyle(
+                      color: onColorFor(p.primary).withValues(alpha: 0.85),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: _LiveControl(
+                  palette: p,
+                  icon: _mic ? Icons.mic : Icons.mic_off_outlined,
+                  label: _mic
+                      ? 'المايك مفتوح'.tr(context.language)
+                      : 'افتح المايك'.tr(context.language),
+                  active: _mic,
+                  onTap: () => setState(() => _mic = !_mic),
+                ),
+              ),
+              Expanded(
+                child: _LiveControl(
+                  palette: p,
+                  icon: _camera ? Icons.videocam : Icons.videocam_off_outlined,
+                  label: _camera
+                      ? 'الكاميرا مفتوحة'.tr(context.language)
+                      : 'افتح الكاميرا'.tr(context.language),
+                  active: _camera,
+                  onTap: () => setState(() => _camera = !_camera),
+                ),
+              ),
+              Expanded(
+                child: _LiveControl(
+                  palette: p,
+                  icon: Icons.back_hand_outlined,
+                  label: _hand
+                      ? 'يدك مرفوعة'.tr(context.language)
+                      : 'ارفع يدك'.tr(context.language),
+                  active: _hand,
+                  onTap: () => setState(() => _hand = !_hand),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          SoftCard(
+            palette: p,
+            child: Text(
+              'التسجيل لا يبدأ إلا بموافقة واضحة. للمشرف كتم أو إخراج أو حظر أي مسيء، والقاصرون بحضور ولي الأمر فقط.'
+                  .tr(context.language),
+              style: TextStyle(color: p.muted, height: 1.7),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LiveControl extends StatelessWidget {
+  const _LiveControl({
+    required this.palette,
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final Palette palette;
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    // زر واحد لقارئ الشاشة: التسمية وحالة التفعيل معًا، لا أيقونة
+    // قابلة للضغط ونص منفصل أسفلها.
+    return Semantics(
+      container: true,
+      button: true,
+      selected: active,
+      label: label,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: Column(
+          children: [
+            Material(
+              color: active ? palette.primary : palette.surface,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onTap,
+                child: SizedBox(
+                  width: 72,
+                  height: 72,
+                  child: Icon(
+                    icon,
+                    size: 32,
+                    color: active
+                        ? onColorFor(palette.primary)
+                        : palette.primary,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: palette.muted, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class RecordedLessonsPage extends StatelessWidget {
+  const RecordedLessonsPage({super.key, required this.palette});
+
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: p.background,
+        foregroundColor: p.text,
+        elevation: 0,
+        title: Text('دروس مسجلة'.tr(context.language)),
+      ),
+      body: PageShell(
+        palette: p,
+        title: 'دروس مسجلة'.tr(context.language),
+        subtitle: 'كل درس مراجع قبل النشر، ومصنف وقابل للتنزيل.'.tr(
+          context.language,
+        ),
+        children: [
+          for (final lesson in [
+            (
+              'مخارج الحروف من الأساس'.tr(context.language),
+              'تجويد · ٢٤ دقيقة'.tr(context.language),
+            ),
+            (
+              'أحكام النون الساكنة'.tr(context.language),
+              'تجويد · ٣١ دقيقة'.tr(context.language),
+            ),
+            (
+              'كيف تثبت الحفظ'.tr(context.language),
+              'حفظ ومراجعة · ١٨ دقيقة'.tr(context.language),
+            ),
+          ]) ...[
+            SoftCard(
+              palette: p,
+              child: Row(
+                children: [
+                  Icon(Icons.play_circle_fill, color: p.primary, size: 42),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          lesson.$1,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: p.text,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(lesson.$2, style: TextStyle(color: p.muted)),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.download_outlined, color: p.muted),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          FilledButton.icon(
+            onPressed: () {},
+            icon: const Icon(Icons.video_call_outlined),
+            label: Text('سجل درسًا جديدًا كشيخ معتمد'.tr(context.language)),
+            style: FilledButton.styleFrom(
+              backgroundColor: p.primary,
+              foregroundColor: onColorFor(p.primary),
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class VolunteerApplyPage extends StatefulWidget {
+  const VolunteerApplyPage({super.key, required this.palette});
+
+  final Palette palette;
+
+  @override
+  State<VolunteerApplyPage> createState() => _VolunteerApplyPageState();
+}
+
+class _VolunteerApplyPageState extends State<VolunteerApplyPage> {
+  final Set<int> _done = {};
+
+  static const _steps = [
+    ('الهوية الرسمية', 'تحقق هوية، خصوصًا لتعليم الأطفال والنساء'),
+    ('الإجازة والسند', 'وثائق يتحقق منها مع جهة الإصدار أو المجيز'),
+    ('تسجيل تلاوة', 'مقطع واضح بمستواك الحقيقي'),
+    ('اختبار حي', 'تلاوة وتسميع وتصحيح أمام لجنة'),
+    ('مراجع', 'جهات أو شيوخ معروفون يعرفونك'),
+    ('فترة تجربة', 'جلسات محدودة مشرفة قبل الاعتماد الكامل'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: p.background,
+        foregroundColor: p.text,
+        elevation: 0,
+        title: Text('تقديم متطوع'.tr(context.language)),
+      ),
+      body: PageShell(
+        palette: p,
+        title: 'تقديم متطوع'.tr(context.language),
+        subtitle: 'لا لقب بلا إثبات. أكمل كل خطوة بصدق.'.tr(context.language),
+        children: [
+          Semantics(
+            container: true,
+            label: 'تقديم متطوع'.tr(context.language),
+            value: '${_done.length}/${_steps.length}',
+            child: ExcludeSemantics(
+              child: LinearProgressIndicator(
+                value: _done.length / _steps.length,
+                minHeight: 10,
+                borderRadius: BorderRadius.circular(999),
+                color: ensureContrast(p.accent, p.surface),
+                backgroundColor: p.accent.withValues(alpha: 0.16),
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          for (var i = 0; i < _steps.length; i++) ...[
+            SoftCard(
+              palette: p,
+              onTap: () => setState(
+                () => _done.contains(i) ? _done.remove(i) : _done.add(i),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _done.contains(i)
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    color: _done.contains(i) ? p.primary : p.muted,
+                    size: 30,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _steps[i].$1.tr(context.language),
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: p.text,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          _steps[i].$2.tr(context.language),
+                          style: TextStyle(color: p.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          const SizedBox(height: 8),
+          FilledButton(
+            onPressed: _done.length == _steps.length ? () {} : null,
+            style: FilledButton.styleFrom(
+              backgroundColor: p.primary,
+              foregroundColor: onColorFor(p.primary),
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            child: Text('أرسل الطلب للمراجعة'.tr(context.language)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class VolunteerReviewPage extends StatelessWidget {
+  const VolunteerReviewPage({super.key, required this.palette});
+
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: p.background,
+        foregroundColor: p.text,
+        elevation: 0,
+        title: Text('مراجعة الاعتماد'.tr(context.language)),
+      ),
+      body: PageShell(
+        palette: p,
+        title: 'مراجعة الاعتماد'.tr(context.language),
+        subtitle: 'شارات صادقة، وإعادة تحقق دورية، وسحب فوري عند التزوير.'.tr(
+          context.language,
+        ),
+        children: [
+          for (final level in [
+            (
+              'معلم مساعد'.tr(context.language),
+              'يساعد في المراجعة تحت إشراف'.tr(context.language),
+            ),
+            (
+              'معلم مجاز'.tr(context.language),
+              'إجازة موثقة واختبار حي ناجح'.tr(context.language),
+            ),
+            (
+              'شيخ مقرئ'.tr(context.language),
+              'سند موثق وخبرة إقراء مثبتة'.tr(context.language),
+            ),
+          ]) ...[
+            SoftCard(
+              palette: p,
+              child: Row(
+                children: [
+                  Icon(Icons.verified, color: p.accent, size: 32),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          level.$1,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: p.text,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(level.$2, style: TextStyle(color: p.muted)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          SoftCard(
+            palette: p,
+            child: Text(
+              'الأطفال والنساء للموثقين كاملًا فقط. أي تزوير أو مخالفة يعني سحب الاعتماد والتحقيق.'
+                  .tr(context.language),
+              style: TextStyle(color: p.muted, height: 1.7),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class CompetitionsPage extends StatelessWidget {
+  const CompetitionsPage({super.key, required this.palette});
+
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: p.background,
+        foregroundColor: p.text,
+        elevation: 0,
+        title: Text('المسابقات'.tr(context.language)),
+      ),
+      body: PageShell(
+        palette: p,
+        title: 'تنافس في الخير'.tr(context.language),
+        subtitle: 'اختياري بالكامل، بلا إحراج وبلا مقارنة مؤذية.'.tr(
+          context.language,
+        ),
+        children: [
+          for (final contest in [
+            (
+              'سباق الجزء'.tr(context.language),
+              'من يثبت جزءًا كاملًا أولًا بدقة'.tr(context.language),
+              Icons.flag_outlined,
+            ),
+            (
+              'دوري المستوى'.tr(context.language),
+              'مجموعات متقاربة في الحفظ والعمر'.tr(context.language),
+              Icons.groups_outlined,
+            ),
+            (
+              'تحدي المراجعة'.tr(context.language),
+              'سبعة أيام مراجعة بلا انقطاع قاسٍ'.tr(context.language),
+              Icons.replay_outlined,
+            ),
+            (
+              'فريق العائلة'.tr(context.language),
+              'حفظ جماعي وتشجيع متبادل'.tr(context.language),
+              Icons.family_restroom_outlined,
+            ),
+          ]) ...[
+            SoftCard(
+              palette: p,
+              child: Row(
+                children: [
+                  Icon(contest.$3, color: p.accent, size: 32),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          contest.$1,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: p.text,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(contest.$2, style: TextStyle(color: p.muted)),
+                      ],
+                    ),
+                  ),
+                  Icon(context.language.forwardChevron, color: p.muted),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          SoftCard(
+            palette: p,
+            child: Text(
+              'الترتيب باسم مستعار وباختيارك، والأطفال والنساء في مجموعات منفصلة آمنة. النقاط على الدقة والثبات لا السرعة وحدها، مع تحقق ضد الغش وجوائز متبرع بها.'
+                  .tr(context.language),
+              style: TextStyle(color: p.muted, height: 1.7),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ExamsPage extends StatefulWidget {
+  const ExamsPage({super.key, required this.palette});
+
+  final Palette palette;
+
+  @override
+  State<ExamsPage> createState() => _ExamsPageState();
+}
+
+class _ExamsPageState extends State<ExamsPage> {
+  String _level = 'متوسط';
+  final Set<String> _topics = {'قرآن', 'حديث', 'فقه'};
+  int? _answer;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: p.background,
+        foregroundColor: p.text,
+        elevation: 0,
+        title: Text('الاختبارات'.tr(context.language)),
+      ),
+      body: PageShell(
+        palette: p,
+        title: 'امتحان مختلط'.tr(context.language),
+        subtitle: 'أسئلة مراجعة من بنك موثق، وترتيب متجدد كل مرة.'.tr(
+          context.language,
+        ),
+        children: [
+          Text(
+            'المستوى'.tr(context.language),
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: p.text,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            children: [
+              for (final level in ['مبتدئ', 'متوسط', 'متقدم', 'حافظ'])
+                ChoiceChip(
+                  label: Text(level.tr(context.language)),
+                  selected: _level == level,
+                  onSelected: (_) => setState(() => _level = level),
+                ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'الموضوعات'.tr(context.language),
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: p.text,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final topic in [
+                'قرآن',
+                'حديث',
+                'فقه',
+                'تجويد',
+                'سيرة',
+                'فتاوى موثقة',
+              ])
+                FilterChip(
+                  label: Text(topic.tr(context.language)),
+                  selected: _topics.contains(topic),
+                  onSelected: (selected) => setState(
+                    () => selected ? _topics.add(topic) : _topics.remove(topic),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          SoftCard(
+            palette: p,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'سؤال تجريبي · {0}'.trf(context.language, [
+                    _level.tr(context.language),
+                  ]),
+                  style: TextStyle(color: p.muted),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'ما أول سورة نزلت من القرآن الكريم؟'.tr(context.language),
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: p.text,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                for (var i = 0; i < 3; i++) ...[
+                  ChoiceChip(
+                    label: Text(
+                      [
+                        'الفاتحة'.tr(context.language),
+                        'العلق'.tr(context.language),
+                        'المدثر'.tr(context.language),
+                      ][i],
+                    ),
+                    selected: _answer == i,
+                    onSelected: (_) => setState(() => _answer = i),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (_answer != null)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        _answer == 1
+                            ? Icons.check_circle_outline
+                            : Icons.info_outline,
+                        color: _answer == 1
+                            ? p.primary
+                            : ensureContrast(Colors.red.shade700, p.surface),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: LiveRegionText(
+                          _answer == 1
+                              ? 'أحسنت. أول ما نزل صدر سورة العلق.'.tr(
+                                  context.language,
+                                )
+                              : 'راجعها: أول ما نزل صدر سورة العلق.'.tr(
+                                  context.language,
+                                ),
+                          style: TextStyle(
+                            color: _answer == 1
+                                ? p.primary
+                                : ensureContrast(
+                                    Colors.red.shade700,
+                                    p.surface,
+                                  ),
+                            fontWeight: FontWeight.w700,
+                            height: 1.6,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          SoftCard(
+            palette: p,
+            child: Text(
+              'الذكاء الاصطناعي ينظم ترتيب الأسئلة ويشرح الإجابة من مصادر موثقة، ولا يخترع فتوى أو حكمًا. كل سؤال له مصدر ومراجعة شرعية.'
+                  .tr(context.language),
+              style: TextStyle(color: p.muted, height: 1.7),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class FamilyPage extends StatelessWidget {
+  const FamilyPage({super.key, required this.palette});
+
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: p.background,
+        foregroundColor: p.text,
+        elevation: 0,
+        title: Text('الحساب والعائلة'.tr(context.language)),
+      ),
+      body: PageShell(
+        palette: p,
+        title: 'الحساب والعائلة'.tr(context.language),
+        subtitle: 'الحساب اختياري للمزامنة، والتطبيق كامل من غيره.'.tr(
+          context.language,
+        ),
+        children: [
+          SoftCard(
+            palette: p,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'وضع الضيف يعمل الآن'.tr(context.language),
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: p.text,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'تقدمك محفوظ على جهازك. أنشئ حسابًا فقط إن أردت مزامنة بين أجهزتك ومتابعة عائلتك.'
+                      .tr(context.language),
+                  style: TextStyle(color: p.muted, height: 1.7),
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () {},
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.primary,
+                    foregroundColor: onColorFor(p.primary),
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  child: Text('إنشاء حساب عائلة'.tr(context.language)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            'أفراد العائلة'.tr(context.language),
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: p.text,
+            ),
+          ),
+          const SizedBox(height: 10),
+          for (final member in [
+            (
+              'ولي الأمر'.tr(context.language),
+              'متابعة وإشراف'.tr(context.language),
+              Icons.shield_outlined,
+            ),
+            (
+              'ابن ١'.tr(context.language),
+              'حفظ ١٢٪ · مراجعة اليوم'.tr(context.language),
+              Icons.child_care_outlined,
+            ),
+            (
+              'ابنة ١'.tr(context.language),
+              'حفظ ٨٪ · ورد مكتمل'.tr(context.language),
+              Icons.child_care_outlined,
+            ),
+          ]) ...[
+            SoftCard(
+              palette: p,
+              child: Row(
+                children: [
+                  Icon(member.$3, color: p.accent, size: 30),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          member.$1,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: p.text,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(member.$2, style: TextStyle(color: p.muted)),
+                      ],
+                    ),
+                  ),
+                  Icon(context.language.forwardChevron, color: p.muted),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          SoftCard(
+            palette: p,
+            child: Text(
+              'حسابات الأطفال يديرها ولي الأمر، بلا محادثات مفتوحة وبلا إعلانات، ومع حذف كامل للبيانات بطلب ولي الأمر.'
+                  .tr(context.language),
+              style: TextStyle(color: p.muted, height: 1.7),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

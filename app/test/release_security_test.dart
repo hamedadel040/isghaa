@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// اختبارات طبقة أمان الإصدار: نفق التطوير debug فقط (لا يظهر ولا
+// يعمل في profile/release)، وعميل الباك إند يفشل مغلقًا بلا عنوان
+// https مضبوط، وإعدادات منصات release (cleartext/ATS/النسخ
+// الاحتياطي/التوقيع placeholder) كما هي موثقة في docs/release.md.
+//
+// بيئة الاختبار debug، لذلك تُحاكى release عبر seams صريحة
+// (enabled/includeDev = false) لا يمرّرها كود الإنتاج أبدًا؛
+// الافتراضي في كل واجهة هو kDebugMode الثابت وقت الترجمة.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:muaalem_app/analysis_client.dart';
+import 'package:muaalem_app/dev_endpoint.dart';
+import 'package:muaalem_app/i18n.dart';
+import 'package:muaalem_app/quran_data.dart';
+import 'package:muaalem_app/settings.dart';
+import 'package:muaalem_app/tasmee_session.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _settings = DevEndpointSettings(
+  baseUrl: 'https://tunnel.example.invalid',
+  apiKey: 'test-dev-key-not-real',
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late QuranData quranData;
+  setUpAll(() async {
+    quranData = await QuranData.load();
+  });
+
+  group('بوابة النفق: debug فقط', () {
+    test('kDevTunnelEnabled هي kDebugMode نفسها', () {
+      expect(kDevTunnelEnabled, kDebugMode);
+    });
+
+    test('الدرج بلا قسم تطوير خارج debug، في اللغتين', () {
+      for (final strings in [AppStrings.ar, AppStrings.en]) {
+        final release = strings.drawerSectionsFor(includeDev: false);
+        expect(release.map((s) => s.id), isNot(contains('devSettings')));
+        expect(
+          release.length,
+          strings.drawerSectionsFor(includeDev: true).length - 1,
+        );
+        // باقي الأقسام كما هي بترتيبها.
+        expect(release.first.id, 'unifiedSearch');
+        expect(release.last.id, 'about');
+      }
+    });
+
+    testWidgets('شاشة إعدادات النفق خاملة تمامًا خارج debug', (tester) async {
+      final store = MemoryDevEndpointStore(_settings);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DevEndpointSettingsView(store: store, enabled: false),
+          ),
+        ),
+      );
+      await tester.pump();
+      // لا حقول ولا نص نفق ولا عنوان/مفتاح محفوظ يظهر.
+      expect(find.byType(TextField), findsNothing);
+      expect(find.textContaining('نفق'), findsNothing);
+      expect(find.textContaining('tunnel.example'), findsNothing);
+      expect(find.textContaining('test-dev-key'), findsNothing);
+      // ولم يُحفظ/يُمسح شيء من الويدجت الخامل.
+      expect(store.saveCount, 0);
+      expect(store.clearCount, 0);
+      expect(store.current.isConfigured, isTrue);
+    });
+
+    test('loadDevTunnelClient خارج debug: null ومسح الإعداد القديم', () async {
+      final store = MemoryDevEndpointStore(_settings);
+      final client = await loadDevTunnelClient(store: store, enabled: false);
+      expect(client, isNull);
+      expect(store.clearCount, 1);
+      expect(store.current.isConfigured, isFalse);
+    });
+
+    test('بناء عميل النفق خارج debug مرفوض قبل أي طلب', () {
+      var requests = 0;
+      final mock = MockClient((_) async {
+        requests++;
+        return http.Response('{}', 200);
+      });
+      expect(
+        () => DevTunnelClient(_settings, httpClient: mock, enabled: false),
+        throwsStateError,
+      );
+      expect(requests, 0);
+    });
+
+    test('مخزن SharedPreferences خارج debug: يمسح ولا يقرأ ولا يكتب', () async {
+      SharedPreferences.setMockInitialValues({
+        'isghaa.dev_endpoint.base_url.v1': 'https://tunnel.example.invalid',
+        'isghaa.dev_endpoint.api_key.v1': 'test-dev-key-not-real',
+      });
+      const store = SharedPrefsDevEndpointStore(enabled: false);
+      final loaded = await store.load();
+      expect(loaded.isConfigured, isFalse);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('isghaa.dev_endpoint.base_url.v1'), isNull);
+      expect(prefs.getString('isghaa.dev_endpoint.api_key.v1'), isNull);
+
+      await store.save(_settings);
+      expect(prefs.getString('isghaa.dev_endpoint.base_url.v1'), isNull);
+      expect(prefs.getString('isghaa.dev_endpoint.api_key.v1'), isNull);
+    });
+
+    test(
+      'جرد الخصوصية خارج debug بلا إدخالي النفق، والنسخ يستثنيهما',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'isghaa.dev_endpoint.base_url.v1': 'https://tunnel.example.invalid',
+          'isghaa.dev_endpoint.api_key.v1': 'test-dev-key-not-real',
+        });
+        final prefs = await SharedPreferences.getInstance();
+        final release = inventoryLocalData(prefs, includeDevSecrets: false);
+        expect(
+          release.entries.map((e) => e.item.key),
+          isNot(contains('isghaa.dev_endpoint.base_url.v1')),
+        );
+        expect(
+          release.entries.map((e) => e.item.key),
+          isNot(contains('isghaa.dev_endpoint.api_key.v1')),
+        );
+        expect(release.unknownKeys, isEmpty);
+        // في debug يظهران في الجرد (شفافية للمطوّر).
+        final debug = inventoryLocalData(prefs, includeDevSecrets: true);
+        expect(
+          debug.entries.map((e) => e.item.key),
+          contains('isghaa.dev_endpoint.api_key.v1'),
+        );
+        // والسجل نفسه يبقيهما خارج النسخة الاحتياطية دائمًا.
+        for (final item in kLocalDataRegistry.where(
+          (i) => i.key.startsWith('isghaa.dev_endpoint.'),
+        )) {
+          expect(item.inBackup, isFalse, reason: item.key);
+        }
+      },
+    );
+
+    testWidgets('التسميع خارج debug: يمسح إعداد النفق ولا يعرضه', (
+      tester,
+    ) async {
+      final data = quranData;
+      final store = MemoryDevEndpointStore(_settings);
+      tester.view.physicalSize = const Size(1200, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TasmeeSessionView(
+              data: data,
+              devEndpointStore: store,
+              devTunnelEnabled: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      // الإعداد القديم مُسح بدل قراءته/استخدامه.
+      expect(store.clearCount, greaterThanOrEqualTo(1));
+      expect(store.current.isConfigured, isFalse);
+      expect(find.textContaining('نفق'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('tasmeeStartSession')));
+      await tester.pump();
+      expect(find.textContaining('نفق تطوير'), findsNothing);
+      expect(find.textContaining('Kaggle'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('عميل الباك إند في release: https فقط وفشل مغلق', () {
+    AnalysisClient client(Uri base, {required bool allowHttp}) {
+      return AnalysisClient(
+        baseUrl: base,
+        allowInsecureHttp: allowHttp,
+        httpClient: MockClient((_) async {
+          fail('لا يجب أن يخرج أي طلب');
+        }),
+      );
+    }
+
+    test('عنوان http مرفوض خارج debug قبل أي طلب', () async {
+      final c = client(
+        Uri.parse('http://backend.example.invalid:8000'),
+        allowHttp: false,
+      );
+      await expectLater(
+        c.health(),
+        throwsA(
+          isA<AnalysisClientException>().having(
+            (e) => e.code,
+            'code',
+            'BACKEND_NOT_CONFIGURED',
+          ),
+        ),
+      );
+      await expectLater(
+        c.submitBytes(
+          bytes: [1, 2, 3],
+          filename: 'tasmee.wav',
+          surah: 1,
+          ayahStart: 1,
+          ayahEnd: 7,
+        ),
+        throwsA(isA<AnalysisClientException>()),
+      );
+    });
+
+    test('عنوان فارغ (release بلا dart-define) مرفوض قبل أي طلب', () async {
+      final c = client(Uri.parse(''), allowHttp: false);
+      await expectLater(c.health(), throwsA(isA<AnalysisClientException>()));
+      await expectLater(
+        c.getJob('job-1'),
+        throwsA(isA<AnalysisClientException>()),
+      );
+    });
+
+    test('https يعمل ولا يتبع إعادة التوجيه', () async {
+      late http.BaseRequest seen;
+      final c = AnalysisClient(
+        baseUrl: Uri.parse('https://backend.example.invalid'),
+        allowInsecureHttp: false,
+        apiToken: 'test-token-not-real',
+        httpClient: MockClient((request) async {
+          seen = request;
+          return http.Response(
+            jsonEncode({
+              'status': 'ok',
+              'model_name': 'fake',
+              'is_fake_model': true,
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      final health = await c.health();
+      expect(health.status, 'ok');
+      expect(seen.followRedirects, isFalse);
+    });
+  });
+
+  group('إعدادات منصات release (فحص ثابت للملفات)', () {
+    String read(String path) => File(path).readAsStringSync();
+
+    test('أندرويد: cleartext مغلق، لا نسخ احتياطي تلقائي، لا debuggable', () {
+      final manifest = read('android/app/src/main/AndroidManifest.xml');
+      expect(manifest, contains('android:usesCleartextTraffic="false"'));
+      expect(manifest, contains('android:allowBackup="false"'));
+      // سمة مكررة في عنصر واحد XML غير صالح ويكسر بناء أندرويد.
+      expect('android:allowBackup='.allMatches(manifest).length, 1);
+      expect('android:usesCleartextTraffic='.allMatches(manifest).length, 1);
+      expect(manifest, isNot(contains('android:debuggable')));
+      expect(manifest, contains('android:label="إصغاء"'));
+      // مستقبلات الإشعارات غير مصدّرة.
+      expect(
+        'android:exported="false"'.allMatches(manifest).length,
+        greaterThanOrEqualTo(2),
+      );
+    });
+
+    test('iOS: لا استثناء ATS، وأوصاف إذن الميكروفون/الموقع موجودة', () {
+      final plist = read('ios/Runner/Info.plist');
+      expect(plist, isNot(contains('<key>NSAppTransportSecurity</key>')));
+      expect(plist, isNot(contains('NSAllowsArbitraryLoads')));
+      expect(plist, contains('NSMicrophoneUsageDescription'));
+      expect(plist, contains('NSLocationWhenInUseUsageDescription'));
+      expect(plist, isNot(contains('NSLocationAlways')));
+      expect(plist, contains('<string>إصغاء</string>'));
+    });
+
+    test('توقيع أندرويد: key.properties اختياري وموثق كـ placeholder', () {
+      final gradle = read('android/app/build.gradle.kts');
+      expect(gradle, contains('key.properties'));
+      expect(gradle, contains('docs/release.md'));
+      final gitignore = read('android/.gitignore');
+      expect(gitignore, contains('key.properties'));
+      expect(gitignore, contains('*.jks'));
+      // لا أسرار توقيع مضمّنة في ملف البناء.
+      expect(gradle, isNot(contains('storePassword = "')));
+      expect(gradle, isNot(contains('keyPassword = "')));
+    });
+  });
+}

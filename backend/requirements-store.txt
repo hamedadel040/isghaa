@@ -1,0 +1,12 @@
+# Optional durable store backends — NOT needed for the default
+# in-memory backend or the test suite. Install only when enabling
+# ISGHAA_STORE_BACKEND=redis or =postgres (see README /
+# docs/scaling-redis-postgres.md):
+#
+#   .venv/bin/pip install -r requirements-store.txt
+#
+# redis-py: pure-Python client (Lua scripts need Redis >= 6 for
+# SET ... KEEPTTL in the refund script).
+redis>=5.0
+# psycopg 3 with bundled libpq binary wheel.
+psycopg[binary]>=3.2

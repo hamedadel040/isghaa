@@ -1,0 +1,35 @@
+name: بلاغ خطأ / Bug report
+description: خطأ في التطبيق أو الباك إند
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        لا ترفق تسجيلات صوتية شخصية ولا مفاتيح ولا روابط أنفاق تطوير
+        ولا أي سر. صف الخطأ دون بيانات خاصة.
+  - type: textarea
+    id: what
+    attributes:
+      label: ماذا حدث؟ / What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: ماذا توقعت؟ / Expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: خطوات إعادة الإنتاج / Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: البيئة / Environment
+      description: نظام التشغيل وإصداره، الجهاز، إصدار التطبيق، وهل التحليل حقيقي أم نموذج وهمي (is_fake)؟
+    validations:
+      required: true

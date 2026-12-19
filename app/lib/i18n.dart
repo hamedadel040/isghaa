@@ -1,0 +1,6602 @@
+// UI internationalization for Isghaa: Arabic (default, RTL), English
+// (LTR), and Indonesian (LTR). Interface strings only — religious content (Quran text, adhkar,
+// hadith, tafsir) is never translated here and stays in its source
+// language; wrap such content in an explicit RTL Directionality even when
+// the UI language is English.
+//
+// Design notes:
+// * AppStrings has one required field per string, so the compiler itself
+//   guarantees all three languages are complete — adding a field breaks
+//   the build until ar, en, and id all provide it.
+// * The chosen language persists locally under its own SharedPreferences
+//   key (separate from LocalState in local_store.dart, whose schema is
+//   about reading position/bookmarks, not UI prefs).
+// * No account, no network: language choice never leaves the device.
+
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'safe_prefs.dart';
+
+/// Supported UI languages. Arabic is the default.
+enum AppLanguage {
+  ar,
+  en,
+  id;
+
+  /// BCP-47 code persisted on device ('ar' / 'en' / 'id').
+  String get code => name;
+
+  Locale get locale => Locale(code);
+
+  bool get isRtl => this == AppLanguage.ar;
+
+  TextDirection get textDirection =>
+      isRtl ? TextDirection.rtl : TextDirection.ltr;
+
+  /// Chevron pointing "forward" in reading order (left in RTL Arabic,
+  /// right in LTR English/Indonesian); [backChevron] is its mirror.
+  IconData get forwardChevron =>
+      isRtl ? Icons.chevron_left : Icons.chevron_right;
+
+  IconData get backChevron => isRtl ? Icons.chevron_right : Icons.chevron_left;
+
+  /// Arrow pointing "back" in reading order and its mirror.
+  IconData get backArrow => isRtl ? Icons.arrow_forward : Icons.arrow_back;
+  IconData get forwardArrow => isRtl ? Icons.arrow_back : Icons.arrow_forward;
+
+  /// List separator: Arabic comma for Arabic, Latin comma otherwise.
+  String get listSeparator => isRtl ? '، ' : ', ';
+
+  /// Name in the language itself — always shown this way in pickers so a
+  /// user can find their language whatever the current UI language is.
+  String get nativeName => switch (this) {
+    AppLanguage.ar => 'العربية',
+    AppLanguage.en => 'English',
+    AppLanguage.id => 'Bahasa Indonesia',
+  };
+
+  AppStrings get strings => AppStrings.of(this);
+
+  /// Numbers in the UI language's digits: Arabic-Indic (٠١٢٣) for
+  /// Arabic, Western (0123) for English and Indonesian (the digits
+  /// Indonesian convention uses, with '.' as thousands separator and
+  /// ',' as decimal separator in prose).
+  String digits(Object value) {
+    // Normalize any Arabic-Indic (٠-٩) / Eastern Arabic (۰-۹) digits
+    // in the input to Western first, so the result is always in this
+    // language's digits whatever the caller passed, and render the
+    // decimal separator per language: ',' Indonesian, '٫' Arabic,
+    // '.' English (docs/terminology.md §6/§9). A '.' or '٫' between
+    // digits is the decimal marker (e.g. toStringAsFixed output);
+    // thousands grouping is deliberately not added — this converts
+    // digit script, it is not a number formatter (years, page and
+    // ayah numbers must stay ungrouped).
+    var text = '$value'.replaceAllMapped(RegExp(r'[٠-٩۰-۹]'), (m) {
+      final rune = m.group(0)!.runes.single;
+      return '${rune >= 0x6F0 ? rune - 0x6F0 : rune - 0x660}';
+    });
+    final separator = switch (this) {
+      AppLanguage.ar => '٫',
+      AppLanguage.en => '.',
+      AppLanguage.id => ',',
+    };
+    text = text.replaceAllMapped(
+      RegExp(r'(\d)[.٫](\d)'),
+      (m) => '${m.group(1)}$separator${m.group(2)}',
+    );
+    if (this != AppLanguage.ar) return text;
+    const arabic = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+    return text.replaceAllMapped(
+      RegExp(r'[0-9]'),
+      (m) => arabic[int.parse(m.group(0)!)],
+    );
+  }
+
+  /// Parses a persisted code; anything unknown falls back to Arabic so a
+  /// corrupt/legacy value can never break startup.
+  static AppLanguage fromCode(String? code) {
+    // Tolerate region tags and case ('id-ID', 'EN') and the legacy
+    // ISO code 'in' for Indonesian that older Android/Java locales
+    // still emit; anything else unknown falls back to Arabic.
+    final primary = code?.trim().toLowerCase().split(RegExp(r'[-_]')).first;
+    return switch (primary) {
+      'en' => AppLanguage.en,
+      'id' || 'in' => AppLanguage.id,
+      _ => AppLanguage.ar,
+    };
+  }
+
+  /// Surah display name in this language: Arabic source name for
+  /// Arabic, the data's English meaning-name for English (existing
+  /// behavior), and the standard Indonesian transliterated name
+  /// (Kemenag spelling conventions: sy/kh, e.g. Asy-Syams, Al-Kahf)
+  /// for Indonesian, where surahs are known by transliteration,
+  /// not by translated meaning. [number] is 1-based.
+  String surahName(int number, String arabicName, String englishName) =>
+      switch (this) {
+        AppLanguage.ar => arabicName,
+        AppLanguage.en => englishName,
+        AppLanguage.id =>
+          (number >= 1 && number <= 114)
+              ? kIndonesianSurahNames[number - 1]
+              // Out-of-range number: keep the Arabic source name
+              // rather than leaking the English meaning-name into
+              // the Indonesian UI.
+              : arabicName,
+      };
+}
+
+/// Standard Indonesian surah names (transliteration), index 0 =
+/// Al-Fatihah. UI labels only; ayah text stays Arabic source.
+const List<String> kIndonesianSurahNames = [
+  'Al-Fatihah',
+  'Al-Baqarah',
+  'Ali \'Imran',
+  'An-Nisa\'',
+  'Al-Ma\'idah',
+  'Al-An\'am',
+  'Al-A\'raf',
+  'Al-Anfal',
+  'At-Taubah',
+  'Yunus',
+  'Hud',
+  'Yusuf',
+  'Ar-Ra\'d',
+  'Ibrahim',
+  'Al-Hijr',
+  'An-Nahl',
+  'Al-Isra\'',
+  'Al-Kahf',
+  'Maryam',
+  'Taha',
+  'Al-Anbiya\'',
+  'Al-Hajj',
+  'Al-Mu\'minun',
+  'An-Nur',
+  'Al-Furqan',
+  'Asy-Syu\'ara\'',
+  'An-Naml',
+  'Al-Qasas',
+  'Al-\'Ankabut',
+  'Ar-Rum',
+  'Luqman',
+  'As-Sajdah',
+  'Al-Ahzab',
+  'Saba\'',
+  'Fatir',
+  'Yasin',
+  'As-Saffat',
+  'Sad',
+  'Az-Zumar',
+  'Gafir',
+  'Fussilat',
+  'Asy-Syura',
+  'Az-Zukhruf',
+  'Ad-Dukhan',
+  'Al-Jasiyah',
+  'Al-Ahqaf',
+  'Muhammad',
+  'Al-Fath',
+  'Al-Hujurat',
+  'Qaf',
+  'Az-Zariyat',
+  'At-Tur',
+  'An-Najm',
+  'Al-Qamar',
+  'Ar-Rahman',
+  'Al-Waqi\'ah',
+  'Al-Hadid',
+  'Al-Mujadalah',
+  'Al-Hasyr',
+  'Al-Mumtahanah',
+  'As-Saff',
+  'Al-Jumu\'ah',
+  'Al-Munafiqun',
+  'At-Tagabun',
+  'At-Talaq',
+  'At-Tahrim',
+  'Al-Mulk',
+  'Al-Qalam',
+  'Al-Haqqah',
+  'Al-Ma\'arij',
+  'Nuh',
+  'Al-Jinn',
+  'Al-Muzzammil',
+  'Al-Muddassir',
+  'Al-Qiyamah',
+  'Al-Insan',
+  'Al-Mursalat',
+  'An-Naba\'',
+  'An-Nazi\'at',
+  '\'Abasa',
+  'At-Takwir',
+  'Al-Infitar',
+  'Al-Mutaffifin',
+  'Al-Insyiqaq',
+  'Al-Buruj',
+  'At-Tariq',
+  'Al-A\'la',
+  'Al-Gasyiyah',
+  'Al-Fajr',
+  'Al-Balad',
+  'Asy-Syams',
+  'Al-Lail',
+  'Ad-Duha',
+  'Asy-Syarh',
+  'At-Tin',
+  'Al-\'Alaq',
+  'Al-Qadr',
+  'Al-Bayyinah',
+  'Az-Zalzalah',
+  'Al-\'Adiyat',
+  'Al-Qari\'ah',
+  'At-Takasur',
+  'Al-\'Asr',
+  'Al-Humazah',
+  'Al-Fil',
+  'Quraisy',
+  'Al-Ma\'un',
+  'Al-Kausar',
+  'Al-Kafirun',
+  'An-Nasr',
+  'Al-Lahab',
+  'Al-Ikhlas',
+  'Al-Falaq',
+  'An-Nas',
+];
+
+/// All interface strings for one language: the five main screens (home,
+/// mushaf, tasmee, progress, worship), drawer titles/subtitles, and common
+/// buttons/states. Parameterized strings are *Template fields with
+/// {placeholder} slots plus a typed formatter method below.
+
+class AppStrings {
+  const AppStrings({
+    required this.appLanguage,
+    required this.appName,
+    required this.appSlogan,
+    required this.navHome,
+    required this.navMushaf,
+    required this.navTasmee,
+    required this.navProgress,
+    required this.navWorship,
+    required this.drawerTitle,
+    required this.drawerSubtitle,
+    required this.language,
+    required this.languageArabic,
+    required this.languageEnglish,
+    required this.languageIndonesian,
+    required this.languageSystemDefault,
+    required this.commonSave,
+    required this.commonCancel,
+    required this.commonBack,
+    required this.commonClose,
+    required this.commonSearch,
+    required this.commonRetry,
+    required this.commonDelete,
+    required this.commonConfirm,
+    required this.commonYes,
+    required this.commonNo,
+    required this.commonLoading,
+    required this.commonError,
+    required this.commonSettings,
+    required this.commonDone,
+    required this.commonNext,
+    required this.commonPrevious,
+    required this.commonStart,
+    required this.commonStop,
+    required this.commonOpen,
+    required this.commonShare,
+    required this.commonCopy,
+    required this.commonEdit,
+    required this.commonAdd,
+    required this.commonRemove,
+    required this.commonOk,
+    required this.commonComingSoon,
+    required this.commonOptional,
+    required this.commonToday,
+    required this.commonYesterday,
+    required this.commonFree,
+    required this.commonOffline,
+    required this.homeTitle,
+    required this.homeSubtitle,
+    required this.homeIntentionTitle,
+    required this.homeIntentionBody,
+    required this.homeStartTasmee,
+    required this.homeContinueTitle,
+    required this.homeContinueStart,
+    required this.homeTodayWird,
+    required this.homeTodayWirdValue,
+    required this.homeHifzProgress,
+    required this.homeReadinessTitle,
+    required this.homeReadinessBody,
+    required this.mushafTitle,
+    required this.mushafSubtitle,
+    required this.mushafLoading,
+    required this.mushafLoadError,
+    required this.mushafSearchHint,
+    required this.mushafAyahResultsTemplate,
+    required this.mushafNoResults,
+    required this.mushafTabSurahs,
+    required this.mushafTabJuz,
+    required this.mushafTabBookmarks,
+    required this.mushafTabPages,
+    required this.mushafIndex,
+    required this.mushafNoBookmarks,
+    required this.mushafBookmarkTooltip,
+    required this.mushafMemorizedTooltip,
+    required this.mushafSourceNote,
+    required this.surahLabelTemplate,
+    required this.ayahLabelTemplate,
+    required this.juzLabelTemplate,
+    required this.pageLabelTemplate,
+    required this.ayahCountTemplate,
+    required this.surahAyahTemplate,
+    required this.tasmeeTitle,
+    required this.tasmeeSubtitle,
+    required this.tasmeeHideAyahs,
+    required this.tasmeeShowAyahs,
+    required this.tasmeeHiddenHint,
+    required this.tasmeeStartHint,
+    required this.tasmeeListeningHint,
+    required this.tasmeeRecording,
+    required this.tasmeeAnalyze,
+    required this.tasmeeRiwaya,
+    required this.riwayaHafs,
+    required this.riwayaWarsh,
+    required this.riwayaQalun,
+    required this.riwayaDuri,
+    required this.tasmeeAiHafsOnly,
+    required this.tasmeeRiwayaUnavailable,
+    required this.tasmeeDisclaimer,
+    required this.tasmeeScore,
+    required this.tasmeeMistakes,
+    required this.tasmeeNoMistakes,
+    required this.tasmeeTryAgain,
+    required this.tasmeeMicPermission,
+    required this.progressTitle,
+    required this.progressSubtitle,
+    required this.progressMemorizedTemplate,
+    required this.progressFocusTitle,
+    required this.progressFocusBody,
+    required this.progressHifzPlan,
+    required this.progressSabaq,
+    required this.progressSabqi,
+    required this.progressManzil,
+    required this.progressSpacedReview,
+    required this.progressMutashabihat,
+    required this.progressMutashabihatHint,
+    required this.progressShowMutashabihat,
+    required this.progressSearching,
+    required this.progressStreak,
+    required this.progressBookmarks,
+    required this.worshipTitle,
+    required this.worshipSubtitle,
+    required this.worshipAdhkar,
+    required this.worshipPrayerTimes,
+    required this.worshipQibla,
+    required this.worshipSunan,
+    required this.worshipLiveTeacher,
+    required this.worshipTajweedLessons,
+    required this.worshipWird,
+    required this.worshipHijri,
+    required this.worshipNotifications,
+    required this.worshipLocation,
+    required this.themeTitle,
+    required this.themeDawn,
+    required this.themeNight,
+    required this.themePaper,
+    required this.themeContrast,
+    required this.themeContrastDark,
+    required this.settingsThemeSubtitle,
+    required this.homeHifzProgressValue,
+    required this.mushafMeccan,
+    required this.mushafMedinan,
+    required this.mushafJuzStartsTemplate,
+    required this.mushafSurahMetaTemplate,
+    required this.mushafReaderMetaTemplate,
+    required this.mushafRefMetaTemplate,
+    required this.progressPercentTemplate,
+    required this.progressMutashabihatForTemplate,
+    required this.settingsLoadError,
+    required this.settingsLanguageSubtitle,
+    required this.settingsFontTitle,
+    required this.settingsFontSubtitle,
+    required this.settingsFontSize,
+    required this.settingsLineHeight,
+    required this.settingsAyahSpacing,
+    required this.settingsPreviewLabel,
+    required this.settingsResetDefaults,
+    required this.settingsPrayerTitle,
+    required this.settingsPrayerSubtitle,
+    required this.settingsCalcMethod,
+    required this.settingsAsrMadhab,
+    required this.settingsLocationSubtitle,
+    required this.settingsCacheTitle,
+    required this.settingsCacheSubtitle,
+    required this.settingsCacheNotWired,
+    required this.settingsCacheUsedTemplate,
+    required this.settingsCacheCapTemplate,
+    required this.settingsCacheCapLabel,
+    required this.settingsCacheClearUnpinned,
+    required this.settingsCacheClearTitle,
+    required this.settingsCacheClearBodyTemplate,
+    required this.settingsCacheClearConfirm,
+    required this.settingsCacheClearedTemplate,
+    required this.settingsCacheClearSkippedSuffixTemplate,
+    required this.settingsCacheClearError,
+    required this.settingsCacheCapAppliedTemplate,
+    required this.settingsCachePinnedTemplate,
+    required this.settingsCacheUnpinnedTemplate,
+    required this.settingsCacheDownloadingTemplate,
+    required this.settingsCacheOverCap,
+    required this.settingsCacheDownloadsDisabled,
+    required this.settingsDownloadedSurahsTemplate,
+    required this.settingsBackupTitle,
+    required this.settingsBackupSubtitle,
+    required this.settingsBackupCreate,
+    required this.settingsBackupYourCopy,
+    required this.settingsBackupWarning,
+    required this.settingsBackupSaveFile,
+    required this.settingsBackupCopied,
+    required this.settingsBackupSavedTemplate,
+    required this.settingsBackupSaveError,
+    required this.settingsBackupCreateError,
+    required this.settingsBackupImportLabel,
+    required this.settingsBackupPaste,
+    required this.settingsBackupVerifyRestore,
+    required this.settingsBackupRestoreTitle,
+    required this.settingsBackupRestore,
+    required this.settingsBackupRestoredTemplate,
+    required this.settingsBackupRestoreSkippedSuffix,
+    required this.settingsBackupRestoreError,
+    required this.settingsPrivacyTitle,
+    required this.settingsPrivacySubtitle,
+    required this.settingsPrivacySummaryTemplate,
+    required this.settingsPrivacyDetails,
+    required this.settingsPrivacyNotSavedTemplate,
+    required this.settingsPrivacySecretSavedTemplate,
+    required this.settingsPrivacySavedSizeTemplate,
+    required this.settingsPrivacyNotInBackup,
+    required this.settingsPrivacyUnknownKeysTemplate,
+    required this.settingsPrivacyDeviceIdentityTitle,
+    required this.settingsPrivacyDeviceIdentitySaved,
+    required this.settingsPrivacyDeviceIdentityNotSaved,
+    required this.settingsDeleteAll,
+    required this.settingsDeleteAllTitle,
+    required this.settingsDeleteDownloadsSegment,
+    required this.settingsDeleteAllBodyTemplate,
+    required this.settingsDeleteContinue,
+    required this.settingsDeleteDone,
+    required this.settingsDeletePartial,
+    required this.settingsDeleteFinalTitle,
+    required this.settingsDeleteTypePromptTemplate,
+    required this.settingsDeleteTypeWord,
+    required this.settingsDeleteEverything,
+    required this.adhkarCompletedTemplate,
+    required this.adhkarLoadError,
+    required this.adhkarProgressTemplate,
+    required this.adhkarRemainingSemanticsTemplate,
+    required this.adhkarResetTooltip,
+    required this.adhkarTapHint,
+    required this.adhkarTapRemainingTemplate,
+    required this.commonOpenPage,
+    required this.hijriCardNote,
+    required this.hijriNextOccasionTemplate,
+    required this.hijriTodayTemplate,
+    required this.locationCardTitle,
+    required this.locationCurrentTemplate,
+    required this.locationLatitudeLabel,
+    required this.locationLocating,
+    required this.locationLongitudeLabel,
+    required this.locationOpenSettings,
+    required this.locationOptionalNote,
+    required this.locationOrManual,
+    required this.locationOrPickCity,
+    required this.locationPickCityHint,
+    required this.locationSaveManual,
+    required this.locationSearchCity,
+    required this.locationUseMine,
+    required this.mushafAyahTapHint,
+    required this.mushafPageBoundaryNote,
+    required this.mushafPageJumpErrorTemplate,
+    required this.mushafPageJumpHintTemplate,
+    required this.mushafPageMetaTemplate,
+    required this.mushafPageOfTemplate,
+    required this.mushafPageTileHint,
+    required this.mushafPageTileLabelTemplate,
+    required this.mushafPagesIntroTemplate,
+    required this.mutashabihatEmpty,
+    required this.mutashabihatHereTemplate,
+    required this.mutashabihatIdentical,
+    required this.mutashabihatThereTemplate,
+    required this.notifCardTitle,
+    required this.notifPickWirdTime,
+    required this.notifPrayerTitleTemplate,
+    required this.notifSunriseTitle,
+    required this.notifWirdDailyTemplate,
+    required this.notifWirdTitle,
+    required this.notifSmartTitle,
+    required this.notifSmartSubtitle,
+    required this.notifSmartReview,
+    required this.notifSmartWirdBehind,
+    required this.notifSmartTimeTemplate,
+    required this.notifSmartPickTime,
+    required this.notifSmartQuietTemplate,
+    required this.notifSmartPickQuietStart,
+    required this.notifSmartPickQuietEnd,
+    required this.prayerNextTemplate,
+    required this.prayerRemainingTemplate,
+    required this.prayerTitleWithLocationTemplate,
+    required this.prayerTomorrowSuffix,
+    required this.commonDecrease,
+    required this.commonIncrease,
+    required this.hifzAdaptiveIncreased,
+    required this.hifzAdaptiveIntro,
+    required this.hifzAdaptiveLightened,
+    required this.hifzAdaptiveLoadTemplate,
+    required this.hifzAdaptiveOffNote,
+    required this.hifzAdaptiveTitle,
+    required this.hifzAdaptiveLightenedMixed,
+    required this.hifzAdaptiveLightenedAi,
+    required this.hifzAdaptiveIncreasedMixed,
+    required this.hifzAdaptiveIncreasedAi,
+    required this.hifzRestCancelButton,
+    required this.hifzRestDayBody,
+    required this.hifzRestDayButton,
+    required this.hifzRestDayTitle,
+    required this.hifzAbsorbButton,
+    required this.hifzAbsorbNoteTemplate,
+    required this.hifzByAyahs,
+    required this.hifzByPages,
+    required this.hifzCompleteNote,
+    required this.hifzDailyAmount,
+    required this.hifzDecreaseAmount,
+    required this.hifzIncreaseAmount,
+    required this.hifzIntervalSuffixTemplate,
+    required this.hifzManzilCycleLabel,
+    required this.hifzManzilEmpty,
+    required this.hifzManzilSubtitleTemplate,
+    required this.hifzManzilTitle,
+    required this.hifzMemorizedTemplate,
+    required this.hifzNewPlan,
+    required this.hifzOutcomeMastered,
+    required this.hifzOutcomePassed,
+    required this.hifzOutcomeStruggled,
+    required this.hifzOverdueSuffix,
+    required this.hifzPresetFatiha,
+    required this.hifzPresetJuzAmma,
+    required this.hifzPresetNasBackward,
+    required this.hifzRangeMetaTemplate,
+    required this.hifzRangePageTemplate,
+    required this.hifzRangePagesTemplate,
+    required this.hifzRangeTapHint,
+    required this.hifzRemainingTemplate,
+    required this.hifzSabaqDoneTemplate,
+    required this.hifzSabaqEmpty,
+    required this.hifzSabaqSubtitle,
+    required this.hifzSabaqTitle,
+    required this.hifzSabqiDaysLabel,
+    required this.hifzSabqiEmpty,
+    required this.hifzSabqiSubtitleTemplate,
+    required this.hifzSabqiTitle,
+    required this.hifzSetupIntro,
+    required this.hifzStartPlan,
+    required this.hifzStartPoint,
+    required this.hifzStreakSuffixTemplate,
+    required this.hifzTasksTodayTemplate,
+    required this.hifzUnitAyahs,
+    required this.hifzUnitPages,
+    required this.hifzWrapNote,
+    required this.wirdBehindTemplate,
+    required this.wirdComplete,
+    required this.wirdDayPagesTemplate,
+    required this.wirdDayTitleTemplate,
+    required this.wirdDaysDoneTemplate,
+    required this.wirdDecreaseAmount,
+    required this.wirdDoneToday,
+    required this.wirdExtend,
+    required this.wirdIncreaseAmount,
+    required this.wirdModeAyahs,
+    required this.wirdModeDuration,
+    required this.wirdModePages,
+    required this.wirdNewPlan,
+    required this.wirdNext,
+    required this.wirdPagesTemplate,
+    required this.wirdPrevious,
+    required this.wirdProgressTemplate,
+    required this.wirdRangeTemplate,
+    required this.wirdRedistribute,
+    required this.wirdStart,
+    required this.wirdTodayTemplate,
+    required this.wirdUnitAyahs,
+    required this.wirdUnitDuration,
+    required this.wirdUnitPages,
+    required this.tasmeeAiHafsOnlyNote,
+    required this.tasmeeAnalyzeMine,
+    required this.tasmeeAnalyzeMineDev,
+    required this.tasmeeAudioDeleted,
+    required this.tasmeeAiPlanUncertain,
+    required this.tasmeeAiPlanRecorded,
+    required this.tasmeeAiPlanNotRecorded,
+    required this.tasmeeAiPlanExperimental,
+    required this.tasmeeAyahHidden,
+    required this.tasmeeAyahHiddenHint,
+    required this.tasmeeDeleteRecording,
+    required this.tasmeeDevAnalyzing,
+    required this.tasmeeDevError,
+    required this.tasmeeDevErrorsTemplate,
+    required this.tasmeeDevNoErrors,
+    required this.tasmeeDevResultTitle,
+    required this.tasmeeDevTunnelSuffix,
+    required this.tasmeeExpectedHeardTemplate,
+    required this.tasmeeExpectedLengthTemplate,
+    required this.tasmeeExperimentalSuffix,
+    required this.tasmeeFinishSession,
+    required this.tasmeeFromAyah,
+    required this.tasmeeHideAll,
+    required this.tasmeeHideLevelChipTemplate,
+    required this.tasmeeHideModeAyahs,
+    required this.tasmeeHideModeFirstLetters,
+    required this.tasmeeHideModeFirstWord,
+    required this.tasmeeHideModeNote,
+    required this.tasmeeHideModeTitle,
+    required this.tasmeeHideModeWords,
+    required this.tasmeeHiddenWordsTemplate,
+    required this.tasmeeHiddenWordLabel,
+    required this.tasmeeHintedWordTemplate,
+    required this.tasmeePartialHideHint,
+    required this.tasmeeRevealNextWord,
+    required this.tasmeeHideThis,
+    required this.tasmeeHideTooltip,
+    required this.tasmeeLastRecordingTemplate,
+    required this.tasmeeManualSuffix,
+    required this.tasmeeMarkCompleted,
+    required this.tasmeeMarkStumbled,
+    required this.tasmeeMicDenied,
+    required this.tasmeeMicDeniedForever,
+    required this.tasmeeNewSessionButton,
+    required this.tasmeeNewSessionTitle,
+    required this.tasmeeNextAyah,
+    required this.tasmeeNoRecording,
+    required this.tasmeeNotGraded,
+    required this.tasmeePauseTimer,
+    required this.tasmeePlayRecording,
+    required this.tasmeePreviousAyah,
+    required this.tasmeeProgressLineTemplate,
+    required this.tasmeeRangeAyahs,
+    required this.tasmeeRangeSummaryTemplate,
+    required this.tasmeeRecordRecitation,
+    required this.tasmeeRecorderNotWired,
+    required this.tasmeeRecordingFailedTemplate,
+    required this.tasmeeRecordingFileTemplate,
+    required this.tasmeeRecordingNow,
+    required this.tasmeeRecordingSavedTemplate,
+    required this.tasmeeResumeTimer,
+    required this.tasmeeRevealNext,
+    required this.tasmeeRevealThis,
+    required this.tasmeeRevealTooltip,
+    required this.tasmeeRiwayaLineTemplate,
+    required this.tasmeeRiwayaUnavailableForTemplate,
+    required this.tasmeeSelectHint,
+    required this.tasmeeShowAll,
+    required this.tasmeeStartRecording,
+    required this.tasmeeStartSession,
+    required this.tasmeeStopRecording,
+    required this.tasmeeStopRecordingTemplate,
+    required this.tasmeeSummaryCompleted,
+    required this.tasmeeSummaryDuration,
+    required this.tasmeeSummaryLineTemplate,
+    required this.tasmeeSummaryPending,
+    required this.tasmeeSummaryRange,
+    required this.tasmeeSummaryStumbled,
+    required this.tasmeeSummaryStumbledAyahs,
+    required this.tasmeeSummaryTitle,
+    required this.tasmeeSurah,
+    required this.tasmeeSurahOptionTemplate,
+    required this.tasmeeToAyah,
+    required this.drawerUnifiedSearchTitle,
+    required this.drawerUnifiedSearchSubtitle,
+    required this.drawerHadithTitle,
+    required this.drawerHadithSubtitle,
+    required this.drawerFatwaTitle,
+    required this.drawerFatwaSubtitle,
+    required this.drawerTajweedTitle,
+    required this.drawerTajweedSubtitle,
+    required this.drawerLiveTeacherTitle,
+    required this.drawerLiveTeacherSubtitle,
+    required this.drawerVolunteersTitle,
+    required this.drawerVolunteersSubtitle,
+    required this.drawerRecitersTitle,
+    required this.drawerRecitersSubtitle,
+    required this.drawerLocalPlayerTitle,
+    required this.drawerLocalPlayerSubtitle,
+    required this.drawerCompetitionsTitle,
+    required this.drawerCompetitionsSubtitle,
+    required this.drawerExamsTitle,
+    required this.drawerExamsSubtitle,
+    required this.drawerTafsirTitle,
+    required this.drawerTafsirSubtitle,
+    required this.drawerKidsTitle,
+    required this.drawerKidsSubtitle,
+    required this.drawerFamilyTitle,
+    required this.drawerFamilySubtitle,
+    required this.drawerKnowledgeTitle,
+    required this.drawerKnowledgeSubtitle,
+    required this.drawerHijriTitle,
+    required this.drawerHijriSubtitle,
+    required this.drawerZakatTitle,
+    required this.drawerZakatSubtitle,
+    required this.drawerBackupTitle,
+    required this.drawerBackupSubtitle,
+    required this.drawerSettingsTitle,
+    required this.drawerSettingsSubtitle,
+    required this.drawerDevSettingsTitle,
+    required this.drawerDevSettingsSubtitle,
+    required this.drawerAboutTitle,
+    required this.drawerAboutSubtitle,
+    required this.drawerRiwayatTitle,
+    required this.drawerRiwayatSubtitle,
+    required this.drawerTranslationTitle,
+    required this.drawerTranslationSubtitle,
+    required this.drawerCirclesTitle,
+    required this.drawerCirclesSubtitle,
+    required this.drawerStatsTitle,
+    required this.drawerStatsSubtitle,
+    required this.drawerContentPacksTitle,
+    required this.drawerContentPacksSubtitle,
+    required this.onboardingTitle,
+    required this.onboardingFreeGuest,
+    required this.onboardingHow,
+    required this.onboardingHafsOnly,
+    required this.onboardingAudio,
+    required this.onboardingStart,
+    required this.onboardingSkip,
+    required this.onboardingSetup,
+    required this.onboardingSetupIntro,
+    required this.onboardingStepTemplate,
+    required this.onboardingGoalTitle,
+    required this.onboardingGoalNone,
+    required this.onboardingLevelTitle,
+    required this.onboardingLevelBeginner,
+    required this.onboardingLevelIntermediate,
+    required this.onboardingLevelAdvanced,
+    required this.onboardingLevelAmountTemplate,
+    required this.onboardingRiwayaNote,
+    required this.onboardingWirdTitle,
+    required this.onboardingWirdNone,
+    required this.onboardingWirdPagesTemplate,
+    required this.onboardingFinish,
+    required this.onboardingSkipSetup,
+    required this.onboardingExistingPlanNote,
+    required this.onboardingDoneTitle,
+    required this.onboardingDoneBody,
+    required this.onboardingDoneSavedTitle,
+    required this.onboardingApplyFailedNote,
+    required this.onboardingSaveFailedNote,
+  });
+
+  /// Which language this instance renders; lets the typed
+  /// formatters below localize their numbers (digit script and
+  /// decimal separator) instead of leaking Western digits into the
+  /// Arabic UI or a decimal point into the Indonesian UI. Not a UI
+  /// string, so it is not part of [asMap]/[keyCount].
+  final AppLanguage appLanguage;
+
+  final String appName;
+  final String appSlogan;
+  final String navHome;
+  final String navMushaf;
+  final String navTasmee;
+  final String navProgress;
+  final String navWorship;
+  final String drawerTitle;
+  final String drawerSubtitle;
+  final String language;
+  final String languageArabic;
+  final String languageEnglish;
+  final String languageIndonesian;
+  final String languageSystemDefault;
+  final String commonSave;
+  final String commonCancel;
+  final String commonBack;
+  final String commonClose;
+  final String commonSearch;
+  final String commonRetry;
+  final String commonDelete;
+  final String commonConfirm;
+  final String commonYes;
+  final String commonNo;
+  final String commonLoading;
+  final String commonError;
+  final String commonSettings;
+  final String commonDone;
+  final String commonNext;
+  final String commonPrevious;
+  final String commonStart;
+  final String commonStop;
+  final String commonOpen;
+  final String commonShare;
+  final String commonCopy;
+  final String commonEdit;
+  final String commonAdd;
+  final String commonRemove;
+  final String commonOk;
+  final String commonComingSoon;
+  final String commonOptional;
+  final String commonToday;
+  final String commonYesterday;
+  final String commonFree;
+  final String commonOffline;
+  final String homeTitle;
+  final String homeSubtitle;
+  final String homeIntentionTitle;
+  final String homeIntentionBody;
+  final String homeStartTasmee;
+  final String homeContinueTitle;
+  final String homeContinueStart;
+  final String homeTodayWird;
+  final String homeTodayWirdValue;
+  final String homeHifzProgress;
+  final String homeReadinessTitle;
+  final String homeReadinessBody;
+  final String mushafTitle;
+  final String mushafSubtitle;
+  final String mushafLoading;
+  final String mushafLoadError;
+  final String mushafSearchHint;
+  final String mushafAyahResultsTemplate;
+  final String mushafNoResults;
+  final String mushafTabSurahs;
+  final String mushafTabJuz;
+  final String mushafTabBookmarks;
+  final String mushafTabPages;
+  final String mushafIndex;
+  final String mushafNoBookmarks;
+  final String mushafBookmarkTooltip;
+  final String mushafMemorizedTooltip;
+  final String mushafSourceNote;
+  final String surahLabelTemplate;
+  final String ayahLabelTemplate;
+  final String juzLabelTemplate;
+  final String pageLabelTemplate;
+  final String ayahCountTemplate;
+  final String surahAyahTemplate;
+  final String tasmeeTitle;
+  final String tasmeeSubtitle;
+  final String tasmeeHideAyahs;
+  final String tasmeeShowAyahs;
+  final String tasmeeHiddenHint;
+  final String tasmeeStartHint;
+  final String tasmeeListeningHint;
+  final String tasmeeRecording;
+  final String tasmeeAnalyze;
+  final String tasmeeRiwaya;
+  final String riwayaHafs;
+  final String riwayaWarsh;
+  final String riwayaQalun;
+  final String riwayaDuri;
+  final String tasmeeAiHafsOnly;
+  final String tasmeeRiwayaUnavailable;
+  final String tasmeeDisclaimer;
+  final String tasmeeScore;
+  final String tasmeeMistakes;
+  final String tasmeeNoMistakes;
+  final String tasmeeTryAgain;
+  final String tasmeeMicPermission;
+  final String progressTitle;
+  final String progressSubtitle;
+  final String progressMemorizedTemplate;
+  final String progressFocusTitle;
+  final String progressFocusBody;
+  final String progressHifzPlan;
+  final String progressSabaq;
+  final String progressSabqi;
+  final String progressManzil;
+  final String progressSpacedReview;
+  final String progressMutashabihat;
+  final String progressMutashabihatHint;
+  final String progressShowMutashabihat;
+  final String progressSearching;
+  final String progressStreak;
+  final String progressBookmarks;
+  final String worshipTitle;
+  final String worshipSubtitle;
+  final String worshipAdhkar;
+  final String worshipPrayerTimes;
+  final String worshipQibla;
+  final String worshipSunan;
+  final String worshipLiveTeacher;
+  final String worshipTajweedLessons;
+  final String worshipWird;
+  final String worshipHijri;
+  final String worshipNotifications;
+  final String worshipLocation;
+  final String themeTitle;
+  final String themeDawn;
+  final String themeNight;
+  final String themePaper;
+  final String themeContrast;
+  final String themeContrastDark;
+  final String settingsThemeSubtitle;
+  final String homeHifzProgressValue;
+  final String mushafMeccan;
+  final String mushafMedinan;
+  final String mushafJuzStartsTemplate;
+  final String mushafSurahMetaTemplate;
+  final String mushafReaderMetaTemplate;
+  final String mushafRefMetaTemplate;
+  final String progressPercentTemplate;
+  final String progressMutashabihatForTemplate;
+  final String settingsLoadError;
+  final String settingsLanguageSubtitle;
+  final String settingsFontTitle;
+  final String settingsFontSubtitle;
+  final String settingsFontSize;
+  final String settingsLineHeight;
+  final String settingsAyahSpacing;
+  final String settingsPreviewLabel;
+  final String settingsResetDefaults;
+  final String settingsPrayerTitle;
+  final String settingsPrayerSubtitle;
+  final String settingsCalcMethod;
+  final String settingsAsrMadhab;
+  final String settingsLocationSubtitle;
+  final String settingsCacheTitle;
+  final String settingsCacheSubtitle;
+  final String settingsCacheNotWired;
+  final String settingsCacheUsedTemplate;
+  final String settingsCacheCapTemplate;
+  final String settingsCacheCapLabel;
+  final String settingsCacheClearUnpinned;
+  final String settingsCacheClearTitle;
+  final String settingsCacheClearBodyTemplate;
+  final String settingsCacheClearConfirm;
+  final String settingsCacheClearedTemplate;
+  final String settingsCacheClearSkippedSuffixTemplate;
+  final String settingsCacheClearError;
+  final String settingsCacheCapAppliedTemplate;
+  final String settingsCachePinnedTemplate;
+  final String settingsCacheUnpinnedTemplate;
+  final String settingsCacheDownloadingTemplate;
+  final String settingsCacheOverCap;
+  final String settingsCacheDownloadsDisabled;
+  final String settingsDownloadedSurahsTemplate;
+  final String settingsBackupTitle;
+  final String settingsBackupSubtitle;
+  final String settingsBackupCreate;
+  final String settingsBackupYourCopy;
+  final String settingsBackupWarning;
+  final String settingsBackupSaveFile;
+  final String settingsBackupCopied;
+  final String settingsBackupSavedTemplate;
+  final String settingsBackupSaveError;
+  final String settingsBackupCreateError;
+  final String settingsBackupImportLabel;
+  final String settingsBackupPaste;
+  final String settingsBackupVerifyRestore;
+  final String settingsBackupRestoreTitle;
+  final String settingsBackupRestore;
+  final String settingsBackupRestoredTemplate;
+  final String settingsBackupRestoreSkippedSuffix;
+  final String settingsBackupRestoreError;
+  final String settingsPrivacyTitle;
+  final String settingsPrivacySubtitle;
+  final String settingsPrivacySummaryTemplate;
+  final String settingsPrivacyDetails;
+  final String settingsPrivacyNotSavedTemplate;
+  final String settingsPrivacySecretSavedTemplate;
+  final String settingsPrivacySavedSizeTemplate;
+  final String settingsPrivacyNotInBackup;
+  final String settingsPrivacyUnknownKeysTemplate;
+  final String settingsPrivacyDeviceIdentityTitle;
+  final String settingsPrivacyDeviceIdentitySaved;
+  final String settingsPrivacyDeviceIdentityNotSaved;
+  final String settingsDeleteAll;
+  final String settingsDeleteAllTitle;
+  final String settingsDeleteDownloadsSegment;
+  final String settingsDeleteAllBodyTemplate;
+  final String settingsDeleteContinue;
+  final String settingsDeleteDone;
+  final String settingsDeletePartial;
+  final String settingsDeleteFinalTitle;
+  final String settingsDeleteTypePromptTemplate;
+  final String settingsDeleteTypeWord;
+  final String settingsDeleteEverything;
+  final String adhkarCompletedTemplate;
+  final String adhkarLoadError;
+  final String adhkarProgressTemplate;
+  final String adhkarRemainingSemanticsTemplate;
+  final String adhkarResetTooltip;
+  final String adhkarTapHint;
+  final String adhkarTapRemainingTemplate;
+  final String commonOpenPage;
+  final String hijriCardNote;
+  final String hijriNextOccasionTemplate;
+  final String hijriTodayTemplate;
+  final String locationCardTitle;
+  final String locationCurrentTemplate;
+  final String locationLatitudeLabel;
+  final String locationLocating;
+  final String locationLongitudeLabel;
+  final String locationOpenSettings;
+  final String locationOptionalNote;
+  final String locationOrManual;
+  final String locationOrPickCity;
+  final String locationPickCityHint;
+  final String locationSaveManual;
+  final String locationSearchCity;
+  final String locationUseMine;
+  final String mushafAyahTapHint;
+  final String mushafPageBoundaryNote;
+  final String mushafPageJumpErrorTemplate;
+  final String mushafPageJumpHintTemplate;
+  final String mushafPageMetaTemplate;
+  final String mushafPageOfTemplate;
+  final String mushafPageTileHint;
+  final String mushafPageTileLabelTemplate;
+  final String mushafPagesIntroTemplate;
+  final String mutashabihatEmpty;
+  final String mutashabihatHereTemplate;
+  final String mutashabihatIdentical;
+  final String mutashabihatThereTemplate;
+  final String notifCardTitle;
+  final String notifPickWirdTime;
+  final String notifPrayerTitleTemplate;
+  final String notifSunriseTitle;
+  final String notifWirdDailyTemplate;
+  final String notifWirdTitle;
+  final String notifSmartTitle;
+  final String notifSmartSubtitle;
+  final String notifSmartReview;
+  final String notifSmartWirdBehind;
+  final String notifSmartTimeTemplate;
+  final String notifSmartPickTime;
+  final String notifSmartQuietTemplate;
+  final String notifSmartPickQuietStart;
+  final String notifSmartPickQuietEnd;
+  final String prayerNextTemplate;
+  final String prayerRemainingTemplate;
+  final String prayerTitleWithLocationTemplate;
+  final String prayerTomorrowSuffix;
+  final String commonDecrease;
+  final String commonIncrease;
+  final String hifzAdaptiveIncreased;
+  final String hifzAdaptiveIntro;
+  final String hifzAdaptiveLightened;
+  final String hifzAdaptiveLoadTemplate;
+  final String hifzAdaptiveOffNote;
+  final String hifzAdaptiveTitle;
+  final String hifzAdaptiveLightenedMixed;
+  final String hifzAdaptiveLightenedAi;
+  final String hifzAdaptiveIncreasedMixed;
+  final String hifzAdaptiveIncreasedAi;
+  final String hifzRestCancelButton;
+  final String hifzRestDayBody;
+  final String hifzRestDayButton;
+  final String hifzRestDayTitle;
+  final String hifzAbsorbButton;
+  final String hifzAbsorbNoteTemplate;
+  final String hifzByAyahs;
+  final String hifzByPages;
+  final String hifzCompleteNote;
+  final String hifzDailyAmount;
+  final String hifzDecreaseAmount;
+  final String hifzIncreaseAmount;
+  final String hifzIntervalSuffixTemplate;
+  final String hifzManzilCycleLabel;
+  final String hifzManzilEmpty;
+  final String hifzManzilSubtitleTemplate;
+  final String hifzManzilTitle;
+  final String hifzMemorizedTemplate;
+  final String hifzNewPlan;
+  final String hifzOutcomeMastered;
+  final String hifzOutcomePassed;
+  final String hifzOutcomeStruggled;
+  final String hifzOverdueSuffix;
+  final String hifzPresetFatiha;
+  final String hifzPresetJuzAmma;
+  final String hifzPresetNasBackward;
+  final String hifzRangeMetaTemplate;
+  final String hifzRangePageTemplate;
+  final String hifzRangePagesTemplate;
+  final String hifzRangeTapHint;
+  final String hifzRemainingTemplate;
+  final String hifzSabaqDoneTemplate;
+  final String hifzSabaqEmpty;
+  final String hifzSabaqSubtitle;
+  final String hifzSabaqTitle;
+  final String hifzSabqiDaysLabel;
+  final String hifzSabqiEmpty;
+  final String hifzSabqiSubtitleTemplate;
+  final String hifzSabqiTitle;
+  final String hifzSetupIntro;
+  final String hifzStartPlan;
+  final String hifzStartPoint;
+  final String hifzStreakSuffixTemplate;
+  final String hifzTasksTodayTemplate;
+  final String hifzUnitAyahs;
+  final String hifzUnitPages;
+  final String hifzWrapNote;
+  final String wirdBehindTemplate;
+  final String wirdComplete;
+  final String wirdDayPagesTemplate;
+  final String wirdDayTitleTemplate;
+  final String wirdDaysDoneTemplate;
+  final String wirdDecreaseAmount;
+  final String wirdDoneToday;
+  final String wirdExtend;
+  final String wirdIncreaseAmount;
+  final String wirdModeAyahs;
+  final String wirdModeDuration;
+  final String wirdModePages;
+  final String wirdNewPlan;
+  final String wirdNext;
+  final String wirdPagesTemplate;
+  final String wirdPrevious;
+  final String wirdProgressTemplate;
+  final String wirdRangeTemplate;
+  final String wirdRedistribute;
+  final String wirdStart;
+  final String wirdTodayTemplate;
+  final String wirdUnitAyahs;
+  final String wirdUnitDuration;
+  final String wirdUnitPages;
+  final String tasmeeAiHafsOnlyNote;
+  final String tasmeeAnalyzeMine;
+  final String tasmeeAnalyzeMineDev;
+  final String tasmeeAudioDeleted;
+  final String tasmeeAiPlanUncertain;
+  final String tasmeeAiPlanRecorded;
+  final String tasmeeAiPlanNotRecorded;
+  final String tasmeeAiPlanExperimental;
+  final String tasmeeAyahHidden;
+  final String tasmeeAyahHiddenHint;
+  final String tasmeeDeleteRecording;
+  final String tasmeeDevAnalyzing;
+  final String tasmeeDevError;
+  final String tasmeeDevErrorsTemplate;
+  final String tasmeeDevNoErrors;
+  final String tasmeeDevResultTitle;
+  final String tasmeeDevTunnelSuffix;
+  final String tasmeeExpectedHeardTemplate;
+  final String tasmeeExpectedLengthTemplate;
+  final String tasmeeExperimentalSuffix;
+  final String tasmeeFinishSession;
+  final String tasmeeFromAyah;
+  final String tasmeeHideAll;
+  final String tasmeeHideLevelChipTemplate;
+  final String tasmeeHideModeAyahs;
+  final String tasmeeHideModeFirstLetters;
+  final String tasmeeHideModeFirstWord;
+  final String tasmeeHideModeNote;
+  final String tasmeeHideModeTitle;
+  final String tasmeeHideModeWords;
+  final String tasmeeHiddenWordsTemplate;
+
+  /// تسمية دلالية لقارئ الشاشة مكان رمز إخفاء الكلمة (•••).
+  final String tasmeeHiddenWordLabel;
+
+  /// تسمية دلالية للكلمة المُلمَّحة بأول حرف: «تبدأ بـ{letter}».
+  final String tasmeeHintedWordTemplate;
+  final String tasmeePartialHideHint;
+  final String tasmeeRevealNextWord;
+  final String tasmeeHideThis;
+  final String tasmeeHideTooltip;
+  final String tasmeeLastRecordingTemplate;
+  final String tasmeeManualSuffix;
+  final String tasmeeMarkCompleted;
+  final String tasmeeMarkStumbled;
+  final String tasmeeMicDenied;
+  final String tasmeeMicDeniedForever;
+  final String tasmeeNewSessionButton;
+  final String tasmeeNewSessionTitle;
+  final String tasmeeNextAyah;
+  final String tasmeeNoRecording;
+  final String tasmeeNotGraded;
+  final String tasmeePauseTimer;
+  final String tasmeePlayRecording;
+  final String tasmeePreviousAyah;
+  final String tasmeeProgressLineTemplate;
+  final String tasmeeRangeAyahs;
+  final String tasmeeRangeSummaryTemplate;
+  final String tasmeeRecordRecitation;
+  final String tasmeeRecorderNotWired;
+  final String tasmeeRecordingFailedTemplate;
+  final String tasmeeRecordingFileTemplate;
+  final String tasmeeRecordingNow;
+  final String tasmeeRecordingSavedTemplate;
+  final String tasmeeResumeTimer;
+  final String tasmeeRevealNext;
+  final String tasmeeRevealThis;
+  final String tasmeeRevealTooltip;
+  final String tasmeeRiwayaLineTemplate;
+  final String tasmeeRiwayaUnavailableForTemplate;
+  final String tasmeeSelectHint;
+  final String tasmeeShowAll;
+  final String tasmeeStartRecording;
+  final String tasmeeStartSession;
+  final String tasmeeStopRecording;
+  final String tasmeeStopRecordingTemplate;
+  final String tasmeeSummaryCompleted;
+  final String tasmeeSummaryDuration;
+  final String tasmeeSummaryLineTemplate;
+  final String tasmeeSummaryPending;
+  final String tasmeeSummaryRange;
+  final String tasmeeSummaryStumbled;
+  final String tasmeeSummaryStumbledAyahs;
+  final String tasmeeSummaryTitle;
+  final String tasmeeSurah;
+  final String tasmeeSurahOptionTemplate;
+  final String tasmeeToAyah;
+  final String drawerUnifiedSearchTitle;
+  final String drawerUnifiedSearchSubtitle;
+  final String drawerHadithTitle;
+  final String drawerHadithSubtitle;
+  final String drawerFatwaTitle;
+  final String drawerFatwaSubtitle;
+  final String drawerTajweedTitle;
+  final String drawerTajweedSubtitle;
+  final String drawerLiveTeacherTitle;
+  final String drawerLiveTeacherSubtitle;
+  final String drawerVolunteersTitle;
+  final String drawerVolunteersSubtitle;
+  final String drawerRecitersTitle;
+  final String drawerRecitersSubtitle;
+  final String drawerLocalPlayerTitle;
+  final String drawerLocalPlayerSubtitle;
+  final String drawerCompetitionsTitle;
+  final String drawerCompetitionsSubtitle;
+  final String drawerExamsTitle;
+  final String drawerExamsSubtitle;
+  final String drawerTafsirTitle;
+  final String drawerTafsirSubtitle;
+  final String drawerKidsTitle;
+  final String drawerKidsSubtitle;
+  final String drawerFamilyTitle;
+  final String drawerFamilySubtitle;
+  final String drawerKnowledgeTitle;
+  final String drawerKnowledgeSubtitle;
+  final String drawerHijriTitle;
+  final String drawerHijriSubtitle;
+  final String drawerZakatTitle;
+  final String drawerZakatSubtitle;
+  final String drawerBackupTitle;
+  final String drawerBackupSubtitle;
+  final String drawerSettingsTitle;
+  final String drawerSettingsSubtitle;
+  final String drawerDevSettingsTitle;
+  final String drawerDevSettingsSubtitle;
+  final String drawerAboutTitle;
+  final String drawerAboutSubtitle;
+  final String drawerRiwayatTitle;
+  final String drawerRiwayatSubtitle;
+  final String drawerTranslationTitle;
+  final String drawerTranslationSubtitle;
+  final String drawerCirclesTitle;
+  final String drawerCirclesSubtitle;
+  final String drawerStatsTitle;
+  final String drawerStatsSubtitle;
+  final String drawerContentPacksTitle;
+  final String drawerContentPacksSubtitle;
+  final String onboardingTitle;
+  final String onboardingFreeGuest;
+  final String onboardingHow;
+  final String onboardingHafsOnly;
+  final String onboardingAudio;
+  final String onboardingStart;
+  final String onboardingSkip;
+  final String onboardingSetup;
+  final String onboardingSetupIntro;
+  final String onboardingStepTemplate;
+  final String onboardingGoalTitle;
+  final String onboardingGoalNone;
+  final String onboardingLevelTitle;
+  final String onboardingLevelBeginner;
+  final String onboardingLevelIntermediate;
+  final String onboardingLevelAdvanced;
+  final String onboardingLevelAmountTemplate;
+  final String onboardingRiwayaNote;
+  final String onboardingWirdTitle;
+  final String onboardingWirdNone;
+  final String onboardingWirdPagesTemplate;
+  final String onboardingFinish;
+  final String onboardingSkipSetup;
+  final String onboardingExistingPlanNote;
+  final String onboardingDoneTitle;
+  final String onboardingDoneBody;
+  final String onboardingDoneSavedTitle;
+  final String onboardingApplyFailedNote;
+  final String onboardingSaveFailedNote;
+
+  /// Every string by key — used by tests to prove all languages are
+  /// complete and non-empty, and handy for debugging/future tooling.
+  Map<String, String> get asMap => {
+    'appName': appName,
+    'appSlogan': appSlogan,
+    'navHome': navHome,
+    'navMushaf': navMushaf,
+    'navTasmee': navTasmee,
+    'navProgress': navProgress,
+    'navWorship': navWorship,
+    'drawerTitle': drawerTitle,
+    'drawerSubtitle': drawerSubtitle,
+    'language': language,
+    'languageArabic': languageArabic,
+    'languageEnglish': languageEnglish,
+    'languageIndonesian': languageIndonesian,
+    'languageSystemDefault': languageSystemDefault,
+    'commonSave': commonSave,
+    'commonCancel': commonCancel,
+    'commonBack': commonBack,
+    'commonClose': commonClose,
+    'commonSearch': commonSearch,
+    'commonRetry': commonRetry,
+    'commonDelete': commonDelete,
+    'commonConfirm': commonConfirm,
+    'commonYes': commonYes,
+    'commonNo': commonNo,
+    'commonLoading': commonLoading,
+    'commonError': commonError,
+    'commonSettings': commonSettings,
+    'commonDone': commonDone,
+    'commonNext': commonNext,
+    'commonPrevious': commonPrevious,
+    'commonStart': commonStart,
+    'commonStop': commonStop,
+    'commonOpen': commonOpen,
+    'commonShare': commonShare,
+    'commonCopy': commonCopy,
+    'commonEdit': commonEdit,
+    'commonAdd': commonAdd,
+    'commonRemove': commonRemove,
+    'commonOk': commonOk,
+    'commonComingSoon': commonComingSoon,
+    'commonOptional': commonOptional,
+    'commonToday': commonToday,
+    'commonYesterday': commonYesterday,
+    'commonFree': commonFree,
+    'commonOffline': commonOffline,
+    'homeTitle': homeTitle,
+    'homeSubtitle': homeSubtitle,
+    'homeIntentionTitle': homeIntentionTitle,
+    'homeIntentionBody': homeIntentionBody,
+    'homeStartTasmee': homeStartTasmee,
+    'homeContinueTitle': homeContinueTitle,
+    'homeContinueStart': homeContinueStart,
+    'homeTodayWird': homeTodayWird,
+    'homeTodayWirdValue': homeTodayWirdValue,
+    'homeHifzProgress': homeHifzProgress,
+    'homeReadinessTitle': homeReadinessTitle,
+    'homeReadinessBody': homeReadinessBody,
+    'mushafTitle': mushafTitle,
+    'mushafSubtitle': mushafSubtitle,
+    'mushafLoading': mushafLoading,
+    'mushafLoadError': mushafLoadError,
+    'mushafSearchHint': mushafSearchHint,
+    'mushafAyahResultsTemplate': mushafAyahResultsTemplate,
+    'mushafNoResults': mushafNoResults,
+    'mushafTabSurahs': mushafTabSurahs,
+    'mushafTabBookmarks': mushafTabBookmarks,
+    'mushafTabJuz': mushafTabJuz,
+    'mushafTabPages': mushafTabPages,
+    'mushafIndex': mushafIndex,
+    'mushafNoBookmarks': mushafNoBookmarks,
+    'mushafBookmarkTooltip': mushafBookmarkTooltip,
+    'mushafMemorizedTooltip': mushafMemorizedTooltip,
+    'mushafSourceNote': mushafSourceNote,
+    'surahLabelTemplate': surahLabelTemplate,
+    'ayahLabelTemplate': ayahLabelTemplate,
+    'juzLabelTemplate': juzLabelTemplate,
+    'pageLabelTemplate': pageLabelTemplate,
+    'ayahCountTemplate': ayahCountTemplate,
+    'surahAyahTemplate': surahAyahTemplate,
+    'tasmeeTitle': tasmeeTitle,
+    'tasmeeSubtitle': tasmeeSubtitle,
+    'tasmeeHideAyahs': tasmeeHideAyahs,
+    'tasmeeShowAyahs': tasmeeShowAyahs,
+    'tasmeeHiddenHint': tasmeeHiddenHint,
+    'tasmeeStartHint': tasmeeStartHint,
+    'tasmeeListeningHint': tasmeeListeningHint,
+    'tasmeeRecording': tasmeeRecording,
+    'tasmeeAnalyze': tasmeeAnalyze,
+    'tasmeeRiwaya': tasmeeRiwaya,
+    'riwayaHafs': riwayaHafs,
+    'riwayaWarsh': riwayaWarsh,
+    'riwayaQalun': riwayaQalun,
+    'riwayaDuri': riwayaDuri,
+    'tasmeeAiHafsOnly': tasmeeAiHafsOnly,
+    'tasmeeRiwayaUnavailable': tasmeeRiwayaUnavailable,
+    'tasmeeDisclaimer': tasmeeDisclaimer,
+    'tasmeeScore': tasmeeScore,
+    'tasmeeMistakes': tasmeeMistakes,
+    'tasmeeNoMistakes': tasmeeNoMistakes,
+    'tasmeeTryAgain': tasmeeTryAgain,
+    'tasmeeMicPermission': tasmeeMicPermission,
+    'progressTitle': progressTitle,
+    'progressSubtitle': progressSubtitle,
+    'progressMemorizedTemplate': progressMemorizedTemplate,
+    'progressFocusTitle': progressFocusTitle,
+    'progressFocusBody': progressFocusBody,
+    'progressHifzPlan': progressHifzPlan,
+    'progressSabaq': progressSabaq,
+    'progressSabqi': progressSabqi,
+    'progressManzil': progressManzil,
+    'progressSpacedReview': progressSpacedReview,
+    'progressMutashabihat': progressMutashabihat,
+    'progressMutashabihatHint': progressMutashabihatHint,
+    'progressShowMutashabihat': progressShowMutashabihat,
+    'progressSearching': progressSearching,
+    'progressStreak': progressStreak,
+    'progressBookmarks': progressBookmarks,
+    'worshipTitle': worshipTitle,
+    'worshipSubtitle': worshipSubtitle,
+    'worshipAdhkar': worshipAdhkar,
+    'worshipPrayerTimes': worshipPrayerTimes,
+    'worshipQibla': worshipQibla,
+    'worshipSunan': worshipSunan,
+    'worshipLiveTeacher': worshipLiveTeacher,
+    'worshipTajweedLessons': worshipTajweedLessons,
+    'worshipWird': worshipWird,
+    'worshipHijri': worshipHijri,
+    'worshipNotifications': worshipNotifications,
+    'worshipLocation': worshipLocation,
+    'themeTitle': themeTitle,
+    'themeDawn': themeDawn,
+    'themeNight': themeNight,
+    'themePaper': themePaper,
+    'themeContrast': themeContrast,
+    'themeContrastDark': themeContrastDark,
+    'settingsThemeSubtitle': settingsThemeSubtitle,
+    'homeHifzProgressValue': homeHifzProgressValue,
+    'mushafMeccan': mushafMeccan,
+    'mushafMedinan': mushafMedinan,
+    'mushafJuzStartsTemplate': mushafJuzStartsTemplate,
+    'mushafSurahMetaTemplate': mushafSurahMetaTemplate,
+    'mushafReaderMetaTemplate': mushafReaderMetaTemplate,
+    'mushafRefMetaTemplate': mushafRefMetaTemplate,
+    'progressPercentTemplate': progressPercentTemplate,
+    'progressMutashabihatForTemplate': progressMutashabihatForTemplate,
+    'settingsLoadError': settingsLoadError,
+    'settingsLanguageSubtitle': settingsLanguageSubtitle,
+    'settingsFontTitle': settingsFontTitle,
+    'settingsFontSubtitle': settingsFontSubtitle,
+    'settingsFontSize': settingsFontSize,
+    'settingsLineHeight': settingsLineHeight,
+    'settingsAyahSpacing': settingsAyahSpacing,
+    'settingsPreviewLabel': settingsPreviewLabel,
+    'settingsResetDefaults': settingsResetDefaults,
+    'settingsPrayerTitle': settingsPrayerTitle,
+    'settingsPrayerSubtitle': settingsPrayerSubtitle,
+    'settingsCalcMethod': settingsCalcMethod,
+    'settingsAsrMadhab': settingsAsrMadhab,
+    'settingsLocationSubtitle': settingsLocationSubtitle,
+    'settingsCacheTitle': settingsCacheTitle,
+    'settingsCacheSubtitle': settingsCacheSubtitle,
+    'settingsCacheNotWired': settingsCacheNotWired,
+    'settingsCacheUsedTemplate': settingsCacheUsedTemplate,
+    'settingsCacheCapTemplate': settingsCacheCapTemplate,
+    'settingsCacheCapLabel': settingsCacheCapLabel,
+    'settingsCacheClearUnpinned': settingsCacheClearUnpinned,
+    'settingsCacheClearTitle': settingsCacheClearTitle,
+    'settingsCacheClearBodyTemplate': settingsCacheClearBodyTemplate,
+    'settingsCacheClearConfirm': settingsCacheClearConfirm,
+    'settingsCacheClearedTemplate': settingsCacheClearedTemplate,
+    'settingsCacheClearSkippedSuffixTemplate':
+        settingsCacheClearSkippedSuffixTemplate,
+    'settingsCacheClearError': settingsCacheClearError,
+    'settingsCacheCapAppliedTemplate': settingsCacheCapAppliedTemplate,
+    'settingsCachePinnedTemplate': settingsCachePinnedTemplate,
+    'settingsCacheUnpinnedTemplate': settingsCacheUnpinnedTemplate,
+    'settingsCacheDownloadingTemplate': settingsCacheDownloadingTemplate,
+    'settingsCacheOverCap': settingsCacheOverCap,
+    'settingsCacheDownloadsDisabled': settingsCacheDownloadsDisabled,
+    'settingsDownloadedSurahsTemplate': settingsDownloadedSurahsTemplate,
+    'settingsBackupTitle': settingsBackupTitle,
+    'settingsBackupSubtitle': settingsBackupSubtitle,
+    'settingsBackupCreate': settingsBackupCreate,
+    'settingsBackupYourCopy': settingsBackupYourCopy,
+    'settingsBackupWarning': settingsBackupWarning,
+    'settingsBackupSaveFile': settingsBackupSaveFile,
+    'settingsBackupCopied': settingsBackupCopied,
+    'settingsBackupSavedTemplate': settingsBackupSavedTemplate,
+    'settingsBackupSaveError': settingsBackupSaveError,
+    'settingsBackupCreateError': settingsBackupCreateError,
+    'settingsBackupImportLabel': settingsBackupImportLabel,
+    'settingsBackupPaste': settingsBackupPaste,
+    'settingsBackupVerifyRestore': settingsBackupVerifyRestore,
+    'settingsBackupRestoreTitle': settingsBackupRestoreTitle,
+    'settingsBackupRestore': settingsBackupRestore,
+    'settingsBackupRestoredTemplate': settingsBackupRestoredTemplate,
+    'settingsBackupRestoreSkippedSuffix': settingsBackupRestoreSkippedSuffix,
+    'settingsBackupRestoreError': settingsBackupRestoreError,
+    'settingsPrivacyTitle': settingsPrivacyTitle,
+    'settingsPrivacySubtitle': settingsPrivacySubtitle,
+    'settingsPrivacySummaryTemplate': settingsPrivacySummaryTemplate,
+    'settingsPrivacyDetails': settingsPrivacyDetails,
+    'settingsPrivacyNotSavedTemplate': settingsPrivacyNotSavedTemplate,
+    'settingsPrivacySecretSavedTemplate': settingsPrivacySecretSavedTemplate,
+    'settingsPrivacySavedSizeTemplate': settingsPrivacySavedSizeTemplate,
+    'settingsPrivacyNotInBackup': settingsPrivacyNotInBackup,
+    'settingsPrivacyUnknownKeysTemplate': settingsPrivacyUnknownKeysTemplate,
+    'settingsPrivacyDeviceIdentityTitle': settingsPrivacyDeviceIdentityTitle,
+    'settingsPrivacyDeviceIdentitySaved': settingsPrivacyDeviceIdentitySaved,
+    'settingsPrivacyDeviceIdentityNotSaved':
+        settingsPrivacyDeviceIdentityNotSaved,
+    'settingsDeleteAll': settingsDeleteAll,
+    'settingsDeleteAllTitle': settingsDeleteAllTitle,
+    'settingsDeleteDownloadsSegment': settingsDeleteDownloadsSegment,
+    'settingsDeleteAllBodyTemplate': settingsDeleteAllBodyTemplate,
+    'settingsDeleteContinue': settingsDeleteContinue,
+    'settingsDeleteDone': settingsDeleteDone,
+    'settingsDeletePartial': settingsDeletePartial,
+    'settingsDeleteFinalTitle': settingsDeleteFinalTitle,
+    'settingsDeleteTypePromptTemplate': settingsDeleteTypePromptTemplate,
+    'settingsDeleteTypeWord': settingsDeleteTypeWord,
+    'settingsDeleteEverything': settingsDeleteEverything,
+    'adhkarCompletedTemplate': adhkarCompletedTemplate,
+    'adhkarLoadError': adhkarLoadError,
+    'adhkarProgressTemplate': adhkarProgressTemplate,
+    'adhkarRemainingSemanticsTemplate': adhkarRemainingSemanticsTemplate,
+    'adhkarResetTooltip': adhkarResetTooltip,
+    'adhkarTapHint': adhkarTapHint,
+    'adhkarTapRemainingTemplate': adhkarTapRemainingTemplate,
+    'commonOpenPage': commonOpenPage,
+    'hijriCardNote': hijriCardNote,
+    'hijriNextOccasionTemplate': hijriNextOccasionTemplate,
+    'hijriTodayTemplate': hijriTodayTemplate,
+    'locationCardTitle': locationCardTitle,
+    'locationCurrentTemplate': locationCurrentTemplate,
+    'locationLatitudeLabel': locationLatitudeLabel,
+    'locationLocating': locationLocating,
+    'locationLongitudeLabel': locationLongitudeLabel,
+    'locationOpenSettings': locationOpenSettings,
+    'locationOptionalNote': locationOptionalNote,
+    'locationOrManual': locationOrManual,
+    'locationOrPickCity': locationOrPickCity,
+    'locationPickCityHint': locationPickCityHint,
+    'locationSaveManual': locationSaveManual,
+    'locationSearchCity': locationSearchCity,
+    'locationUseMine': locationUseMine,
+    'mushafAyahTapHint': mushafAyahTapHint,
+    'mushafPageBoundaryNote': mushafPageBoundaryNote,
+    'mushafPageJumpErrorTemplate': mushafPageJumpErrorTemplate,
+    'mushafPageJumpHintTemplate': mushafPageJumpHintTemplate,
+    'mushafPageMetaTemplate': mushafPageMetaTemplate,
+    'mushafPageOfTemplate': mushafPageOfTemplate,
+    'mushafPageTileHint': mushafPageTileHint,
+    'mushafPageTileLabelTemplate': mushafPageTileLabelTemplate,
+    'mushafPagesIntroTemplate': mushafPagesIntroTemplate,
+    'mutashabihatEmpty': mutashabihatEmpty,
+    'mutashabihatHereTemplate': mutashabihatHereTemplate,
+    'mutashabihatIdentical': mutashabihatIdentical,
+    'mutashabihatThereTemplate': mutashabihatThereTemplate,
+    'notifCardTitle': notifCardTitle,
+    'notifPickWirdTime': notifPickWirdTime,
+    'notifPrayerTitleTemplate': notifPrayerTitleTemplate,
+    'notifSunriseTitle': notifSunriseTitle,
+    'notifWirdDailyTemplate': notifWirdDailyTemplate,
+    'notifWirdTitle': notifWirdTitle,
+    'notifSmartTitle': notifSmartTitle,
+    'notifSmartSubtitle': notifSmartSubtitle,
+    'notifSmartReview': notifSmartReview,
+    'notifSmartWirdBehind': notifSmartWirdBehind,
+    'notifSmartTimeTemplate': notifSmartTimeTemplate,
+    'notifSmartPickTime': notifSmartPickTime,
+    'notifSmartQuietTemplate': notifSmartQuietTemplate,
+    'notifSmartPickQuietStart': notifSmartPickQuietStart,
+    'notifSmartPickQuietEnd': notifSmartPickQuietEnd,
+    'prayerNextTemplate': prayerNextTemplate,
+    'prayerRemainingTemplate': prayerRemainingTemplate,
+    'prayerTitleWithLocationTemplate': prayerTitleWithLocationTemplate,
+    'prayerTomorrowSuffix': prayerTomorrowSuffix,
+    'commonDecrease': commonDecrease,
+    'commonIncrease': commonIncrease,
+    'hifzAdaptiveIncreased': hifzAdaptiveIncreased,
+    'hifzAdaptiveIntro': hifzAdaptiveIntro,
+    'hifzAdaptiveLightened': hifzAdaptiveLightened,
+    'hifzAdaptiveLoadTemplate': hifzAdaptiveLoadTemplate,
+    'hifzAdaptiveOffNote': hifzAdaptiveOffNote,
+    'hifzAdaptiveTitle': hifzAdaptiveTitle,
+    'hifzAdaptiveLightenedMixed': hifzAdaptiveLightenedMixed,
+    'hifzAdaptiveLightenedAi': hifzAdaptiveLightenedAi,
+    'hifzAdaptiveIncreasedMixed': hifzAdaptiveIncreasedMixed,
+    'hifzAdaptiveIncreasedAi': hifzAdaptiveIncreasedAi,
+    'hifzRestCancelButton': hifzRestCancelButton,
+    'hifzRestDayBody': hifzRestDayBody,
+    'hifzRestDayButton': hifzRestDayButton,
+    'hifzRestDayTitle': hifzRestDayTitle,
+    'hifzAbsorbButton': hifzAbsorbButton,
+    'hifzAbsorbNoteTemplate': hifzAbsorbNoteTemplate,
+    'hifzByAyahs': hifzByAyahs,
+    'hifzByPages': hifzByPages,
+    'hifzCompleteNote': hifzCompleteNote,
+    'hifzDailyAmount': hifzDailyAmount,
+    'hifzDecreaseAmount': hifzDecreaseAmount,
+    'hifzIncreaseAmount': hifzIncreaseAmount,
+    'hifzIntervalSuffixTemplate': hifzIntervalSuffixTemplate,
+    'hifzManzilCycleLabel': hifzManzilCycleLabel,
+    'hifzManzilEmpty': hifzManzilEmpty,
+    'hifzManzilSubtitleTemplate': hifzManzilSubtitleTemplate,
+    'hifzManzilTitle': hifzManzilTitle,
+    'hifzMemorizedTemplate': hifzMemorizedTemplate,
+    'hifzNewPlan': hifzNewPlan,
+    'hifzOutcomeMastered': hifzOutcomeMastered,
+    'hifzOutcomePassed': hifzOutcomePassed,
+    'hifzOutcomeStruggled': hifzOutcomeStruggled,
+    'hifzOverdueSuffix': hifzOverdueSuffix,
+    'hifzPresetFatiha': hifzPresetFatiha,
+    'hifzPresetJuzAmma': hifzPresetJuzAmma,
+    'hifzPresetNasBackward': hifzPresetNasBackward,
+    'hifzRangeMetaTemplate': hifzRangeMetaTemplate,
+    'hifzRangePageTemplate': hifzRangePageTemplate,
+    'hifzRangePagesTemplate': hifzRangePagesTemplate,
+    'hifzRangeTapHint': hifzRangeTapHint,
+    'hifzRemainingTemplate': hifzRemainingTemplate,
+    'hifzSabaqDoneTemplate': hifzSabaqDoneTemplate,
+    'hifzSabaqEmpty': hifzSabaqEmpty,
+    'hifzSabaqSubtitle': hifzSabaqSubtitle,
+    'hifzSabaqTitle': hifzSabaqTitle,
+    'hifzSabqiDaysLabel': hifzSabqiDaysLabel,
+    'hifzSabqiEmpty': hifzSabqiEmpty,
+    'hifzSabqiSubtitleTemplate': hifzSabqiSubtitleTemplate,
+    'hifzSabqiTitle': hifzSabqiTitle,
+    'hifzSetupIntro': hifzSetupIntro,
+    'hifzStartPlan': hifzStartPlan,
+    'hifzStartPoint': hifzStartPoint,
+    'hifzStreakSuffixTemplate': hifzStreakSuffixTemplate,
+    'hifzTasksTodayTemplate': hifzTasksTodayTemplate,
+    'hifzUnitAyahs': hifzUnitAyahs,
+    'hifzUnitPages': hifzUnitPages,
+    'hifzWrapNote': hifzWrapNote,
+    'wirdBehindTemplate': wirdBehindTemplate,
+    'wirdComplete': wirdComplete,
+    'wirdDayPagesTemplate': wirdDayPagesTemplate,
+    'wirdDayTitleTemplate': wirdDayTitleTemplate,
+    'wirdDaysDoneTemplate': wirdDaysDoneTemplate,
+    'wirdDecreaseAmount': wirdDecreaseAmount,
+    'wirdDoneToday': wirdDoneToday,
+    'wirdExtend': wirdExtend,
+    'wirdIncreaseAmount': wirdIncreaseAmount,
+    'wirdModeAyahs': wirdModeAyahs,
+    'wirdModeDuration': wirdModeDuration,
+    'wirdModePages': wirdModePages,
+    'wirdNewPlan': wirdNewPlan,
+    'wirdNext': wirdNext,
+    'wirdPagesTemplate': wirdPagesTemplate,
+    'wirdPrevious': wirdPrevious,
+    'wirdProgressTemplate': wirdProgressTemplate,
+    'wirdRangeTemplate': wirdRangeTemplate,
+    'wirdRedistribute': wirdRedistribute,
+    'wirdStart': wirdStart,
+    'wirdTodayTemplate': wirdTodayTemplate,
+    'wirdUnitAyahs': wirdUnitAyahs,
+    'wirdUnitDuration': wirdUnitDuration,
+    'wirdUnitPages': wirdUnitPages,
+    'tasmeeAiHafsOnlyNote': tasmeeAiHafsOnlyNote,
+    'tasmeeAnalyzeMine': tasmeeAnalyzeMine,
+    'tasmeeAnalyzeMineDev': tasmeeAnalyzeMineDev,
+    'tasmeeAudioDeleted': tasmeeAudioDeleted,
+    'tasmeeAiPlanUncertain': tasmeeAiPlanUncertain,
+    'tasmeeAiPlanRecorded': tasmeeAiPlanRecorded,
+    'tasmeeAiPlanNotRecorded': tasmeeAiPlanNotRecorded,
+    'tasmeeAiPlanExperimental': tasmeeAiPlanExperimental,
+    'tasmeeAyahHidden': tasmeeAyahHidden,
+    'tasmeeAyahHiddenHint': tasmeeAyahHiddenHint,
+    'tasmeeDeleteRecording': tasmeeDeleteRecording,
+    'tasmeeDevAnalyzing': tasmeeDevAnalyzing,
+    'tasmeeDevError': tasmeeDevError,
+    'tasmeeDevErrorsTemplate': tasmeeDevErrorsTemplate,
+    'tasmeeDevNoErrors': tasmeeDevNoErrors,
+    'tasmeeDevResultTitle': tasmeeDevResultTitle,
+    'tasmeeDevTunnelSuffix': tasmeeDevTunnelSuffix,
+    'tasmeeExpectedHeardTemplate': tasmeeExpectedHeardTemplate,
+    'tasmeeExpectedLengthTemplate': tasmeeExpectedLengthTemplate,
+    'tasmeeExperimentalSuffix': tasmeeExperimentalSuffix,
+    'tasmeeFinishSession': tasmeeFinishSession,
+    'tasmeeFromAyah': tasmeeFromAyah,
+    'tasmeeHideAll': tasmeeHideAll,
+    'tasmeeHideLevelChipTemplate': tasmeeHideLevelChipTemplate,
+    'tasmeeHideModeAyahs': tasmeeHideModeAyahs,
+    'tasmeeHideModeFirstLetters': tasmeeHideModeFirstLetters,
+    'tasmeeHideModeFirstWord': tasmeeHideModeFirstWord,
+    'tasmeeHideModeNote': tasmeeHideModeNote,
+    'tasmeeHideModeTitle': tasmeeHideModeTitle,
+    'tasmeeHideModeWords': tasmeeHideModeWords,
+    'tasmeeHiddenWordsTemplate': tasmeeHiddenWordsTemplate,
+    'tasmeeHiddenWordLabel': tasmeeHiddenWordLabel,
+    'tasmeeHintedWordTemplate': tasmeeHintedWordTemplate,
+    'tasmeePartialHideHint': tasmeePartialHideHint,
+    'tasmeeRevealNextWord': tasmeeRevealNextWord,
+    'tasmeeHideThis': tasmeeHideThis,
+    'tasmeeHideTooltip': tasmeeHideTooltip,
+    'tasmeeLastRecordingTemplate': tasmeeLastRecordingTemplate,
+    'tasmeeManualSuffix': tasmeeManualSuffix,
+    'tasmeeMarkCompleted': tasmeeMarkCompleted,
+    'tasmeeMarkStumbled': tasmeeMarkStumbled,
+    'tasmeeMicDenied': tasmeeMicDenied,
+    'tasmeeMicDeniedForever': tasmeeMicDeniedForever,
+    'tasmeeNewSessionButton': tasmeeNewSessionButton,
+    'tasmeeNewSessionTitle': tasmeeNewSessionTitle,
+    'tasmeeNextAyah': tasmeeNextAyah,
+    'tasmeeNoRecording': tasmeeNoRecording,
+    'tasmeeNotGraded': tasmeeNotGraded,
+    'tasmeePauseTimer': tasmeePauseTimer,
+    'tasmeePlayRecording': tasmeePlayRecording,
+    'tasmeePreviousAyah': tasmeePreviousAyah,
+    'tasmeeProgressLineTemplate': tasmeeProgressLineTemplate,
+    'tasmeeRangeAyahs': tasmeeRangeAyahs,
+    'tasmeeRangeSummaryTemplate': tasmeeRangeSummaryTemplate,
+    'tasmeeRecordRecitation': tasmeeRecordRecitation,
+    'tasmeeRecorderNotWired': tasmeeRecorderNotWired,
+    'tasmeeRecordingFailedTemplate': tasmeeRecordingFailedTemplate,
+    'tasmeeRecordingFileTemplate': tasmeeRecordingFileTemplate,
+    'tasmeeRecordingNow': tasmeeRecordingNow,
+    'tasmeeRecordingSavedTemplate': tasmeeRecordingSavedTemplate,
+    'tasmeeResumeTimer': tasmeeResumeTimer,
+    'tasmeeRevealNext': tasmeeRevealNext,
+    'tasmeeRevealThis': tasmeeRevealThis,
+    'tasmeeRevealTooltip': tasmeeRevealTooltip,
+    'tasmeeRiwayaLineTemplate': tasmeeRiwayaLineTemplate,
+    'tasmeeRiwayaUnavailableForTemplate': tasmeeRiwayaUnavailableForTemplate,
+    'tasmeeSelectHint': tasmeeSelectHint,
+    'tasmeeShowAll': tasmeeShowAll,
+    'tasmeeStartRecording': tasmeeStartRecording,
+    'tasmeeStartSession': tasmeeStartSession,
+    'tasmeeStopRecording': tasmeeStopRecording,
+    'tasmeeStopRecordingTemplate': tasmeeStopRecordingTemplate,
+    'tasmeeSummaryCompleted': tasmeeSummaryCompleted,
+    'tasmeeSummaryDuration': tasmeeSummaryDuration,
+    'tasmeeSummaryLineTemplate': tasmeeSummaryLineTemplate,
+    'tasmeeSummaryPending': tasmeeSummaryPending,
+    'tasmeeSummaryRange': tasmeeSummaryRange,
+    'tasmeeSummaryStumbled': tasmeeSummaryStumbled,
+    'tasmeeSummaryStumbledAyahs': tasmeeSummaryStumbledAyahs,
+    'tasmeeSummaryTitle': tasmeeSummaryTitle,
+    'tasmeeSurah': tasmeeSurah,
+    'tasmeeSurahOptionTemplate': tasmeeSurahOptionTemplate,
+    'tasmeeToAyah': tasmeeToAyah,
+    'drawerUnifiedSearchTitle': drawerUnifiedSearchTitle,
+    'drawerUnifiedSearchSubtitle': drawerUnifiedSearchSubtitle,
+    'drawerHadithTitle': drawerHadithTitle,
+    'drawerHadithSubtitle': drawerHadithSubtitle,
+    'drawerFatwaTitle': drawerFatwaTitle,
+    'drawerFatwaSubtitle': drawerFatwaSubtitle,
+    'drawerTajweedTitle': drawerTajweedTitle,
+    'drawerTajweedSubtitle': drawerTajweedSubtitle,
+    'drawerLiveTeacherTitle': drawerLiveTeacherTitle,
+    'drawerLiveTeacherSubtitle': drawerLiveTeacherSubtitle,
+    'drawerVolunteersTitle': drawerVolunteersTitle,
+    'drawerVolunteersSubtitle': drawerVolunteersSubtitle,
+    'drawerRecitersTitle': drawerRecitersTitle,
+    'drawerRecitersSubtitle': drawerRecitersSubtitle,
+    'drawerLocalPlayerTitle': drawerLocalPlayerTitle,
+    'drawerLocalPlayerSubtitle': drawerLocalPlayerSubtitle,
+    'drawerCompetitionsTitle': drawerCompetitionsTitle,
+    'drawerCompetitionsSubtitle': drawerCompetitionsSubtitle,
+    'drawerExamsTitle': drawerExamsTitle,
+    'drawerExamsSubtitle': drawerExamsSubtitle,
+    'drawerTafsirTitle': drawerTafsirTitle,
+    'drawerTafsirSubtitle': drawerTafsirSubtitle,
+    'drawerKidsTitle': drawerKidsTitle,
+    'drawerKidsSubtitle': drawerKidsSubtitle,
+    'drawerFamilyTitle': drawerFamilyTitle,
+    'drawerFamilySubtitle': drawerFamilySubtitle,
+    'drawerKnowledgeTitle': drawerKnowledgeTitle,
+    'drawerKnowledgeSubtitle': drawerKnowledgeSubtitle,
+    'drawerHijriTitle': drawerHijriTitle,
+    'drawerHijriSubtitle': drawerHijriSubtitle,
+    'drawerZakatTitle': drawerZakatTitle,
+    'drawerZakatSubtitle': drawerZakatSubtitle,
+    'drawerBackupTitle': drawerBackupTitle,
+    'drawerBackupSubtitle': drawerBackupSubtitle,
+    'drawerSettingsTitle': drawerSettingsTitle,
+    'drawerSettingsSubtitle': drawerSettingsSubtitle,
+    'drawerDevSettingsTitle': drawerDevSettingsTitle,
+    'drawerDevSettingsSubtitle': drawerDevSettingsSubtitle,
+    'drawerAboutTitle': drawerAboutTitle,
+    'drawerAboutSubtitle': drawerAboutSubtitle,
+    'drawerRiwayatTitle': drawerRiwayatTitle,
+    'drawerRiwayatSubtitle': drawerRiwayatSubtitle,
+    'drawerTranslationTitle': drawerTranslationTitle,
+    'drawerTranslationSubtitle': drawerTranslationSubtitle,
+    'drawerCirclesTitle': drawerCirclesTitle,
+    'drawerCirclesSubtitle': drawerCirclesSubtitle,
+    'onboardingTitle': onboardingTitle,
+    'onboardingFreeGuest': onboardingFreeGuest,
+    'onboardingHow': onboardingHow,
+    'onboardingHafsOnly': onboardingHafsOnly,
+    'onboardingAudio': onboardingAudio,
+    'onboardingStart': onboardingStart,
+    'onboardingSkip': onboardingSkip,
+    'onboardingSetup': onboardingSetup,
+    'onboardingSetupIntro': onboardingSetupIntro,
+    'onboardingStepTemplate': onboardingStepTemplate,
+    'onboardingGoalTitle': onboardingGoalTitle,
+    'onboardingGoalNone': onboardingGoalNone,
+    'onboardingLevelTitle': onboardingLevelTitle,
+    'onboardingLevelBeginner': onboardingLevelBeginner,
+    'onboardingLevelIntermediate': onboardingLevelIntermediate,
+    'onboardingLevelAdvanced': onboardingLevelAdvanced,
+    'onboardingLevelAmountTemplate': onboardingLevelAmountTemplate,
+    'onboardingRiwayaNote': onboardingRiwayaNote,
+    'onboardingWirdTitle': onboardingWirdTitle,
+    'onboardingWirdNone': onboardingWirdNone,
+    'onboardingWirdPagesTemplate': onboardingWirdPagesTemplate,
+    'onboardingFinish': onboardingFinish,
+    'onboardingSkipSetup': onboardingSkipSetup,
+    'onboardingExistingPlanNote': onboardingExistingPlanNote,
+    'onboardingDoneTitle': onboardingDoneTitle,
+    'onboardingDoneBody': onboardingDoneBody,
+    'onboardingDoneSavedTitle': onboardingDoneSavedTitle,
+    'onboardingApplyFailedNote': onboardingApplyFailedNote,
+    'onboardingSaveFailedNote': onboardingSaveFailedNote,
+    'drawerStatsTitle': drawerStatsTitle,
+    'drawerStatsSubtitle': drawerStatsSubtitle,
+    'drawerContentPacksTitle': drawerContentPacksTitle,
+    'drawerContentPacksSubtitle': drawerContentPacksSubtitle,
+  };
+
+  static const int keyCount = 521;
+
+  static AppStrings of(AppLanguage language) => switch (language) {
+    AppLanguage.ar => AppStrings.ar,
+    AppLanguage.en => AppStrings.en,
+    AppLanguage.id => AppStrings.id,
+  };
+
+  /// Substitutes {placeholder} slots in a *Template string. Public so
+  /// screens can format the many settings templates without a typed
+  /// wrapper per string; core screens use the typed formatters below.
+  String fmt(String template, Map<String, Object> values) {
+    // Single pass: a substituted value that itself contains a
+    // {placeholder}-looking substring (a name, a file path) must be
+    // inserted verbatim, never re-substituted by a later key.
+    return template.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
+      final value = values[m.group(1)];
+      return value == null ? m.group(0)! : '$value';
+    });
+  }
+
+  String _fmt(String template, Map<String, Object> values) =>
+      fmt(template, values);
+
+  String _digits(Object value) => appLanguage.digits(value);
+
+  String ayahResults(int count) =>
+      _fmt(mushafAyahResultsTemplate, {'count': _digits(count)});
+
+  String surahLabel(String name) => _fmt(surahLabelTemplate, {'name': name});
+
+  String ayahLabel(int ayah) =>
+      _fmt(ayahLabelTemplate, {'ayah': _digits(ayah)});
+
+  String juzLabel(int juz) => _fmt(juzLabelTemplate, {'juz': _digits(juz)});
+
+  String pageLabel(int page) =>
+      _fmt(pageLabelTemplate, {'page': _digits(page)});
+
+  String ayahCount(int count) =>
+      _fmt(ayahCountTemplate, {'count': _digits(count)});
+
+  String surahAyah(String surah, int ayah) =>
+      _fmt(surahAyahTemplate, {'surah': surah, 'ayah': _digits(ayah)});
+
+  String juzStarts(String name, int ayah, int page) => _fmt(
+    mushafJuzStartsTemplate,
+    {'name': name, 'ayah': _digits(ayah), 'page': _digits(page)},
+  );
+
+  String surahMeta(String type, int juz, int page) => _fmt(
+    mushafSurahMetaTemplate,
+    {'type': type, 'juz': _digits(juz), 'page': _digits(page)},
+  );
+
+  String readerMeta(String type, int count, int juz, int page) =>
+      _fmt(mushafReaderMetaTemplate, {
+        'type': type,
+        'count': _digits(count),
+        'juz': _digits(juz),
+        'page': _digits(page),
+      });
+
+  String refMeta(String name, int ayah, int juz, int page) =>
+      _fmt(mushafRefMetaTemplate, {
+        'name': name,
+        'ayah': _digits(ayah),
+        'juz': _digits(juz),
+        'page': _digits(page),
+      });
+
+  String percentLabel(String value) =>
+      _fmt(progressPercentTemplate, {'value': _digits(value)});
+
+  String mutashabihatFor(int surah, int ayah) => _fmt(
+    progressMutashabihatForTemplate,
+    {'surah': _digits(surah), 'ayah': _digits(ayah)},
+  );
+
+  String memorizedOfTotal(int count, int total) => _fmt(
+    progressMemorizedTemplate,
+    {'count': _digits(count), 'total': _digits(total)},
+  );
+
+  /// Drawer sections in AppDrawer order, each with a stable [id] for
+  /// routing. Route on the id, never on the translated title (the current
+  /// main.dart compares Arabic titles — that breaks the moment the UI
+  /// language changes).
+  List<({String id, String title, String subtitle})> get drawerSections =>
+      drawerSectionsFor();
+
+  /// Drawer sections; the dev-tunnel settings section exists in debug
+  /// builds only, so release/profile users never see it. [includeDev]
+  /// is a test seam simulating release inside a debug test run;
+  /// production code never passes it.
+  List<({String id, String title, String subtitle})> drawerSectionsFor({
+    bool includeDev = kDebugMode,
+  }) => [
+    (
+      id: 'unifiedSearch',
+      title: drawerUnifiedSearchTitle,
+      subtitle: drawerUnifiedSearchSubtitle,
+    ),
+    (id: 'hadith', title: drawerHadithTitle, subtitle: drawerHadithSubtitle),
+    (id: 'fatwa', title: drawerFatwaTitle, subtitle: drawerFatwaSubtitle),
+    (id: 'tajweed', title: drawerTajweedTitle, subtitle: drawerTajweedSubtitle),
+    (
+      id: 'liveTeacher',
+      title: drawerLiveTeacherTitle,
+      subtitle: drawerLiveTeacherSubtitle,
+    ),
+    (
+      id: 'volunteers',
+      title: drawerVolunteersTitle,
+      subtitle: drawerVolunteersSubtitle,
+    ),
+    (
+      id: 'reciters',
+      title: drawerRecitersTitle,
+      subtitle: drawerRecitersSubtitle,
+    ),
+    (
+      id: 'localPlayer',
+      title: drawerLocalPlayerTitle,
+      subtitle: drawerLocalPlayerSubtitle,
+    ),
+    (
+      id: 'competitions',
+      title: drawerCompetitionsTitle,
+      subtitle: drawerCompetitionsSubtitle,
+    ),
+    (id: 'exams', title: drawerExamsTitle, subtitle: drawerExamsSubtitle),
+    (id: 'tafsir', title: drawerTafsirTitle, subtitle: drawerTafsirSubtitle),
+    (id: 'kids', title: drawerKidsTitle, subtitle: drawerKidsSubtitle),
+    (id: 'family', title: drawerFamilyTitle, subtitle: drawerFamilySubtitle),
+    (
+      id: 'knowledge',
+      title: drawerKnowledgeTitle,
+      subtitle: drawerKnowledgeSubtitle,
+    ),
+    (id: 'hijri', title: drawerHijriTitle, subtitle: drawerHijriSubtitle),
+    (id: 'zakat', title: drawerZakatTitle, subtitle: drawerZakatSubtitle),
+    (id: 'backup', title: drawerBackupTitle, subtitle: drawerBackupSubtitle),
+    (
+      id: 'settings',
+      title: drawerSettingsTitle,
+      subtitle: drawerSettingsSubtitle,
+    ),
+    if (includeDev)
+      (
+        id: 'devSettings',
+        title: drawerDevSettingsTitle,
+        subtitle: drawerDevSettingsSubtitle,
+      ),
+    (id: 'riwayat', title: drawerRiwayatTitle, subtitle: drawerRiwayatSubtitle),
+    (
+      id: 'translation',
+      title: drawerTranslationTitle,
+      subtitle: drawerTranslationSubtitle,
+    ),
+    (
+      id: 'contentPacks',
+      title: drawerContentPacksTitle,
+      subtitle: drawerContentPacksSubtitle,
+    ),
+    (id: 'circles', title: drawerCirclesTitle, subtitle: drawerCirclesSubtitle),
+    (id: 'stats', title: drawerStatsTitle, subtitle: drawerStatsSubtitle),
+    (id: 'about', title: drawerAboutTitle, subtitle: drawerAboutSubtitle),
+  ];
+
+  static const AppStrings ar = AppStrings(
+    appLanguage: AppLanguage.ar,
+    appName: 'إصغاء',
+    appSlogan: 'نُصغي لتلاوتك',
+    navHome: 'الرئيسية',
+    navMushaf: 'المصحف',
+    navTasmee: 'التسميع',
+    navProgress: 'التقدم',
+    navWorship: 'العبادة',
+    drawerTitle: 'المجمع',
+    drawerSubtitle: 'أقسام لا تحتاجها كل يوم، في مكان واحد هادئ.',
+    language: 'اللغة',
+    languageArabic: 'العربية',
+    languageEnglish: 'الإنجليزية',
+    languageIndonesian: 'الإندونيسية',
+    languageSystemDefault: 'حسب لغة الجهاز',
+    commonSave: 'حفظ',
+    commonCancel: 'إلغاء',
+    commonBack: 'رجوع',
+    commonClose: 'إغلاق',
+    commonSearch: 'بحث',
+    commonRetry: 'إعادة المحاولة',
+    commonDelete: 'حذف',
+    commonConfirm: 'تأكيد',
+    commonYes: 'نعم',
+    commonNo: 'لا',
+    commonLoading: 'جارٍ التحميل…',
+    commonError: 'حدث خطأ',
+    commonSettings: 'الإعدادات',
+    commonDone: 'تم',
+    commonNext: 'التالي',
+    commonPrevious: 'السابق',
+    commonStart: 'ابدأ',
+    commonStop: 'إيقاف',
+    commonOpen: 'فتح',
+    commonShare: 'مشاركة',
+    commonCopy: 'نسخ',
+    commonEdit: 'تعديل',
+    commonAdd: 'إضافة',
+    commonRemove: 'إزالة',
+    commonOk: 'حسنًا',
+    commonComingSoon: 'قريبًا',
+    commonOptional: 'اختياري',
+    commonToday: 'اليوم',
+    commonYesterday: 'أمس',
+    commonFree: 'مجاني',
+    commonOffline: 'بدون إنترنت',
+    homeTitle: 'أهلًا بك',
+    homeSubtitle: 'وردك اليوم بهدوء، من غير حساب ومن غير إعلانات.',
+    homeIntentionTitle: 'نية اليوم',
+    homeIntentionBody: 'تسميع وجه واحد ومراجعة ما سبق',
+    homeStartTasmee: 'ابدأ التسميع',
+    homeContinueTitle: 'أكمل من حيث وقفت',
+    homeContinueStart: 'ابدأ من سورة الفاتحة، ويُحفظ موضعك على جهازك',
+    homeTodayWird: 'ورد اليوم',
+    homeTodayWirdValue: 'من المصحف',
+    homeHifzProgress: 'تقدم الحفظ',
+    homeReadinessTitle: 'خطوة اليوم',
+    homeReadinessBody:
+        'نطاق قصير تسمّعه بهدوء خير من حمل كبير. الراحة أيضًا تقدم.',
+    mushafTitle: 'المصحف',
+    mushafSubtitle:
+        'القرآن كاملًا على جهازك: ١١٤ سورة و٦٢٣٦ آية، برواية حفص، بدون إنترنت.',
+    mushafLoading: 'جارٍ تحميل المصحف من جهازك…',
+    mushafLoadError: 'تعذّر تحميل بيانات المصحف المحلية.',
+    mushafSearchHint: 'ابحث بسورة أو كلمات من آية، بدون تشكيل',
+    mushafAyahResultsTemplate: 'نتائج الآيات ({count})',
+    mushafNoResults: 'لا نتائج مطابقة.',
+    mushafTabSurahs: 'السور',
+    mushafTabJuz: 'الأجزاء',
+    mushafTabBookmarks: 'الإشارات',
+    mushafTabPages: 'الصفحات',
+    mushafIndex: 'الفهرس',
+    mushafNoBookmarks: 'لا إشارات مرجعية بعد. افتح أي سورة واضغط الإشارة المرجعية بجوار الآية.',
+    mushafBookmarkTooltip: 'إشارة مرجعية',
+    mushafMemorizedTooltip: 'حفظت هذه الآية',
+    mushafSourceNote: 'نص المصحف من مشروع تنزيل (tanzil.net)، الرسم العثماني، برخصة المشاع الإبداعي CC BY 3.0.',
+    surahLabelTemplate: 'سورة {name}',
+    ayahLabelTemplate: 'الآية {ayah}',
+    juzLabelTemplate: 'الجزء {juz}',
+    pageLabelTemplate: 'صفحة {page}',
+    ayahCountTemplate: '{count} آية',
+    surahAyahTemplate: 'سورة {surah}، الآية {ayah}',
+    tasmeeTitle: 'التسميع',
+    tasmeeSubtitle: 'سمّع وسجّل وحلّل تلاوتك؛ التحليل الحالي تجريبي حتى يُربط النموذج الحقيقي.',
+    tasmeeHideAyahs: 'إخفاء الآيات',
+    tasmeeShowAyahs: 'إظهار الآيات',
+    tasmeeHiddenHint: 'الآيات مخفية. ابدأ التلاوة من حفظك.',
+    tasmeeStartHint: 'اضغط وابدأ التسميع',
+    tasmeeListeningHint: 'جارٍ الاستماع… اضغط للإنهاء والتحليل',
+    tasmeeRecording: 'جارٍ التسجيل…',
+    tasmeeAnalyze: 'تحليل',
+    tasmeeRiwaya: 'الرواية',
+    riwayaHafs: 'حفص',
+    riwayaWarsh: 'ورش',
+    riwayaQalun: 'قالون',
+    riwayaDuri: 'الدوري',
+    tasmeeAiHafsOnly: 'التسميع بالذكاء الاصطناعي متاح لحفص فقط حاليًا',
+    tasmeeRiwayaUnavailable: 'التصحيح الذكي غير متاح لهذه الرواية بعد. القراءة والاستماع والحفظ اليدوي من غير ذكاء اصطناعي، حتى لا يُحسب اختلاف الرواية الصحيح خطأ.',
+    tasmeeDisclaimer: 'الذكاء الاصطناعي مساعد للمراجعة وقد يخطئ، وليس بديلًا عن معلم متقن مجاز. نسخة الخادم من تسجيلك تُحذف بعد التحليل، وملف جهازك يبقى حتى تحذفه بنفسك.',
+    tasmeeScore: 'النتيجة',
+    tasmeeMistakes: 'الأخطاء',
+    tasmeeNoMistakes: 'لا أخطاء مكتشفة',
+    tasmeeTryAgain: 'حاول مرة أخرى',
+    tasmeeMicPermission: 'نحتاج إذن الميكروفون للتسجيل.',
+    progressTitle: 'التقدم',
+    progressSubtitle: 'رحلتك محفوظة على جهازك، بلا حساب وبلا ضغط.',
+    progressMemorizedTemplate: 'من القرآن محفوظًا ({count} من {total} آية)',
+    progressFocusTitle: 'أخطاء تحتاج تركيزًا',
+    progressFocusBody: 'المدود والوقف',
+    progressHifzPlan: 'خطة الحفظ',
+    progressSabaq: 'سبق',
+    progressSabqi: 'سبقي',
+    progressManzil: 'منزل',
+    progressSpacedReview: 'مراجعة متباعدة',
+    progressMutashabihat: 'المتشابهات',
+    progressMutashabihatHint:
+        'آيات تشبه آخر آية وقفت عندها، حتى لا تختلط عليك أثناء الحفظ.',
+    progressShowMutashabihat: 'اعرض المتشابهات',
+    progressSearching: 'جارٍ البحث…',
+    progressStreak: 'أيام متتالية',
+    progressBookmarks: 'الإشارات المرجعية',
+    worshipTitle: 'العبادة',
+    worshipSubtitle: 'ختمة وأذكار وصلاة وقبلة، في مكان واحد هادئ.',
+    worshipAdhkar: 'الأذكار',
+    worshipPrayerTimes: 'مواقيت الصلاة',
+    worshipQibla: 'القبلة',
+    worshipSunan: 'السنن',
+    worshipLiveTeacher: 'المعلم المباشر',
+    worshipTajweedLessons: 'دروس التجويد',
+    worshipWird: 'الورد والختمة',
+    worshipHijri: 'التقويم الهجري',
+    worshipNotifications: 'الإشعارات',
+    worshipLocation: 'الموقع',
+    themeTitle: 'المظهر',
+    themeDawn: 'فجر',
+    themeNight: 'ليل',
+    themePaper: 'ورق',
+    themeContrast: 'تباين عالٍ',
+    themeContrastDark: 'تباين عالٍ داكن',
+    settingsThemeSubtitle: 'يُحفظ اختيارك على هذا الجهاز ويُطبَّق فورًا.',
+    homeHifzProgressValue: 'على جهازك',
+    mushafMeccan: 'مكية',
+    mushafMedinan: 'مدنية',
+    mushafJuzStartsTemplate: 'يبدأ من سورة {name}، الآية {ayah}، صفحة {page}',
+    mushafSurahMetaTemplate: '{type}، الجزء {juz}، صفحة {page}',
+    mushafReaderMetaTemplate: '{type}، {count} آية، الجزء {juz}، صفحة {page}',
+    mushafRefMetaTemplate:
+        'سورة {name}، الآية {ayah}، الجزء {juz}، صفحة {page}',
+    progressPercentTemplate: '{value}٪',
+    progressMutashabihatForTemplate: 'متشابهات سورة {surah} آية {ayah}:',
+    settingsLoadError: 'تعذّر تحميل الإعدادات المحفوظة. أعد المحاولة.',
+    settingsLanguageSubtitle:
+        'لغة الواجهة واتجاهها؛ نص القرآن والأذكار يبقى عربيًا كما هو.',
+    settingsFontTitle: 'خط المصحف',
+    settingsFontSubtitle: 'يُحفظ على الجهاز ويُطبَّق على نص الآيات.',
+    settingsFontSize: 'حجم الخط',
+    settingsLineHeight: 'تباعد الأسطر',
+    settingsAyahSpacing: 'تباعد الآيات',
+    settingsPreviewLabel: 'معاينة — الفاتحة',
+    settingsResetDefaults: 'استعادة الافتراضي',
+    settingsPrayerTitle: 'مواقيت الصلاة والإشعارات',
+    settingsPrayerSubtitle: 'طريقة الحساب والمذهب والموقع تُحفظ على الجهاز.',
+    settingsCalcMethod: 'طريقة حساب الفجر والعشاء',
+    settingsAsrMadhab: 'مذهب حساب العصر',
+    settingsLocationSubtitle: 'لمواقيت الصلاة والقبلة؛ لا يُطلب إذن إلا بضغطك.',
+    settingsCacheTitle: 'التنزيلات والكاش',
+    settingsCacheSubtitle:
+        'السقف يسري على غير المثبّت؛ المثبّت لا يُحذف تلقائيًا أبدًا.',
+    settingsCacheNotWired: 'إدارة التنزيلات غير مربوطة بهذه الشاشة بعد؛ السقف المختار أدناه محفوظ وسيُستخدم عند تفعيل مكتبة القراء.',
+    settingsCacheUsedTemplate: 'المستخدم {size}',
+    settingsCacheCapTemplate: 'السقف {size}',
+    settingsCacheCapLabel: 'سقف الكاش',
+    settingsCacheClearUnpinned: 'مسح الكاش غير المثبّت',
+    settingsCacheClearTitle: 'مسح الكاش غير المثبّت؟',
+    settingsCacheClearBodyTemplate: 'سيُمسح {clearable} من {count} سورة غير مثبّتة. المثبّت ({pinned}) يبقى كما هو، ويمكن إعادة تنزيل الممسوح عند الحاجة.',
+    settingsCacheClearConfirm: 'مسح الكاش',
+    settingsCacheClearedTemplate: 'مُسح {size} ({count} سورة){skipped}.',
+    settingsCacheClearSkippedSuffixTemplate: '، وتُركت {count} جارٍ تنزيلها',
+    settingsCacheClearError: 'تعذّر مسح الكاش كاملًا؛ حاول مجددًا.',
+    settingsCacheCapAppliedTemplate: 'طُبّق السقف فورًا: أُخليت {count} سورة غير مثبّتة ({size}). المثبّت لم يُمس.',
+    settingsCachePinnedTemplate:
+        'مثبّت للاستخدام دون اتصال: {size} ({count} سورة) — لا يمسحه الكاش.',
+    settingsCacheUnpinnedTemplate:
+        'كاش غير مثبّت: {size} ({count} سورة)، قابل للمسح الآن {clearable}.',
+    settingsCacheDownloadingTemplate:
+        'جارٍ تنزيل {count} سورة؛ لا تُمسح أثناء التنزيل.',
+    settingsCacheOverCap:
+        'المستخدم فوق السقف لأن المثبّت وحده يتجاوزه باختيارك.',
+    settingsCacheDownloadsDisabled: 'التنزيلات غير مفعّلة بعد حتى يكتمل التحقق من مصادر التسجيلات وتراخيصها.',
+    settingsDownloadedSurahsTemplate: '{count} سورة منزّلة • {size}',
+    settingsBackupTitle: 'النسخ الاحتياطي والاستعادة',
+    settingsBackupSubtitle: 'كل حالتك المحلية في ملف واحد مشفّر بكلمة مرور (Argon2id + XChaCha20-Poly1305)، بلا حساب وبلا خادم. الاستعادة تتحقق من الإصدار والسلامة وترفض أي ملف تالف أو كلمة خاطئة؛ النسخ القديمة غير المشفّرة تُقبل للترحيل مع تحذير.',
+    settingsBackupCreate: 'إنشاء نسخة احتياطية',
+    settingsBackupYourCopy: 'نسختك الاحتياطية',
+    settingsBackupWarning: 'هذه النسخة مشفّرة بكلمة مرورك وتحمل تقدمك وبيانات عائلتك وموقعك المختار وبصمة قفل وضع الأطفال؛ بدون كلمة المرور لا يمكن استعادتها أبدًا، فاحفظ الملف وكلمة المرور في مكانين آمنين منفصلين. لا تشمل مفتاح نفق التطوير ولا ملفات الصوت.',
+    settingsBackupSaveFile: 'حفظ ملفًا',
+    settingsBackupCopied: 'نُسخت النسخة الاحتياطية.',
+    settingsBackupSavedTemplate: 'حُفظت النسخة في: {path}',
+    settingsBackupSaveError: 'تعذّر حفظ الملف؛ انسخ النص بدلًا من ذلك.',
+    settingsBackupCreateError: 'تعذّر إنشاء النسخة الاحتياطية.',
+    settingsBackupImportLabel: 'الصق محتوى نسخة احتياطية للاستعادة',
+    settingsBackupPaste: 'لصق من الحافظة',
+    settingsBackupVerifyRestore: 'تحقق واستعادة',
+    settingsBackupRestoreTitle: 'استعادة هذه النسخة؟',
+    settingsBackupRestore: 'استعادة',
+    settingsBackupRestoredTemplate: 'استُعيدت {count} عناصر{skipped}.',
+    settingsBackupRestoreSkippedSuffix:
+        '، وتُخطّيت بيانات التنزيلات لعدم ربط مديرها',
+    settingsBackupRestoreError:
+        'تعذّرت الاستعادة؛ بياناتك الحالية كما هي أو جزئيًا محدثة.',
+    settingsPrivacyTitle: 'الخصوصية وبياناتك',
+    settingsPrivacySubtitle: 'كل ما يلي محفوظ على جهازك فقط، بلا حساب إجباري. تسجيلات تلاوتك تبقى على الجهاز حتى تطلب تحليلها، وعندها تُرسل لخدمة التحليل المضبوطة لهذا الغرض.',
+    settingsPrivacySummaryTemplate: 'المحفوظ الآن: {count} عنصرًا (نحو {size} إعدادات وتقدم، عدا ملفات الصوت والتسجيلات).',
+    settingsPrivacyDetails: 'ما المحفوظ بالتفصيل؟',
+    settingsPrivacyNotSavedTemplate: 'غير محفوظ حاليًا. {description}',
+    settingsPrivacySecretSavedTemplate:
+        '{description} (محفوظ؛ لا يُعرض حجمه ولا قيمته)',
+    settingsPrivacySavedSizeTemplate: '{description} ({size})',
+    settingsPrivacyNotInBackup: 'لا يدخل النسخة',
+    settingsPrivacyUnknownKeysTemplate:
+        'تنبيه للمطوّر: مفاتيح محلية غير مسجلة في جرد الخصوصية: {keys}',
+    settingsPrivacyDeviceIdentityTitle: 'هوية الجهاز المجهولة (رمز التحليل)',
+    settingsPrivacyDeviceIdentitySaved: 'محفوظة في مخزن جهازك الآمن منذ أول تحليل، للحصة اليومية وملكية مهام التحليل. سرّية: لا تُعرض قيمتها ولا تدخل النسخة الاحتياطية، وتُمسح مع «حذف كل البيانات».',
+    settingsPrivacyDeviceIdentityNotSaved:
+        'غير محفوظة حاليًا؛ تُسجَّل عند أول طلب تحليل فقط، لا عند فتح التطبيق.',
+    settingsDeleteAll: 'حذف كل البيانات المحلية',
+    settingsDeleteAllTitle: 'حذف كل البيانات المحلية؟',
+    settingsDeleteDownloadsSegment: 'تنزيلات القراء، ',
+    settingsDeleteAllBodyTemplate: 'سيُحذف نهائيًا من هذا الجهاز: تقدم القراءة والحفظ، الخطط، الإشارات المرجعية، العائلة ووضع الأطفال، نتائج الاختبارات، الموقع المختار، إعدادات الإشعارات والمواقيت، {downloads}تسجيلات التلاوة وملفات الصوت المستوردة والدروس المحلية وحزم المحتوى المنزلة، هوية الجهاز المجهولة (رمز التحليل) من المخزن الآمن، وملفات التصدير والنسخ الاحتياطية المحفوظة داخل التطبيق، وستُلغى الإشعارات المجدولة.\n\nلا يمكن التراجع. إن أردت الاحتفاظ بتقدمك أنشئ نسخة احتياطية واحفظها خارج التطبيق أولًا.',
+    settingsDeleteContinue: 'متابعة الحذف',
+    settingsDeleteDone: 'تم الحذف',
+    settingsDeletePartial: 'حذف جزئي',
+    settingsDeleteFinalTitle: 'تأكيد أخير',
+    settingsDeleteTypePromptTemplate:
+        'اكتب «{word}» لتأكيد حذف كل البيانات المحلية نهائيًا.',
+    settingsDeleteTypeWord: 'حذف',
+    settingsDeleteEverything: 'حذف كل شيء',
+    adhkarCompletedTemplate: 'أتممت {title}',
+    adhkarLoadError: 'تعذّر تحميل الأذكار',
+    adhkarProgressTemplate: '{done} من {total}',
+    adhkarRemainingSemanticsTemplate: '{text}، المتبقي {remaining} من {repeat}',
+    adhkarResetTooltip: 'إعادة تعيين',
+    adhkarTapHint: 'اضغط للتسبيح',
+    adhkarTapRemainingTemplate: 'اضغط للتسبيح — المتبقي من {repeat}',
+    commonOpenPage: 'افتح',
+    hijriCardNote: 'تاريخ حسابي مدني محلي؛ قد يفرق يومًا عن أم القرى وعن رؤية بلدك، وبداية رمضان والعيد بالإعلان الرسمي.',
+    hijriNextOccasionTemplate: 'المناسبة القادمة: {name} ({date}) {countdown}',
+    hijriTodayTemplate: 'اليوم: {names}',
+    locationCardTitle: 'الموقع لمواقيت الصلاة والقبلة',
+    locationCurrentTemplate: 'الحالي: {label} ({lat}، {lng})',
+    locationLatitudeLabel: 'خط العرض (-90 إلى 90)',
+    locationLocating: 'جارٍ تحديد الموقع…',
+    locationLongitudeLabel: 'خط الطول (-180 إلى 180)',
+    locationOpenSettings: 'فتح الإعدادات',
+    locationOptionalNote: 'الموقع اختياري: لا يُطلب إذن الموقع إلا إذا ضغطت الزر بالأسفل بنفسك، ويبقى اختيارك على جهازك ولا يُرسَل لأي خادم. وبدلًا منه يمكنك اختيار مدينة أو إدخال الإحداثيات يدويًا في أي وقت.',
+    locationOrManual: 'أو أدخل الإحداثيات يدويًا:',
+    locationOrPickCity: 'أو اختر مدينة (بلا إذن موقع):',
+    locationPickCityHint: 'اختر مدينة',
+    locationSaveManual: 'حفظ الإحداثيات اليدوية',
+    locationSearchCity: 'ابحث عن مدينة أو دولة',
+    locationUseMine: 'استخدام موقعي الحالي',
+    mushafAyahTapHint: 'اضغط لحفظها موضعًا أخيرًا للقراءة',
+    mushafPageBoundaryNote: 'حدود الصفحة ببدايات الآيات من بيانات تنزيل: الآية التي تبدأ قرب نهاية صفحة قد تمتد في المصحف المطبوع إلى الصفحة التالية، وتُعرض هنا كاملة في صفحة بدايتها دون تقسيم. اضغط أي آية لحفظها موضعًا أخيرًا للقراءة.',
+    mushafPageJumpErrorTemplate: 'أدخل رقم صفحة بين ١ و{count}.',
+    mushafPageJumpHintTemplate: 'رقم الصفحة (١–{count})',
+    mushafPageMetaTemplate: '{juz} • {names} • {count} آية',
+    mushafPageOfTemplate: 'صفحة {page} من {count}',
+    mushafPageTileHint: 'اضغط لفتح الصفحة',
+    mushafPageTileLabelTemplate: 'صفحة {page}، سورة {name}، آية {ayah}',
+    mushafPagesIntroTemplate:
+        'صفحات مصحف المدينة: {count} صفحة. اضغط أي صفحة لقراءة آياتها كاملة.',
+    mutashabihatEmpty: 'لا متشابهات قريبة لهذه الآية',
+    mutashabihatHereTemplate: 'هنا: {words}',
+    mutashabihatIdentical: 'مطابقة تمامًا لهذه الآية',
+    mutashabihatThereTemplate: 'هناك: {words}',
+    notifCardTitle: 'إشعارات الأذان والورد',
+    notifPickWirdTime: 'اختيار وقت الورد',
+    notifPrayerTitleTemplate: 'صلاة {name}',
+    notifSunriseTitle: 'الشروق (نهاية وقت الفجر)',
+    notifWirdDailyTemplate: 'كل يوم {time}',
+    notifWirdTitle: 'تذكير الورد اليومي',
+    notifSmartTitle: 'تذكيرات هادئة ذكية',
+    notifSmartSubtitle: 'مراجعة مستحقة فقط أو ورد متأخر فقط، بحد أقصى إشعارين ذكيين في اليوم ودون تكرار للسبب نفسه.',
+    notifSmartReview: 'تذكير المراجعة المستحقة',
+    notifSmartWirdBehind: 'تذكير الورد عند التأخر',
+    notifSmartTimeTemplate: 'وقت التذكير {time}',
+    notifSmartPickTime: 'اختيار وقت التذكير',
+    notifSmartQuietTemplate:
+        'ساعات الهدوء {start} – {end}؛ ما يقع داخلها يصل عند نهايتها',
+    notifSmartPickQuietStart: 'بداية الهدوء',
+    notifSmartPickQuietEnd: 'نهاية الهدوء',
+    prayerNextTemplate: 'القادمة: {name}{tomorrow} {time}',
+    prayerRemainingTemplate: 'متبقي {countdown}',
+    prayerTitleWithLocationTemplate: 'مواقيت الصلاة — {location}',
+    prayerTomorrowSuffix: ' (غدًا)',
+    commonDecrease: 'إنقاص',
+    commonIncrease: 'زيادة',
+    hifzAdaptiveIncreased: 'لاحظنا إتقانًا مستقرًا في تقييمك اليدوي الأخير، فزدنا مقدار السبق قليلًا. الزيادة محدودة بسقف، ويمكنك إيقاف التكييف متى شئت.',
+    hifzAdaptiveIntro: 'تتكيف الخطة بهدوء مع تقييمك اليدوي ونتائج تسميع الذكاء الاصطناعي المؤكدة فقط: تخف عند التعثر المتكرر وتزيد قليلًا عند الإتقان المستقر، بلا ضغط وبلا مقارنة بأحد. النتيجة غير المؤكدة أو التجريبية لا تغيّر شيئًا.',
+    hifzAdaptiveLightened: 'لاحظنا تعثرًا متكررًا في تقييمك اليدوي في الأيام الأخيرة، فخففنا مقدار السبق وزدنا وزن المراجعة لتثبيت المحفوظ. تقدمك كما هو، ولا شيء ضاع.',
+    hifzAdaptiveLoadTemplate: 'الحمل الحالي {percent}٪ من المقدار الذي اخترته',
+    hifzAdaptiveOffNote: 'التكييف متوقف باختيارك؛ الحمل كما حددته تمامًا.',
+    hifzAdaptiveTitle: 'خطة متكيفة برفق',
+    hifzAdaptiveIncreasedAi: 'لاحظنا إتقانًا مستقرًا في نتائج تسميعك بالذكاء الاصطناعي المؤكدة، فزدنا مقدار السبق قليلًا. الزيادة محدودة بسقف، ويمكنك إيقاف التكييف متى شئت.',
+    hifzAdaptiveIncreasedMixed: 'لاحظنا إتقانًا مستقرًا في تقييمك اليدوي ونتائج تسميعك بالذكاء الاصطناعي المؤكدة معًا، فزدنا مقدار السبق قليلًا. الزيادة محدودة بسقف، ويمكنك إيقاف التكييف متى شئت.',
+    hifzAdaptiveLightenedAi: 'لاحظنا تعثرًا متكررًا في نتائج تسميعك بالذكاء الاصطناعي المؤكدة في الأيام الأخيرة، فخففنا مقدار السبق وزدنا وزن المراجعة لتثبيت المحفوظ. تقدمك كما هو، ولا شيء ضاع.',
+    hifzAdaptiveLightenedMixed: 'لاحظنا تعثرًا متكررًا في تقييمك اليدوي ونتائج تسميعك بالذكاء الاصطناعي المؤكدة معًا في الأيام الأخيرة، فخففنا مقدار السبق وزدنا وزن المراجعة لتثبيت المحفوظ. تقدمك كما هو، ولا شيء ضاع.',
+    hifzRestCancelButton: 'إلغاء يوم الراحة',
+    hifzRestDayBody: 'اليوم راحة بلا مهام وبلا لوم. محفوظك وتقدمك كما هما، ويستأنف السبق من موضعه غدًا بإذن الله.',
+    hifzRestDayButton: 'اجعل اليوم يوم راحة',
+    hifzRestDayTitle: 'يوم راحة',
+    hifzAbsorbButton: 'ضمّ آيات علّمتها محفوظة إلى الخطة',
+    hifzAbsorbNoteTemplate: 'سيُضمّ محفوظك الحالي ({count} آية) إلى المنزل، ويبدأ السبق من أول فجوة.',
+    hifzByAyahs: 'بالآيات',
+    hifzByPages: 'بالصفحات',
+    hifzCompleteNote: 'أتممت حفظ المصحف كله، والمنزل والسبقي للمراجعة.',
+    hifzDailyAmount: 'مقدار السبق اليومي',
+    hifzDecreaseAmount: 'إنقاص المقدار',
+    hifzIncreaseAmount: 'زيادة المقدار',
+    hifzIntervalSuffixTemplate: ' • فاصله الحالي {days} يوم',
+    hifzManzilCycleLabel: 'دورة المنزل بالأيام (مراجعة القديم كله)',
+    hifzManzilEmpty: 'لا محفوظ قديم بعد؛ يدخل الدرس المنزل بعد السبقي.',
+    hifzManzilSubtitleTemplate:
+        'حصة اليوم من المحفوظ القديم (دورة {days} أيام)',
+    hifzManzilTitle: 'المنزل',
+    hifzMemorizedTemplate: 'حفظت {count} آية ({percent}٪ من المصحف)',
+    hifzNewPlan: 'خطة حفظ جديدة',
+    hifzOutcomeMastered: 'متقن',
+    hifzOutcomePassed: 'ناجح',
+    hifzOutcomeStruggled: 'متعثر',
+    hifzOverdueSuffix: ' • فات موعد استحقاقه',
+    hifzPresetFatiha: 'من الفاتحة',
+    hifzPresetJuzAmma: 'من جزء عمّ',
+    hifzPresetNasBackward: 'من الناس رجوعًا',
+    hifzRangeMetaTemplate: '{ayahs} آية • {pages}{overdue}{interval}',
+    hifzRangePageTemplate: 'صفحة {page}',
+    hifzRangePagesTemplate: 'صفحات {start}–{end}',
+    hifzRangeTapHint: 'اضغط لفتح هذا النطاق',
+    hifzRemainingTemplate:
+        'المتبقي {count} آية، نحو {days} يوم سبق بالمقدار الحالي{streak}',
+    hifzSabaqDoneTemplate: 'أنجزت السبق: {label}',
+    hifzSabaqEmpty: 'اكتمل حفظ المصحف، لا سبق جديد.',
+    hifzSabaqSubtitle: 'الدرس الجديد اليوم',
+    hifzSabaqTitle: 'السبق',
+    hifzSabqiDaysLabel: 'أيام السبقي (مراجعة الدروس القريبة)',
+    hifzSabqiEmpty: 'لا دروس قريبة بعد؛ يبدأ السبقي من غد أول سبق.',
+    hifzSabqiSubtitleTemplate: 'مراجعة دروس آخر {days} أيام',
+    hifzSabqiTitle: 'السبقي',
+    hifzSetupIntro: 'سبق جديد كل يوم، وسبقي لمراجعة دروس الأيام القريبة، ومنزل لمراجعة المحفوظ القديم دوريًا.',
+    hifzStartPlan: 'ابدأ الخطة',
+    hifzStartPoint: 'نقطة البداية',
+    hifzStreakSuffixTemplate: ' • سلسلة {days} يوم',
+    hifzTasksTodayTemplate: 'مهام اليوم: أُنجز {done} من {total} ({ayahs} آية)',
+    hifzUnitAyahs: 'آيات كل يوم',
+    hifzUnitPages: 'صفحات كل يوم',
+    hifzWrapNote:
+        'عند بلوغ طرف المصحف تلتف الخطة لملء أي فجوات متبقية، فلا يضيع شيء.',
+    wirdBehindTemplate: 'أنت متأخر {days} يومًا عن الخطة',
+    wirdComplete: 'أتممت الختمة، تقبّل الله منك',
+    wirdDayPagesTemplate: 'من صفحة {start} إلى صفحة {end}',
+    wirdDayTitleTemplate: '{title} (اليوم {day})',
+    wirdDaysDoneTemplate:
+        'أنجزت {done} من {total} يومًا، والمتبقي {remaining} يومًا',
+    wirdDecreaseAmount: 'إنقاص الكمية',
+    wirdDoneToday: 'أنجزت ورد اليوم',
+    wirdExtend: 'تمديد الخطة',
+    wirdIncreaseAmount: 'زيادة الكمية',
+    wirdModeAyahs: 'آيات يوميًا',
+    wirdModeDuration: 'مدة بالأيام',
+    wirdModePages: 'صفحات يوميًا',
+    wirdNewPlan: 'خطة ختمة جديدة',
+    wirdNext: 'الورد القادم',
+    wirdPagesTemplate:
+        'من صفحة {start} إلى صفحة {end} ({pages} صفحة، {ayahs} آية)',
+    wirdPrevious: 'الورد السابق',
+    wirdProgressTemplate: 'تقدم الختمة: {percent}%',
+    wirdRangeTemplate: 'من {startName} {startAyah} إلى {endName} {endAyah}',
+    wirdRedistribute: 'توزيع المتبقي على الأيام المتبقية',
+    wirdStart: 'ابدأ الختمة',
+    wirdTodayTemplate: 'ورد اليوم (اليوم {day})',
+    wirdUnitAyahs: 'آية كل يوم',
+    wirdUnitDuration: 'يومًا للختمة',
+    wirdUnitPages: 'صفحة كل يوم',
+    tasmeeAiHafsOnlyNote: 'التحليل الذكي لحفص فقط حاليًا؛ تسجيلك محفوظ على جهازك والتسميع يدوي لهذه الرواية.',
+    tasmeeAnalyzeMine: 'حلّل تلاوتي',
+    tasmeeAnalyzeMineDev: 'حلّل تلاوتي (نفق تطوير مؤقت)',
+    tasmeeAudioDeleted: 'حُذف صوتك من الخادم بعد التحليل.',
+    tasmeeAiPlanExperimental: 'هذه نتيجة تجريبية، فلم تؤثر في خطة حفظك.',
+    tasmeeAiPlanNotRecorded: 'لم تُسجَّل هذه النتيجة في خطة حفظك (لا خطة بعد، أو التكييف متوقف، أو اليوم راحة، أو سُجّلت إشارة اليوم). حملك كما هو.',
+    tasmeeAiPlanRecorded: 'سُجّلت هذه النتيجة المؤكدة في خطة حفظك المتكيفة؛ لا يتغير الحمل إلا بتكرار النتائج، ومراجعتك لا تنقص أبدًا.',
+    tasmeeAiPlanUncertain: 'هذه النتيجة غير مؤكدة بما يكفي أو تلاوتك جزئية، فلم تؤثر في خطة حفظك. حملك كما هو.',
+    tasmeeAyahHidden: 'آية مخفية',
+    tasmeeAyahHiddenHint: 'الآية مخفية. سمّعها من حفظك، ثم اكشفها للمراجعة.',
+    tasmeeDeleteRecording: 'حذف التسجيل',
+    tasmeeDevAnalyzing: 'جارٍ تحليل تلاوتك عبر نفق التطوير… قد يستغرق ذلك قليلًا بحسب جلسة Kaggle.',
+    tasmeeDevError: 'تعذّر التحليل عبر نفق التطوير. تسجيلك محفوظ على جهازك، ويمكنك إعادة المحاولة أو تحديث العنوان والمفتاح من إعدادات التطوير.',
+    tasmeeDevErrorsTemplate: 'أتممت التسميع، بارك الله فيك. رصد النموذج {count} ملحوظة للمراجعة بهدوء أسفل، وكل ملحوظة خطوة نحو إتقان أجمل.',
+    tasmeeDevNoErrors: 'أتممت التسميع، بارك الله فيك. لم يرصد النموذج ملحوظات على هذه الآيات في هذا التحليل.',
+    tasmeeDevResultTitle: 'نتيجة نفق التطوير (مؤقت)',
+    tasmeeDevTunnelSuffix: ' — التحليل عبر نفق التطوير المؤقت',
+    tasmeeExpectedHeardTemplate: 'المتوقع: {expected} — المسموع: {heard}',
+    tasmeeExpectedLengthTemplate:
+        'طول الصوت المتوقع {expected}، والمسموع {heard}.',
+    tasmeeExperimentalSuffix: ' — التحليل الحالي تجريبي، والتقييم اليدوي متاح',
+    tasmeeFinishSession: 'إنهاء الجلسة وعرض الملخص',
+    tasmeeFromAyah: 'من آية',
+    tasmeeHideAll: 'إخفاء الكل',
+    tasmeeHideLevelChipTemplate: 'مستوى {level} — {percent}٪',
+    tasmeeHideModeAyahs: 'إخفاء الآيات',
+    tasmeeHideModeFirstLetters: 'أول حرف من كل كلمة',
+    tasmeeHideModeFirstWord: 'أول كلمة تلميحًا',
+    tasmeeHideModeNote:
+        'الإخفاء للتدرب بهدوء؛ اكشف كلمة عند الحاجة، فالكشف لا ينقص شيئًا.',
+    tasmeeHideModeTitle: 'طريقة الإخفاء',
+    tasmeeHideModeWords: 'إخفاء كلمات متزايد',
+    tasmeeHiddenWordsTemplate: '{hidden} من {total} كلمة لم تظهر كاملة بعد',
+    tasmeeHiddenWordLabel: 'كلمة مخفية',
+    tasmeeHintedWordTemplate: 'تبدأ بـ{letter}',
+    tasmeePartialHideHint: 'سمّع من حفظك، واكشف الكلمة التالية عند الحاجة.',
+    tasmeeRevealNextWord: 'اكشف الكلمة التالية',
+    tasmeeHideThis: 'أخفِ هذه الآية',
+    tasmeeHideTooltip: 'إخفاء',
+    tasmeeLastRecordingTemplate: 'آخر تسجيل: {path}',
+    tasmeeManualSuffix: ' — تسميع يدوي بلا تصحيح ذكي',
+    tasmeeMarkCompleted: 'أتممتها',
+    tasmeeMarkStumbled: 'تعثرت فيها',
+    tasmeeMicDenied: 'إذن الميكروفون غير ممنوح، فلم يبدأ التسجيل.',
+    tasmeeMicDeniedForever:
+        'إذن الميكروفون مرفوض نهائيًا. فعّله من إعدادات الجهاز.',
+    tasmeeNewSessionButton: 'جلسة جديدة',
+    tasmeeNewSessionTitle: 'جلسة تسميع جديدة',
+    tasmeeNextAyah: 'التالية',
+    tasmeeNoRecording: 'لم يكن هناك تسجيل جارٍ.',
+    tasmeeNotGraded: 'لم تُقيَّم بعد',
+    tasmeePauseTimer: 'إيقاف المؤقت مؤقتًا',
+    tasmeePlayRecording: 'سماع التسجيل',
+    tasmeePreviousAyah: 'السابقة',
+    tasmeeProgressLineTemplate:
+        'الآية {current} من {total} • أتممت {done} • تعثرت في {stumbled}',
+    tasmeeRangeAyahs: 'آيات النطاق',
+    tasmeeRangeSummaryTemplate: '{name} {from}–{to}: {count} آية',
+    tasmeeRecordRecitation: 'تسجيل التلاوة',
+    tasmeeRecorderNotWired: 'التسجيل الصوتي غير مربوط بعد في هذه النسخة، فلا يُسجَّل صوتك الآن. التسميع اليدوي (إخفاء وكشف وتقييم) متاح كاملًا.',
+    tasmeeRecordingFailedTemplate: 'تعذّر التسجيل: {error}',
+    tasmeeRecordingFileTemplate: 'ملف التسجيل: {path}',
+    tasmeeRecordingNow: 'جارٍ التسجيل…',
+    tasmeeRecordingSavedTemplate: 'حُفظ التسجيل في: {path}',
+    tasmeeResumeTimer: 'استئناف',
+    tasmeeRevealNext: 'اكشف الآية التالية',
+    tasmeeRevealThis: 'اكشف هذه الآية',
+    tasmeeRevealTooltip: 'كشف',
+    tasmeeRiwayaLineTemplate: 'رواية {riwaya}{suffix}',
+    tasmeeRiwayaUnavailableForTemplate: 'التصحيح الذكي غير متاح لرواية {riwaya} بعد. التسميع هنا يدوي من غير ذكاء اصطناعي، حتى لا يُحسب اختلاف الرواية الصحيح خطأً.',
+    tasmeeSelectHint:
+        'اختر السورة ونطاق الآيات، وسمّع من حفظك مع إخفاء الآيات.',
+    tasmeeShowAll: 'إظهار الكل',
+    tasmeeStartRecording: 'بدء تسجيل التلاوة',
+    tasmeeStartSession: 'ابدأ جلسة التسميع',
+    tasmeeStopRecording: 'إيقاف التسجيل',
+    tasmeeStopRecordingTemplate: 'إيقاف التسجيل ({duration})',
+    tasmeeSummaryCompleted: 'أتممتها',
+    tasmeeSummaryDuration: 'زمن الجلسة',
+    tasmeeSummaryLineTemplate: '{name} {from}–{to} • رواية {riwaya}',
+    tasmeeSummaryPending: 'لم تُقيَّم',
+    tasmeeSummaryRange: 'آيات النطاق',
+    tasmeeSummaryStumbled: 'تعثرت فيها',
+    tasmeeSummaryStumbledAyahs: 'آيات التعثر',
+    tasmeeSummaryTitle: 'ملخص الجلسة',
+    tasmeeSurah: 'السورة',
+    tasmeeSurahOptionTemplate: '{number}. {name} ({count} آية)',
+    tasmeeToAyah: 'إلى آية',
+    drawerUnifiedSearchTitle: 'البحث الموحد',
+    drawerUnifiedSearchSubtitle: 'مصحف وحديث وتفسير وأذكار ومعرفة',
+    drawerHadithTitle: 'الأحاديث',
+    drawerHadithSubtitle: 'كتب وتصنيفات وبحث في الحديث',
+    drawerFatwaTitle: 'الفتاوى',
+    drawerFatwaSubtitle: 'مؤجل حتى اكتمال التطبيق واتفاق وإذن رسمي',
+    drawerTajweedTitle: 'دروس التجويد',
+    drawerTajweedSubtitle: 'دروس قصيرة مرتبطة بأخطائك',
+    drawerLiveTeacherTitle: 'المعلم المباشر',
+    drawerLiveTeacherSubtitle: 'جلسات مع شيوخ متطوعين',
+    drawerVolunteersTitle: 'جلسات المتطوعين',
+    drawerVolunteersSubtitle: 'جدولة وحجز وغرفة انتظار محليًا',
+    drawerRecitersTitle: 'مكتبة القراء',
+    drawerRecitersSubtitle: 'العفاسي والحصري والمنشاوي، تنزيل اختياري',
+    drawerLocalPlayerTitle: 'المشغل المحلي',
+    drawerLocalPlayerSubtitle: 'تسجيلاتك ودروسك وملفات صوت من جهازك',
+    drawerCompetitionsTitle: 'المسابقات',
+    drawerCompetitionsSubtitle: 'تنافس شريف اختياري بلا إحراج',
+    drawerExamsTitle: 'الاختبارات',
+    drawerExamsSubtitle: 'أسئلة من المصحف والأذكار المحلية',
+    drawerTafsirTitle: 'التفسير والترجمات',
+    drawerTafsirSubtitle: 'التفسير الميسر محليًا، واضغط مطولًا على أي آية',
+    drawerKidsTitle: 'وضع الأطفال',
+    drawerKidsSubtitle: 'حفظ مبسط بأهداف لمس كبيرة',
+    drawerFamilyTitle: 'الحساب والعائلة',
+    drawerFamilySubtitle: 'مزامنة اختيارية ومتابعة أولادك',
+    drawerKnowledgeTitle: 'المعرفة',
+    drawerKnowledgeSubtitle: 'سيرة وقصص أنبياء وأسماء حسنى وأدعية',
+    drawerHijriTitle: 'التقويم الهجري',
+    drawerHijriSubtitle: 'تاريخ اليوم والمناسبات وعدّ رمضان',
+    drawerZakatTitle: 'الزكاة والميراث',
+    drawerZakatSubtitle: 'تقدير زكاة مال بسيط، والميراث موثّق بلا حاسبة',
+    drawerBackupTitle: 'النسخة الاحتياطية',
+    drawerBackupSubtitle: 'تصدير تقدمك مشفرًا',
+    drawerSettingsTitle: 'الإعدادات',
+    drawerSettingsSubtitle: 'خط وكاش ونسخ احتياطي وخصوصية',
+    drawerDevSettingsTitle: 'إعدادات التطوير',
+    drawerDevSettingsSubtitle: 'نفق Kaggle المؤقت لاختبار النموذج الحقيقي',
+    drawerAboutTitle: 'عن المشروع',
+    drawerAboutSubtitle: 'مجاني ومفتوح المصدر AGPL',
+    drawerRiwayatTitle: 'الروايات',
+    drawerRiwayatSubtitle:
+        'ورش وقالون والدوري قراءة يدوية، والتصحيح الذكي لحفص فقط',
+    drawerTranslationTitle: 'ترجمة المعاني',
+    drawerTranslationSubtitle: 'ترجمة إنجليزية وإندونيسية وتركية وأردية وبنغالية وفرنسية وإسبانية وصينية ويابانية وروسية وبرتغالية آيةً آية مع الحواشي والإسناد',
+    drawerCirclesTitle: 'حلقات الحفظ',
+    drawerCirclesSubtitle: 'حلقات جماعية محلية وورد مشترك على هذا الجهاز',
+    drawerStatsTitle: 'الإحصاءات',
+    drawerStatsSubtitle: 'تقارير تقدم أسبوعية وشهرية من بياناتك المحلية',
+    drawerContentPacksTitle: 'حزم المحتوى',
+    drawerContentPacksSubtitle: 'ترجمات وروايات اختيارية: أحجامها وإدارتها',
+    onboardingTitle: 'أهلًا بك في إصغاء',
+    onboardingFreeGuest: 'مجاني بالكامل وبلا حساب ولا إعلانات: استخدمه ضيفًا، وتقدّمك محفوظ على جهازك.',
+    onboardingHow: 'لأول تسميع: اختر السورة ونطاق الآيات، سمّع والآيات مخفية، ثم سجّل وحلّل إن أردت.',
+    onboardingHafsOnly: 'التصحيح الذكي لحفص فقط حاليًا؛ باقي الروايات قراءة وحفظ يدوي حتى لا يُحسب اختلافها الصحيح خطأ.',
+    onboardingAudio: 'عند طلب التحليل تُرفع نسخة من تسجيلك وتُحذف من الخادم بعد انتهاء المهمة؛ أما ملف جهازك فيبقى حتى تحذفه بنفسك.',
+    onboardingStart: 'ابدأ أول تسميع',
+    onboardingSkip: 'تخطي',
+    onboardingSetup: 'جهّز خطتي (اختياري)',
+    onboardingSetupIntro: 'اختيارات قصيرة تضبط خطة الحفظ والرواية الافتراضية والورد. كلها اختيارية، ويمكنك تخطيها أو تغيير الخطط لاحقًا من أقسامها.',
+    onboardingStepTemplate: 'خطوة {step} من {total}',
+    onboardingGoalTitle: 'هدف الحفظ',
+    onboardingGoalNone: 'بلا خطة حفظ الآن',
+    onboardingLevelTitle: 'مستواك ووقتك اليومي',
+    onboardingLevelBeginner: 'مبتدئ',
+    onboardingLevelIntermediate: 'متوسط',
+    onboardingLevelAdvanced: 'متقدم',
+    onboardingLevelAmountTemplate: '{count} آيات جديدة كل يوم',
+    onboardingRiwayaNote: 'تُضبط روايتك الافتراضية في التسميع والقراءة اليدوية. التصحيح الذكي لحفص فقط؛ غيرها تسميع يدوي بلا ذكاء اصطناعي.',
+    onboardingWirdTitle: 'الورد اليومي',
+    onboardingWirdNone: 'بلا ورد الآن',
+    onboardingWirdPagesTemplate: '{count} صفحة كل يوم',
+    onboardingFinish: 'إنشاء خطتي',
+    onboardingSkipSetup: 'تخطي الإعداد',
+    onboardingExistingPlanNote: 'وجدنا خطة موجودة، فلم نستبدلها؛ اختياراتك محفوظة وتُستخدم عند إنشاء خطة جديدة.',
+    onboardingDoneTitle: 'خطتك جاهزة',
+    onboardingDoneBody: 'حُفظت اختياراتك على جهازك وطُبّقت على خططك. يمكنك تعديل كل خطة من قسمها في أي وقت.',
+    onboardingDoneSavedTitle: 'حُفظت اختياراتك',
+    onboardingApplyFailedNote: 'تعذّر إنشاء الخطط الآن؛ اختياراتك محفوظة وستُنشأ خططك عند فتح قسمي الحفظ والورد.',
+    onboardingSaveFailedNote: 'تعذّر حفظ اختياراتك أو إنشاء خططك الآن؛ يمكنك إنشاء خططك من قسمي الحفظ والورد.',
+  );
+
+  static const AppStrings en = AppStrings(
+    appLanguage: AppLanguage.en,
+    appName: 'Isghaa',
+    appSlogan: 'We listen to your recitation',
+    navHome: 'Home',
+    navMushaf: 'Mushaf',
+    navTasmee: 'Tasmee',
+    navProgress: 'Progress',
+    navWorship: 'Worship',
+    drawerTitle: 'The Complex',
+    drawerSubtitle: 'Sections you don\'t need every day, in one calm place.',
+    language: 'Language',
+    languageArabic: 'Arabic',
+    languageEnglish: 'English',
+    languageIndonesian: 'Indonesian',
+    languageSystemDefault: 'Follow device language',
+    commonSave: 'Save',
+    commonCancel: 'Cancel',
+    commonBack: 'Back',
+    commonClose: 'Close',
+    commonSearch: 'Search',
+    commonRetry: 'Try again',
+    commonDelete: 'Delete',
+    commonConfirm: 'Confirm',
+    commonYes: 'Yes',
+    commonNo: 'No',
+    commonLoading: 'Loading…',
+    commonError: 'Something went wrong',
+    commonSettings: 'Settings',
+    commonDone: 'Done',
+    commonNext: 'Next',
+    commonPrevious: 'Previous',
+    commonStart: 'Start',
+    commonStop: 'Stop',
+    commonOpen: 'Open',
+    commonShare: 'Share',
+    commonCopy: 'Copy',
+    commonEdit: 'Edit',
+    commonAdd: 'Add',
+    commonRemove: 'Remove',
+    commonOk: 'OK',
+    commonComingSoon: 'Coming soon',
+    commonOptional: 'Optional',
+    commonToday: 'Today',
+    commonYesterday: 'Yesterday',
+    commonFree: 'Free',
+    commonOffline: 'Offline',
+    homeTitle: 'Welcome',
+    homeSubtitle: 'Your daily wird, calmly — no account, no ads.',
+    homeIntentionTitle: 'Today\'s intention',
+    homeIntentionBody:
+        'Recite one page from memory and review what came before',
+    homeStartTasmee: 'Start tasmee',
+    homeContinueTitle: 'Continue where you left off',
+    homeContinueStart:
+        'Start from Surah Al-Fatiha; your place is saved on your device',
+    homeTodayWird: 'Today\'s wird',
+    homeTodayWirdValue: 'From the mushaf',
+    homeHifzProgress: 'Memorization progress',
+    homeReadinessTitle: 'Today\'s step',
+    homeReadinessBody: 'A short range recited calmly beats a heavy load. Rest is progress too.',
+    mushafTitle: 'Mushaf',
+    mushafSubtitle: 'The complete Quran on your device: 114 surahs and 6,236 ayahs, Hafs riwaya, offline.',
+    mushafLoading: 'Loading the mushaf from your device…',
+    mushafLoadError: 'Could not load the local mushaf data.',
+    mushafSearchHint: 'Search by surah or ayah words, without diacritics',
+    mushafAyahResultsTemplate: 'Ayah results ({count})',
+    mushafNoResults: 'No matching results.',
+    mushafTabSurahs: 'Surahs',
+    mushafTabJuz: 'Juz',
+    mushafTabBookmarks: 'Bookmarks',
+    mushafTabPages: 'Pages',
+    mushafIndex: 'Index',
+    mushafNoBookmarks:
+        'No bookmarks yet. Open any surah and tap the bookmark beside an ayah.',
+    mushafBookmarkTooltip: 'Bookmark',
+    mushafMemorizedTooltip: 'I memorized this ayah',
+    mushafSourceNote: 'Mushaf text from the Tanzil project (tanzil.net), Uthmani script, CC BY 3.0.',
+    surahLabelTemplate: 'Surah {name}',
+    ayahLabelTemplate: 'Ayah {ayah}',
+    juzLabelTemplate: 'Juz {juz}',
+    pageLabelTemplate: 'Page {page}',
+    ayahCountTemplate: '{count} ayahs',
+    surahAyahTemplate: 'Surah {surah}, ayah {ayah}',
+    tasmeeTitle: 'Tasmee',
+    tasmeeSubtitle: 'Recite, record, and analyze your recitation; analysis is experimental until the real model is connected.',
+    tasmeeHideAyahs: 'Hide ayahs',
+    tasmeeShowAyahs: 'Show ayahs',
+    tasmeeHiddenHint: 'The ayahs are hidden. Start reciting from memory.',
+    tasmeeStartHint: 'Tap to start tasmee',
+    tasmeeListeningHint: 'Listening… tap to finish and analyze',
+    tasmeeRecording: 'Recording…',
+    tasmeeAnalyze: 'Analyze',
+    tasmeeRiwaya: 'Riwaya',
+    riwayaHafs: 'Hafs',
+    riwayaWarsh: 'Warsh',
+    riwayaQalun: 'Qalun',
+    riwayaDuri: 'Al-Duri',
+    tasmeeAiHafsOnly: 'AI tasmee checking is currently available for Hafs only',
+    tasmeeRiwayaUnavailable: 'AI correction is not available for this riwaya yet. Reading, listening, and manual memorization work without AI, so a correct riwaya difference is never marked wrong.',
+    tasmeeDisclaimer: 'AI is a review aid and can make mistakes; it is not a substitute for a qualified, certified teacher. The server copy of your recording is deleted after analysis; the file on your device stays until you delete it yourself.',
+    tasmeeScore: 'Score',
+    tasmeeMistakes: 'Mistakes',
+    tasmeeNoMistakes: 'No mistakes detected',
+    tasmeeTryAgain: 'Try again',
+    tasmeeMicPermission: 'Microphone permission is needed to record.',
+    progressTitle: 'Progress',
+    progressSubtitle:
+        'Your journey is saved on your device — no account, no pressure.',
+    progressMemorizedTemplate:
+        'of the Quran memorized ({count} of {total} ayahs)',
+    progressFocusTitle: 'Mistakes to focus on',
+    progressFocusBody: 'Madd (elongation) and waqf (stops)',
+    progressHifzPlan: 'Memorization plan',
+    progressSabaq: 'Sabaq (new lesson)',
+    progressSabqi: 'Sabqi (recent review)',
+    progressManzil: 'Manzil (older review)',
+    progressSpacedReview: 'Spaced review',
+    progressMutashabihat: 'Similar ayahs (mutashabihat)',
+    progressMutashabihatHint: 'Ayahs similar to the last one you stopped at, so they don\'t get mixed up while memorizing.',
+    progressShowMutashabihat: 'Show similar ayahs',
+    progressSearching: 'Searching…',
+    progressStreak: 'Day streak',
+    progressBookmarks: 'Bookmarks',
+    worshipTitle: 'Worship',
+    worshipSubtitle: 'Khatma, adhkar, prayer, and qibla in one calm place.',
+    worshipAdhkar: 'Adhkar',
+    worshipPrayerTimes: 'Prayer times',
+    worshipQibla: 'Qibla',
+    worshipSunan: 'Sunan',
+    worshipLiveTeacher: 'Live teacher',
+    worshipTajweedLessons: 'Tajweed lessons',
+    worshipWird: 'Wird & khatma',
+    worshipHijri: 'Hijri calendar',
+    worshipNotifications: 'Notifications',
+    worshipLocation: 'Location',
+    themeTitle: 'Theme',
+    themeDawn: 'Dawn',
+    themeNight: 'Night',
+    themePaper: 'Paper',
+    themeContrast: 'High contrast',
+    themeContrastDark: 'Dark high contrast',
+    settingsThemeSubtitle:
+        'Your choice is saved on this device and applied immediately.',
+    homeHifzProgressValue: 'On your device',
+    mushafMeccan: 'Makki',
+    mushafMedinan: 'Madani',
+    mushafJuzStartsTemplate: 'Starts at Surah {name}, ayah {ayah}, page {page}',
+    mushafSurahMetaTemplate: '{type}, juz {juz}, page {page}',
+    mushafReaderMetaTemplate: '{type}, {count} ayahs, juz {juz}, page {page}',
+    mushafRefMetaTemplate: 'Surah {name}, ayah {ayah}, juz {juz}, page {page}',
+    progressPercentTemplate: '{value}%',
+    progressMutashabihatForTemplate:
+        'Ayahs similar to Surah {surah}, ayah {ayah}:',
+    settingsLoadError: 'Could not load your saved settings. Try again.',
+    settingsLanguageSubtitle: 'Interface language and direction; Quran and adhkar text stays in Arabic as it is.',
+    settingsFontTitle: 'Mushaf font',
+    settingsFontSubtitle: 'Saved on this device and applied to the ayah text.',
+    settingsFontSize: 'Font size',
+    settingsLineHeight: 'Line spacing',
+    settingsAyahSpacing: 'Ayah spacing',
+    settingsPreviewLabel: 'Preview — Al-Fatiha',
+    settingsResetDefaults: 'Restore defaults',
+    settingsPrayerTitle: 'Prayer times & notifications',
+    settingsPrayerSubtitle:
+        'Calculation method, madhab, and location are saved on this device.',
+    settingsCalcMethod: 'Fajr and Isha calculation method',
+    settingsAsrMadhab: 'Asr calculation madhab',
+    settingsLocationSubtitle: 'For prayer times and qibla; permission is only requested when you tap.',
+    settingsCacheTitle: 'Downloads & cache',
+    settingsCacheSubtitle: 'The cap applies to unpinned downloads; pinned ones are never deleted automatically.',
+    settingsCacheNotWired: 'Download management is not connected to this screen yet; the cap you choose below is saved and will be used when the reciters library is enabled.',
+    settingsCacheUsedTemplate: 'Used {size}',
+    settingsCacheCapTemplate: 'Cap {size}',
+    settingsCacheCapLabel: 'Cache cap',
+    settingsCacheClearUnpinned: 'Clear unpinned cache',
+    settingsCacheClearTitle: 'Clear the unpinned cache?',
+    settingsCacheClearBodyTemplate: '{clearable} from {count} unpinned surahs will be cleared. Pinned downloads ({pinned}) stay as they are, and cleared ones can be downloaded again when needed.',
+    settingsCacheClearConfirm: 'Clear cache',
+    settingsCacheClearedTemplate: 'Cleared {size} ({count} surahs){skipped}.',
+    settingsCacheClearSkippedSuffixTemplate:
+        ', and {count} downloading were left alone',
+    settingsCacheClearError: 'Could not clear the whole cache; try again.',
+    settingsCacheCapAppliedTemplate: 'Cap applied immediately: {count} unpinned surahs were cleared ({size}). Pinned downloads were untouched.',
+    settingsCachePinnedTemplate: 'Pinned for offline use: {size} ({count} surahs) — the cache never clears these.',
+    settingsCacheUnpinnedTemplate:
+        'Unpinned cache: {size} ({count} surahs), {clearable} clearable now.',
+    settingsCacheDownloadingTemplate: '{count} surahs are downloading; they are not cleared while downloading.',
+    settingsCacheOverCap: 'Usage is above the cap because pinned downloads alone exceed it, by your choice.',
+    settingsCacheDownloadsDisabled: 'Downloads are not enabled yet, until recording sources and licenses are fully verified.',
+    settingsDownloadedSurahsTemplate: '{count} surahs downloaded • {size}',
+    settingsBackupTitle: 'Backup & restore',
+    settingsBackupSubtitle: 'All your local state in one password-encrypted file (Argon2id + XChaCha20-Poly1305), with no account and no server. Restore checks the version and integrity and rejects any corrupt file or wrong password; old unencrypted backups are accepted for migration with a warning.',
+    settingsBackupCreate: 'Create a backup',
+    settingsBackupYourCopy: 'Your backup',
+    settingsBackupWarning: 'This backup is encrypted with your password and contains your progress, family data, chosen location, and the kids-mode lock fingerprint; without the password it can never be restored, so keep the file and the password in separate safe places. It does not include the development tunnel key or audio files.',
+    settingsBackupSaveFile: 'Save as file',
+    settingsBackupCopied: 'Backup copied.',
+    settingsBackupSavedTemplate: 'Backup saved to: {path}',
+    settingsBackupSaveError: 'Could not save the file; copy the text instead.',
+    settingsBackupCreateError: 'Could not create the backup.',
+    settingsBackupImportLabel: 'Paste backup contents to restore',
+    settingsBackupPaste: 'Paste from clipboard',
+    settingsBackupVerifyRestore: 'Verify & restore',
+    settingsBackupRestoreTitle: 'Restore this backup?',
+    settingsBackupRestore: 'Restore',
+    settingsBackupRestoredTemplate: 'Restored {count} items{skipped}.',
+    settingsBackupRestoreSkippedSuffix:
+        ', and download data was skipped because its manager is not connected',
+    settingsBackupRestoreError: 'Restore failed; your current data is unchanged or only partly updated.',
+    settingsPrivacyTitle: 'Privacy & your data',
+    settingsPrivacySubtitle: 'Everything below is stored only on your device, with no required account. Your recitation recordings stay on the device until you ask for analysis, when they are sent to the analysis service configured for that purpose.',
+    settingsPrivacySummaryTemplate: 'Currently stored: {count} items (about {size} of settings and progress, excluding audio and recording files).',
+    settingsPrivacyDetails: 'What exactly is stored?',
+    settingsPrivacyNotSavedTemplate: 'Not currently stored. {description}',
+    settingsPrivacySecretSavedTemplate:
+        '{description} (stored; neither its size nor its value is shown)',
+    settingsPrivacySavedSizeTemplate: '{description} ({size})',
+    settingsPrivacyNotInBackup: 'Not in backup',
+    settingsPrivacyUnknownKeysTemplate: 'Developer note: local keys not registered in the privacy inventory: {keys}',
+    settingsPrivacyDeviceIdentityTitle:
+        'Anonymous device identity (analysis token)',
+    settingsPrivacyDeviceIdentitySaved: 'Stored in your device secure storage since your first analysis, for the daily quota and analysis-job ownership. Secret: its value is never shown, it never enters backups, and it is cleared by "Delete all data".',
+    settingsPrivacyDeviceIdentityNotSaved: 'Not currently stored; it is registered only at your first analysis request, not when you open the app.',
+    settingsDeleteAll: 'Delete all local data',
+    settingsDeleteAllTitle: 'Delete all local data?',
+    settingsDeleteDownloadsSegment: 'reciter downloads, ',
+    settingsDeleteAllBodyTemplate: 'This will permanently delete from this device: reading and memorization progress, plans, bookmarks, family and kids mode, quiz results, chosen location, notification and prayer-time settings, {downloads}recitation recordings, imported audio files, local lessons and downloaded content packs, the anonymous device identity (analysis token) from secure storage, and export/backup files stored inside the app, and scheduled notifications will be canceled.\n\nThis cannot be undone. If you want to keep your progress, create a backup and save it outside the app first.',
+    settingsDeleteContinue: 'Continue deleting',
+    settingsDeleteDone: 'Deletion complete',
+    settingsDeletePartial: 'Partial deletion',
+    settingsDeleteFinalTitle: 'Final confirmation',
+    settingsDeleteTypePromptTemplate:
+        'Type "{word}" to confirm permanently deleting all local data.',
+    settingsDeleteTypeWord: 'DELETE',
+    settingsDeleteEverything: 'Delete everything',
+    adhkarCompletedTemplate: 'You completed {title}',
+    adhkarLoadError: 'Could not load the adhkar',
+    adhkarProgressTemplate: '{done} of {total}',
+    adhkarRemainingSemanticsTemplate:
+        '{text}, {remaining} of {repeat} remaining',
+    adhkarResetTooltip: 'Reset',
+    adhkarTapHint: 'Tap to count',
+    adhkarTapRemainingTemplate: 'Tap to count — remaining of {repeat}',
+    commonOpenPage: 'Open',
+    hijriCardNote: 'A local civil calculated date; it may differ by a day from Umm al-Qura and your country\'s moon sighting. Ramadan and Eid start by official announcement.',
+    hijriNextOccasionTemplate: 'Next occasion: {name} ({date}) {countdown}',
+    hijriTodayTemplate: 'Today: {names}',
+    locationCardTitle: 'Location for prayer times & qibla',
+    locationCurrentTemplate: 'Current: {label} ({lat}, {lng})',
+    locationLatitudeLabel: 'Latitude (-90 to 90)',
+    locationLocating: 'Locating…',
+    locationLongitudeLabel: 'Longitude (-180 to 180)',
+    locationOpenSettings: 'Open settings',
+    locationOptionalNote: 'Location is optional: permission is only requested if you tap the button below yourself, and your choice stays on your device and is never sent to a server. Instead, you can choose a city or enter coordinates manually at any time.',
+    locationOrManual: 'Or enter coordinates manually:',
+    locationOrPickCity: 'Or choose a city (no location permission):',
+    locationPickCityHint: 'Choose a city',
+    locationSaveManual: 'Save manual coordinates',
+    locationSearchCity: 'Search for a city or country',
+    locationUseMine: 'Use my current location',
+    mushafAyahTapHint: 'Tap to save it as your last reading position',
+    mushafPageBoundaryNote: 'Page boundaries follow ayah starts from Tanzil data: an ayah starting near the end of a page may extend into the next page in the printed mushaf; here it is shown in full on its starting page, unsplit. Tap any ayah to save it as your last reading position.',
+    mushafPageJumpErrorTemplate: 'Enter a page number between 1 and {count}.',
+    mushafPageJumpHintTemplate: 'Page number (1–{count})',
+    mushafPageMetaTemplate: '{juz} • {names} • {count} ayahs',
+    mushafPageOfTemplate: 'Page {page} of {count}',
+    mushafPageTileHint: 'Tap to open the page',
+    mushafPageTileLabelTemplate: 'Page {page}, Surah {name}, ayah {ayah}',
+    mushafPagesIntroTemplate: 'Madinah mushaf pages: {count} pages. Tap any page to read its ayahs in full.',
+    mutashabihatEmpty: 'No close similar ayahs for this ayah',
+    mutashabihatHereTemplate: 'Here: {words}',
+    mutashabihatIdentical: 'Identical to this ayah',
+    mutashabihatThereTemplate: 'There: {words}',
+    notifCardTitle: 'Adhan & wird notifications',
+    notifPickWirdTime: 'Choose wird time',
+    notifPrayerTitleTemplate: '{name} prayer',
+    notifSunriseTitle: 'Sunrise (end of Fajr time)',
+    notifWirdDailyTemplate: 'Every day at {time}',
+    notifWirdTitle: 'Daily wird reminder',
+    notifSmartTitle: 'Gentle smart reminders',
+    notifSmartSubtitle: 'Only when a review is actually due or the wird is actually behind — at most two smart reminders a day, never repeating the same reason.',
+    notifSmartReview: 'Due review reminder',
+    notifSmartWirdBehind: 'Wird reminder when behind',
+    notifSmartTimeTemplate: 'Reminder time {time}',
+    notifSmartPickTime: 'Choose reminder time',
+    notifSmartQuietTemplate:
+        'Quiet hours {start} – {end}; anything inside arrives at the end',
+    notifSmartPickQuietStart: 'Quiet start',
+    notifSmartPickQuietEnd: 'Quiet end',
+    prayerNextTemplate: 'Next: {name}{tomorrow} {time}',
+    prayerRemainingTemplate: '{countdown} remaining',
+    prayerTitleWithLocationTemplate: 'Prayer times — {location}',
+    prayerTomorrowSuffix: ' (tomorrow)',
+    commonDecrease: 'Decrease',
+    commonIncrease: 'Increase',
+    hifzAdaptiveIncreased: 'We noticed steady mastery in your recent manual grading, so the sabaq amount rose a little. The increase has a cap, and you can turn adaptation off whenever you wish.',
+    hifzAdaptiveIntro: 'The plan adapts gently to your manual grading and confirmed AI tasmee results only: it lightens after repeated stumbling and rises a little with steady mastery, with no pressure and no comparison to anyone. An uncertain or experimental result changes nothing.',
+    hifzAdaptiveLightened: 'We noticed repeated stumbling in your manual grading in recent days, so the sabaq amount is lighter and review carries more weight to firm up what you have memorized. Your progress is unchanged; nothing is lost.',
+    hifzAdaptiveLoadTemplate:
+        'Current load is {percent}% of the amount you chose',
+    hifzAdaptiveOffNote:
+        'Adaptation is off by your choice; the load is exactly as you set it.',
+    hifzAdaptiveTitle: 'Gently adaptive plan',
+    hifzAdaptiveIncreasedAi: 'We noticed steady mastery in your confirmed AI tasmee results, so the sabaq amount rose a little. The increase has a cap, and you can turn adaptation off whenever you wish.',
+    hifzAdaptiveIncreasedMixed: 'We noticed steady mastery in your manual grading and confirmed AI tasmee results together, so the sabaq amount rose a little. The increase has a cap, and you can turn adaptation off whenever you wish.',
+    hifzAdaptiveLightenedAi: 'We noticed repeated stumbling in your confirmed AI tasmee results in recent days, so the sabaq amount is lighter and review carries more weight to firm up what you have memorized. Your progress is unchanged; nothing is lost.',
+    hifzAdaptiveLightenedMixed: 'We noticed repeated stumbling in your manual grading and confirmed AI tasmee results together in recent days, so the sabaq amount is lighter and review carries more weight to firm up what you have memorized. Your progress is unchanged; nothing is lost.',
+    hifzRestCancelButton: 'Cancel rest day',
+    hifzRestDayBody: 'Today is rest, with no tasks and no blame. Your memorization and progress are unchanged, and the sabaq resumes from the same place tomorrow, God willing.',
+    hifzRestDayButton: 'Make today a rest day',
+    hifzRestDayTitle: 'Rest day',
+    hifzAbsorbButton: 'Add ayahs you marked memorized to the plan',
+    hifzAbsorbNoteTemplate: 'Your current memorization ({count} ayahs) will join the manzil, and the sabaq starts at the first gap.',
+    hifzByAyahs: 'By ayahs',
+    hifzByPages: 'By pages',
+    hifzCompleteNote:
+        'You have memorized the whole mushaf; manzil and sabqi are for review.',
+    hifzDailyAmount: 'Daily sabaq amount',
+    hifzDecreaseAmount: 'Decrease amount',
+    hifzIncreaseAmount: 'Increase amount',
+    hifzIntervalSuffixTemplate: ' • current interval {days} days',
+    hifzManzilCycleLabel: 'Manzil cycle in days (reviewing all the old)',
+    hifzManzilEmpty:
+        'No older memorization yet; a lesson enters the manzil after sabqi.',
+    hifzManzilSubtitleTemplate:
+        'Today\'s share of older memorization ({days}-day cycle)',
+    hifzManzilTitle: 'Manzil',
+    hifzMemorizedTemplate: 'Memorized {count} ayahs ({percent}% of the mushaf)',
+    hifzNewPlan: 'New memorization plan',
+    hifzOutcomeMastered: 'Mastered',
+    hifzOutcomePassed: 'Passed',
+    hifzOutcomeStruggled: 'Struggled',
+    hifzOverdueSuffix: ' • overdue',
+    hifzPresetFatiha: 'From Al-Fatiha',
+    hifzPresetJuzAmma: 'From Juz Amma',
+    hifzPresetNasBackward: 'From An-Nas backwards',
+    hifzRangeMetaTemplate: '{ayahs} ayahs • {pages}{overdue}{interval}',
+    hifzRangePageTemplate: 'page {page}',
+    hifzRangePagesTemplate: 'pages {start}–{end}',
+    hifzRangeTapHint: 'Tap to open this range',
+    hifzRemainingTemplate: '{count} ayahs remaining, about {days} sabaq days at the current amount{streak}',
+    hifzSabaqDoneTemplate: 'Sabaq done: {label}',
+    hifzSabaqEmpty: 'Memorization is complete; no new sabaq.',
+    hifzSabaqSubtitle: 'Today\'s new lesson',
+    hifzSabaqTitle: 'Sabaq',
+    hifzSabqiDaysLabel: 'Sabqi days (reviewing recent lessons)',
+    hifzSabqiEmpty:
+        'No recent lessons yet; sabqi starts the day after your first sabaq.',
+    hifzSabqiSubtitleTemplate: 'Reviewing the last {days} days\' lessons',
+    hifzSabqiTitle: 'Sabqi',
+    hifzSetupIntro: 'A new sabaq every day, sabqi to review recent days\' lessons, and manzil to cycle through older memorization.',
+    hifzStartPlan: 'Start the plan',
+    hifzStartPoint: 'Starting point',
+    hifzStreakSuffixTemplate: ' • {days}-day streak',
+    hifzTasksTodayTemplate:
+        'Today\'s tasks: {done} of {total} done ({ayahs} ayahs)',
+    hifzUnitAyahs: 'ayahs every day',
+    hifzUnitPages: 'pages every day',
+    hifzWrapNote: 'When the plan reaches the end of the mushaf it wraps around to fill any remaining gaps, so nothing is lost.',
+    wirdBehindTemplate: 'You are {days} days behind the plan',
+    wirdComplete: 'You completed the khatma; may Allah accept it from you',
+    wirdDayPagesTemplate: 'From page {start} to page {end}',
+    wirdDayTitleTemplate: '{title} (day {day})',
+    wirdDaysDoneTemplate:
+        'Completed {done} of {total} days, {remaining} days remaining',
+    wirdDecreaseAmount: 'Decrease amount',
+    wirdDoneToday: 'I completed today\'s wird',
+    wirdExtend: 'Extend the plan',
+    wirdIncreaseAmount: 'Increase amount',
+    wirdModeAyahs: 'Ayahs per day',
+    wirdModeDuration: 'Duration in days',
+    wirdModePages: 'Pages per day',
+    wirdNewPlan: 'New khatma plan',
+    wirdNext: 'Next wird',
+    wirdPagesTemplate:
+        'From page {start} to page {end} ({pages} pages, {ayahs} ayahs)',
+    wirdPrevious: 'Previous wird',
+    wirdProgressTemplate: 'Khatma progress: {percent}%',
+    wirdRangeTemplate: 'From {startName} {startAyah} to {endName} {endAyah}',
+    wirdRedistribute: 'Spread the rest over the remaining days',
+    wirdStart: 'Start the khatma',
+    wirdTodayTemplate: 'Today\'s wird (day {day})',
+    wirdUnitAyahs: 'ayahs every day',
+    wirdUnitDuration: 'days for the khatma',
+    wirdUnitPages: 'pages every day',
+    tasmeeAiHafsOnlyNote: 'AI analysis is Hafs-only for now; your recording is saved on your device and tasmee is manual for this riwaya.',
+    tasmeeAnalyzeMine: 'Analyze my recitation',
+    tasmeeAnalyzeMineDev:
+        'Analyze my recitation (temporary development tunnel)',
+    tasmeeAudioDeleted:
+        'Your audio was deleted from the server after analysis.',
+    tasmeeAiPlanExperimental:
+        'This is an experimental result, so it did not affect your hifz plan.',
+    tasmeeAiPlanNotRecorded: 'This result was not recorded in your hifz plan (no plan yet, adaptation off, a rest day, or today\'s signal already recorded). Your load is unchanged.',
+    tasmeeAiPlanRecorded: 'This confirmed result was recorded in your adaptive hifz plan; the load only changes with repeated results, and your review never decreases.',
+    tasmeeAiPlanUncertain: 'This result is not certain enough, or the recitation was partial, so it did not affect your hifz plan. Your load is unchanged.',
+    tasmeeAyahHidden: 'Hidden ayah',
+    tasmeeAyahHiddenHint:
+        'The ayah is hidden. Recite it from memory, then reveal it to check.',
+    tasmeeDeleteRecording: 'Delete the recording',
+    tasmeeDevAnalyzing: 'Analyzing your recitation via the development tunnel… this may take a little while depending on the Kaggle session.',
+    tasmeeDevError: 'Analysis via the development tunnel failed. Your recording is saved on your device; you can retry or update the address and key in developer settings.',
+    tasmeeDevErrorsTemplate: 'You completed the tasmee, may Allah bless you. The model found {count} notes to review calmly below; every note is a step toward finer mastery.',
+    tasmeeDevNoErrors: 'You completed the tasmee, may Allah bless you. The model found no notes on these ayahs in this analysis.',
+    tasmeeDevResultTitle: 'Development tunnel result (temporary)',
+    tasmeeDevTunnelSuffix: ' — analysis via the temporary development tunnel',
+    tasmeeExpectedHeardTemplate: 'Expected: {expected} — heard: {heard}',
+    tasmeeExpectedLengthTemplate:
+        'Expected audio length {expected}, heard {heard}.',
+    tasmeeExperimentalSuffix:
+        ' — current analysis is experimental; manual grading is available',
+    tasmeeFinishSession: 'Finish the session and show the summary',
+    tasmeeFromAyah: 'From ayah',
+    tasmeeHideAll: 'Hide all',
+    tasmeeHideLevelChipTemplate: 'Level {level} — {percent}%',
+    tasmeeHideModeAyahs: 'Hide ayahs',
+    tasmeeHideModeFirstLetters: 'First letter of each word',
+    tasmeeHideModeFirstWord: 'First-word hint',
+    tasmeeHideModeNote: 'Hiding is for calm practice; reveal a word whenever you need to — revealing takes nothing away.',
+    tasmeeHideModeTitle: 'Hiding method',
+    tasmeeHideModeWords: 'Gradual word hiding',
+    tasmeeHiddenWordsTemplate: '{hidden} of {total} words not fully shown yet',
+    tasmeeHiddenWordLabel: 'hidden word',
+    tasmeeHintedWordTemplate: 'starts with {letter}',
+    tasmeePartialHideHint:
+        'Recite from memory, and reveal the next word whenever you need it.',
+    tasmeeRevealNextWord: 'Reveal the next word',
+    tasmeeHideThis: 'Hide this ayah',
+    tasmeeHideTooltip: 'Hide',
+    tasmeeLastRecordingTemplate: 'Last recording: {path}',
+    tasmeeManualSuffix: ' — manual tasmee, no AI correction',
+    tasmeeMarkCompleted: 'I completed it',
+    tasmeeMarkStumbled: 'I stumbled on it',
+    tasmeeMicDenied:
+        'Microphone permission was not granted, so recording did not start.',
+    tasmeeMicDeniedForever: 'Microphone permission is permanently denied. Enable it in device settings.',
+    tasmeeNewSessionButton: 'New session',
+    tasmeeNewSessionTitle: 'New tasmee session',
+    tasmeeNextAyah: 'Next',
+    tasmeeNoRecording: 'There was no recording in progress.',
+    tasmeeNotGraded: 'Not graded yet',
+    tasmeePauseTimer: 'Pause the timer',
+    tasmeePlayRecording: 'Play the recording',
+    tasmeePreviousAyah: 'Previous',
+    tasmeeProgressLineTemplate:
+        'Ayah {current} of {total} • completed {done} • stumbled on {stumbled}',
+    tasmeeRangeAyahs: 'Range ayahs',
+    tasmeeRangeSummaryTemplate: '{name} {from}–{to}: {count} ayahs',
+    tasmeeRecordRecitation: 'Record recitation',
+    tasmeeRecorderNotWired: 'Audio recording is not connected in this build yet, so your voice is not recorded now. Manual recitation (hide, reveal, grade) is fully available.',
+    tasmeeRecordingFailedTemplate: 'Recording failed: {error}',
+    tasmeeRecordingFileTemplate: 'Recording file: {path}',
+    tasmeeRecordingNow: 'Recording…',
+    tasmeeRecordingSavedTemplate: 'Recording saved to: {path}',
+    tasmeeResumeTimer: 'Resume',
+    tasmeeRevealNext: 'Reveal the next ayah',
+    tasmeeRevealThis: 'Reveal this ayah',
+    tasmeeRevealTooltip: 'Reveal',
+    tasmeeRiwayaLineTemplate: '{riwaya} riwaya{suffix}',
+    tasmeeRiwayaUnavailableForTemplate: 'AI correction is not available for {riwaya} yet. Tasmee here is manual, without AI, so a correct riwaya difference is never marked wrong.',
+    tasmeeSelectHint: 'Choose the surah and ayah range, and recite from memory with the ayahs hidden.',
+    tasmeeShowAll: 'Show all',
+    tasmeeStartRecording: 'Start recording recitation',
+    tasmeeStartSession: 'Start the tasmee session',
+    tasmeeStopRecording: 'Stop recording',
+    tasmeeStopRecordingTemplate: 'Stop recording ({duration})',
+    tasmeeSummaryCompleted: 'Completed',
+    tasmeeSummaryDuration: 'Session time',
+    tasmeeSummaryLineTemplate: '{name} {from}–{to} • {riwaya} riwaya',
+    tasmeeSummaryPending: 'Not graded',
+    tasmeeSummaryRange: 'Range ayahs',
+    tasmeeSummaryStumbled: 'Stumbled',
+    tasmeeSummaryStumbledAyahs: 'Stumbled ayahs',
+    tasmeeSummaryTitle: 'Session summary',
+    tasmeeSurah: 'Surah',
+    tasmeeSurahOptionTemplate: '{number}. {name} ({count} ayahs)',
+    tasmeeToAyah: 'To ayah',
+    drawerUnifiedSearchTitle: 'Unified search',
+    drawerUnifiedSearchSubtitle:
+        'Mushaf, hadith, tafsir, adhkar, and knowledge',
+    drawerHadithTitle: 'Hadith',
+    drawerHadithSubtitle: 'Books, categories, and hadith search',
+    drawerFatwaTitle: 'Fatwas',
+    drawerFatwaSubtitle: 'Deferred until the app is complete and an official agreement and permission are in place',
+    drawerTajweedTitle: 'Tajweed lessons',
+    drawerTajweedSubtitle: 'Short lessons linked to your mistakes',
+    drawerLiveTeacherTitle: 'Live teacher',
+    drawerLiveTeacherSubtitle: 'Sessions with volunteer sheikhs',
+    drawerVolunteersTitle: 'Volunteer sessions',
+    drawerVolunteersSubtitle: 'Scheduling, booking, and a local waiting room',
+    drawerRecitersTitle: 'Reciters library',
+    drawerRecitersSubtitle:
+        'Alafasy, Al-Husary, and Al-Minshawi; optional downloads',
+    drawerLocalPlayerTitle: 'Local player',
+    drawerLocalPlayerSubtitle: 'Your recordings, lessons, and device audio',
+    drawerCompetitionsTitle: 'Competitions',
+    drawerCompetitionsSubtitle:
+        'Optional, honourable competition with no embarrassment',
+    drawerExamsTitle: 'Quizzes',
+    drawerExamsSubtitle: 'Questions from the local mushaf and adhkar',
+    drawerTafsirTitle: 'Tafsir & translations',
+    drawerTafsirSubtitle: 'Tafsir al-Muyassar locally; long-press any ayah',
+    drawerKidsTitle: 'Kids mode',
+    drawerKidsSubtitle: 'Simple memorization with large touch targets',
+    drawerFamilyTitle: 'Account & family',
+    drawerFamilySubtitle:
+        'Optional sync and following your children\'s progress',
+    drawerKnowledgeTitle: 'Knowledge',
+    drawerKnowledgeSubtitle:
+        'Seerah, prophets\' stories, the 99 Names, and duas',
+    drawerHijriTitle: 'Hijri calendar',
+    drawerHijriSubtitle: 'Today\'s date, occasions, and the Ramadan countdown',
+    drawerZakatTitle: 'Zakat & inheritance',
+    drawerZakatSubtitle:
+        'A simple zakat estimate; inheritance documented, no calculator',
+    drawerBackupTitle: 'Backup',
+    drawerBackupSubtitle: 'Export your progress encrypted',
+    drawerSettingsTitle: 'Settings',
+    drawerSettingsSubtitle: 'Font, cache, backup, and privacy',
+    drawerDevSettingsTitle: 'Developer settings',
+    drawerDevSettingsSubtitle:
+        'Temporary Kaggle tunnel for testing the real model',
+    drawerAboutTitle: 'About the project',
+    drawerAboutSubtitle: 'Free and open source (AGPL)',
+    drawerRiwayatTitle: 'Riwayat',
+    drawerRiwayatSubtitle:
+        'Warsh, Qalun and al-Duri for manual reading; AI correction '
+        'is Hafs-only',
+    drawerTranslationTitle: 'Translation of meanings',
+    drawerTranslationSubtitle:
+        'English, Indonesian, Turkish, Urdu, Bengali, French, Spanish, Chinese, Japanese, Russian and Portuguese translations '
+        'ayah by ayah, with footnotes and attribution',
+    drawerCirclesTitle: 'Memorization circles',
+    drawerCirclesSubtitle:
+        'Local group circles and a shared wird on this device',
+    drawerStatsTitle: 'Statistics',
+    drawerStatsSubtitle:
+        'Weekly and monthly progress reports from your local data',
+    drawerContentPacksTitle: 'Content packs',
+    drawerContentPacksSubtitle:
+        'Optional translations and riwayat: sizes and management',
+    onboardingTitle: 'Welcome to Isghaa',
+    onboardingFreeGuest: 'Completely free, with no account and no ads: use it as a guest, and your progress stays on your device.',
+    onboardingHow: 'For your first tasmee: choose a surah and ayah range, recite with the ayahs hidden, then record and analyze if you wish.',
+    onboardingHafsOnly: 'AI correction is Hafs-only for now; other riwayat are for reading and manual memorization, so a correct riwaya difference is never marked wrong.',
+    onboardingAudio: 'When you request analysis, a copy of your recording is uploaded and deleted from the server after the job ends; the file on your device stays until you delete it yourself.',
+    onboardingStart: 'Start your first tasmee',
+    onboardingSkip: 'Skip',
+    onboardingSetup: 'Set up my plan (optional)',
+    onboardingSetupIntro: 'A few short choices that set your memorization plan, default riwaya, and wird. All optional — skip them, or change the plans later in their sections.',
+    onboardingStepTemplate: 'Step {step} of {total}',
+    onboardingGoalTitle: 'Memorization goal',
+    onboardingGoalNone: 'No memorization plan for now',
+    onboardingLevelTitle: 'Your level and daily time',
+    onboardingLevelBeginner: 'Beginner',
+    onboardingLevelIntermediate: 'Intermediate',
+    onboardingLevelAdvanced: 'Advanced',
+    onboardingLevelAmountTemplate: '{count} new ayahs a day',
+    onboardingRiwayaNote: 'Sets your default riwaya for tasmee and manual reading. AI correction is Hafs-only; the others are manual tasmee without AI.',
+    onboardingWirdTitle: 'Daily wird',
+    onboardingWirdNone: 'No wird for now',
+    onboardingWirdPagesTemplate: '{count} pages a day',
+    onboardingFinish: 'Create my plan',
+    onboardingSkipSetup: 'Skip setup',
+    onboardingExistingPlanNote: 'We found an existing plan and did not replace it; your choices are saved and will be used when a new plan is created.',
+    onboardingDoneTitle: 'Your plan is ready',
+    onboardingDoneBody: 'Your choices are saved on your device and applied to your plans. You can adjust each plan in its section at any time.',
+    onboardingDoneSavedTitle: 'Your choices are saved',
+    onboardingApplyFailedNote: 'Could not create the plans now; your choices are saved and your plans will be created when you open the memorization and wird sections.',
+    onboardingSaveFailedNote: 'Could not save your choices or create your plans now; you can create your plans in the memorization and wird sections.',
+  );
+
+  /// Indonesian (Bahasa Indonesia) interface strings. Religious
+  /// terminology follows established Indonesian usage (tajwid,
+  /// wirid, setoran hafalan for tasmee, riwayat Hafs); this is a
+  /// UI translation, not a scholarly approval of any content.
+  static const AppStrings id = AppStrings(
+    appLanguage: AppLanguage.id,
+    appName: 'Isghaa',
+    appSlogan: 'Kami menyimak bacaan Anda',
+    navHome: 'Beranda',
+    navMushaf: 'Mushaf',
+    navTasmee: 'Setoran',
+    navProgress: 'Kemajuan',
+    navWorship: 'Ibadah',
+    drawerTitle: 'Kompleks',
+    drawerSubtitle: 'Bagian-bagian yang tidak Anda perlukan setiap hari, dalam satu tempat yang tenang.',
+    language: 'Bahasa',
+    languageArabic: 'Bahasa Arab',
+    languageEnglish: 'Bahasa Inggris',
+    languageIndonesian: 'Bahasa Indonesia',
+    languageSystemDefault: 'Ikuti bahasa perangkat',
+    commonSave: 'Simpan',
+    commonCancel: 'Batal',
+    commonBack: 'Kembali',
+    commonClose: 'Tutup',
+    commonSearch: 'Cari',
+    commonRetry: 'Coba lagi',
+    commonDelete: 'Hapus',
+    commonConfirm: 'Konfirmasi',
+    commonYes: 'Ya',
+    commonNo: 'Tidak',
+    commonLoading: 'Memuat…',
+    commonError: 'Terjadi kesalahan',
+    commonSettings: 'Pengaturan',
+    commonDone: 'Selesai',
+    commonNext: 'Berikutnya',
+    commonPrevious: 'Sebelumnya',
+    commonStart: 'Mulai',
+    commonStop: 'Hentikan',
+    commonOpen: 'Buka',
+    commonShare: 'Bagikan',
+    commonCopy: 'Salin',
+    commonEdit: 'Ubah',
+    commonAdd: 'Tambah',
+    commonRemove: 'Singkirkan',
+    commonOk: 'OK',
+    commonComingSoon: 'Segera hadir',
+    commonOptional: 'Opsional',
+    commonToday: 'Hari ini',
+    commonYesterday: 'Kemarin',
+    commonFree: 'Gratis',
+    commonOffline: 'Luring',
+    homeTitle: 'Selamat datang',
+    homeSubtitle: 'Wirid harian Anda dengan tenang — tanpa akun, tanpa iklan.',
+    homeIntentionTitle: 'Niat hari ini',
+    homeIntentionBody:
+        'Setorkan satu halaman dari hafalan dan ulangi yang telah lalu',
+    homeStartTasmee: 'Mulai setoran',
+    homeContinueTitle: 'Lanjutkan dari tempat terakhir',
+    homeContinueStart:
+        'Mulai dari Surah Al-Fatihah; posisi Anda tersimpan di perangkat',
+    homeTodayWird: 'Wirid hari ini',
+    homeTodayWirdValue: 'Dari mushaf',
+    homeHifzProgress: 'Kemajuan hafalan',
+    homeReadinessTitle: 'Langkah hari ini',
+    homeReadinessBody: 'Rentang pendek yang disetorkan dengan tenang lebih baik daripada beban yang berat. Istirahat juga kemajuan.',
+    mushafTitle: 'Mushaf',
+    mushafSubtitle: 'Al-Qur\'an lengkap di perangkat Anda: 114 surah dan 6.236 ayat, riwayat Hafs, tanpa internet.',
+    mushafLoading: 'Memuat mushaf dari perangkat Anda…',
+    mushafLoadError: 'Data mushaf lokal tidak dapat dimuat.',
+    mushafSearchHint:
+        'Cari berdasarkan surah atau kata-kata ayat, tanpa harakat',
+    mushafAyahResultsTemplate: 'Hasil ayat ({count})',
+    mushafNoResults: 'Tidak ada hasil yang cocok.',
+    mushafTabSurahs: 'Surah',
+    mushafTabJuz: 'Juz',
+    mushafTabBookmarks: 'Penanda',
+    mushafTabPages: 'Halaman',
+    mushafIndex: 'Daftar isi',
+    mushafNoBookmarks: 'Belum ada penanda. Buka surah mana pun dan ketuk penanda di samping ayat.',
+    mushafBookmarkTooltip: 'Penanda',
+    mushafMemorizedTooltip: 'Saya sudah menghafal ayat ini',
+    mushafSourceNote:
+        'Teks mushaf dari proyek Tanzil (tanzil.net), rasm Utsmani, CC BY 3.0.',
+    surahLabelTemplate: 'Surah {name}',
+    ayahLabelTemplate: 'Ayat {ayah}',
+    juzLabelTemplate: 'Juz {juz}',
+    pageLabelTemplate: 'Halaman {page}',
+    ayahCountTemplate: '{count} ayat',
+    surahAyahTemplate: 'Surah {surah}, ayat {ayah}',
+    tasmeeTitle: 'Setoran Hafalan',
+    tasmeeSubtitle: 'Baca, rekam, dan analisis bacaan Anda; analisis saat ini masih percobaan hingga model sebenarnya terhubung.',
+    tasmeeHideAyahs: 'Sembunyikan ayat',
+    tasmeeShowAyahs: 'Tampilkan ayat',
+    tasmeeHiddenHint: 'Ayat disembunyikan. Mulailah membaca dari hafalan Anda.',
+    tasmeeStartHint: 'Ketuk untuk memulai setoran',
+    tasmeeListeningHint: 'Menyimak… ketuk untuk selesai dan menganalisis',
+    tasmeeRecording: 'Merekam…',
+    tasmeeAnalyze: 'Analisis',
+    tasmeeRiwaya: 'Riwayat',
+    riwayaHafs: 'Hafs',
+    riwayaWarsh: 'Warsy',
+    riwayaQalun: 'Qalun',
+    riwayaDuri: 'ad-Duri',
+    tasmeeAiHafsOnly: 'Pemeriksaan setoran dengan AI saat ini hanya tersedia untuk riwayat Hafs',
+    tasmeeRiwayaUnavailable: 'Koreksi AI belum tersedia untuk riwayat ini. Membaca, mendengarkan, dan menghafal manual tetap bisa tanpa AI, agar perbedaan riwayat yang benar tidak pernah dianggap salah.',
+    tasmeeDisclaimer: 'AI adalah alat bantu peninjauan dan bisa keliru; ia bukan pengganti guru yang ahli dan bersanad. Salinan rekaman Anda di server dihapus setelah analisis; berkas di perangkat Anda tetap ada sampai Anda menghapusnya sendiri.',
+    tasmeeScore: 'Nilai',
+    tasmeeMistakes: 'Kesalahan',
+    tasmeeNoMistakes: 'Tidak ditemukan kesalahan',
+    tasmeeTryAgain: 'Coba lagi',
+    tasmeeMicPermission: 'Izin mikrofon diperlukan untuk merekam.',
+    progressTitle: 'Kemajuan',
+    progressSubtitle:
+        'Perjalanan Anda tersimpan di perangkat — tanpa akun, tanpa tekanan.',
+    progressMemorizedTemplate:
+        'Al-Qur\'an yang telah dihafal: {count} dari {total} ayat',
+    progressFocusTitle: 'Kesalahan yang perlu difokuskan',
+    progressFocusBody: 'Mad (pemanjangan) dan waqaf (berhenti)',
+    progressHifzPlan: 'Rencana hafalan',
+    progressSabaq: 'Sabaq (hafalan baru)',
+    progressSabqi: 'Sabqi (ulangan terdekat)',
+    progressManzil: 'Manzil (ulangan lama)',
+    progressSpacedReview: 'Ulangan berkala',
+    progressMutashabihat: 'Ayat-ayat serupa (mutasyabihat)',
+    progressMutashabihatHint: 'Ayat-ayat yang mirip dengan ayat terakhir tempat Anda berhenti, agar tidak tertukar saat menghafal.',
+    progressShowMutashabihat: 'Tampilkan ayat serupa',
+    progressSearching: 'Mencari…',
+    progressStreak: 'Hari berturut-turut',
+    progressBookmarks: 'Penanda',
+    worshipTitle: 'Ibadah',
+    worshipSubtitle:
+        'Khataman, zikir, salat, dan kiblat dalam satu tempat yang tenang.',
+    worshipAdhkar: 'Zikir',
+    worshipPrayerTimes: 'Waktu salat',
+    worshipQibla: 'Kiblat',
+    worshipSunan: 'Sunah',
+    worshipLiveTeacher: 'Guru langsung',
+    worshipTajweedLessons: 'Pelajaran tajwid',
+    worshipWird: 'Wirid & khataman',
+    worshipHijri: 'Kalender Hijriah',
+    worshipNotifications: 'Notifikasi',
+    worshipLocation: 'Lokasi',
+    themeTitle: 'Tema',
+    themeDawn: 'Fajar',
+    themeNight: 'Malam',
+    themePaper: 'Kertas',
+    themeContrast: 'Kontras tinggi',
+    themeContrastDark: 'Kontras tinggi gelap',
+    settingsThemeSubtitle:
+        'Pilihan Anda tersimpan di perangkat ini dan langsung diterapkan.',
+    homeHifzProgressValue: 'Di perangkat Anda',
+    mushafMeccan: 'Makkiyah',
+    mushafMedinan: 'Madaniyah',
+    mushafJuzStartsTemplate:
+        'Dimulai dari Surah {name}, ayat {ayah}, halaman {page}',
+    mushafSurahMetaTemplate: '{type}, juz {juz}, halaman {page}',
+    mushafReaderMetaTemplate: '{type}, {count} ayat, juz {juz}, halaman {page}',
+    mushafRefMetaTemplate:
+        'Surah {name}, ayat {ayah}, juz {juz}, halaman {page}',
+    progressPercentTemplate: '{value}%',
+    progressMutashabihatForTemplate:
+        'Ayat-ayat yang mirip dengan Surah {surah}, ayat {ayah}:',
+    settingsLoadError:
+        'Pengaturan tersimpan Anda tidak dapat dimuat. Coba lagi.',
+    settingsLanguageSubtitle: 'Bahasa dan arah antarmuka; teks Al-Qur\'an dan zikir tetap dalam bahasa Arab sebagaimana adanya.',
+    settingsFontTitle: 'Huruf mushaf',
+    settingsFontSubtitle:
+        'Tersimpan di perangkat ini dan diterapkan pada teks ayat.',
+    settingsFontSize: 'Ukuran huruf',
+    settingsLineHeight: 'Jarak baris',
+    settingsAyahSpacing: 'Jarak antarayat',
+    settingsPreviewLabel: 'Pratinjau — Al-Fatihah',
+    settingsResetDefaults: 'Pulihkan bawaan',
+    settingsPrayerTitle: 'Waktu salat & notifikasi',
+    settingsPrayerSubtitle:
+        'Metode perhitungan, mazhab, dan lokasi tersimpan di perangkat ini.',
+    settingsCalcMethod: 'Metode perhitungan Subuh dan Isya',
+    settingsAsrMadhab: 'Mazhab perhitungan Asar',
+    settingsLocationSubtitle:
+        'Untuk waktu salat dan kiblat; izin hanya diminta saat Anda mengetuk.',
+    settingsCacheTitle: 'Unduhan & tembolok',
+    settingsCacheSubtitle: 'Batas berlaku untuk unduhan yang tidak disematkan; yang disematkan tidak pernah dihapus otomatis.',
+    settingsCacheNotWired: 'Pengelolaan unduhan belum terhubung ke layar ini; batas yang Anda pilih di bawah tersimpan dan akan digunakan saat pustaka qari diaktifkan.',
+    settingsCacheUsedTemplate: 'Terpakai {size}',
+    settingsCacheCapTemplate: 'Batas {size}',
+    settingsCacheCapLabel: 'Batas tembolok',
+    settingsCacheClearUnpinned: 'Bersihkan tembolok tak tersemat',
+    settingsCacheClearTitle: 'Bersihkan tembolok yang tidak disematkan?',
+    settingsCacheClearBodyTemplate: '{clearable} dari {count} surah tak tersemat akan dibersihkan. Unduhan tersemat ({pinned}) tetap sebagaimana adanya, dan yang dibersihkan dapat diunduh lagi bila perlu.',
+    settingsCacheClearConfirm: 'Bersihkan tembolok',
+    settingsCacheClearedTemplate:
+        'Dibersihkan {size} ({count} surah){skipped}.',
+    settingsCacheClearSkippedSuffixTemplate:
+        ', dan {count} yang sedang diunduh dibiarkan',
+    settingsCacheClearError:
+        'Tembolok tidak dapat dibersihkan seluruhnya; coba lagi.',
+    settingsCacheCapAppliedTemplate: 'Batas langsung diterapkan: {count} surah tak tersemat dibersihkan ({size}). Unduhan tersemat tidak disentuh.',
+    settingsCachePinnedTemplate: 'Disematkan untuk luring: {size} ({count} surah) — tembolok tidak pernah membersihkannya.',
+    settingsCacheUnpinnedTemplate: 'Tembolok tak tersemat: {size} ({count} surah), {clearable} dapat dibersihkan sekarang.',
+    settingsCacheDownloadingTemplate:
+        '{count} surah sedang diunduh; tidak dibersihkan selama pengunduhan.',
+    settingsCacheOverCap: 'Penggunaan melebihi batas karena unduhan tersemat saja sudah melampauinya, atas pilihan Anda.',
+    settingsCacheDownloadsDisabled: 'Unduhan belum diaktifkan, sampai sumber rekaman dan lisensinya terverifikasi sepenuhnya.',
+    settingsDownloadedSurahsTemplate: '{count} surah terunduh • {size}',
+    settingsBackupTitle: 'Cadangan & pemulihan',
+    settingsBackupSubtitle: 'Seluruh keadaan lokal Anda dalam satu berkas terenkripsi kata sandi (Argon2id + XChaCha20-Poly1305), tanpa akun dan tanpa server. Pemulihan memeriksa versi dan integritas serta menolak berkas rusak atau kata sandi salah; cadangan lama tanpa enkripsi diterima untuk migrasi dengan peringatan.',
+    settingsBackupCreate: 'Buat cadangan',
+    settingsBackupYourCopy: 'Cadangan Anda',
+    settingsBackupWarning: 'Cadangan ini terenkripsi dengan kata sandi Anda dan berisi kemajuan, data keluarga, lokasi pilihan, dan sidik jari kunci mode anak; tanpa kata sandi ia tidak akan pernah dapat dipulihkan, jadi simpan berkas dan kata sandi di tempat aman yang terpisah. Cadangan ini tidak mencakup kunci terowongan pengembangan atau berkas audio.',
+    settingsBackupSaveFile: 'Simpan sebagai berkas',
+    settingsBackupCopied: 'Cadangan disalin.',
+    settingsBackupSavedTemplate: 'Cadangan tersimpan di: {path}',
+    settingsBackupSaveError: 'Berkas tidak dapat disimpan; salin teksnya saja.',
+    settingsBackupCreateError: 'Cadangan tidak dapat dibuat.',
+    settingsBackupImportLabel: 'Tempel isi cadangan untuk memulihkan',
+    settingsBackupPaste: 'Tempel dari papan klip',
+    settingsBackupVerifyRestore: 'Verifikasi & pulihkan',
+    settingsBackupRestoreTitle: 'Pulihkan cadangan ini?',
+    settingsBackupRestore: 'Pulihkan',
+    settingsBackupRestoredTemplate: '{count} item dipulihkan{skipped}.',
+    settingsBackupRestoreSkippedSuffix:
+        ', dan data unduhan dilewati karena pengelolanya belum terhubung',
+    settingsBackupRestoreError: 'Pemulihan gagal; data Anda saat ini tidak berubah atau hanya sebagian yang diperbarui.',
+    settingsPrivacyTitle: 'Privasi & data Anda',
+    settingsPrivacySubtitle: 'Semua di bawah ini hanya tersimpan di perangkat Anda, tanpa akun yang diwajibkan. Rekaman bacaan Anda tetap di perangkat sampai Anda meminta analisis, saat rekaman dikirim ke layanan analisis yang dikonfigurasi untuk tujuan itu.',
+    settingsPrivacySummaryTemplate: 'Saat ini tersimpan: {count} item (sekitar {size} pengaturan dan kemajuan, di luar berkas audio dan rekaman).',
+    settingsPrivacyDetails: 'Apa saja yang tersimpan persisnya?',
+    settingsPrivacyNotSavedTemplate: 'Saat ini tidak tersimpan. {description}',
+    settingsPrivacySecretSavedTemplate:
+        '{description} (tersimpan; ukuran maupun nilainya tidak ditampilkan)',
+    settingsPrivacySavedSizeTemplate: '{description} ({size})',
+    settingsPrivacyNotInBackup: 'Tidak ada dalam cadangan',
+    settingsPrivacyUnknownKeysTemplate: 'Catatan pengembang: kunci lokal yang tidak terdaftar dalam inventaris privasi: {keys}',
+    settingsPrivacyDeviceIdentityTitle:
+        'Identitas perangkat anonim (token analisis)',
+    settingsPrivacyDeviceIdentitySaved: 'Tersimpan di penyimpanan aman perangkat Anda sejak analisis pertama, untuk kuota harian dan kepemilikan pekerjaan analisis. Rahasia: nilainya tidak pernah ditampilkan, tidak pernah masuk cadangan, dan dihapus oleh "Hapus semua data".',
+    settingsPrivacyDeviceIdentityNotSaved: 'Saat ini tidak tersimpan; ia hanya didaftarkan pada permintaan analisis pertama Anda, bukan saat Anda membuka aplikasi.',
+    settingsDeleteAll: 'Hapus semua data lokal',
+    settingsDeleteAllTitle: 'Hapus semua data lokal?',
+    settingsDeleteDownloadsSegment: 'unduhan qari, ',
+    settingsDeleteAllBodyTemplate: 'Ini akan menghapus permanen dari perangkat ini: kemajuan membaca dan hafalan, rencana, penanda, mode keluarga dan anak, hasil kuis, lokasi pilihan, pengaturan notifikasi dan waktu salat, {downloads}rekaman bacaan, berkas audio yang diimpor, pelajaran lokal dan paket konten yang diunduh, identitas perangkat anonim (token analisis) dari penyimpanan aman, serta berkas ekspor/cadangan yang tersimpan di dalam aplikasi, dan notifikasi terjadwal akan dibatalkan.\n\nIni tidak dapat dibatalkan. Jika Anda ingin menyimpan kemajuan, buat cadangan dan simpan di luar aplikasi terlebih dahulu.',
+    settingsDeleteContinue: 'Lanjutkan menghapus',
+    settingsDeleteDone: 'Penghapusan selesai',
+    settingsDeletePartial: 'Penghapusan sebagian',
+    settingsDeleteFinalTitle: 'Konfirmasi terakhir',
+    settingsDeleteTypePromptTemplate: 'Ketik "{word}" untuk mengonfirmasi penghapusan permanen semua data lokal.',
+    settingsDeleteTypeWord: 'HAPUS',
+    settingsDeleteEverything: 'Hapus semuanya',
+    adhkarCompletedTemplate: 'Anda menyelesaikan {title}',
+    adhkarLoadError: 'Zikir tidak dapat dimuat',
+    adhkarProgressTemplate: '{done} dari {total}',
+    adhkarRemainingSemanticsTemplate:
+        '{text}, tersisa {remaining} dari {repeat}',
+    adhkarResetTooltip: 'Atur ulang',
+    adhkarTapHint: 'Ketuk untuk menghitung',
+    adhkarTapRemainingTemplate:
+        'Ketuk untuk menghitung — tersisa dari {repeat}',
+    commonOpenPage: 'Buka',
+    hijriCardNote: 'Tanggal sipil hasil perhitungan lokal; dapat berbeda sehari dari Ummul Qura dan rukyat di negara Anda. Ramadan dan Idulfitri/Iduladha dimulai menurut pengumuman resmi.',
+    hijriNextOccasionTemplate: 'Momen berikutnya: {name} ({date}) {countdown}',
+    hijriTodayTemplate: 'Hari ini: {names}',
+    locationCardTitle: 'Lokasi untuk waktu salat & kiblat',
+    locationCurrentTemplate: 'Saat ini: {label} ({lat}, {lng})',
+    locationLatitudeLabel: 'Lintang (-90 sampai 90)',
+    locationLocating: 'Menentukan lokasi…',
+    locationLongitudeLabel: 'Bujur (-180 sampai 180)',
+    locationOpenSettings: 'Buka pengaturan',
+    locationOptionalNote: 'Lokasi bersifat opsional: izin hanya diminta jika Anda sendiri mengetuk tombol di bawah, dan pilihan Anda tetap di perangkat serta tidak pernah dikirim ke server. Sebagai gantinya, Anda dapat memilih kota atau memasukkan koordinat manual kapan saja.',
+    locationOrManual: 'Atau masukkan koordinat manual:',
+    locationOrPickCity: 'Atau pilih kota (tanpa izin lokasi):',
+    locationPickCityHint: 'Pilih kota',
+    locationSaveManual: 'Simpan koordinat manual',
+    locationSearchCity: 'Cari kota atau negara',
+    locationUseMine: 'Gunakan lokasi saya saat ini',
+    mushafAyahTapHint:
+        'Ketuk untuk menyimpannya sebagai posisi membaca terakhir Anda',
+    mushafPageBoundaryNote: 'Batas halaman mengikuti awal ayat dari data Tanzil: ayat yang dimulai dekat akhir halaman dapat berlanjut ke halaman berikutnya dalam mushaf cetak; di sini ia ditampilkan utuh pada halaman awalnya, tanpa terpotong. Ketuk ayat mana pun untuk menyimpannya sebagai posisi membaca terakhir Anda.',
+    mushafPageJumpErrorTemplate: 'Masukkan nomor halaman antara 1 dan {count}.',
+    mushafPageJumpHintTemplate: 'Nomor halaman (1–{count})',
+    mushafPageMetaTemplate: '{juz} • {names} • {count} ayat',
+    mushafPageOfTemplate: 'Halaman {page} dari {count}',
+    mushafPageTileHint: 'Ketuk untuk membuka halaman',
+    mushafPageTileLabelTemplate: 'Halaman {page}, Surah {name}, ayat {ayah}',
+    mushafPagesIntroTemplate: 'Halaman mushaf Madinah: {count} halaman. Ketuk halaman mana pun untuk membaca ayat-ayatnya secara utuh.',
+    mutashabihatEmpty: 'Tidak ada ayat serupa yang dekat untuk ayat ini',
+    mutashabihatHereTemplate: 'Di sini: {words}',
+    mutashabihatIdentical: 'Sama persis dengan ayat ini',
+    mutashabihatThereTemplate: 'Di sana: {words}',
+    notifCardTitle: 'Notifikasi azan & wirid',
+    notifPickWirdTime: 'Pilih waktu wirid',
+    notifPrayerTitleTemplate: 'Salat {name}',
+    notifSunriseTitle: 'Terbit matahari (akhir waktu Subuh)',
+    notifWirdDailyTemplate: 'Setiap hari pukul {time}',
+    notifWirdTitle: 'Pengingat wirid harian',
+    notifSmartTitle: 'Pengingat cerdas yang lembut',
+    notifSmartSubtitle: 'Hanya saat ulangan benar-benar jatuh tempo atau wirid benar-benar tertinggal — paling banyak dua pengingat cerdas sehari, tidak pernah mengulang alasan yang sama.',
+    notifSmartReview: 'Pengingat ulangan jatuh tempo',
+    notifSmartWirdBehind: 'Pengingat wirid saat tertinggal',
+    notifSmartTimeTemplate: 'Waktu pengingat {time}',
+    notifSmartPickTime: 'Pilih waktu pengingat',
+    notifSmartQuietTemplate: 'Jam tenang {start} – {end}; apa pun di dalamnya tiba di akhir jam tenang',
+    notifSmartPickQuietStart: 'Awal jam tenang',
+    notifSmartPickQuietEnd: 'Akhir jam tenang',
+    prayerNextTemplate: 'Berikutnya: {name}{tomorrow} {time}',
+    prayerRemainingTemplate: 'tersisa {countdown}',
+    prayerTitleWithLocationTemplate: 'Waktu salat — {location}',
+    prayerTomorrowSuffix: ' (besok)',
+    commonDecrease: 'Kurangi',
+    commonIncrease: 'Tambah',
+    hifzAdaptiveIncreased: 'Kami melihat penguasaan yang stabil dalam penilaian manual terakhir Anda, jadi jumlah sabaq naik sedikit. Kenaikan ini ada batasnya, dan Anda dapat mematikan adaptasi kapan pun Anda mau.',
+    hifzAdaptiveIntro: 'Rencana beradaptasi dengan lembut hanya terhadap penilaian manual Anda dan hasil setoran AI yang terkonfirmasi: ia meringan setelah tersendat berulang dan naik sedikit dengan penguasaan yang stabil, tanpa tekanan dan tanpa perbandingan dengan siapa pun. Hasil yang tidak pasti atau percobaan tidak mengubah apa pun.',
+    hifzAdaptiveLightened: 'Kami melihat tersendat berulang dalam penilaian manual Anda beberapa hari terakhir, jadi jumlah sabaq lebih ringan dan ulangan memikul bobot lebih besar untuk memantapkan yang telah Anda hafal. Kemajuan Anda tidak berubah; tidak ada yang hilang.',
+    hifzAdaptiveLoadTemplate:
+        'Beban saat ini {percent}% dari jumlah yang Anda pilih',
+    hifzAdaptiveOffNote: 'Adaptasi mati atas pilihan Anda; bebannya persis seperti yang Anda atur.',
+    hifzAdaptiveTitle: 'Rencana adaptif yang lembut',
+    hifzAdaptiveIncreasedAi: 'Kami melihat penguasaan yang stabil dalam hasil setoran AI terkonfirmasi Anda, jadi jumlah sabaq naik sedikit. Kenaikan ini ada batasnya, dan Anda dapat mematikan adaptasi kapan pun Anda mau.',
+    hifzAdaptiveIncreasedMixed: 'Kami melihat penguasaan yang stabil dalam penilaian manual dan hasil setoran AI terkonfirmasi Anda bersama-sama, jadi jumlah sabaq naik sedikit. Kenaikan ini ada batasnya, dan Anda dapat mematikan adaptasi kapan pun Anda mau.',
+    hifzAdaptiveLightenedAi: 'Kami melihat tersendat berulang dalam hasil setoran AI terkonfirmasi Anda beberapa hari terakhir, jadi jumlah sabaq lebih ringan dan ulangan memikul bobot lebih besar untuk memantapkan yang telah Anda hafal. Kemajuan Anda tidak berubah; tidak ada yang hilang.',
+    hifzAdaptiveLightenedMixed: 'Kami melihat tersendat berulang dalam penilaian manual dan hasil setoran AI terkonfirmasi Anda bersama-sama beberapa hari terakhir, jadi jumlah sabaq lebih ringan dan ulangan memikul bobot lebih besar untuk memantapkan yang telah Anda hafal. Kemajuan Anda tidak berubah; tidak ada yang hilang.',
+    hifzRestCancelButton: 'Batalkan hari istirahat',
+    hifzRestDayBody: 'Hari ini istirahat, tanpa tugas dan tanpa celaan. Hafalan dan kemajuan Anda tidak berubah, dan sabaq berlanjut dari tempat yang sama besok, insyaallah.',
+    hifzRestDayButton: 'Jadikan hari ini hari istirahat',
+    hifzRestDayTitle: 'Hari istirahat',
+    hifzAbsorbButton: 'Tambahkan ayat yang Anda tandai sudah hafal ke rencana',
+    hifzAbsorbNoteTemplate: 'Hafalan Anda saat ini ({count} ayat) akan bergabung ke manzil, dan sabaq dimulai pada celah pertama.',
+    hifzByAyahs: 'Per ayat',
+    hifzByPages: 'Per halaman',
+    hifzCompleteNote:
+        'Anda telah menghafal seluruh mushaf; manzil dan sabqi untuk ulangan.',
+    hifzDailyAmount: 'Jumlah sabaq harian',
+    hifzDecreaseAmount: 'Kurangi jumlah',
+    hifzIncreaseAmount: 'Tambah jumlah',
+    hifzIntervalSuffixTemplate: ' • interval saat ini {days} hari',
+    hifzManzilCycleLabel:
+        'Siklus manzil dalam hari (mengulangi semua yang lama)',
+    hifzManzilEmpty:
+        'Belum ada hafalan lama; pelajaran masuk manzil setelah sabqi.',
+    hifzManzilSubtitleTemplate:
+        'Bagian hari ini dari hafalan lama (siklus {days} hari)',
+    hifzManzilTitle: 'Manzil',
+    hifzMemorizedTemplate:
+        'Sudah dihafal {count} ayat ({percent}% dari mushaf)',
+    hifzNewPlan: 'Rencana hafalan baru',
+    hifzOutcomeMastered: 'Dikuasai',
+    hifzOutcomePassed: 'Lulus',
+    hifzOutcomeStruggled: 'Tersendat',
+    hifzOverdueSuffix: ' • terlambat',
+    hifzPresetFatiha: 'Dari Al-Fatihah',
+    hifzPresetJuzAmma: 'Dari Juz Amma',
+    hifzPresetNasBackward: 'Dari An-Nas mundur',
+    hifzRangeMetaTemplate: '{ayahs} ayat • {pages}{overdue}{interval}',
+    hifzRangePageTemplate: 'halaman {page}',
+    hifzRangePagesTemplate: 'halaman {start}–{end}',
+    hifzRangeTapHint: 'Ketuk untuk membuka rentang ini',
+    hifzRemainingTemplate: 'tersisa {count} ayat, sekitar {days} hari sabaq pada jumlah saat ini{streak}',
+    hifzSabaqDoneTemplate: 'Sabaq selesai: {label}',
+    hifzSabaqEmpty: 'Hafalan selesai; tidak ada sabaq baru.',
+    hifzSabaqSubtitle: 'Pelajaran baru hari ini',
+    hifzSabaqTitle: 'Sabaq',
+    hifzSabqiDaysLabel: 'Hari sabqi (mengulangi pelajaran terdekat)',
+    hifzSabqiEmpty: 'Belum ada pelajaran terdekat; sabqi dimulai sehari setelah sabaq pertama Anda.',
+    hifzSabqiSubtitleTemplate: 'Mengulangi pelajaran {days} hari terakhir',
+    hifzSabqiTitle: 'Sabqi',
+    hifzSetupIntro: 'Sabaq baru setiap hari, sabqi untuk mengulangi pelajaran hari-hari terdekat, dan manzil untuk berputar pada hafalan lama.',
+    hifzStartPlan: 'Mulai rencana',
+    hifzStartPoint: 'Titik awal',
+    hifzStreakSuffixTemplate: ' • {days} hari berturut-turut',
+    hifzTasksTodayTemplate:
+        'Tugas hari ini: {done} dari {total} selesai ({ayahs} ayat)',
+    hifzUnitAyahs: 'ayat setiap hari',
+    hifzUnitPages: 'halaman setiap hari',
+    hifzWrapNote: 'Saat rencana mencapai akhir mushaf, ia berputar kembali untuk mengisi celah yang tersisa, agar tidak ada yang hilang.',
+    wirdBehindTemplate: 'Anda tertinggal {days} hari dari rencana',
+    wirdComplete: 'Anda menyelesaikan khataman; semoga Allah menerimanya',
+    wirdDayPagesTemplate: 'Dari halaman {start} sampai halaman {end}',
+    wirdDayTitleTemplate: '{title} (hari {day})',
+    wirdDaysDoneTemplate:
+        'Selesai {done} dari {total} hari, tersisa {remaining} hari',
+    wirdDecreaseAmount: 'Kurangi jumlah',
+    wirdDoneToday: 'Saya menyelesaikan wirid hari ini',
+    wirdExtend: 'Perpanjang rencana',
+    wirdIncreaseAmount: 'Tambah jumlah',
+    wirdModeAyahs: 'Ayat per hari',
+    wirdModeDuration: 'Durasi dalam hari',
+    wirdModePages: 'Halaman per hari',
+    wirdNewPlan: 'Rencana khataman baru',
+    wirdNext: 'Wirid berikutnya',
+    wirdPagesTemplate: 'Dari halaman {start} sampai halaman {end} ({pages} halaman, {ayahs} ayat)',
+    wirdPrevious: 'Wirid sebelumnya',
+    wirdProgressTemplate: 'Kemajuan khataman: {percent}%',
+    wirdRangeTemplate:
+        'Dari {startName} {startAyah} sampai {endName} {endAyah}',
+    wirdRedistribute: 'Sebarkan sisanya ke hari-hari yang tersisa',
+    wirdStart: 'Mulai khataman',
+    wirdTodayTemplate: 'Wirid hari ini (hari {day})',
+    wirdUnitAyahs: 'ayat setiap hari',
+    wirdUnitDuration: 'hari untuk khataman',
+    wirdUnitPages: 'halaman setiap hari',
+    tasmeeAiHafsOnlyNote: 'Analisis AI untuk saat ini hanya untuk riwayat Hafs; rekaman Anda tersimpan di perangkat dan setoran untuk riwayat ini manual.',
+    tasmeeAnalyzeMine: 'Analisis bacaan saya',
+    tasmeeAnalyzeMineDev:
+        'Analisis bacaan saya (terowongan pengembangan sementara)',
+    tasmeeAudioDeleted: 'Audio Anda dihapus dari server setelah analisis.',
+    tasmeeAiPlanExperimental:
+        'Ini hasil percobaan, jadi tidak memengaruhi rencana hafalan Anda.',
+    tasmeeAiPlanNotRecorded: 'Hasil ini tidak dicatat dalam rencana hafalan Anda (belum ada rencana, adaptasi mati, hari istirahat, atau sinyal hari ini sudah dicatat). Beban Anda tidak berubah.',
+    tasmeeAiPlanRecorded: 'Hasil terkonfirmasi ini dicatat dalam rencana hafalan adaptif Anda; beban hanya berubah dengan hasil yang berulang, dan ulangan Anda tidak pernah berkurang.',
+    tasmeeAiPlanUncertain: 'Hasil ini belum cukup pasti, atau bacaannya sebagian, jadi tidak memengaruhi rencana hafalan Anda. Beban Anda tidak berubah.',
+    tasmeeAyahHidden: 'Ayat tersembunyi',
+    tasmeeAyahHiddenHint: 'Ayat disembunyikan. Bacalah dari hafalan, lalu tampilkan untuk memeriksa.',
+    tasmeeDeleteRecording: 'Hapus rekaman',
+    tasmeeDevAnalyzing: 'Menganalisis bacaan Anda melalui terowongan pengembangan… ini mungkin memakan sedikit waktu tergantung sesi Kaggle.',
+    tasmeeDevError: 'Analisis melalui terowongan pengembangan gagal. Rekaman Anda tersimpan di perangkat; Anda dapat mencoba lagi atau memperbarui alamat dan kunci di pengaturan pengembang.',
+    tasmeeDevErrorsTemplate: 'Anda menyelesaikan setoran, semoga Allah memberkahi Anda. Model menemukan {count} catatan untuk ditinjau dengan tenang di bawah; setiap catatan adalah langkah menuju penguasaan yang lebih halus.',
+    tasmeeDevNoErrors: 'Anda menyelesaikan setoran, semoga Allah memberkahi Anda. Model tidak menemukan catatan pada ayat-ayat ini dalam analisis ini.',
+    tasmeeDevResultTitle: 'Hasil terowongan pengembangan (sementara)',
+    tasmeeDevTunnelSuffix:
+        ' — analisis melalui terowongan pengembangan sementara',
+    tasmeeExpectedHeardTemplate: 'Diharapkan: {expected} — terdengar: {heard}',
+    tasmeeExpectedLengthTemplate:
+        'Panjang audio yang diharapkan {expected}, terdengar {heard}.',
+    tasmeeExperimentalSuffix:
+        ' — analisis saat ini masih percobaan; penilaian manual tersedia',
+    tasmeeFinishSession: 'Selesaikan sesi dan tampilkan ringkasan',
+    tasmeeFromAyah: 'Dari ayat',
+    tasmeeHideAll: 'Sembunyikan semua',
+    tasmeeHideLevelChipTemplate: 'Tingkat {level} — {percent}%',
+    tasmeeHideModeAyahs: 'Sembunyikan ayat',
+    tasmeeHideModeFirstLetters: 'Huruf pertama setiap kata',
+    tasmeeHideModeFirstWord: 'Petunjuk kata pertama',
+    tasmeeHideModeNote: 'Menyembunyikan adalah untuk latihan yang tenang; tampilkan kata kapan pun Anda perlu — menampilkan tidak mengurangi apa pun.',
+    tasmeeHideModeTitle: 'Metode menyembunyikan',
+    tasmeeHideModeWords: 'Penyembunyian kata bertahap',
+    tasmeeHiddenWordsTemplate:
+        '{hidden} dari {total} kata belum ditampilkan sepenuhnya',
+    tasmeeHiddenWordLabel: 'kata tersembunyi',
+    tasmeeHintedWordTemplate: 'diawali {letter}',
+    tasmeePartialHideHint: 'Bacalah dari hafalan, dan tampilkan kata berikutnya kapan pun Anda memerlukannya.',
+    tasmeeRevealNextWord: 'Tampilkan kata berikutnya',
+    tasmeeHideThis: 'Sembunyikan ayat ini',
+    tasmeeHideTooltip: 'Sembunyikan',
+    tasmeeLastRecordingTemplate: 'Rekaman terakhir: {path}',
+    tasmeeManualSuffix: ' — setoran manual, tanpa koreksi AI',
+    tasmeeMarkCompleted: 'Saya menyelesaikannya',
+    tasmeeMarkStumbled: 'Saya tersendat pada ayat ini',
+    tasmeeMicDenied:
+        'Izin mikrofon tidak diberikan, jadi perekaman tidak dimulai.',
+    tasmeeMicDeniedForever:
+        'Izin mikrofon ditolak permanen. Aktifkan di pengaturan perangkat.',
+    tasmeeNewSessionButton: 'Sesi baru',
+    tasmeeNewSessionTitle: 'Sesi setoran baru',
+    tasmeeNextAyah: 'Berikutnya',
+    tasmeeNoRecording: 'Tidak ada perekaman yang sedang berjalan.',
+    tasmeeNotGraded: 'Belum dinilai',
+    tasmeePauseTimer: 'Jeda penghitung waktu',
+    tasmeePlayRecording: 'Putar rekaman',
+    tasmeePreviousAyah: 'Sebelumnya',
+    tasmeeProgressLineTemplate: 'Ayat {current} dari {total} • selesai {done} • tersendat pada {stumbled}',
+    tasmeeRangeAyahs: 'Ayat dalam rentang',
+    tasmeeRangeSummaryTemplate: '{name} {from}–{to}: {count} ayat',
+    tasmeeRecordRecitation: 'Rekam bacaan',
+    tasmeeRecorderNotWired: 'Perekaman audio belum terhubung dalam versi ini, jadi suara Anda tidak direkam sekarang. Bacaan manual (sembunyikan, tampilkan, nilai) tersedia sepenuhnya.',
+    tasmeeRecordingFailedTemplate: 'Perekaman gagal: {error}',
+    tasmeeRecordingFileTemplate: 'Berkas rekaman: {path}',
+    tasmeeRecordingNow: 'Merekam…',
+    tasmeeRecordingSavedTemplate: 'Rekaman tersimpan di: {path}',
+    tasmeeResumeTimer: 'Lanjutkan',
+    tasmeeRevealNext: 'Tampilkan ayat berikutnya',
+    tasmeeRevealThis: 'Tampilkan ayat ini',
+    tasmeeRevealTooltip: 'Tampilkan',
+    tasmeeRiwayaLineTemplate: 'Riwayat {riwaya}{suffix}',
+    tasmeeRiwayaUnavailableForTemplate: 'Koreksi AI belum tersedia untuk {riwaya}. Setoran di sini manual, tanpa AI, agar perbedaan riwayat yang benar tidak pernah dianggap salah.',
+    tasmeeSelectHint: 'Pilih surah dan rentang ayat, lalu bacalah dari hafalan dengan ayat disembunyikan.',
+    tasmeeShowAll: 'Tampilkan semua',
+    tasmeeStartRecording: 'Mulai merekam bacaan',
+    tasmeeStartSession: 'Mulai sesi setoran',
+    tasmeeStopRecording: 'Berhenti merekam',
+    tasmeeStopRecordingTemplate: 'Berhenti merekam ({duration})',
+    tasmeeSummaryCompleted: 'Selesai',
+    tasmeeSummaryDuration: 'Waktu sesi',
+    tasmeeSummaryLineTemplate: '{name} {from}–{to} • riwayat {riwaya}',
+    tasmeeSummaryPending: 'Belum dinilai',
+    tasmeeSummaryRange: 'Ayat dalam rentang',
+    tasmeeSummaryStumbled: 'Tersendat',
+    tasmeeSummaryStumbledAyahs: 'Ayat yang tersendat',
+    tasmeeSummaryTitle: 'Ringkasan sesi',
+    tasmeeSurah: 'Surah',
+    tasmeeSurahOptionTemplate: '{number}. {name} ({count} ayat)',
+    tasmeeToAyah: 'Sampai ayat',
+    drawerUnifiedSearchTitle: 'Pencarian terpadu',
+    drawerUnifiedSearchSubtitle:
+        'Mushaf, hadis, tafsir, zikir, dan pengetahuan',
+    drawerHadithTitle: 'Hadis',
+    drawerHadithSubtitle: 'Kitab, kategori, dan pencarian hadis',
+    drawerFatwaTitle: 'Fatwa',
+    drawerFatwaSubtitle:
+        'Ditunda sampai aplikasi selesai dan ada perjanjian serta izin resmi',
+    drawerTajweedTitle: 'Pelajaran tajwid',
+    drawerTajweedSubtitle:
+        'Pelajaran singkat yang terhubung dengan kesalahan Anda',
+    drawerLiveTeacherTitle: 'Guru langsung',
+    drawerLiveTeacherSubtitle: 'Sesi dengan para syaikh sukarelawan',
+    drawerVolunteersTitle: 'Sesi sukarelawan',
+    drawerVolunteersSubtitle: 'Penjadwalan, pemesanan, dan ruang tunggu lokal',
+    drawerRecitersTitle: 'Pustaka qari',
+    drawerRecitersSubtitle:
+        'Alafasy, Al-Husary, dan Al-Minshawi; unduhan opsional',
+    drawerLocalPlayerTitle: 'Pemutar lokal',
+    drawerLocalPlayerSubtitle: 'Rekaman, pelajaran, dan audio perangkat Anda',
+    drawerCompetitionsTitle: 'Kompetisi',
+    drawerCompetitionsSubtitle:
+        'Kompetisi opsional yang terhormat tanpa rasa malu',
+    drawerExamsTitle: 'Kuis',
+    drawerExamsSubtitle: 'Soal dari mushaf dan zikir lokal',
+    drawerTafsirTitle: 'Tafsir & terjemahan',
+    drawerTafsirSubtitle:
+        'Tafsir al-Muyassar secara lokal; tekan lama ayat mana pun',
+    drawerKidsTitle: 'Mode anak',
+    drawerKidsSubtitle: 'Hafalan sederhana dengan target sentuh besar',
+    drawerFamilyTitle: 'Akun & keluarga',
+    drawerFamilySubtitle:
+        'Sinkronisasi opsional dan mengikuti kemajuan anak-anak Anda',
+    drawerKnowledgeTitle: 'Pengetahuan',
+    drawerKnowledgeSubtitle: 'Sirah, kisah para nabi, Asmaulhusna, dan doa',
+    drawerHijriTitle: 'Kalender Hijriah',
+    drawerHijriSubtitle:
+        'Tanggal hari ini, momen-momen, dan hitung mundur Ramadan',
+    drawerZakatTitle: 'Zakat & waris',
+    drawerZakatSubtitle:
+        'Perkiraan zakat sederhana; waris terdokumentasi, tanpa kalkulator',
+    drawerBackupTitle: 'Cadangan',
+    drawerBackupSubtitle: 'Ekspor kemajuan Anda terenkripsi',
+    drawerSettingsTitle: 'Pengaturan',
+    drawerSettingsSubtitle: 'Huruf, tembolok, cadangan, dan privasi',
+    drawerDevSettingsTitle: 'Pengaturan pengembang',
+    drawerDevSettingsSubtitle:
+        'Terowongan Kaggle sementara untuk menguji model sebenarnya',
+    drawerAboutTitle: 'Tentang proyek',
+    drawerAboutSubtitle: 'Gratis dan sumber terbuka (AGPL)',
+    drawerRiwayatTitle: 'Riwayat',
+    drawerRiwayatSubtitle:
+        'Warsy, Qalun, dan ad-Duri untuk membaca manual; koreksi AI hanya Hafs',
+    drawerTranslationTitle: 'Terjemahan makna',
+    drawerTranslationSubtitle: 'Terjemahan Inggris, Indonesia, Turki, Urdu, Bengali, Prancis, Spanyol, Cina, Jepang, Rusia, dan Portugis ayat demi ayat, dengan catatan kaki dan atribusi',
+    drawerCirclesTitle: 'Halaqah hafalan',
+    drawerCirclesSubtitle:
+        'Halaqah kelompok lokal dan wirid bersama di perangkat ini',
+    drawerStatsTitle: 'Statistik',
+    drawerStatsSubtitle:
+        'Laporan kemajuan mingguan dan bulanan dari data lokal Anda',
+    drawerContentPacksTitle: 'Paket konten',
+    drawerContentPacksSubtitle:
+        'Terjemahan dan riwayat opsional: ukuran dan pengelolaan',
+    onboardingTitle: 'Selamat datang di Isghaa',
+    onboardingFreeGuest: 'Sepenuhnya gratis, tanpa akun dan tanpa iklan: gunakan sebagai tamu, dan kemajuan Anda tetap di perangkat.',
+    onboardingHow: 'Untuk setoran pertama Anda: pilih surah dan rentang ayat, bacalah dengan ayat disembunyikan, lalu rekam dan analisis jika Anda mau.',
+    onboardingHafsOnly: 'Koreksi AI untuk saat ini hanya untuk riwayat Hafs; riwayat lain untuk membaca dan menghafal manual, agar perbedaan riwayat yang benar tidak pernah dianggap salah.',
+    onboardingAudio: 'Saat Anda meminta analisis, salinan rekaman Anda diunggah dan dihapus dari server setelah pekerjaan berakhir; berkas di perangkat Anda tetap ada sampai Anda menghapusnya sendiri.',
+    onboardingStart: 'Mulai setoran pertama Anda',
+    onboardingSkip: 'Lewati',
+    onboardingSetup: 'Atur rencana saya (opsional)',
+    onboardingSetupIntro: 'Beberapa pilihan singkat yang mengatur rencana hafalan, riwayat bawaan, dan wirid Anda. Semuanya opsional — lewati, atau ubah rencana nanti di bagiannya masing-masing.',
+    onboardingStepTemplate: 'Langkah {step} dari {total}',
+    onboardingGoalTitle: 'Target hafalan',
+    onboardingGoalNone: 'Belum ada rencana hafalan untuk saat ini',
+    onboardingLevelTitle: 'Tingkat dan waktu harian Anda',
+    onboardingLevelBeginner: 'Pemula',
+    onboardingLevelIntermediate: 'Menengah',
+    onboardingLevelAdvanced: 'Lanjutan',
+    onboardingLevelAmountTemplate: '{count} ayat baru sehari',
+    onboardingRiwayaNote: 'Mengatur riwayat bawaan Anda untuk setoran dan membaca manual. Koreksi AI hanya Hafs; yang lain setoran manual tanpa AI.',
+    onboardingWirdTitle: 'Wirid harian',
+    onboardingWirdNone: 'Belum ada wirid untuk saat ini',
+    onboardingWirdPagesTemplate: '{count} halaman sehari',
+    onboardingFinish: 'Buat rencana saya',
+    onboardingSkipSetup: 'Lewati pengaturan',
+    onboardingExistingPlanNote: 'Kami menemukan rencana yang sudah ada dan tidak menggantinya; pilihan Anda tersimpan dan akan digunakan saat rencana baru dibuat.',
+    onboardingDoneTitle: 'Rencana Anda siap',
+    onboardingDoneBody: 'Pilihan Anda tersimpan di perangkat dan diterapkan pada rencana Anda. Anda dapat menyesuaikan setiap rencana di bagiannya kapan saja.',
+    onboardingDoneSavedTitle: 'Pilihan Anda tersimpan',
+    onboardingApplyFailedNote: 'Rencana tidak dapat dibuat sekarang; pilihan Anda tersimpan dan rencana akan dibuat saat Anda membuka bagian hafalan dan wirid.',
+    onboardingSaveFailedNote: 'Pilihan Anda tidak dapat disimpan atau rencana tidak dapat dibuat sekarang; Anda dapat membuat rencana di bagian hafalan dan wirid.',
+  );
+}
+
+/// Persistence for the UI language choice. Kept behind an interface like
+/// LocalStore so tests/previews can swap in memory.
+abstract interface class LanguageStore {
+  Future<AppLanguage> load();
+  Future<void> save(AppLanguage language);
+}
+
+/// SharedPreferences-backed store under a dedicated key, separate from
+/// LocalState ('isghaa.local_state.v1') so UI prefs and reading state can
+/// evolve independently. NOTE for the coordinator: register this key in
+/// the settings.dart local-data inventory when integrating.
+class SharedPrefsLanguageStore implements LanguageStore {
+  const SharedPrefsLanguageStore();
+
+  static const String key = 'isghaa.language.v1';
+
+  @override
+  Future<AppLanguage> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return AppLanguage.fromCode(safePrefsString(prefs, key));
+  }
+
+  @override
+  Future<void> save(AppLanguage language) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(key, language.code);
+  }
+}
+
+/// In-memory store for tests and previews.
+class MemoryLanguageStore implements LanguageStore {
+  MemoryLanguageStore([this._language = AppLanguage.ar]);
+
+  AppLanguage _language;
+  int saveCount = 0;
+
+  @override
+  Future<AppLanguage> load() async => _language;
+
+  @override
+  Future<void> save(AppLanguage language) async {
+    saveCount++;
+    _language = language;
+  }
+}
+
+/// App-wide language holder: loads once (Arabic until loaded), persists on
+/// every change, notifies listeners so the whole UI rebuilds in the new
+/// language/direction.
+class LanguageController extends ChangeNotifier {
+  LanguageController(this._store);
+
+  final LanguageStore _store;
+  AppLanguage _language = AppLanguage.ar;
+  bool _loaded = false;
+  bool _disposed = false;
+
+  /// Saves run in call order: a slow save of an earlier choice must
+  /// never land after (and overwrite) a newer choice when the user
+  /// taps through the switcher quickly. Null when no save is in
+  /// flight; the first save starts directly (no .then hop, which
+  /// would deadlock a caller awaiting setLanguage in a fake-async
+  /// zone where microtasks only flush on pump).
+  Future<void>? _saveChain;
+
+  static final LanguageController instance = LanguageController(
+    const SharedPrefsLanguageStore(),
+  );
+
+  AppLanguage get language => _language;
+  AppStrings get strings => _language.strings;
+  TextDirection get textDirection => _language.textDirection;
+  bool get loaded => _loaded;
+
+  Future<AppLanguage> load() async {
+    if (!_loaded) {
+      AppLanguage? stored;
+      try {
+        stored = await _store.load();
+      } catch (_) {
+        // Storage failure must never break first open: keep the
+        // current (default Arabic) language for this session.
+      }
+      // A setLanguage() that landed while loading wins over the stored
+      // value; never overwrite a choice the user just made.
+      if (!_loaded) {
+        if (stored != null) _language = stored;
+        _loaded = true;
+        if (!_disposed) notifyListeners();
+      }
+    }
+    return _language;
+  }
+
+  Future<void> setLanguage(AppLanguage language) async {
+    if (language == _language && _loaded) return;
+    _language = language;
+    _loaded = true;
+    if (!_disposed) notifyListeners();
+    // Persistence is best-effort: the in-memory choice still applies
+    // for this session, and callers (switcher taps) must not surface
+    // an unhandled async error for a storage failure. A save that
+    // starts while another is in flight is chained behind it so
+    // saves land in tap order (see [_saveChain]).
+    Future<void> persist() async {
+      try {
+        await _store.save(language);
+      } catch (_) {
+        // Best-effort, as above; a failed save must not break the
+        // chain for the next choice.
+      }
+    }
+
+    final inFlight = _saveChain;
+    final save = inFlight == null ? persist() : inFlight.then((_) => persist());
+    _saveChain = save;
+    try {
+      await save;
+    } finally {
+      if (identical(_saveChain, save)) _saveChain = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  /// Cycles ar -> en -> id -> ar (the switcher offers all three
+  /// directly; this is only a convenience for a single tap target).
+  Future<void> toggle() => setLanguage(
+    AppLanguage.values[(_language.index + 1) % AppLanguage.values.length],
+  );
+}
+
+/// Exposes the current language/strings to the subtree. Rebuilds dependents
+/// when the language changes (via ListenableBuilder in [wrap] or by
+/// listening to the controller above this widget).
+class AppLanguageScope extends InheritedWidget {
+  const AppLanguageScope({
+    super.key,
+    required this.language,
+    required super.child,
+  });
+
+  final AppLanguage language;
+
+  AppStrings get strings => language.strings;
+
+  static AppLanguageScope of(BuildContext context) {
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<AppLanguageScope>();
+    assert(scope != null, 'No AppLanguageScope found in context');
+    return scope!;
+  }
+
+  static AppLanguageScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppLanguageScope>();
+
+  @override
+  bool updateShouldNotify(AppLanguageScope oldWidget) =>
+      oldWidget.language != language;
+}
+
+extension AppStringsContext on BuildContext {
+  /// Current UI strings. Falls back to Arabic when no scope is present so
+  /// isolated widgets/tests render instead of crashing.
+  AppStrings get strings =>
+      AppLanguageScope.maybeOf(this)?.strings ?? AppStrings.ar;
+
+  AppLanguage get language =>
+      AppLanguageScope.maybeOf(this)?.language ?? AppLanguage.ar;
+
+  String digits(Object value) => language.digits(value);
+}
+
+/// Applies the UI direction for [language]: RTL for Arabic, LTR for
+/// English and Indonesian. Religious content (ayah text etc.) should still be wrapped in
+/// its own explicit RTL Directionality inside this.
+class LocalizedDirectionality extends StatelessWidget {
+  const LocalizedDirectionality({
+    super.key,
+    required this.language,
+    required this.child,
+  });
+
+  final AppLanguage language;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Directionality(textDirection: language.textDirection, child: child);
+}
+
+// ---------------------------------------------------------------------------
+// Source-text localization for the drawer subpages, the Hijri calendar, and
+// recording/analysis messages.
+//
+// The five main screens use the typed [AppStrings] fields above. The many
+// drawer subpages instead keep their Arabic source string at the call site
+// (Arabic is the source language and stays readable in code) and look the
+// English rendering up in [kEnglishUi] by that exact source text — the
+// gettext model. Parameterized strings use {0}, {1}, … slots via [trf].
+//
+// Rules:
+// * Interface text only. Religious content (Quran text, adhkar, hadith,
+//   tafsir, lesson bodies, surah/reciter names) is never put in this map
+//   and stays in its source language, wrapped in explicit RTL where the
+//   surrounding UI is English.
+// * A missing English entry falls back to the Arabic source, so a new
+//   string can never crash or blank the UI; test/i18n_subpages_test.dart
+//   scans the subpage sources and fails if any wrapped string lacks an
+//   English entry, so the fallback is a safety net, not a hiding place.
+// * Server-provided Arabic (e.g. message_ar) is unknown text: it passes
+//   through unchanged in English rather than being guessed at.
+
+/// English renderings keyed by exact Arabic source text (with {0} slots
+/// for parameterized strings). Filled in below; see rules above.
+const Map<String, String> kEnglishUi = {
+  '\nالتسجيل مطلوب — بموافقة الجميع فقط':
+      '\nRecording requested — only with everyone\'s consent',
+  ' (الختمة {0}{1})': ' (khatma {0}{1})',
+  ' · قائمة الانتظار {0}': ' · waitlist {0}',
+  ' إلى {0}': ' to {0}',
+  ' والجلسة ليست جارية': ' and the session is not live',
+  ' ورُقّي {0}': ' and {0} promoted',
+  ' ورُقّي {0} من الانتظار': ' and {0} promoted from the waitlist',
+  ' — التكرار ×{0}': ' — repetition ×{0}',
+  ' — مرجع المصدر: كتاب {0}': ' — source reference: Book {0}',
+  ' • أفضل نتيجة {0}/{1}': ' • best score {0}/{1}',
+  ' • محفوظ {0}': ' • stored {0}',
+  ' • مكتمل': ' • completed',
+  '(٣٥٤ يومًا)': '(354 days)',
+  '٣ ختمات': '3 khatmas',
+  '{0}\n\nحروف الحكم: {1}': '{0}\n\nLetters of the rule: {1}',
+  '{0}\n{1} دقائق تقريبًا • {2} تمارين{3}':
+      '{0}\nAbout {1} minutes • {2} exercises{3}',
+  '{0} ({1} نقاط للسؤال)': '{0} ({1} points per question)',
+  '{0} {1} بلا ملحوظات، و': '{0} {1} with no notes, and',
+  '{0} آيات': '{0} ayahs',
+  '{0} آية': '{0} ayahs',
+  '{0} آية — {1}': '{0} ayahs — {1}',
+  '{0} أيام': '{0} days',
+  '{0} إجابة صحيحة من {1} ({2}٪) — المستوى {3}':
+      '{0} correct answers of {1} ({2}%) — {3} level',
+  '{0} ثانية': '{0} seconds',
+  '{0} ثانية في المستوى {1}، والإجابة الأسرع تمنح نقاطًا إضافية':
+      '{0} seconds at the {1} level, and a faster answer earns extra points',
+  '{0} جلسة — {1} مراجعة': '{0} sessions — {1} reviews',
+  '{0} دقيقة': '{0} minutes',
+  '{0} سورة {1}': '{0} Surah {1}',
+  '{0} صفحة': '{0} pages',
+  '{0} عضو — ورد جماعي: {1}\nتقدم اليوم: {2} من {3} آية':
+      '{0} members — group wird: {1}\nToday\'s progress: {2} of {3} ayahs',
+  '{0} كلمة بلا ملحوظات': '{0} words with no notes',
+  '{0} مداخل': '{0} entries',
+  '{0} مدخلًا': '{0} entries',
+  '{0} ملحوظة للمراجعة': '{0} notes to review',
+  '{0} من {1} آية': '{0} of {1} ayahs',
+  '{0} من {1} آية ({2}٪) — أتمّ الورد {3} من {4} تسجيلًا متوقعًا': '{0} of {1} ayahs ({2}%) — completed the wird {3} of {4} expected check-ins',
+  '{0} من {1} آية — أتمّ الورد {2} يومًا':
+      '{0} of {1} ayahs — completed the wird {2} days',
+  '{0} من {1} يومًا': '{0} of {1} days',
+  '{0} نتيجة، مرتبة بالصلة': '{0} results, sorted by relevance',
+  '{0} نقطة': '{0} points',
+  '{0} نقطة — {1} من {2} ({3})': '{0} points — {1} of {2} ({3})',
+  '{0} يومًا': '{0} days',
+  '{0} — {1}\n{2} · {3}\nالمقاعد المؤكدة {4}/{5}{6}{7}':
+      '{0} — {1}\n{2} · {3}\nConfirmed seats {4}/{5}{6}{7}',
+  '{0} — {1} حسابيًا — {2}': '{0} — {1} by calculation — {2}',
+  '{0} — {1} حسابيًا{2}': '{0} — {1} by calculation{2}',
+  '{0} — الحديث {1}': '{0} — Hadith {1}',
+  '{0} — اليوم: {1} من {2} آية': '{0} — today: {1} of {2} ayahs',
+  '{0} — حديث رقم {1}': '{0} — Hadith number {1}',
+  '{0} • {1} دقائق تقريبًا{2}': '{0} • about {1} minutes{2}',
+  '{0} • {1} • حزمة المصحف ~{2} تقديريًا (Opus ‏24kbps)':
+      '{0} • {1} • mushaf package ~{2} estimated (Opus ‏24kbps)',
+  '{0} • {1} • حزمة مصحف كامل تقديرية، والبث هو الافتراضي':
+      '{0} • {1} • estimated full mushaf package, and streaming is the default',
+  '{0} • ~{1} تقديريًا{2}': '{0} • ~{1} estimated{2}',
+  '{0}. {1} ({2} آية)': '{0}. {1} ({2} ayahs)',
+  '{0}/{1}: {2} حفظ ومراجعة، {3} ورد':
+      '{0}/{1}: {2} memorization and review, {3} wird',
+  '{0}: {1} نقطة': '{0}: {1} points',
+  '{0}، عليها ملحوظة: {1}': '{0}, with a note: {1}',
+  '{0}٪ من أيام الخطة منجزة': '{0}% of plan days completed',
+  '{0}٪ من المصحف — {1} إشارة مرجعية': '{0}% of the mushaf — {1} bookmarks',
+  'آخر ٣٠ يومًا': 'Last 30 days',
+  'آخر ٧ أيام': 'Last 7 days',
+  'آيات': 'Ayahs',
+  'آيات أنجزها من ورد اليوم ({0})': 'Ayahs completed from today\'s wird ({0})',
+  'آيات الفترة (حفظ + ورد + مراجعة)':
+      'Period ayahs (memorization + wird + review)',
+  'آيات الورد لكل عضو في اليوم': 'Wird ayahs per member per day',
+  'آيات محفوظة': 'Memorized ayahs',
+  'آيات محفوظة (٠–٦٢٣٦)': 'Memorized ayahs (٠–٦٢٣٦)',
+  'آية من أي سورة؟': 'Which surah is this ayah from?',
+  'أ': 'A',
+  'أبناء': 'Children',
+  'أتممت {0} من {1} دروس': 'You completed {0} of {1} lessons',
+  'أتممت التسميع. لم يرصد هذا التحليل التجريبي ملحوظات — والحكم الحقيقي على التلاوة يكون بالعرض على شيخ متقن.': 'You completed the tasmee. This experimental analysis detected no notes — and the real judgment of recitation comes from presenting it to a qualified sheikh.',
+  'أتممت التسميع، بارك الله فيك. {0}{1} {2} للمراجعة بهدوء في: {3}. كل ملحوظة خطوة نحو إتقان أجمل.': 'You completed the tasmee, may Allah bless you. {0}{1} {2} to review calmly in: {3}. Every note is a step toward more beautiful mastery.',
+  'أتمّ {0} ورد اليوم.': '{0} completed today\'s wird.',
+  'أحسنت! تقدّم واضح، والمراجعة القصيرة تثبّته.':
+      'Well done! Clear progress, and short review consolidates it.',
+  'أحسنت! قراءة جميلة': 'Well done! Beautiful reading',
+  'أحسنت! نجمة جديدة لك': 'Well done! A new star for you',
+  'أحسنت. أول ما نزل صدر سورة العلق.':
+      'Well done. The first revealed was the beginning of Surah Al-\'Alaq.',
+  'أحسنت، أتممت التسميع ولم يرصد التحليل ملحوظات على هذه الآيات. واصل المراجعة، والعرض على شيخ متقن يزيدك إتقانًا.': 'Well done, you completed the tasmee and the analysis detected no notes on these ayahs. Keep reviewing; presenting to a qualified sheikh increases your mastery.',
+  'أحكام التجويد على رواية حفص، شرح مختصر بأمثلة من المصحف وتمارين فورية. لا يغني عن التلقي على معلم متقن.': 'Tajweed rules for the Hafs riwaya: a concise explanation with mushaf examples and instant exercises. It does not replace learning from a qualified teacher.',
+  'أحكام النون الساكنة': 'Rules of noon sakinah',
+  'أخرى': 'Other',
+  'أخفِ بعض الكلمات': 'Hide some words',
+  'أدخل اسم الحلقة (حتى ٦٠ حرفًا) واسم المشرف (حتى ٤٠ حرفًا).': 'Enter the circle name (up to 60 characters) and supervisor name (up to 40 characters).',
+  'أدخل اسم عضو صحيحًا (حتى ٤٠ حرفًا).':
+      'Enter a valid member name (up to 40 characters).',
+  'أدخل سعر جرام الذهب اليوم بعملتك بنفسك؛ التطبيق لا يجلب أسعارًا.': 'Enter today\'s gold gram price in your currency yourself; the app does not fetch prices.',
+  'أدخل عدد آيات صحيحًا (٠–٦٢٣٦).': 'Enter a valid ayah count (٠–٦٢٣٦).',
+  'أدخل عدد جرامات النصاب أكبر من صفر، أو اتركه كما هو.':
+      'Enter the nisab grams greater than zero, or leave it as is.',
+  'أدخل عنوان النفق أولًا.': 'Enter the tunnel URL first.',
+  'أدخل مبلغ المال المدّخر رقمًا صحيحًا.':
+      'Enter the saved money amount as a valid number.',
+  'أدخل مبلغ النصاب بعملة مالك، أكبر من صفر.':
+      'Enter the nisab amount in your money\'s currency, greater than zero.',
+  'أدخل مفتاح النفق (X-API-Key) أولًا.':
+      'Enter the tunnel key (X-API-Key) first.',
+  'أدخل مقدار آيات صحيحًا (١–٦٢٣٦) واختر يومًا واحدًا على الأقل.':
+      'Enter a valid ayah amount (١–٦٢٣٦) and choose at least one day.',
+  'أدر الهاتف {0} بمقدار {1}° حتى تتجه نحو القبلة (حسب {2}).':
+      'Turn the phone {0} by {1}° until you face the qibla (per {2}).',
+  'أدوات الكتم والإخراج والحظر هنا إشراف محلي للتجربة؛ الخادم لاحقًا هو من يفرض الصلاحيات فعليًا. لا مراسلة خاصة بين الشيخ والمشاركين.': 'The mute, remove, and block tools here are local supervision for the experience; the server will enforce permissions for real later. No private messaging between the sheikh and participants.',
+  'أرسل الطلب للمراجعة': 'Send application for review',
+  'أسئلة مراجعة من بنك موثق، وترتيب متجدد كل مرة.':
+      'Review questions from a verified bank, reshuffled every time.',
+  'أسبوعي': 'Weekly',
+  'أصبح {0} {1}ًا في الحلقة.': '{0} is now a {1} in the circle.',
+  'أظهر الكلمات': 'Show the words',
+  'أعد الرقم السري': 'Repeat the PIN',
+  'أعلى من الفترة السابقة بـ{0}٪': 'Higher than the previous period by {0}%',
+  'أفراد العائلة': 'Family members',
+  'أفضل نتيجة جديدة لك على هذا الجهاز!':
+      'A new best result for you on this device!',
+  'أفضل نتيجة: {0} نقطة ({1} من {2} — المستوى {3})':
+      'Best result: {0} points ({1} of {2} — {3} level)',
+  'أقل من الفترة السابقة بـ{0}٪': 'Lower than the previous period by {0}%',
+  'أكمل الآية': 'Complete the ayah',
+  'أنت في رمضان {0} هـ: اليوم {1}، والمتبقي {2} حسابيًا':
+      'You are in Ramadan {0} AH: day {1}, with {2} remaining by calculation',
+  'أنت متجه نحو القبلة تقريبًا (حسب {0}).':
+      'You are facing roughly toward the qibla (per {0}).',
+  'أنجز الورد كاملًا': 'Completed the full wird',
+  'أهلًا {0}': 'Hello {0}',
+  'أهلًا بك': 'Welcome',
+  'أوافق على تسجيل الجلسة': 'I consent to recording the session',
+  'أولياء الأمور': 'Parents/guardians',
+  'أيام النشاط': 'Active days',
+  'أيام الورد:': 'Wird days:',
+  'أُخرج من الجلسة': 'Removed from session',
+  'أُخرجت من هذه الجلسة ولا يمكن إعادة الحجز فيها.':
+      'You were removed from this session and cannot book it again.',
+  'أُزيل «{0}» من القائمة (الملف باقٍ على جهازك).':
+      'Removed “{0}” from the list (the file stays on your device).',
+  'أُضيف {0} {1} من جهازك ونُسخ إلى مجلد التطبيق.':
+      'Added {0} {1} from your device and copied to the app folder.',
+  'أُضيف «{0}» إلى الحلقة.': 'Added “{0}” to the circle.',
+  'أُضيف الملف الشخصي للشيخ «غير موثق بعد». الاعتماد تسجله اللجنة، ولا يستطيع الجدولة قبل توثيق الهوية على الأقل.': 'Sheikh profile added as “not verified yet”. Accreditation is recorded by the committee, and he cannot schedule before at least identity verification.',
+  'أُغلق البلاغ محليًا بملاحظة مراجعة.':
+      'The report was closed locally with a review note.',
+  'أُلغيت الجلسة محليًا وأُلغي {0} حجز نشط.':
+      'The session was canceled locally and {0} active bookings were canceled.',
+  'أُنشئت حلقة «{0}» على هذا الجهاز.': 'Circle “{0}” created on this device.',
+  'أُوقف التشغيل.': 'Playback stopped.',
+  'إبدال': 'Substitution',
+  'إثبات هوية وإجازة واختبار تلاوة حي':
+      'Identity and ijaza proof and a live recitation test',
+  'إجابة صحيحة. ': 'Correct answer. ',
+  'إجابة صحيحة، أحسنت! +{0} نقطة': 'Correct answer, well done! +{0} points',
+  'إجابة غير صحيحة. ': 'Incorrect answer. ',
+  'إجازة موثقة': 'Verified ijaza',
+  'إجازة موثقة واختبار حي ناجح': 'Verified ijaza and a passed live test',
+  'إجازة موثقة — بلا اختبار حي': 'Verified ijaza — no live test',
+  'إجراءات المشارك': 'Participant actions',
+  'إخراج': 'Remove',
+  'إخراج من الجلسة': 'Removal from session',
+  'إخفاء المفتاح': 'Hide key',
+  'إدغام المتجانسين': 'Idgham of same-articulation letters',
+  'إدغام المتقاربين': 'Idgham of near-articulation letters',
+  'إدغام المثلين': 'Idgham of identical letters',
+  'إذن الميكروفون غير ممنوح، فلم يبدأ التسجيل.':
+      'Microphone permission was not granted, so recording did not start.',
+  'إذن الميكروفون مرفوض نهائيًا. فعّله من إعدادات الجهاز ثم حاول مجددًا.': 'Microphone permission is permanently denied. Enable it from device settings, then try again.',
+  'إزالة من القائمة (لا يحذف الملف)':
+      'Remove from list (does not delete the file)',
+  'إصدار مرقّم لمجموعة القواعد وسجل تغييرات، حتى يُعرف بأي نسخة حُسب أي ناتج.': 'A numbered version of the rules set and a changelog, so it is known by which version any result was calculated.',
+  'إصدار ملف التصدير أو طريقة تشفيره غير مدعومة في هذه النسخة من التطبيق.': 'The export file version or its encryption method is not supported in this version of the app.',
+  'إصغاء — نُصغي لتلاوتك': 'Isghaa — We listen to your recitation',
+  'إضافة': 'Add',
+  'إضافة عضو': 'Add member',
+  'إضافة فرد': 'Add person',
+  'إضافة ملف شخصي': 'Add profile',
+  'إظهار المفتاح': 'Show key',
+  'إعادة التمارين': 'Redo exercises',
+  'إعادة المحاولة': 'Try again',
+  'إعداد ولي الأمر': 'Parent setup',
+  'إعدادات ولي الأمر': 'Parent settings',
+  'إغلاق': 'Close',
+  'إغلاق البلاغ': 'Close report',
+  'إغلاق البلاغ يحتاج ملاحظة مراجعة.': 'Closing a report needs a review note.',
+  'إكمال آية': 'Complete the ayah',
+  'إكمال ذكر': 'Complete the dhikr',
+  'إلغاء': 'Cancel',
+  'إلغاء الجلسة': 'Cancel session',
+  'إلغاء الحجز': 'Cancel booking',
+  'إلغاء الكتم': 'Unmute',
+  'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-1»، وإن بدأ قبله بيوم اختر «+1»، فينضبط العرض والعدّ معًا.': 'If the month began in your country a day after this calculation, choose “-1”; if it began a day before, choose “+1”, and both the display and countdown adjust together.',
+  'إنجاز {0} اليوم': '{0}\'s progress today',
+  'إنجاز الورد': 'Wird completion',
+  'إنشاء حساب عائلة': 'Create family account',
+  'إيقاف': 'Stop',
+  'إيقاف مؤقت': 'Pause',
+  'ابحث في {0}…': 'Search in {0}…',
+  'ابحث في السيرة والقصص والأسماء والأدعية…':
+      'Search seerah, stories, names, and duas…',
+  'ابحث في كل المصادر': 'Search all sources',
+  'ابحث في نص الحديث…': 'Search the hadith text…',
+  'ابدأ التمارين ({0})': 'Start exercises ({0})',
+  'ابدأ المسابقة': 'Start competition',
+  'ابدأ وضع الأطفال': 'Start kids mode',
+  'ابن ١': 'Son 1',
+  'ابن/ابنة': 'Son/daughter',
+  'ابنة ١': 'Daughter 1',
+  'اتجاه أعلى الهاتف يدويًا (إن عرفته من بوصلة أخرى): {0}°': 'Phone top direction manually (if you know it from another compass): {0}°',
+  'اتجاه القبلة: {0}° ({1})': 'Qibla direction: {0}° ({1})',
+  'اتخاذ إجراء': 'Take action',
+  'اتُّخذ إجراء': 'Action taken',
+  'احجز محليًا': 'Book locally',
+  'احسب التقدير (٢٫٥٪)': 'Calculate estimate (٢٫٥٪)',
+  'اختبار الاتصال': 'Test connection',
+  'اختبار تلاوة حي ناجح': 'Passed live recitation test',
+  'اختبار حي': 'Live test',
+  'اختبارات حدود ومدخلات ناقصة/متناقضة ترفض الحساب بدل تخمين نتيجة.': 'Boundary and missing/contradictory input tests that refuse calculation instead of guessing a result.',
+  'اختبر حفظك بأسئلة مولّدة من المصحف والأذكار المحلية فقط، مع شرح فوري ومصدر كل سؤال.': 'Test your memorization with questions generated only from the local mushaf and adhkar, with instant explanation and a source for every question.',
+  'اختر سورة قصيرة': 'Choose a short surah',
+  'اختر ملفات صوت من جهازك': 'Choose audio files from your device',
+  'اختر ملفًا للتشغيل': 'Choose a file to play',
+  'اختيار الوقت': 'Choose time',
+  'اختياري بالكامل، بلا إحراج وبلا مقارنة مؤذية.':
+      'Completely optional, with no embarrassment and no harmful comparison.',
+  'ارفع يدك': 'Raise your hand',
+  'استئناف': 'Resume',
+  'استماع بالبث — بعد التحقق': 'Streaming — after verification',
+  'استمع بالبث دون أن يمتلئ هاتفك، أو نزّل مصحف شيخ كاملًا (~{0} تقديريًا) للاستخدام دون اتصال، سورةً سورة قابلة للاستئناف والحذف والتثبيت.': 'Stream without filling your phone, or download a sheikh\'s full mushaf (~{0} estimated) for offline use, surah by surah, resumable, deletable, and pinnable.',
+  'استيراد': 'Import',
+  'استيراد العائلة': 'Import family',
+  'استيراد ملف عائلة': 'Import family file',
+  'اسم الحلقة': 'Circle name',
+  'اسم العضو': 'Member name',
+  'اسم العضو غير صالح.': 'Invalid member name.',
+  'اسم المشارك': 'Participant name',
+  'اسم المشرف': 'Supervisor name',
+  'اسم شيخ متطوع جديد': 'New volunteer sheikh name',
+  'اسم مستعار (اختياري)': 'Nickname (optional)',
+  'اسم ولي الأمر الحاضر': 'Present parent\'s name',
+  'اعتماد مرجعية شرعية واضحة: مذهب أو قول معتمد، أو عرض الخلاف بصدق عند وجوده.': 'Adopting a clear scholarly reference: a school or adopted opinion, or honestly presenting disagreement where it exists.',
+  'اعتماد مسحوب': 'Accreditation withdrawn',
+  'اعتماد هذا الشيخ مسحوب.': 'This sheikh\'s accreditation is withdrawn.',
+  'افتح الكاميرا': 'Open camera',
+  'افتح المايك': 'Open mic',
+  'اكتمل التحليل': 'Analysis complete',
+  'اكتمل التحليل.': 'Analysis complete.',
+  'اكتمل التسجيل.': 'Recording complete.',
+  'الآية {0}': 'Ayah {0}',
+  'الآية {0} — كلمة «{1}»': 'Ayah {0} — word “{1}”',
+  'السورة {0}، الآية {1}': 'Surah {0}, ayah {1}',
+  'السورة {0}، الآية {1} — كلمة «{2}»': 'Surah {0}, ayah {1} — word “{2}”',
+  'الآية التالية': 'Next ayah',
+  'الآية السابقة': 'Previous ayah',
+  'الأبناء': 'Children',
+  'الأحاديث': 'Hadith',
+  'الأحد': 'Sunday',
+  'الأذكار': 'Adhkar',
+  'الأذكار من مجموعة «حصن المسلم» لسعيد بن علي بن وهف القحطاني، عبر مجموعة بيانات OpenDua إصدار v0.0.5 من Ihsan Labs في Human Development Fund، نُزّلت من الـAPI الرسمي.\nالموقع: https://opendua.org\nصفحة المطوّرين والـAPI: https://opendua.org/developers\nالترخيص: CC BY 4.0 على النص التحريري والبيانات الوصفية وبنية مجموعة البيانات (https://opendua.org/licence/data وhttps://creativecommons.org/licenses/by/4.0/). وOpenDua لا تدّعي ملكية النصوص الدينية نفسها (قرآن/حديث/دعاء)، وتطلب نسبة المجموعة إلى حصن المسلم وإيراد نص الإسناد التالي مع أي إعادة استخدام. لم تُستخدم التسجيلات الصوتية ولا الترجمة الإنجليزية ولا النقحرة من المصدر.': 'Adhkar from the “Hisnul Muslim” collection by Sa\'id ibn Ali ibn Wahf al-Qahtani, via the OpenDua dataset version v0.0.5 from Ihsan Labs at the Human Development Fund, downloaded from the official API.\nWebsite: https://opendua.org\nDevelopers and API page: https://opendua.org/developers\nLicense: CC BY 4.0 on the editorial text, metadata, and dataset structure (https://opendua.org/licence/data and https://creativecommons.org/licenses/by/4.0/). OpenDua does not claim ownership of the religious texts themselves (Quran/hadith/dua), and asks that the collection be attributed to Hisnul Muslim and the following attribution text be included with any reuse. The audio recordings, English translation, and transliteration from the source were not used.',
+  'الأربعاء': 'Wednesday',
+  'الأربعون النووية والأربعون القدسية من مشروع fawazahmed0/hadith-api بترخيص The Unlicense (ملكية عامة)، منقولتان حرفيًا بإسنادهما كما نشرهما المصدر، والإسناد محفوظ أمانة علمية. يلزم مراجعة شرعية قبل الإطلاق.': 'The Forty Nawawi and Forty Qudsi hadiths from the fawazahmed0/hadith-api project under The Unlicense (public domain), reproduced verbatim with their chains of narration as published by the source; the isnad is preserved as a scholarly trust. A scholarly review is required before launch.',
+  'الأرقام المدخلة خارج النطاق القابل للحساب؛ راجعها.':
+      'The entered numbers are outside the computable range; check them.',
+  'الأطفال والنساء للموثقين كاملًا فقط. أي تزوير أو مخالفة يعني سحب الاعتماد والتحقيق.': 'Children and women only for the fully verified. Any forgery or violation means withdrawal of accreditation and investigation.',
+  'الأعضاء وإنجاز اليوم': 'Members and today\'s progress',
+  'الإجازة والسند': 'Ijaza and sanad',
+  'الإحصاءات والتقارير': 'Statistics and reports',
+  'الإخفاء الحقيقي': 'Ikhfa haqiqi',
+  'الإخفاء الشفوي': 'Ikhfa shafawi',
+  'الإدخال اليدوي': 'Manual input',
+  'الإدغام الشفوي': 'Idgham shafawi',
+  'الإدغام بغنة': 'Idgham with ghunnah',
+  'الإدغام بغير غنة': 'Idgham without ghunnah',
+  'الإشراف لشيخ الجلسة أو المشرف فقط.':
+      'Supervision is for the session sheikh or supervisor only.',
+  'الإظهار الحلقي': 'Izhar halqi',
+  'الإظهار الشفوي': 'Izhar shafawi',
+  'الإظهار المطلق': 'Izhar mutlaq',
+  'الإقلاب': 'Iqlab',
+  'الإنجليزية: English Translation - Rowwad Translation Center، ترجمة فريق مركز روّاد للترجمة بالتعاون مع مكتب الدعوة بالربوة وجمعية خدمة المحتوى الإسلامي باللغات وموقع IslamHouse.com، عبر QuranEnc.com إصدار 1.0.22. الإندونيسية: Indonesian Translation - Ministry of Religious Affairs، صادرة عن وزارة الشؤون الدينية الإندونيسية ومطوَّرة بإشراف مركز روّاد للترجمة، عبر QuranEnc.com إصدار 1.0.1. التركية: Turkish Translation - Rowwad Translation Center، ترجمة فريق مركز روّاد للترجمة بالتعاون مع جمعية الدعوة بالربوة وجمعية خدمة المحتوى الإسلامي باللغات وموقع IslamHouse.com، عبر QuranEnc.com إصدار 1.0.4. الأردية: Urdu Translation - Muhammad Junagarhi، ترجمة محمد إبراهيم جوناگڑھی مطوَّرة بإشراف مركز روّاد للترجمة، عبر QuranEnc.com إصدار 1.1.3. البنغالية: Bengali Translation - Rowwad Translation Center، ترجمة فريق مركز روّاد للترجمة بالتعاون مع جمعية الدعوة بالربوة وجمعية خدمة المحتوى الإسلامي باللغات وموقع IslamHouse.com، عبر QuranEnc.com إصدار 1.1.4. الفرنسية: French Translation - Rachid Maach، ترجمة Rashid Ma’ash كما في وصف صفحة المصدر، عبر QuranEnc.com إصدار 1.0.3. الإسبانية: Spanish Translation - Isa Garcia، ترجمة Muhammad Isa Garcia كما في وصف صفحة المصدر، عبر QuranEnc.com إصدار 1.0.2. الصينية: Chinese Translation - Muhammad Suleiman، ترجمة Muhammad Makeen بمراجعة Muhammad Sulaiman وخبراء لغة آخرين كما في وصف صفحة المصدر، عبر QuranEnc.com إصدار 1.0.8. اليابانية: Japanese Translation - Saeed Sato، ترجمة Saeed Sato مطوَّرة بإشراف مركز روّاد للترجمة كما في وصف صفحة المصدر، عبر QuranEnc.com إصدار 1.0.13. الروسية: Russian Translation - Rowwad Translation Center، ترجمة فريق مركز روّاد للترجمة بالتعاون مع جمعية الدعوة بالربوة وجمعية خدمة المحتوى الإسلامي باللغات وموقع IslamHouse.com كما في وصف صفحة المصدر، عبر QuranEnc.com إصدار 1.0.1. البرتغالية: Portuguese Translation - Helmi Nasr، ترجمة Dr. Helmi Nasr مطوَّرة بإشراف مركز روّاد للترجمة كما في وصف صفحة المصدر، عبر QuranEnc.com إصدار 1.4.1. كلها منقولة حرفيًا بحواشيها بلا تعديل مع نسبة الناشر والمصدر وذكر الإصدار وفق شروط QuranEnc، وتُحدَّث وفق أحدث إصدار قبل كل إصدار للتطبيق. نصوص الترجمات تبقى بشروط مصدرها ولا تنتقل إلى AGPL.': 'English: English Translation - Rowwad Translation Center, translated by the Rowwad Translation Center team in cooperation with the Rabwah Dawah Office, the Islamic Content in Languages Service Association, and IslamHouse.com, via QuranEnc.com version 1.0.22. Indonesian: Indonesian Translation - Ministry of Religious Affairs, issued by the Indonesian Ministry of Religious Affairs and developed under the supervision of the Rowwad Translation Center, via QuranEnc.com version 1.0.1. Turkish: Turkish Translation - Rowwad Translation Center, translated by the Rowwad Translation Center team in cooperation with the Rabwah Dawah Association, the Islamic Content Service Association in Languages, and IslamHouse.com, via QuranEnc.com version 1.0.4. Urdu: Urdu Translation - Muhammad Junagarhi, translated by Muhammad Ibrahim Junagarhi and developed under the supervision of the Rowwad Translation Center, via QuranEnc.com version 1.1.3. Bengali: Bengali Translation - Rowwad Translation Center, translated by the Rowwad Translation Center team in cooperation with the Dawah Association in Rabwah, the Islamic Content Service Association in Languages, and IslamHouse.com, via QuranEnc.com version 1.1.4. French: French Translation - Rachid Maach, translated by Rashid Ma’ash as in the source page description, via QuranEnc.com version 1.0.3. Spanish: Spanish Translation - Isa Garcia, translated by Muhammad Isa Garcia as in the source page description, via QuranEnc.com version 1.0.2. Chinese: Chinese Translation - Muhammad Suleiman, translated by Muhammad Makeen and reviewed by Muhammad Sulaiman and other language experts as in the source page description, via QuranEnc.com version 1.0.8. Japanese: Japanese Translation - Saeed Sato, translated by Saeed Sato and developed under the supervision of the Rowwad Translation Center as in the source page description, via QuranEnc.com version 1.0.13. Russian: Russian Translation - Rowwad Translation Center, translated by the Rowwad Translation Center team in cooperation with the Rabwah Dawah Association, the Islamic Content Service Association in Languages, and IslamHouse.com as in the source page description, via QuranEnc.com version 1.0.1. Portuguese: Portuguese Translation - Helmi Nasr, translated by Dr. Helmi Nasr and developed under the supervision of the Rowwad Translation Center as in the source page description, via QuranEnc.com version 1.4.1. All are reproduced verbatim with their footnotes, without modification, with attribution of the publisher and source and mention of the version, per QuranEnc\'s terms, and updated to the latest version before each app release. The translation texts remain under their source\'s terms and do not transfer to AGPL.',
+  'الابتداء': 'Ibtida (starting)',
+  'الاثنين': 'Monday',
+  'الاختبارات': 'Quizzes',
+  'الاسم': 'Name',
+  'الافتراضي {0} جرامًا وهو الشائع، ولك تغييره أو مراجعة عالم.': 'The default is {0} grams, which is the common view, and you may change it or consult a scholar.',
+  'الافتراضي الرفض، ورفض واحد يمنع التسجيل كله.':
+      'The default is refusal, and one refusal prevents all recording.',
+  'الانتظار {0}': 'Waitlist {0}',
+  'البث هو الافتراضي والتنزيل اختياري، لكن روابط البث والتنزيل غير مفعّلة بعد: تُفعَّل بعد التحقق من مصادر تسجيلات القراء وتراخيص البث والتنزيل قبل الإطلاق. الأحجام المعروضة تقديرية (Opus ‏24kbps).': 'Streaming is the default and downloading is optional, but streaming and download links are not enabled yet: they will be enabled after verifying the reciter recording sources and streaming/download licenses before launch. The sizes shown are estimates (Opus ‏24kbps).',
+  'البحث الموحّد': 'Unified search',
+  'البدء: {0}': 'Start: {0}',
+  'البلاغ الآن قيد المراجعة محليًا.': 'The report is now under review locally.',
+  'البلاغ غير موجود.': 'Report not found.',
+  'البلاغ يُحفظ على هذا الجهاز فقط ولا يصل أي جهة بعد.': 'The report is stored on this device only and does not reach any party yet.',
+  'البلاغات محفوظة على هذا الجهاز فقط ولا تصل أي جهة بعد؛ حالات المراجعة هنا لتنظيمها حتى يصل الخادم.': 'Reports are stored on this device only and do not reach any party yet; the review states here organize them until the server arrives.',
+  'البيانات محفوظة على هذا الجهاز فقط، بلا حساب وبلا خادم. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.': 'Data is stored on this device only, with no account and no server. Use the password-protected export to move it or keep a backup.',
+  'التالي': 'Next',
+  'التالي: جدول الورد': 'Next: wird schedule',
+  'التجويد': 'Tajweed',
+  'الترتيب باسم مستعار وباختيارك، والأطفال والنساء في مجموعات منفصلة آمنة. النقاط على الدقة والثبات لا السرعة وحدها، مع تحقق ضد الغش وجوائز متبرع بها.': 'Ranking is by nickname and your choice, and children and women are in separate safe groups. Points are for accuracy and consistency, not speed alone, with anti-cheating verification and donated prizes.',
+  'التسجيل غير مؤهل: {0} مشارك مؤكد لم يوافق بعد{1}.': 'Recording is not eligible: {0} confirmed participants have not consented yet{1}.',
+  'التسجيل غير مطلوب لهذه الجلسة.':
+      'Recording was not requested for this session.',
+  'التسجيل لا يبدأ إلا بموافقة واضحة. للمشرف كتم أو إخراج أو حظر أي مسيء، والقاصرون بحضور ولي الأمر فقط.': 'Recording only starts with clear consent. The supervisor can mute, remove, or block any abuser, and minors attend only with a parent present.',
+  'التسجيل مؤهل: موافقة الجميع موجودة والجلسة جارية (لا تسجيل فعلي في هذه الطبقة).': 'Recording is eligible: everyone\'s consent is present and the session is live (no actual recording in this layer).',
+  'التصحيح بالذكاء الاصطناعي متاح حاليًا لرواية حفص فقط، حتى لا يُحسب اختلاف رواية صحيح خطأً.': 'AI correction is currently available for the Hafs riwaya only, so a correct riwaya difference is never counted as an error.',
+  'التطبيق مجاني بالكامل للمستخدم، وكوده مفتوح المصدر برخصة AGPLv3 (يُضاف نص الرخصة الرسمي قبل أول نشر عام). خط المصحف والتسجيلات والنموذج لكلٍّ منها رخصتها الخاصة وتُوثَّق منفصلة. والشعار الحالي مؤقت وقابل للاستبدال.': 'The app is completely free for the user, and its code is open source under AGPLv3 (the official license text will be added before the first public release). The mushaf font, recordings, and model each have their own license, documented separately. The current logo is temporary and replaceable.',
+  'التفخيم والترقيق': 'Tafkhim and tarqiq',
+  'التفسير الميسر': 'Tafsir al-Muyassar',
+  'التفسير الميسر — الجزء {0} — ': 'Tafsir al-Muyassar — Juz {0} — ',
+  'التفسير الميسر — سورة {0} آية {1}':
+      'Tafsir al-Muyassar — Surah {0}, ayah {1}',
+  'التفسير الميسر، الناشر مجمع الملك فهد لطباعة المصحف الشريف، عبر QuranEnc.com إصدار 1.0.1، منقول حرفيًا بلا تعديل مع نسبة الناشر والمصدر وذكر الإصدار وفق شروط QuranEnc، ويُحدَّث وفق أحدث إصدار قبل كل إصدار للتطبيق. نص التفسير يبقى بشروط مصدره ولا ينتقل إلى AGPL.': 'Tafsir al-Muyassar, published by the King Fahd Glorious Quran Printing Complex, via QuranEnc.com version 1.0.1, reproduced verbatim without modification, with attribution of the publisher and source and mention of the version, per QuranEnc\'s terms, and updated to the latest version before each app release. The tafsir text remains under its source\'s terms and does not transfer to AGPL.',
+  'التقويم الهجري': 'Hijri calendar',
+  'التمرين التالي': 'Next exercise',
+  'الثلاثاء': 'Tuesday',
+  'الجدول': 'Schedule',
+  'الجزء {0} — ': 'Juz {0} — ',
+  'الجلسات وغرف الانتظار': 'Sessions and waiting rooms',
+  'الجلسة غير موجودة.': 'Session not found.',
+  'الجمعة': 'Friday',
+  'الجمهور': 'Audience',
+  'الحجب: وجود وارث قد يحجب غيره كليًا أو ينقص نصيبه، ويتغير الحكم بتغير التركيبة كلها.': 'Blocking: the presence of an heir may fully block another or reduce their share, and the ruling changes with the whole composition.',
+  'الحجز غير موجود.': 'Booking not found.',
+  'الحديث': 'Hadith',
+  'الحروف: {0}': 'Letters: {0}',
+  'الحساب اختياري للمزامنة، والتطبيق كامل من غيره.':
+      'An account is optional for sync, and the app is complete without it.',
+  'الحساب محلي على الجهاز باتجاه الدائرة العظمى إلى الكعبة، والدرجة من الشمال الحقيقي باتجاه عقارب الساعة. حساسات الهواتف تقيس الشمال المغناطيسي وقد تتأثر بالمعدن والمغناطيس القريب، فابعد الهاتف عنهما وعايِر البوصلة عند الحاجة.': 'Calculation is local on the device using the great-circle direction to the Kaaba, with degrees clockwise from true north. Phone sensors measure magnetic north and can be affected by nearby metal and magnets, so keep the phone away from them and calibrate the compass when needed.',
+  'الحساب والعائلة': 'Account & family',
+  'الحلقات محلية على هذا الجهاز فقط حاليًا: بلا حسابات ولا دعوات ولا مزامنة بين الأجهزة، والمشرف يسجّل إنجاز كل عضو يدويًا هنا.': 'Circles are local to this device only for now: no accounts, invitations, or sync between devices, and the supervisor records each member\'s progress manually here.',
+  'الحلقة ممتلئة.': 'The circle is full.',
+  'الخروج برقم ولي الأمر': 'Exit with parent PIN',
+  'الخروج من وضع الأطفال': 'Exit kids mode',
+  'الخميس': 'Thursday',
+  'الدخول للبث — ينتظر خادم WebRTC': 'Join stream — awaiting WebRTC server',
+  'الدرجة': 'Grade',
+  'الدرجة ({0})': 'Grade ({0})',
+  'الدرس المناسب: {0}': 'Suitable lesson: {0}',
+  'الدور': 'Role',
+  'الذكاء الاصطناعي ينظم ترتيب الأسئلة ويشرح الإجابة من مصادر موثقة، ولا يخترع فتوى أو حكمًا. كل سؤال له مصدر ومراجعة شرعية.': 'AI organizes the question order and explains answers from verified sources; it does not invent a fatwa or ruling. Every question has a source and scholarly review.',
+  'الرقم السري لولي الأمر': 'Parent PIN',
+  'الرقم السري من ٤ إلى ٨ أرقام.': 'The PIN is 4 to 8 digits.',
+  'الرقم غير صحيح، حاول مجددًا.': 'Wrong PIN, try again.',
+  'الرقمان غير متطابقين.': 'The two PINs do not match.',
+  'الروايات — قراءة يدوية': 'Riwayat — manual reading',
+  'الزكاة التقديرية (٢٫٥٪ من {0}{1}): {2}{3}':
+      'Estimated zakat (2.5% of {0}{1}): {2}{3}',
+  'الزكاة والميراث': 'Zakat & inheritance',
+  'السؤال التالي': 'Next question',
+  'السابق': 'Previous',
+  'السبت': 'Saturday',
+  'السرعة': 'Speed',
+  'السعة القصوى للمقاعد': 'Maximum seat capacity',
+  'السور والتنزيل': 'Surahs and downloading',
+  'السورة التالية': 'Next surah',
+  'السورة السابقة': 'Previous surah',
+  'الشيخ': 'Sheikh',
+  'الشيخ المقرئ': 'The reciting sheikh',
+  'الشيخ غير موجود.': 'Sheikh not found.',
+  'الشيخ موثق، والمشاركة بإذن وإشراف.': 'The sheikh is verified, and participation is by permission and supervision.',
+  'الشيوخ وشارات الاعتماد': 'Sheikhs and accreditation badges',
+  'الصق نص ملف التصدير وأدخل كلمة مروره. يُتحقق من سلامة الملف أولًا؛ كلمة خاطئة أو ملف معدَّل يُرفض كليًا.': 'Paste the export file text and enter its password. The file\'s integrity is checked first; a wrong password or a modified file is rejected entirely.',
+  'الصوت والخصوصية': 'Audio and privacy',
+  'العائلة': 'Family',
+  'العلق': 'Al-\'Alaq',
+  'العمر (اختياري — أقل من ١٨ يعني قاصرًا)':
+      'Age (optional — under 18 means a minor)',
+  'العمر (اختياري)': 'Age (optional)',
+  'العمر التقريبي (اختياري)': 'Approximate age (optional)',
+  'العمر من ٣ إلى ١٧ أو فارغ.': 'Age from 3 to 17, or empty.',
+  'العمر يجب أن يكون رقمًا.': 'Age must be a number.',
+  'العملة (اختياري، للعرض فقط)': 'Currency (optional, for display only)',
+  'العنوان بلا مضيف صالح.': 'The URL has no valid host.',
+  'العنوان يجب أن يبدأ بـ https:// حتى لا يسافر صوتك ومفتاحك بنص صريح.': 'The URL must start with https:// so your audio and key do not travel in plain text.',
+  'العنوان يجب أن يكون عنوان النفق الأساسي فقط، بلا إضافات بعد ؟ أو #.': 'The URL must be only the base tunnel URL, with no additions after ? or #.',
+  'العنوان يحتوي شرطة مائلة عكسية؛ انسخه كما هو من جلسة Kaggle.':
+      'The URL contains a backslash; copy it as-is from the Kaggle session.',
+  'العنوان يحتوي مسافات؛ انسخه كما هو من جلسة Kaggle.':
+      'The URL contains spaces; copy it as-is from the Kaggle session.',
+  'العول والردّ: قد تزيد السهام عن التركة أو تنقص عنها، ولكل حالة معالجة مقررة.': 'Awl and radd: shares may exceed the estate or fall short of it, and each case has its prescribed treatment.',
+  'الغنة': 'Ghunnah',
+  'الفاتحة': 'Al-Fatiha',
+  'القاصر يحتاج ولي أمر حاضرًا وموافقًا باسمه.':
+      'A minor needs a parent present and consenting by name.',
+  'القاهرة (افتراضيًا حتى يُربط الموقع)':
+      'Cairo (default until location is linked)',
+  'القبلة': 'Qibla',
+  'القرآن الكريم': 'The Noble Quran',
+  'القسم': 'Section',
+  'الكاميرا مفتوحة': 'Camera is open',
+  'الكل': 'All',
+  'الكل ({0})': 'All ({0})',
+  'الكلمات المسطّرة بخط مموّج عليها ملحوظة للمراجعة في القائمة أسفل.': 'Words underlined with a wavy line have a note to review in the list below.',
+  'المال النقدي المدّخر': 'Saved cash money',
+  'المال لا يكون سالبًا؛ راجع المبلغ المدخل.':
+      'Money cannot be negative; check the entered amount.',
+  'المال: {0}{1} — النصاب المضبوط: {2}{3}': 'Money: {0}{1} — set nisab: {2}{3}',
+  'المايك مفتوح': 'Mic is open',
+  'المتطوعون واللايف': 'Volunteers and live',
+  'المجموعة': 'Collection',
+  'المحفوظ إجمالًا': 'Total memorized',
+  'المحفوظ على الجهاز الآن: {0} — سقف الكاش {1} يسري على غير المثبّت فقط، والمثبّت لا يُحذف تلقائيًا.': 'Stored on the device now: {0} — the cache cap {1} applies only to unpinned items, and pinned items are never deleted automatically.',
+  'المد الطبيعي': 'Natural madd',
+  'المد العارض للسكون': 'Madd \'arid lil-sukun',
+  'المد اللازم': 'Madd lazim',
+  'المد المتصل': 'Madd muttasil',
+  'المد المنفصل': 'Madd munfasil',
+  'المدة بالدقائق (١٠–١٨٠)': 'Duration in minutes (10–180)',
+  'المدثر': 'Al-Muddaththir',
+  'المرجع': 'Reference',
+  'المسابقات': 'Competitions',
+  'المسابقات والاختبارات': 'Competitions & quizzes',
+  'المسافة التقريبية إلى الكعبة: {0} كم':
+      'Approximate distance to the Kaaba: {0} km',
+  'المستوى': 'Level',
+  'المشارك قاصر': 'Participant is a minor',
+  'المشاركون المؤكدون': 'Confirmed participants',
+  'المشرف الوحيد لا يُحذف؛ احذف الحلقة كلها بدلًا من ذلك.':
+      'The sole supervisor cannot be deleted; delete the whole circle instead.',
+  'المشغل المحلي': 'Local player',
+  'المصحف منزّل كاملًا': 'Full mushaf downloaded',
+  'المصدر: {0}': 'Source: {0}',
+  'المعرفة': 'Knowledge',
+  'المعلم والمتطوعون': 'Teacher & volunteers',
+  'المعنى كما ورد في المصدر': 'Meaning as given in the source',
+  'المقاعد {0}/{1}': 'Seats {0}/{1}',
+  'المقاعد ممتلئة: {0} في قائمة الانتظار رقم {1}.':
+      'Seats are full: {0} is waitlist number {1}.',
+  'الملفات المختارة موجودة في القائمة أصلًا.':
+      'The selected files are already in the list.',
+  'المناسبة القادمة: {0}': 'Next occasion: {0}',
+  'الموضوعات': 'Topics',
+  'الميراث علم دقيق متشابك: أصحاب فروض مقدّرة، وعصبات يأخذون الباقي، وترتيب بينهم.': 'Inheritance is a precise, intertwined science: fixed-share heirs, residuaries who take the remainder, and an ordering among them.',
+  'الميراث: لماذا لا توجد حاسبة؟': 'Inheritance: why is there no calculator?',
+  'النتيجة': 'Score',
+  'النصاب: كيف تريد ضبطه؟': 'Nisab: how do you want to set it?',
+  'النفق حي: النموذج {0} على {1} ({2}). هذا نفق مؤقت يموت بانتهاء جلسة Kaggle. تنبيه: اختبار الصحة لا يتحقق من المفتاح؛ خطأ المفتاح يظهر عند أول تحليل (401).': 'Tunnel is live: model {0} on {1} ({2}). This is a temporary tunnel that dies when the Kaggle session ends. Note: the health check does not verify the key; a wrong key shows up at the first analysis (401).',
+  'النقاط': 'Points',
+  'النقد المدّخر فقط؛ لا تضف بضائع تجارة أو ديونًا هنا.':
+      'Saved cash only; do not add trade goods or debts here.',
+  'النوع': 'Type',
+  'الهوية الرسمية': 'Official identity',
+  'الوقف': 'Waqf (stopping)',
+  'اليوم {0} من {1} في {2}، والسنة {3} هـ {4} حسابيًا':
+      'Day {0} of {1} in {2}, and the year {3} AH {4} by calculation',
+  'اليوم {0}: من صفحة {1} إلى {2}{3}': 'Day {0}: from page {1} to {2}{3}',
+  'اليوم ليس من أيام الورد المجدولة لهذه الحلقة.':
+      'Today is not one of this circle\'s scheduled wird days.',
+  'امتحان مختلط': 'Mixed exam',
+  'انتحال صفة شيخ': 'Impersonating a sheikh',
+  'انتقال حالة البلاغ غير مسموح.':
+      'This report state transition is not allowed.',
+  'انتهت هذه الجلسة.': 'This session has ended.',
+  'انتهى التشغيل': 'Playback finished',
+  'انتهى الوقت. الصواب: {0}': 'Time is up. Correct: {0}',
+  'انتهى تشغيل «{0}».': 'Finished playing “{0}”.',
+  'ب': 'B',
+  'بالغون': 'Adults',
+  'بث مباشر': 'Live broadcast',
+  'بث وتنزيل تلاوات القراء غير مفعّلين بعد: يُفعَّلان بعد التحقق من مصادر التسجيلات وتراخيصها قبل الإطلاق.': 'Streaming and downloading reciter recitations are not enabled yet: they will be enabled after verifying the recording sources and licenses before launch.',
+  'بحث': 'Search',
+  'بحث واحد محلي في {0} مدخلًا، بلا شبكة. التشكيل وصور الألف والياء والتاء المربوطة لا تهم، ويفهم صيغ الكلمة (تعريف وجمع وضمائر)، وإن أخطأت حرفًا اقترح الأقرب موسومًا تقريبيًا.': 'One local search across {0} entries, with no network. Diacritics and the forms of alif, ya, and ta marbuta do not matter; it understands word forms (definite article, plurals, pronouns), and if you mistype a letter it suggests the closest match, marked approximate.',
+  'بدء المراجعة': 'Start review',
+  'بداية طيبة! راجع ما فاتك وستتحسن النتيجة سريعًا.': 'A good start! Review what you missed and the result will improve quickly.',
+  'بداية كلمة': 'Word start',
+  'بسعر الذهب': 'By gold price',
+  'بلا تصحيح': 'No correction',
+  'بلاغ إساءة': 'Abuse report',
+  'بلاغ عن {0}': 'Report about {0}',
+  'بلاغات الإساءة المحلية': 'Local abuse reports',
+  'بلغ مالك النصاب الذي ضبطتَه في هذا التقدير البسيط وحده؛ وهذا ليس حكمًا بوجوب الزكاة عليك.': 'Your money reached the nisab you set in this simple estimate alone; this is not a ruling that zakat is due from you.',
+  'بلغت حد التحليل المسموح مؤقتًا. حاول لاحقًا.':
+      'You have temporarily reached the allowed analysis limit. Try later.',
+  'به تخرج من وضع الأطفال وتعدّل الإعدادات.':
+      'With it you exit kids mode and edit settings.',
+  'بيان حدود الوصية والديون وترتيب الحقوق قبل القسمة داخل الواجهة نفسها.': 'Stating the limits of the will and debts and the ordering of rights before division inside the interface itself.',
+  'بيانات تجريبية للمعاينة': 'Experimental preview data',
+  'بيانات تجريبية للمعاينة فقط — ليست تصحيحًا لتلاوتك، وسيظهر تقريرك الحقيقي هنا بعد التحليل.': 'Experimental preview data only — not a correction of your recitation; your real report will appear here after analysis.',
+  'بيانات غير صالحة، راجع المدخلات.': 'Invalid data; check the inputs.',
+  'تأخير ١٠ ثوانٍ': 'Back 10 seconds',
+  'تأكيد': 'Confirm',
+  'تأكيد كلمة المرور': 'Confirm password',
+  'تثبيت ضد الحذف التلقائي': 'Pin against automatic deletion',
+  'تجاوزت حصتك اليومية، فدخل طلبك طابورًا متدرجًا بأولوية أقل بدل رفضه؛ سيُحلَّل عند توفر سعة.': 'You exceeded your daily quota, so your request entered a graduated queue at lower priority instead of being rejected; it will be analyzed when capacity is available.',
+  'تجريبي': 'Experimental',
+  'تجويد · ٢٤ دقيقة': 'Tajweed · 24 minutes',
+  'تجويد · ٣١ دقيقة': 'Tajweed · 31 minutes',
+  'تحتاج انتباهًا': 'Needs attention',
+  'تحدي المراجعة': 'Review challenge',
+  'تحديث': 'Refresh',
+  'تحديث التقدم': 'Update progress',
+  'تحرش أو إساءة لفظية': 'Harassment or verbal abuse',
+  'تحقق من الاسم (١–٤٠ حرفًا) والعمر (١–١٢٠).':
+      'Check the name (1–40 characters) and age (1–120).',
+  'تحقق هوية، خصوصًا لتعليم الأطفال والنساء':
+      'Identity verification, especially for teaching children and women',
+  'تذكير: تقدير مساعد لا فتوى؛ تحقق من حولان الحول وأنواع مالك الأخرى، وراجع عالمًا موثوقًا.': 'Reminder: an assisting estimate, not a fatwa; verify the passing of the hawl and your other asset types, and consult a trusted scholar.',
+  'تراجع': 'Back',
+  'ترتيب آخر ٧ أيام': 'Last 7 days ranking',
+  'ترتيب السورة': 'Surah order',
+  'ترجمة المعاني — {0}': 'Meaning translation — {0}',
+  'تسجيل إنجاز جزئي': 'Record partial progress',
+  'تسجيل تلاوة': 'Recitation recording',
+  'تسجيلي': 'My recording',
+  'تشغيل': 'Play',
+  'تشكيل': 'Diacritics',
+  'تصحيح التلاوة بنموذج Quran Muaalem الكبير على الخادم. الذكاء الاصطناعي مساعد قد يخطئ، وليس بديلًا عن شيخ أو معلم متقن مجاز؛ فاعرض تلاوتك على معلم مجاز للإجازة والضبط النهائي.': 'Recitation correction uses the large Quran Muaalem model on the server. AI is an aid that can make mistakes, not a substitute for a qualified, certified sheikh or teacher; present your recitation to a certified teacher for ijaza and final precision.',
+  'تصحيح الرؤية المحلية': 'Local sighting correction',
+  'تصدير': 'Export',
+  'تصدير العائلة': 'Export family',
+  'تصدير تقرير PDF للعائلة أو المعلم':
+      'Export a PDF report for family or teacher',
+  'تصدير تقرير تقدم PDF': 'Export progress report PDF',
+  'سيُنشأ ملف PDF عربي على جهازك فقط من بياناتك المحلية (المحفوظ والورد والمراجعة في {0})، ولن يُرفع إلى أي خادم. بعد قراءة تنبيه الخصوصية اختر بنفسك: حفظه عبر نظام التشغيل، أو فتح ورقة مشاركة النظام لإرساله للعائلة أو المعلم. لا يُرسل شيء قبل أن تختار وجهة في ورقة المشاركة.': 'An Arabic PDF will be created on your device only from your local data (memorization, wird and review for {0}), and nothing will be uploaded to a server. After reading the privacy notice, choose yourself: save it through the operating system, or open the system share sheet to send it to family or teacher. Nothing is sent before you pick a destination in the share sheet.',
+  'تنبيه خصوصية: ملف PDF غير مشفَّر، ومن يصله يستطيع قراءة كل ما فيه. راجع محتواه وتأكد من المستلم قبل إرساله، خصوصًا إن تضمن بيانات طفل.': 'Privacy notice: the PDF file is not encrypted, and anyone who receives it can read everything in it. Review its contents and confirm the recipient before sending it, especially if it includes a child\'s data.',
+  'لا أبناء مسجلين في قسم العائلة، فلن يتضمن التقرير أسماء أو بيانات عائلة.': 'No children are registered in the family section, so the report will not include family names or data.',
+  'تضمين أسماء الأبناء وتقدمهم من قسم العائلة':
+      'Include children\'s names and progress from the family section',
+  'مغلق افتراضيًا. عند فتحه يظهر اسم كل ابن ومحفوظه وورده ونقاطه كما أُدخلت، بلا عمره.': 'Off by default. When on, each child\'s name, memorized ayahs, wird and points appear as entered, without their age.',
+  'إنشاء وحفظ PDF': 'Create and save PDF',
+  'أُلغي الحفظ، ولم يُحفظ أي ملف.': 'Saving was canceled; no file was saved.',
+  'حُفظ تقرير PDF في: {0}': 'PDF report saved to: {0}',
+  'تعذّر إنشاء ملف PDF أو حفظه. لم يُرسل شيء إلى أي مكان.':
+      'The PDF could not be created or saved. Nothing was sent anywhere.',
+  'إنشاء ومشاركة PDF': 'Create and share PDF',
+  'تقرير تقدم الحفظ والمراجعة — إصغاء':
+      'Memorization and review progress report — Isghaa',
+  'اخترت وجهة مشاركة لتقرير PDF. تأكد من إتمام الإرسال في التطبيق الذي اخترته.': 'You picked a share destination for the PDF report. Make sure sending completes in the app you chose.',
+  'فُتحت ورقة المشاركة، لكن النظام لم يؤكد ما اخترته. إن اخترت وجهة فتأكد من إتمام الإرسال في تطبيقها.': 'The share sheet opened, but the system did not confirm your choice. If you picked a destination, make sure sending completes in its app.',
+  'أُلغيت المشاركة، ولم يُرسل التقرير إلى أي مكان. يمكنك المحاولة مجددًا أو حفظ PDF بدلًا من ذلك.': 'Sharing was canceled and the report was not sent anywhere. You can try again or save the PDF instead.',
+  'تعذّر إنشاء ملف PDF. لم يُرسل شيء إلى أي مكان.':
+      'The PDF could not be created. Nothing was sent anywhere.',
+  'تعذّرت مشاركة ملف PDF من التطبيق. يمكنك حفظه بدلًا من ذلك وإرساله بنفسك.': 'The PDF could not be shared from the app. You can save it instead and send it yourself.',
+  'تصدير محمي بكلمة مرور': 'Password-protected export',
+  'تطبيق مجاني مفتوح المصدر لحفظ القرآن وتصحيح التلاوة بالذكاء الاصطناعي، بلا إعلانات وبلا حسابات إجبارية. التقدم يُخزَّن على جهاز المستخدم.': 'A free, open-source app for memorizing the Quran and AI recitation correction, with no ads and no mandatory accounts. Progress is stored on the user\'s device.',
+  'تعديل الفرد': 'Edit person',
+  'تعديل جدول الورد': 'Edit wird schedule',
+  'تعديل فرد': 'Edit person',
+  'تعذّر إيقاف التسجيل: {0}': 'Could not stop recording: {0}',
+  'تعذّر الإيقاف المؤقت. ({0})': 'Could not pause. ({0})',
+  'تعذّر الاتصال بخادم التحليل. تحقق من اتصالك بالإنترنت وحاول مجددًا؛ تسجيلك محفوظ على جهازك ولم يُرفع.': 'Could not connect to the analysis server. Check your internet connection and try again; your recording is saved on your device and was not uploaded.',
+  'تعذّر الاستئناف. ({0})': 'Could not resume. ({0})',
+  'تعذّر التشغيل': 'Could not play',
+  'تعذّر التقديم/التأخير. ({0})': 'Could not seek. ({0})',
+  'تعذّر الوصول إلى نفق التطوير. غالبًا انتهت جلسة Kaggle فمات الرابط؛ شغّل جلسة جديدة وحدّث العنوان والمفتاح. تسجيلك محفوظ على جهازك.': 'Could not reach the development tunnel. The Kaggle session has probably ended and the link died; start a new session and update the URL and key. Your recording is saved on your device.',
+  'تعذّر بدء التسجيل: {0}': 'Could not start recording: {0}',
+  'تعذّر تشغيل «{0}». قد يكون الملف تالفًا أو بترميز لا يدعمه جهازك. ({1})': 'Could not play “{0}”. The file may be corrupted or in a codec your device does not support. ({1})',
+  'تعذّر تشغيل التسجيل: {0}': 'Could not play the recording: {0}',
+  'تعذّر تغيير سرعة التشغيل. ({0})': 'Could not change playback speed. ({0})',
+  'تعذّر حذف التسجيل: {0}': 'Could not delete the recording: {0}',
+  'تعذّر عرض نص الآية من بيانات المصحف المحلية.':
+      'Could not display the ayah text from the local mushaf data.',
+  'تعذّر فتح منتقي الملفات. ({0})': 'Could not open the file picker. ({0})',
+  'تعذّر قراءة مجلدات الصوت المحلية. ({0})':
+      'Could not read the local audio folders. ({0})',
+  'تعذّر نسخ {0} {1} فتُرك.': 'Could not copy {0} {1}, so it was skipped.',
+  'تعذّر إنشاء الحلقة: راجع الأسماء والمقدار.':
+      'Could not create the circle: check the names and amount.',
+  'تعذّر اختبار الاتصال بالنفق؛ تأكد من العنوان وأن جلسة Kaggle ما زالت تعمل.': 'Could not test the tunnel connection; check the URL and that the Kaggle session is still running.',
+  'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.':
+      'Could not save on this device; try again.',
+  'تعذّر بناء عميل النفق من العنوان المدخل.':
+      'Could not build the tunnel client from the entered URL.',
+  'تعذّر تحميل الترجمة من الجهاز.':
+      'Could not load the translation from the device.',
+  'تعذّر تحميل التفسير': 'Could not load tafsir',
+  'تعذّر تحميل المصحف والأذكار المحلية':
+      'Could not load the local mushaf and adhkar',
+  'تعذّر تحميل بيانات الأحاديث المحلية.':
+      'Could not load the local hadith data.',
+  'تعذّر تحميل بيانات المعرفة المحلية.':
+      'Could not load the local knowledge data.',
+  'تعذّر تحميل دروس التجويد': 'Could not load tajweed lessons',
+  'تعذّر تحميل مصادر البحث المحلية': 'Could not load local search sources',
+  'تعذّر تحميل نص الرواية من الجهاز.':
+      'Could not load the riwaya text from the device.',
+  'تعذّر تحميل: {0} — البحث يعمل ببقية المصادر':
+      'Could not load: {0} — search works with the remaining sources',
+  'تعذّر توليد أسئلة الآن، حاول مرة أخرى':
+      'Could not generate questions now; try again',
+  'تعذّر حفظ ملف التصدير على الجهاز.':
+      'Could not save the export file on the device.',
+  'تعذّر طلب إذن الإشعارات: {0}':
+      'Could not request notification permission: {0}',
+  'تعذّر مسح الإعدادات من هذا الجهاز؛ حاول مجددًا.':
+      'Could not clear the settings from this device; try again.',
+  'تعذّرت إعادة جدولة الإشعارات: {0}':
+      'Could not reschedule notifications: {0}',
+  'تعذّرت جدولة الإشعارات بالإعدادات الجديدة: {0}':
+      'Could not schedule notifications with the new settings: {0}',
+  'تعذّرت قراءة الإعدادات المحفوظة على هذا الجهاز؛ أدخلها من جديد.':
+      'Could not read the settings saved on this device; enter them again.',
+  'تعقيده الشرعي باختصار:': 'Its legal complexity in brief:',
+  'تغطية معتمدة للحجب والعول والردّ وذوي الأرحام والجد مع الإخوة والحالات الخاصة.': 'Approved coverage of blocking, awl, radd, distant kindred, the grandfather with siblings, and special cases.',
+  'تغيير الإعدادات': 'Change settings',
+  'تفاصيل البلاغ (١٠ أحرف على الأقل)':
+      'Report details (at least 10 characters)',
+  'تفسير الآية {0} من السورة {1}': 'Tafsir of ayah {0} of surah {1}',
+  'تفسير سورة {0} — الآية {1}': 'Tafsir of Surah {0} — ayah {1}',
+  'تفسير سورة رقم {0} — الآية {1}': 'Tafsir of surah number {0} — ayah {1}',
+  'تفصيل الفترات الجزئية': 'Sub-period breakdown',
+  'تقدم {0}': '{0}\'s progress',
+  'تقدم الحلقة آخر ٧ أيام': 'Circle progress, last 7 days',
+  'تقدم الحلقة اليوم': 'Circle progress today',
+  'تقدمك محفوظ على جهازك. أنشئ حسابًا فقط إن أردت مزامنة بين أجهزتك ومتابعة عائلتك.': 'Your progress is saved on your device. Create an account only if you want sync between your devices and family follow-up.',
+  'تقديم متطوع': 'Volunteer application',
+  'تقديم ١٠ ثوانٍ': 'Forward 10 seconds',
+  'تقرير {0}': '{0} report',
+  'تلاوة وتسميع وتصحيح أمام لجنة':
+      'Recitation, tasmee, and correction before a committee',
+  'تم الاستيراد واستبدال البيانات الحالية.':
+      'Imported and replaced the current data.',
+  'تم الاستيراد والدمج: أُضيف {0}، وحُدّث {1}.':
+      'Imported and merged: {0} added, {1} updated.',
+  'تم التحقق من المصدر والإذن (انظر قائمة تحقق التراخيص)':
+      'Source and permission verified (see the license checklist)',
+  'تم الحفظ في: {0}': 'Saved to: {0}',
+  'تم تحديث تقدم «{0}».': 'Updated “{0}”\'s progress.',
+  'تم حذف «{0}».': 'Deleted “{0}”.',
+  'تم حفظ التعديل.': 'Edit saved.',
+  'تمارين الدرس': 'Lesson exercises',
+  'تمت إضافة الفرد.': 'Person added.',
+  'تمرين {0} من {1}': 'Exercise {0} of {1}',
+  'تنافس في الخير': 'Compete in goodness',
+  'تنبيه الذكاء الاصطناعي': 'AI notice',
+  'تنبيه صريح أن الناتج إرشادي وأن قسمة تركة حقيقية تُعرض على عالم/جهة مختصة.': 'An explicit notice that the output is guidance and that division of a real estate should be presented to a scholar/competent authority.',
+  'تنبيه قبل الحساب': 'Notice before calculating',
+  'تنبيه: التصحيح بالذكاء الاصطناعي مساعد للمراجعة والتدرب، وليس بديلًا عن شيخ متقن تُعرض عليه التلاوة ويُتلقى عنه القرآن. قد يخطئ النموذج، فلا تعتمد عليه وحده في الحكم على قراءتك.': 'Note: AI correction is an aid for review and practice, not a substitute for a qualified sheikh to whom recitation is presented and from whom the Quran is received. The model can err, so do not rely on it alone to judge your reading.',
+  'تنبيه: هذا تقويم حسابي مدني يعمل على الجهاز بلا إنترنت، للتنظيم والتخطيط. قد يفرق يومًا عن تقويم أم القرى وعن رؤية الهلال في بلدك، وبدايات رمضان وشوال وذي الحجة تثبت بالرؤية وإعلان الجهة المختصة، لا بهذا الحساب. واليوم الهجري شرعًا يبدأ بالمغرب، بينما يبدّل هذا العرض المدني التاريخ عند منتصف الليل.': 'Note: this is a civil calculated calendar that works on the device without internet, for organization and planning. It may differ by a day from the Umm al-Qura calendar and from the crescent sighting in your country, and the starts of Ramadan, Shawwal, and Dhu al-Hijjah are established by sighting and the competent authority\'s announcement, not by this calculation. The Hijri day legally begins at Maghrib, while this civil display changes the date at midnight.',
+  'تنزيل الآن': 'Download now',
+  'تنزيل السورة': 'Download surah',
+  'تنزيل المصحف كاملًا (~{0})': 'Download full mushaf (~{0})',
+  'تنزيل المصحف كاملًا يثبّت سوره فلا يحذفها سقف الكاش تلقائيًا. التنزيل المنفرد غير مثبّت حتى تثبّته بنفسك.': 'Downloading the full mushaf pins its surahs so the cache cap does not delete them automatically. An individual download is unpinned until you pin it yourself.',
+  'تنزيل كبير — يُفضّل Wi-Fi': 'Large download — Wi-Fi preferred',
+  'تنفيذ': 'Execute',
+  'توثيق مصدر كل قاعدة (آية/حديث/إجماع/قول فقهي) وربطها بحالتها في المحرك.': 'Documenting the source of every rule (ayah/hadith/consensus/juristic opinion) and linking it to its case in the engine.',
+  'توزيع مقترح على أيام رمضان من صفحات المصحف المدني (٦٠٤ صفحات)؛ اختر ٢٩ احتياطًا إن ثبت الشهر تسعة وعشرين بالرؤية.': 'A suggested distribution over the days of Ramadan from the Madinah mushaf pages (604 pages); choose 29 as a precaution in case the month is confirmed as twenty-nine days by sighting.',
+  'توزيع مقترح على ما تبقى من رمضان شاملًا اليوم ({0} حسابيًا) من صفحات المصحف المدني (٦٠٤ صفحات).': 'A suggested distribution over what remains of Ramadan including today ({0} by calculation), from the Madinah mushaf pages (604 pages).',
+  'ثبت: {0}': 'Verified: {0}',
+  'ج': 'C',
+  'جارية الآن': 'Live now',
+  'جارٍ التسجيل…': 'Recording…',
+  'جارٍ التشغيل': 'Playing',
+  'جارٍ التنزيل': 'Downloading',
+  'جارٍ التنزيل… منزّلة {0} من ١١٤ سورة':
+      'Downloading… downloaded {0} of 114 surahs',
+  'جارٍ تجهيز «{0}»…': 'Preparing “{0}”…',
+  'جارٍ تجهيز الملف…': 'Preparing the file…',
+  'جارٍ تحليل تلاوتك': 'Analyzing your recitation',
+  'جارٍ تحليل تلاوتك…': 'Analyzing your recitation…',
+  'جارٍ تحميل إعدادات نفق التطوير': 'Loading development tunnel settings',
+  'جارٍ تحميل بيانات المعرفة': 'Loading knowledge data',
+  'جارٍ تشغيل «{0}».': 'Playing “{0}”.',
+  'جارٍ تشغيل تسجيلك…': 'Playing your recording…',
+  'جارٍ رفع تسجيلك للتحليل…': 'Uploading your recording for analysis…',
+  'جدول الأيام ({0})': 'Day schedule ({0})',
+  'جدول الورد الجماعي': 'Group wird schedule',
+  'جدول الورد الجماعي: {0}': 'Group wird schedule: {0}',
+  'جدولة جلسة': 'Schedule a session',
+  'جدولة محليًا': 'Schedule locally',
+  'جدولة وحجز وإشراف على هذا الجهاز فقط. لا بث صوت أو فيديو بعد — الدخول الفعلي ينتظر خادم بث WebRTC، والبلاغات والحظر محليان ولا يُرسلان لأي جهة بعد.': 'Scheduling, booking, and supervision on this device only. No audio or video streaming yet — actual entry awaits a WebRTC streaming server, and reports and blocks are local and not sent to any party yet.',
+  'جديد': 'New',
+  'جرامات النصاب (قابلة للضبط)': 'Nisab grams (adjustable)',
+  'جزء بداية السورة': 'Juz where the surah starts',
+  'جعله عضوًا': 'Make member',
+  'جعله مشرفًا': 'Make supervisor',
+  'جلسات القاصرين والنساء للموثقين بالكامل فقط.':
+      'Sessions for minors and women are for the fully verified only.',
+  'جلسات محدودة مشرفة قبل الاعتماد الكامل':
+      'Limited supervised sessions before full accreditation',
+  'جلسات ومراجعات الفترة': 'Period sessions and reviews',
+  'جلسة تسميع': 'Tasmee session',
+  'جلسة جديدة بنفس الإعدادات': 'New session with same settings',
+  'جنوب': 'South',
+  'جنوب شرق': 'Southeast',
+  'جنوب غرب': 'Southwest',
+  'جهات أو شيوخ معروفون يعرفونك': 'Known bodies or sheikhs who know you',
+  'جُدولت «{0}» محليًا. لا بث فعلي حتى يصل خادم WebRTC.': 'Scheduled “{0}” locally. No actual streaming until the WebRTC server arrives.',
+  'حاسبة زكاة المال (تقدير بسيط)': 'Cash zakat calculator (simple estimate)',
+  'حافظ': 'Hafiz',
+  'حالات خاصة وخلافية: الجد مع الإخوة، وذوو الأرحام، والحمل، والمفقود، وغيرها مما اختلف فيه الفقهاء.': 'Special and disputed cases: the grandfather with siblings, distant kindred, the fetus, the missing person, and others jurists differed over.',
+  'حالة غير معروفة': 'Unknown status',
+  'حاول مرة أخرى': 'Try again',
+  'حجز مقعد': 'Book a seat',
+  'حجز ملغي': 'Canceled booking',
+  'حجم التسجيل خارج الحد المسموح للرفع.':
+      'The recording size is outside the allowed upload limit.',
+  'حجم الصوت يتجاوز حد نفق التطوير ({0}MB)؛ قسّم التلاوة عند الوقفات إلى مقاطع أقصر.': 'The audio size exceeds the development tunnel limit ({0}MB); split the recitation at pauses into shorter segments.',
+  'حدث خطأ غير متوقع.': 'An unexpected error occurred.',
+  'حدث خطأ في خادم التحليل ({0}).':
+      'An error occurred in the analysis server ({0}).',
+  'حدود البيانات: الآيات المحفوظة إجمالًا بلا تواريخ في الحفظ المحلي، فالسلسلة الزمنية تأتي من خطة الحفظ وسجل النشاط. المحفوظ السابق لإنشاء خطة الحفظ يظهر كله في يوم إنشائها. كل شيء يُحسب على جهازك فقط.': 'Data limits: total memorized ayahs have no dates in local storage, so the time series comes from the memorization plan and activity log. Memorization from before the plan was created all appears on its creation day. Everything is calculated on your device only.',
+  'حدود هذه الحاسبة': 'Limits of this calculator',
+  'حديث رقم {0} {1} {2}': 'Hadith number {0} {1} {2}',
+  'حذف': 'Delete',
+  'حذف الحلقة': 'Delete circle',
+  'حذف الحلقة؟': 'Delete circle?',
+  'حذف العضو': 'Delete member',
+  'حذف العضو؟': 'Delete member?',
+  'حذف الفرد': 'Delete person',
+  'حذف الكل': 'Delete all',
+  'حذف الملف الشخصي': 'Delete profile',
+  'حذف فرد؟': 'Delete person?',
+  'حذف كل المنزّل؟': 'Delete all downloads?',
+  'حذف من الجهاز': 'Delete from device',
+  'حرف أو كلمة': 'Letter or word',
+  'حساب بالكسور الدقيقة (أعداد نسبية) لا بالأعداد العشرية، حتى لا تضيع فروق صغيرة.': 'Calculation with exact fractions (rational numbers), not decimals, so small differences are not lost.',
+  'حسابات الأطفال يديرها ولي الأمر، بلا محادثات مفتوحة وبلا إعلانات، ومع حذف كامل للبيانات بطلب ولي الأمر.': 'Children\'s accounts are managed by the parent, with no open chats and no ads, and full data deletion at the parent\'s request.',
+  'حساس البوصلة': 'Compass sensor',
+  'حظر محلي': 'Local block',
+  'حفص عن عاصم': 'Hafs from Asim',
+  'حفظ': 'Save',
+  'حفظ {0} — ورد {1} — مراجعة {2} آية ({3} مرة) — {4} جلسة': 'Memorization {0} — wird {1} — review {2} ayahs ({3} times) — {4} sessions',
+  'حفظ البلاغ محليًا': 'Save report locally',
+  'حفظ جديد': 'New memorization',
+  'حفظ جديد + مراجعة (آيات)': 'New memorization + review (ayahs)',
+  'حفظ جديد في الفترة': 'New memorization in period',
+  'حفظ جماعي وتشجيع متبادل': 'Group memorization and mutual encouragement',
+  'حفظ على هذا الجهاز': 'Save on this device',
+  'حفظ ومراجعة · ١٨ دقيقة': 'Memorization and review · 18 minutes',
+  'حفظ ١٢٪ · مراجعة اليوم': 'Memorization 12% · today\'s review',
+  'حفظ ٨٪ · ورد مكتمل': 'Memorization 8% · wird complete',
+  'حكم تجويد': 'Tajweed rule',
+  'حلقات الحفظ': 'Memorization circles',
+  'حلقة تسميع مباشرة': 'Live tasmee circle',
+  'حلقة جديدة': 'New circle',
+  'حلقة حفظ جديدة': 'New memorization circle',
+  'حول / المصادر': 'About / Sources',
+  'حُجز مقعد مؤكد لـ{0} محليًا.':
+      'A confirmed seat was booked for {0} locally.',
+  'حُدّث جدول الورد الجماعي.': 'Group wird schedule updated.',
+  'حُذف {0} من الحلقة.': 'Deleted {0} from the circle.',
+  'حُذفت الحلقة.': 'Circle deleted.',
+  'أُلغي حجز {0}{1}.': 'Booking for {0} canceled{1}.',
+  'حُذف التسجيل.': 'Recording deleted.',
+  'حُفظ البلاغ محليًا بحالة «جديد».':
+      'The report was saved locally with “New” status.',
+  'حُفظ العنوان والمفتاح على هذا الجهاز فقط. اختبر الاتصال للتأكد أن النفق حي.': 'The URL and key were saved on this device only. Test the connection to make sure the tunnel is live.',
+  'ختمة واحدة': 'One khatma',
+  'ختمتان': 'Two khatmas',
+  'خدمة التحليل غير مضبوطة في هذه النسخة بعد. تسجيلك محفوظ على جهازك ولم يُرفع لأي مكان.': 'The analysis service is not configured in this version yet. Your recording is saved on your device and was not uploaded anywhere.',
+  'خطأ واحد في سهم وارث يظلم بقية الورثة؛ لذلك لا نقدّم حاسبة ميراث غير مراجعة.': 'One error in an heir\'s share wrongs the rest of the heirs; therefore we do not present an unreviewed inheritance calculator.',
+  'خطة الورد (الختمة)': 'Wird plan (khatma)',
+  'خيار للمطوّر لاختبار النموذج الحقيقي قبل وجود خادم إنتاجي، وليس جزءًا من الاستخدام العادي للتطبيق المجاني. الصق العنوان والمفتاح من جلسة Kaggle الحالية؛ يُحفظان على هذا الجهاز فقط (بلا تشفير إضافي)، ولا يُرسلان إلا إلى هذا العنوان، ويموتان بانتهاء الجلسة. بعد الحفظ يستخدم زر «حلّل تلاوتي» في التسميع هذا النفق. التحليل لحفص فقط.': 'A developer option to test the real model before a production server exists; it is not part of normal use of the free app. Paste the URL and key from the current Kaggle session; they are saved on this device only (without extra encryption), sent only to this URL, and die when the session ends. After saving, the “Analyze my recitation” button in tasmee uses this tunnel. Analysis is for Hafs only.',
+  'خيارات العضو': 'Member options',
+  'د': 'D',
+  'درس {0} — قسم {1} — ': 'Lesson {0} — section {1} — ',
+  'درس تجويد — مستوى {0} — ': 'Tajweed lesson — {0} level — ',
+  'درس محلي': 'Local lesson',
+  'درس: {0}': 'Lesson: {0}',
+  'دروس التجويد': 'Tajweed lessons',
+  'دروس شيوخ مراجعة ومصنفة وقابلة للتنزيل':
+      'Reviewed, categorized, downloadable sheikh lessons',
+  'دروس مسجلة': 'Recorded lessons',
+  'دمج مع الحالي (بدل الاستبدال)': 'Merge with current (instead of replacing)',
+  'دوري المستوى': 'Level league',
+  'راجع الاسم أو العمر (العمر من ٣ إلى ١٧).':
+      'Check the name or age (age from 3 to 17).',
+  'راجع الحقول المظللة قبل الحفظ.':
+      'Check the highlighted fields before saving.',
+  'راجع خاصة: {0}': 'Review especially: {0}',
+  'راجع هذا الموضع بهدوء، واستمع إلى قراءة متقنة ثم أعد التسميع.': 'Review this spot calmly, listen to a precise recitation, then redo the tasmee.',
+  'راجعها: أول ما نزل صدر سورة العلق.':
+      'Review it: the first revealed was the beginning of Surah Al-\'Alaq.',
+  'راجعها واحدة واحدة بهدوء؛ هذه ملحوظات مساعدة من التحليل قد تصيب وقد تخطئ، وليست حكمًا نهائيًا على تلاوتك.': 'Review them one by one, calmly; these are assisting notes from the analysis that may be right or wrong, not a final judgment on your recitation.',
+  'رجوع للسور': 'Back to surahs',
+  'رد النفق لكنه غير جاهز بعد. انتظر اكتمال تحميل النموذج في جلسة Kaggle ثم أعد الاختبار.': 'The tunnel responded but is not ready yet. Wait for the model to finish loading in the Kaggle session, then test again.',
+  'رد خادم التحليل أكبر من الحد المسموح.':
+      'The analysis server response is larger than the allowed limit.',
+  'رد غير مفهوم من خادم التحليل.':
+      'Unparseable response from the analysis server.',
+  'رد غير مفهوم من نفق التطوير.':
+      'Unparseable response from the development tunnel.',
+  'رد نفق التطوير أكبر من الحد المسموح؛ أوقفت قراءته.': 'The development tunnel response is larger than the allowed limit; reading it was stopped.',
+  'رسم أعمدة النشاط. {0}': 'Activity bar chart. {0}',
+  'رفض النفق المفتاح (401). تأكد أنك نسخت مفتاح جلسة Kaggle الحالية نفسها؛ كل جلسة جديدة لها عنوان ومفتاح جديدان.': 'The tunnel rejected the key (401). Make sure you copied the key of the current Kaggle session itself; every new session has a new URL and key.',
+  'رفض بعد المراجعة': 'Dismiss after review',
+  'رفض نفق التطوير الطلب ({0})':
+      'The development tunnel rejected the request ({0})',
+  'رقم الحديث': 'Hadith number',
+  'رقم السورة بين ١ و١١٤': 'Surah number between 1 and 114',
+  'رقم سري جديد (اتركه فارغًا للإبقاء)': 'New PIN (leave empty to keep)',
+  'رقم سري لولي الأمر (٤–٨ أرقام)': 'Parent PIN (4–8 digits)',
+  'رمضان {0} هـ {1} ({2} حسابيًا)':
+      'Ramadan {0} AH is {1} ({2} by calculation)',
+  'زيادة': 'Addition',
+  'سؤال {0} من {1}': 'Question {0} of {1}',
+  'سؤال تجريبي · {0}': 'Sample question · {0}',
+  'سباق الجزء': 'Juz race',
+  'سبب الإجراء (يُسجل محليًا)': 'Reason for action (recorded locally)',
+  'سبعة أيام مراجعة بلا انقطاع قاسٍ':
+      'Seven days of review without harsh interruption',
+  'ستنزّل نحو {0} لتلاوة {1}. يُفضّل الاتصال بـWi-Fi حتى لا تُستهلك باقة البيانات. يمكنك الإيقاف والاستئناف في أي وقت، والسور المنزّلة تبقى محفوظة.': 'You will download about {0} for {1}\'s recitation. Wi-Fi is preferred so your data plan is not consumed. You can pause and resume anytime, and downloaded surahs stay saved.',
+  'ستُحذف «{0}» وأعضاؤها وتسجيلاتها من هذا الجهاز.':
+      '“{0}”, its members, and its records will be deleted from this device.',
+  'سجل درسًا جديدًا كشيخ معتمد': 'Record a new lesson as an accredited sheikh',
+  'سعر الجرام أو الجرامات خارج النطاق القابل للحساب؛ راجعهما.':
+      'The gram price or grams are outside the computable range; check them.',
+  'سعر الذهب والنصاب تدخلهما أنت محليًا؛ التطبيق لا يجلب أسعارًا ولا يخزّن مدخلاتك.': 'You enter the gold price and nisab locally yourself; the app does not fetch prices and does not store your inputs.',
+  'سعر اليوم من مصدر تثق به': 'Today\'s price from a source you trust',
+  'سعر جرام الذهب بعملتك (تدخله أنت)':
+      'Gold gram price in your currency (you enter it)',
+  'سلامة قاصر': 'Minor safety',
+  'سند موثق وخبرة إقراء مثبتة': 'Verified sanad and proven iqra experience',
+  'سهل': 'Easy',
+  'سور': 'Surahs',
+  'سورة {0}': 'Surah {0}',
+  'سورة {0} ({1} آية)': 'Surah {0} ({1} ayahs)',
+  'سورة {0} — {1} — ': 'Surah {0} — {1} — ',
+  'سورة {0} — الآية {1}': 'Surah {0} — ayah {1}',
+  'سورة رقم {0} — {1} — ': 'Surah number {0} — {1} — ',
+  'سيرة': 'Seerah',
+  'سيُحذف {0} وتسجيلات إنجازه من الحلقة.':
+      '{0} and their progress records will be deleted from the circle.',
+  'سيُحذف «{0}» وتقدمه من هذا الجهاز نهائيًا.':
+      '“{0}” and their progress will be permanently deleted from this device.',
+  'سيُحذف ما نُزّل من تلاوة {0} من الجهاز ({1})، بما فيه المثبّت. يمكنك التنزيل مجددًا لاحقًا.': 'What was downloaded of {0}\'s recitation will be deleted from the device ({1}), including pinned items. You can download again later.',
+  'سُجّل إنجاز {0}: {1} آية اليوم.':
+      'Recorded {0}\'s progress: {1} ayahs today.',
+  'سُحب الاعتماد{0}': 'Accreditation withdrawn{0}',
+  'شارات صادقة، وإعادة تحقق دورية، وسحب فوري عند التزوير.': 'Honest badges, periodic re-verification, and immediate withdrawal upon forgery.',
+  'شرح تعليمي مختصر من إعداد التطبيق مستند إلى المقدمة الجزرية لابن الجزري وتحفة الأطفال للجمزوري، وهما متنان من الملك العام، وأمثلة الآيات من نص المصحف المحلي. لا يغني عن التلقي على معلم.': 'A concise educational explanation prepared by the app, based on Ibn al-Jazari\'s Muqaddimah al-Jazariyyah and al-Jamzuri\'s Tuhfat al-Atfal, both public-domain poems, with ayah examples from the local mushaf text. It does not replace learning from a teacher.',
+  'شرح قابل للتتبع لكل سهم: لماذا أخذ هذا الوارث هذا النصيب، وبأي قاعدة.': 'A traceable explanation for every share: why this heir took this portion, and by which rule.',
+  'شرق': 'East',
+  'شمال': 'North',
+  'شمال شرق': 'Northeast',
+  'شمال غرب': 'Northwest',
+  'شهري': 'Monthly',
+  'شيخ غير معروف': 'Unknown sheikh',
+  'شيخ مقرئ': 'Reciting sheikh',
+  'شيخ موثق بالكامل': 'Fully verified sheikh',
+  'شيخ يبدأ لايف والمستخدمون يشاركون بمايك وكاميرا':
+      'A sheikh starts a live session and users join with mic and camera',
+  'صحّح العنوان أولًا ثم اختبر الاتصال.':
+      'Fix the URL first, then test the connection.',
+  'صعب': 'Hard',
+  'صفات الحروف': 'Letter characteristics',
+  'صفحة المصحف {0}': 'Mushaf page {0}',
+  'طال انتظار نتيجة التحليل (آخر حالة: {0}). يمكنك إعادة المتابعة لاحقًا بنفس رقم الطلب.': 'Waiting for the analysis result took too long (last status: {0}). You can resume later with the same job ID.',
+  'طلب تحليل غير صالح.': 'Invalid analysis request.',
+  'طلب تسجيل الجلسة': 'Request session recording',
+  'طلبك في طابور التحليل…': 'Your request is in the analysis queue…',
+  'عدد آيات السورة': 'Number of ayahs in the surah',
+  'عدد الأسئلة': 'Number of questions',
+  'عدد تكرار الذكر': 'Dhikr repetition count',
+  'عرض {0} من {1} نتيجة، مرتبة بالصلة':
+      'Showing {0} of {1} results, sorted by relevance',
+  'عرض المزيد': 'Show more',
+  'عرض النتيجة': 'Show result',
+  'عضو': 'Member',
+  'عضو جديد': 'New member',
+  'عمر ولي الأمر (يجب أن يكون بالغًا)': 'Parent\'s age (must be an adult)',
+  'عند الشك أو اختلاط أنواع المال، راجع عالمًا قبل إخراج الزكاة.': 'When in doubt or when asset types are mixed, consult a scholar before paying zakat.',
+  'عند طلب التحليل يُرفع تسجيلك لخدمة التحليل، والباك إند الحالي يحذف نسخته المؤقتة بعد انتهاء المهمة؛ أما الملف على جهازك فيبقى حتى تحذفه بنفسك. التفاصيل والحدود الحالية في مسودة سياسة الخصوصية أعلاه.': 'When you request analysis, your recording is uploaded to the analysis service, and the current backend deletes its temporary copy after the job ends; the file on your device stays until you delete it yourself. Details and current limits are in the draft privacy policy above.',
+  'عنوان الجلسة': 'Session title',
+  'عنوان النفق (https)': 'Tunnel URL (https)',
+  'عنوان غير مفهوم. الصقه كاملًا كما ظهر في جلسة Kaggle.':
+      'Unparseable URL. Paste it in full as it appeared in the Kaggle session.',
+  'عودة لقائمة الدروس': 'Back to lesson list',
+  'عودة للدروس': 'Back to lessons',
+  'غرب': 'West',
+  'غرفة الانتظار': 'Waiting room',
+  'غرفة الانتظار مفتوحة': 'Waiting room open',
+  'غرفة الانتظار والحجز': 'Waiting room and booking',
+  'غير منزّلة': 'Not downloaded',
+  'غير منزّلة — التنزيل اختياري للاستخدام دون اتصال':
+      'Not downloaded — downloading is optional for offline use',
+  'غير موثق بعد': 'Not verified yet',
+  'غير مُتحقق بعد: لا بث ولا تنزيل قبل التحقق من مصدر التسجيل وإذن البث والتنزيل': 'Not verified yet: no streaming or downloading before verifying the recording source and streaming/download permission',
+  'فئة أذكار — {0} ذكرًا': 'Adhkar category — {0} adhkar',
+  'فتاوى موثقة': 'Verified fatwas',
+  'فتح في موضعه': 'Open in place',
+  'فترة تجربة': 'Trial period',
+  'فترة تجربة مشرفة مكتملة': 'Completed supervised trial period',
+  'فريق العائلة': 'Family team',
+  'فشل التحليل': 'Analysis failed',
+  'فشل التحليل على الخادم. تسجيلك على جهازك، ويمكنك إعادة المحاولة.': 'Analysis failed on the server. Your recording is on your device, and you can try again.',
+  'فشل التنزيل — أعد المحاولة': 'Download failed — try again',
+  'فقه': 'Fiqh',
+  'فك التثبيت': 'Unpin',
+  'في طابور التحليل': 'In the analysis queue',
+  'في فترة التجربة السعة محدودة وتحت إشراف.':
+      'During the trial period, capacity is limited and supervised.',
+  'قائمة الانتظار': 'Waitlist',
+  'قائمة الانتظار رقم {0}': 'Waitlist number {0}',
+  'قائمة الانتظار ممتلئة.': 'The waitlist is full.',
+  'قابل للضبط بالكامل؛ التطبيق لا يفرض مبلغًا.':
+      'Fully adjustable; the app does not impose an amount.',
+  'قادمة': 'Upcoming',
+  'قاصرون مع أولياء أمورهم': 'Minors with their parents',
+  'قبل القسمة حقوق مرتبة: تجهيز الميت، ثم الديون، ثم الوصية في حدودها، ثم الميراث.': 'Before division there are ordered rights: preparing the deceased, then debts, then the will within its limits, then inheritance.',
+  'قرآن': 'Quran',
+  'قراءة يدوية بالرواية المختارة (ورش، قالون، الدوري). التصحيح بالذكاء الاصطناعي متاح لرواية حفص فقط حاليًا، حتى لا تُخطَّأ قراءة صحيحة برواية أخرى.': 'Manual reading in the chosen riwaya (Warsh, Qalun, al-Duri). AI correction is currently available for the Hafs riwaya only, so a correct reading in another riwaya is never marked wrong.',
+  'قريب! حاول مرة أخرى': 'Close! Try again',
+  'قسم الفتاوى مؤجل حتى اكتمال بناء التطبيق، ثم بحث تكامل رسمي مع إسلام ويب وأخذ إذن قبل أي استخدام لمحتواهم. لا محتوى منسوخ هنا.': 'The fatwa section is postponed until the app is built, then an official integration with IslamWeb will be explored and permission obtained before any use of their content. No copied content here.',
+  'قسم معرفة — {0} مدخلًا': 'Knowledge section — {0} entries',
+  'قيد المراجعة': 'Under review',
+  'قيد المراجعة — لم يتوفر مصدر مرخّص موثق بعد':
+      'Under review — no verified licensed source available yet',
+  'قيم غير صالحة: المحفوظ والورد ٠–٦٢٣٦، والنقاط ٠–١٠٠٠٠٠٠٠.':
+      'Invalid values: memorized and wird 0–6236, points 0–10000000.',
+  'كبيسة (٣٥٥ يومًا)': 'leap (355 days)',
+  'كتاب {0}، حديث {1}': 'Book {0}, Hadith {1}',
+  'كتم': 'Mute',
+  'كل الحلقات': 'All circles',
+  'كل القيم يجب أن تكون أرقامًا.': 'All values must be numbers.',
+  'كل المدخلات محلية على جهازك: لا تُحفظ ولا تُرسل، ولا يوجد سعر ذهب جاهز في التطبيق.': 'All inputs are local on your device: not saved and not sent, and there is no ready gold price in the app.',
+  'كل درس مراجع قبل النشر، ومصنف وقابل للتنزيل.': 'Every lesson is reviewed before publishing, categorized, and downloadable.',
+  'كل محاولة خطوة في الحفظ. راجع الآيات والأذكار ثم حاول مرة أخرى.': 'Every attempt is a step in memorization. Review the ayahs and adhkar, then try again.',
+  'كل يوم': 'Every day',
+  'كلمات': 'words',
+  'كلمة': 'word',
+  'كلمة أو عبارة، بلا تشكيل إن شئت':
+      'A word or phrase, without diacritics if you like',
+  'كلمة المرور (٨ أحرف على الأقل)': 'Password (at least 8 characters)',
+  'كلمة المرور غير صحيحة أو الملف تالف/معدَّل. لم يتم استيراد شيء.': 'Wrong password, or the file is corrupted/modified. Nothing was imported.',
+  'كلمة المرور قصيرة: ٨ أحرف على الأقل.':
+      'Password too short: at least 8 characters.',
+  'كلمة مرور الملف': 'File password',
+  'كلمتا المرور غير متطابقتين.': 'The two passwords do not match.',
+  'اختر كلمة مرور لتشفير النسخة (Argon2id + XChaCha20-Poly1305). بدونها لا يمكن استعادة النسخة أبدًا، ولا توجد طريقة استرجاع؛ احفظها في مكان آمن منفصل عن الملف.': 'Choose a password to encrypt the backup (Argon2id + XChaCha20-Poly1305). Without it the backup can never be restored and there is no recovery; keep it somewhere safe, separate from the file.',
+  'أدخل كلمة مرور هذه النسخة المشفّرة لاستعادتها. كلمة خاطئة أو ملف معدَّل يُرفض كليًا دون مساس ببياناتك.': 'Enter this encrypted backup\'s password to restore it. A wrong password or a modified file is rejected entirely without touching your data.',
+  'إنشاء النسخة المشفّرة': 'Create encrypted backup',
+  'فك التشفير والتحقق': 'Decrypt & verify',
+  'كلمة مرور النسخة الاحتياطية': 'Backup password',
+  'أدخل كلمة مرور النسخة.': 'Enter the backup password.',
+  'كلمتان': 'words',
+  'كما يفتيك عالم تثق به': 'As a scholar you trust advises you',
+  'كيف تثبت الحفظ': 'How to consolidate memorization',
+  'لا أقسام معرفة متاحة بعد. ستظهر هنا عند توفر مصادر موثقة الترخيص.': 'No knowledge sections available yet. They will appear here when license-verified sources are available.',
+  'لا بلاغات بعد.': 'No reports yet.',
+  'لا بيانات في الفترة السابقة للمقارنة':
+      'No data in the previous period for comparison',
+  'لا ترجمة لهذا المرجع.': 'No translation for this reference.',
+  'لا تضع بيانات اعتماد داخل العنوان؛ المفتاح في خانته.':
+      'Do not put credentials inside the URL; the key goes in its field.',
+  'لا توجد أحاديث محمّلة بعد.': 'No hadiths loaded yet.',
+  'لا توجد حاسبة ميراث في التطبيق حتى الآن، وهذا قرار مقصود: لن نقدّم حسابًا شرعيًا غير مراجع قد يظلم وارثًا. هذا القسم توثيق وشفافية فقط، بلا مدخلات ولا نتائج، وقسمة أي تركة حقيقية تُعرض على عالم أو جهة مختصة.': 'There is no inheritance calculator in the app yet, and that is a deliberate decision: we will not present an unreviewed legal calculation that could wrong an heir. This section is documentation and transparency only, with no inputs and no results, and division of any real estate should be presented to a scholar or competent authority.',
+  'لا جلسات خاصة مع قاصر إطلاقًا.': 'No private sessions with a minor, ever.',
+  'لا جلسات مجدولة بعد.': 'No scheduled sessions yet.',
+  'لا حلقات بعد. أنشئ أول حلقة بزر «حلقة جديدة».':
+      'No circles yet. Create the first circle with the “New circle” button.',
+  'لا سعر جاهز ولا اتصال بالإنترنت؛ الرقم منك محليًا.': 'No ready price and no internet connection; the number comes from you, locally.',
+  'لا شيخ مؤهل للجدولة بعد: يلزم توثيق هوية على الأقل من اللجنة.': 'No sheikh eligible for scheduling yet: at least identity verification by the committee is required.',
+  'لا شيخ مؤهل للجدولة بعد: يلزم توثيق هوية على الأقل، وجلسات القاصرين والنساء للموثقين بالكامل فقط.': 'No sheikh eligible for scheduling yet: at least identity verification is required, and sessions for minors and women are for the fully verified only.',
+  'لا لقب بلا إثبات. أكمل كل خطوة بصدق.':
+      'No title without proof. Complete every step honestly.',
+  'لا لقب بلا إثبات، ولا جلسة بلا إشراف.':
+      'No title without proof, and no session without supervision.',
+  'لا مدخلات بعد': 'No entries yet',
+  'لا مدخلات في هذا القسم بعد.': 'No entries in this section yet.',
+  'لا مشاركين بعد.': 'No participants yet.',
+  'لا مفتاح محفوظ لنفق التطوير. أدخل العنوان والمفتاح من إعدادات نفق التطوير أولًا.': 'No saved development tunnel key. Enter the URL and key from the development tunnel settings first.',
+  'لا ملحوظات في هذا التقرير. أحسنت، وواصل التسميع والمراجعة؛ فالإتقان يثبت بالتكرار والعرض على شيخ متقن.': 'No notes in this report. Well done — keep up the tasmee and review; mastery is consolidated by repetition and presenting to a qualified sheikh.',
+  'لا ملفات شخصية للشيوخ بعد.': 'No sheikh profiles yet.',
+  'لا ملفات صوت محلية بعد. سجّل تلاوتك من قسم التسميع فتظهر هنا، أو اختر ملفات صوت من جهازك بالزر أعلاه.': 'No local audio files yet. Record your recitation from the tasmee section and it will appear here, or choose audio files from your device with the button above.',
+  'لا نتائج مطابقة لبحثك في {0}. جرّب كلمات أقل؛ البحث يتجاهل التشكيل.': 'No results match your search in {0}. Try fewer words; search ignores diacritics.',
+  'لا نتائج مطابقة لبحثك.': 'No results match your search.',
+  'لا نتائج مطابقة لبحثك. جرّب كلمات أقل أو صياغة أخرى؛ البحث يتجاهل التشكيل.': 'No results match your search. Try fewer words or different wording; search ignores diacritics.',
+  'لا مطابقة حرفية؛ هذه نتائج تقريبية لما يشبه نطق ما كتبته أو أمليته، فتحقق من النص قبل الاعتماد عليه.': 'No literal match; these are approximate results for what sounds like what you typed or dictated, so verify the text before relying on it.',
+  'لا مطابقة حرفية هنا؛ هذه نتائج بصيغة أخرى للكلمة نفسها (تعريف أو جمع أو ضمير).': 'No literal match here; these results use another form of the same word (definite article, plural, or pronoun).',
+  'لا مطابقة حرفية ولا بصيغة الكلمة؛ هذه نتائج تقريبية لما يشبه كتابة أو نطق ما كتبته أو أمليته، فتحقق من النص قبل الاعتماد عليه.': 'No literal or word-form match; these are approximate results for what resembles the spelling or sound of what you typed or dictated, so verify the text before relying on it.',
+  'لا نتائج مطابقة — جرّب كلمات أقل أو مصدرًا آخر':
+      'No matching results — try fewer words or another source',
+  'لا نشاط مؤرخًا بعد: ابدأ خطة حفظ أو سجّل جلسات، وستظهر هنا تقارير أسبوعية وشهرية من بياناتك المحلية.': 'No dated activity yet: start a memorization plan or record sessions, and weekly and monthly reports from your local data will appear here.',
+  'لا نص لهذا المدخل في المصدر المتاح.':
+      'No text for this entry in the available source.',
+  'لا يبدأ أي تسجيل إلا بموافقة كل مشارك مؤكد (ولي القاصر عنه)، ولا تسجيل فعلي في هذه الطبقة.': 'No recording starts except with the consent of every confirmed participant (the minor\'s parent on their behalf), and there is no actual recording in this layer.',
+  'لا يتحقق من حولان الحول (مرور سنة قمرية على المال)، وهو شرط له تفاصيله.': 'It does not verify the passing of the hawl (a lunar year over the money), a condition with its own details.',
+  'لا يتوفر حساس بوصلة حاليًا، فالبوصلة ثابتة وشمالها لأعلى. وجّه أعلى الهاتف نحو الشمال ثم أدره {0}° باتجاه عقارب الساعة ({1})، أو أدخل اتجاه الهاتف يدويًا بالأسفل.': 'No compass sensor is available now, so the compass is fixed with north up. Point the top of the phone north, then turn it {0}° clockwise ({1}), or enter the phone direction manually below.',
+  'لا يستطيع شيخ غير موثق الهوية جدولة جلسة.':
+      'A sheikh without verified identity cannot schedule a session.',
+  'لا يشمل الديون: ما لك عند الناس وما عليك، فلزكاتها وخصمها أحكام وخلاف.': 'It does not include debts: what people owe you and what you owe, whose zakat and deduction have rulings and disagreement.',
+  'لا يشمل الذهب والفضة والحلي والأسهم والرواتب والعقار المؤجر ونحوها، ولكلٍّ أحكامه.': 'It does not include gold, silver, jewelry, stocks, salaries, rented property, and the like; each has its rulings.',
+  'لا يشمل عروض التجارة وبضائعها، فلها تقويم وأحكام خاصة.': 'It does not include trade goods and merchandise, which have their own valuation and rulings.',
+  'لا يمكن إشراف شيخ الجلسة نفسه.': 'The session sheikh cannot be supervised.',
+  'لا يمكن الإبلاغ عن نفسك.': 'You cannot report yourself.',
+  'لا يمكن ترك الحلقة بلا مشرف.':
+      'The circle cannot be left without a supervisor.',
+  'لا يمكن جدولة جلسة في الماضي.': 'A session cannot be scheduled in the past.',
+  'لا يوجد أبناء بعد — أضف فردًا بدور «ابن/ابنة» لتتبّع تقدمه.': 'No children yet — add a person with the “Son/daughter” role to track their progress.',
+  'لا يوجد تفسير متاح لهذه الآية': 'No tafsir available for this ayah',
+  'لا يوجد تقرير تحليل بعد. سمّع وسجّل، وسيظهر تقرير الملحوظات هنا بعد اكتمال التحليل.': 'No analysis report yet. Recite and record, and the notes report will appear here after analysis completes.',
+  'لا يوجد ولي أمر بعد — أضف فردًا بدور «ولي أمر».':
+      'No parent/guardian yet — add a person with the “Parent/guardian” role.',
+  'لجنة تحقق وفترة تجربة مشرفة وشارات مستوى':
+      'Verification committee, supervised trial period, and level badges',
+  'لديك حجز نشط في هذه الجلسة.': 'You have an active booking in this session.',
+  'للشيخ جلسة أخرى في وقت متداخل.':
+      'The sheikh has another session at an overlapping time.',
+  'لم يتوفر مصدر مرخّص موثق لهذا القسم بعد، ولن نعرض محتوى غير موثق المصدر.': 'No verified licensed source is available for this section yet, and we will not show content from an unverified source.',
+  'لم يثبت بعد: {0}': 'Not yet verified: {0}',
+  'لم يحدد التحليل كلمة بعينها هنا، فراجع الآية كلها بهدوء واستمع لقراءة متقنة.': 'The analysis did not pinpoint a specific word here, so review the whole ayah calmly and listen to a precise recitation.',
+  'لم يكن هناك تسجيل جارٍ.': 'There was no recording in progress.',
+  'لم ينشر المصدر درجة منفصلة لهذا الحديث.':
+      'The source did not publish a separate grade for this hadith.',
+  'لم يُعثر على ملف التسجيل على الجهاز. سجّل مجددًا.':
+      'The recording file was not found on the device. Record again.',
+  'لم يُعثر على ملف التسجيل.': 'The recording file was not found.',
+  'لوحة ولي الأمر': 'Parent dashboard',
+  'ليست الإجابة الصحيحة. الصواب: {0}': 'Not the correct answer. Correct: {0}',
+  'مؤقت لكل سؤال': 'Timer per question',
+  'ما أول سورة نزلت من القرآن الكريم؟':
+      'What was the first surah revealed of the Noble Quran?',
+  'ما الذي حدث؟ (إلزامي للإغلاق)': 'What happened? (required to close)',
+  'ما شاء الله، أداء ممتاز! واصل التثبيت والمراجعة.':
+      'Masha Allah, excellent performance! Keep consolidating and reviewing.',
+  'ما يلزم قبل بناء حاسبة ميراث':
+      'What is required before building an inheritance calculator',
+  'مالك دون النصاب في هذا التقدير البسيط، فلا زكاة فيه بهذا الحساب وحده.': 'Your money is below the nisab in this simple estimate, so no zakat is due on it by this calculation alone.',
+  'مبتدئ': 'Beginner',
+  'مبلغ النصاب بعملتك': 'Nisab amount in your currency',
+  'مبلغ مباشر': 'Direct amount',
+  'متابعة وإشراف': 'Follow-up and supervision',
+  'متقدم': 'Advanced',
+  'متوسط': 'Intermediate',
+  'متوقف مؤقتًا': 'Paused',
+  'متوقف مؤقتًا عند {0}.': 'Paused at {0}.',
+  'متوقف مؤقتًا.': 'Paused.',
+  'متوقفة — قابلة للاستئناف': 'Paused — resumable',
+  'مثال تجريبي لعرض شكل التقرير فقط — ليست ملحوظة على تلاوتك. في التقرير الحقيقي يظهر هنا شرح النموذج لموضع «{0}».': 'An experimental example to show the report shape only — not a note on your recitation. In the real report, the model\'s explanation for “{0}” appears here.',
+  'مثال: 100000': 'Example: 100000',
+  'مثال: جنيه': 'Example: pounds',
+  'مثل الفترة السابقة تمامًا': 'Exactly like the previous period',
+  'مجاز باختبار حي — اعتماد غير مكتمل':
+      'Certified with live test — accreditation incomplete',
+  'مجاز وموثق الهوية': 'Certified and identity-verified',
+  'مجاني للجميع': 'Free for everyone',
+  'مجموعات متقاربة في الحفظ والعمر': 'Groups close in memorization and age',
+  'مجموعة حالات اختبار ذهبية معتمدة شرعيًا تغطي كل فرع، تُشغَّل مع كل تغيير.': 'A set of scholarly-approved golden test cases covering every branch, run with every change.',
+  'مجموعة حديث — {0} حديثًا': 'Hadith collection — {0} hadiths',
+  'محتوى غير لائق': 'Inappropriate content',
+  'محرك قواعد منفصل نقي قابل للاختبار، لا منطق مبعثر داخل الواجهة.': 'A separate, pure, testable rules engine, not logic scattered inside the interface.',
+  'محفوظ: {0} آية ({1}٪ من المصحف) • ورد اليوم: {2}/{3} آية • نقاط: {4}': 'Memorized: {0} ayahs ({1}% of the mushaf) • Today\'s wird: {2}/{3} ayahs • Points: {4}',
+  'محمد صديق المنشاوي': 'Mohamed Siddiq El-Minshawi',
+  'محمود خليل الحصري': 'Mahmoud Khalil Al-Husary',
+  'مخارج الحروف': 'Letter articulation points',
+  'مخارج الحروف من الأساس': 'Letter articulation points from the basics',
+  'مختلطة (تشمل قاصرين مع أولياء أمورهم)':
+      'Mixed (includes minors with their parents)',
+  'مد البدل': 'Madd al-badal',
+  'مد العوض': 'Madd al-\'iwad',
+  'مد اللين': 'Madd al-leen',
+  'مدة الجلسة غير صالحة.': 'Invalid session duration.',
+  'مدخل واحد': 'One entry',
+  'مدخلان': 'Two entries',
+  'مراجع': 'References',
+  'مراجع موثقة': 'Verified references',
+  'مراجعة': 'Review',
+  'مراجعة الاعتماد': 'Accreditation review',
+  'مراجعة تقنية:': 'Technical review:',
+  'مراجعة شرعية:': 'Scholarly review:',
+  'مراجعة عالم أو لجنة شرعية مؤهلة واعتماد مكتوب لنسخة القواعد قبل النشر.': 'Review by a scholar or qualified scholarly committee and written approval of the rules version before publishing.',
+  'مرتل': 'Murattal',
+  'مرجع المصدر': 'Source reference',
+  'مرفوض بعد المراجعة': 'Dismissed after review',
+  'مستوى {0}': '{0} level',
+  'مسح البحث': 'Clear search',
+  'مسح العنوان والمفتاح': 'Clear URL and key',
+  'مشاري راشد العفاسي': 'Mishary Rashid Alafasy',
+  'مشرف': 'Supervisor',
+  'مصدر الأحاديث — hadith-api': 'Hadith source — hadith-api',
+  'مصدر الأذكار — OpenDua / حصن المسلم':
+      'Adhkar source — OpenDua / Hisnul Muslim',
+  'مصدر التفسير — التفسير الميسر': 'Tafsir source — Tafsir al-Muyassar',
+  'مصدر ترجمات المعاني — QuranEnc.com':
+      'Meaning translations source — QuranEnc.com',
+  'مصدر دروس التجويد': 'Tajweed lessons source',
+  'مصدر المعرفة — السيرة والقصص والأسماء والأدعية':
+      'Knowledge source — seerah, stories, names, and duas',
+  'السيرة النبوية: «السيرة النبوية وأخبار الخلفاء» لابن حبان عبر ويكي مصدر العربية، وقصص الأنبياء لابن كثير عبر ويكي مصدر العربية أيضًا، وكلاهما منسوخ تحت CC BY-SA 4.0 مع الإسناد والمشاركة بالمثل عند إعادة التوزيع. أسماء الله الحسنى: حزمة esmaulhusna_muslimbg بترخيص MIT، بالاسم العربي والمعنى الإنجليزي كما وردا في المصدر. الأدعية: أبواب حصن المسلم لسعيد بن علي بن وهف القحطاني عبر OpenDua dataset v0.0.5 بترخيص CC BY 4.0 على النص التحريري وبنية البيانات. الإسناد الكامل لكل قسم ظاهر داخل قسمه في التطبيق.': 'Seerah: Ibn Hibban\'s al-Sirah al-Nabawiyyah wa Akhbar al-Khulafa via Arabic Wikisource, and Ibn Kathir\'s Stories of the Prophets via Arabic Wikisource as well, both transcribed under CC BY-SA 4.0 with attribution and share-alike on redistribution. Names of Allah: the esmaulhusna_muslimbg package under the MIT license, with the Arabic name and English meaning as in the source. Duas: chapters of Hisnul Muslim by Sa\'id ibn Ali ibn Wahf al-Qahtani via OpenDua dataset v0.0.5 under CC BY 4.0 for the editorial text and dataset structure. The full attribution for each section is shown inside its section in the app.',
+  'مصدر خط المصحف — Amiri Quran': 'Mushaf font source — Amiri Quran',
+  'خط Amiri Quran إصدار 1.003 من خالد حسني / Alif Type، من الإصدار الرسمي لمشروع Amiri، بترخيص SIL Open Font License 1.1 (OFL-1.1) ونصه مدمج مع التطبيق. يُستخدم لنص الآيات فقط، ولا يخضع لترخيص AGPL الخاص بكود التطبيق، ولا يُباع منفردًا. وخط Noto Nastaliq Urdu إصدار 3.009 من مشروع Noto (The Noto Project Authors)، من إصداره الرسمي، بترخيص OFL-1.1 نفسه ونصه مدمج مع التطبيق، ويُستخدم لنص الترجمة الأردية فقط. وخط Noto Sans Bengali إصدار 3.011 من مشروع Noto أيضًا، من إصداره الرسمي، بترخيص OFL-1.1 نفسه ونصه مدمج مع التطبيق، ويُستخدم لنص الترجمة البنغالية فقط.': 'Amiri Quran font version 1.003 by Khaled Hosny / Alif Type, from the official Amiri project release, under the SIL Open Font License 1.1 (OFL-1.1), whose text is bundled with the app. It is used for ayah text only, is not covered by the app code\'s AGPL license, and must not be sold by itself. The Noto Nastaliq Urdu font version 3.009 by the Noto Project Authors, from its official release, is under the same OFL-1.1 license, whose text is bundled with the app, and is used for the Urdu translation text only. The Noto Sans Bengali font version 3.011, also by the Noto Project Authors, from its official release, is under the same OFL-1.1 license, whose text is bundled with the app, and is used for the Bengali translation text only.',
+  'مصدر روايات ورش وقالون والدوري — مجمع الملك فهد':
+      'Warsh, Qalun, and al-Duri riwayat source — King Fahd Complex',
+  'مصدر نص القرآن — Tanzil': 'Quran text source — Tanzil',
+  'مطابقة بصيغة الكلمة': 'Word-form match',
+  'مطابقة تامة': 'Exact match',
+  'مطابقة تقريبية': 'Approximate match',
+  'مطابقة جزئية': 'Partial match',
+  'معلم مجاز': 'Certified teacher',
+  'معلم مساعد': 'Assistant teacher',
+  'مفتاح النفق (X-API-Key)': 'Tunnel key (X-API-Key)',
+  'مقاطع عند الوقفات: {0} · حجم الرفع بعد تقليم الصمت الطويل: {1} كيلوبايت بدل {2}': 'Segments at pauses: {0} · upload size after trimming long silence: {1} KB instead of {2}',
+  'مقاطع عند الوقفات: {0} · حجم الرفع: {1} كيلوبايت':
+      'Segments at pauses: {0} · upload size: {1} KB',
+  'مقطع واضح بمستواك الحقيقي': 'A clear clip at your real level',
+  'مقعد مؤكد': 'Confirmed seat',
+  'مكتبة القراء': 'Reciters library',
+  'مكية أم مدنية؟': 'Makki or Madani?',
+  'ملاحظة المراجعة': 'Review note',
+  'ملاحظة المراجعة: {0}': 'Review note: {0}',
+  'ملحوظات': 'notes',
+  'ملحوظات للمراجعة': 'Notes to review',
+  'ملحوظة': 'note',
+  'ملحوظة خفيفة': 'Light note',
+  'ملحوظة في التلاوة': 'Recitation note',
+  'ملحوظة للمراجعة': 'Note to review',
+  'ملحوظتان': 'notes',
+  'ملغاة': 'Canceled',
+  'ملف': 'file',
+  'ملف الصوت فارغ؛ سجّل تلاوتك أولًا.':
+      'The audio file is empty; record your recitation first.',
+  'ملف شخصي محلي على هذا الجهاز فقط: بلا حساب وبلا محادثات وبلا إعلانات. الاسم المستعار والعمر التقريبي اختياريان.': 'A local profile on this device only: no account, no chats, and no ads. The nickname and approximate age are optional.',
+  'ملفات': 'files',
+  'ملفاتك المحلية ({0})': 'Your local files ({0})',
+  'من جهازي': 'From my device',
+  'من يثبت جزءًا كاملًا أولًا بدقة':
+      'Who consolidates a full juz first, accurately',
+  'مناسبات قادمة': 'Upcoming occasions',
+  'منتهية': 'Ended',
+  'منجز ورد اليوم (آيات)': 'Today\'s wird completed (ayahs)',
+  'منزّلة': 'Downloaded',
+  'منزّلة {0} من ١١٤ سورة • {1} على الجهاز':
+      'Downloaded {0} of 114 surahs • {1} on device',
+  'منزّلة {0} من ١١٤ سورة • المحفوظ {1}':
+      'Downloaded {0} of 114 surahs • stored {1}',
+  'منزّلة ومثبّتة': 'Downloaded and pinned',
+  'منفذ العنوان خارج النطاق الصالح.':
+      'The URL port is outside the valid range.',
+  'مهمة للمراجعة': 'Important to review',
+  'موافقة تسجيل القاصر من ولي أمره فقط.':
+      'Recording consent for a minor comes from their parent only.',
+  'مُسح العنوان والمفتاح من هذا الجهاز نهائيًا.':
+      'The URL and key were permanently cleared from this device.',
+  'نتائج البحث: {0}': 'Search results: {0}',
+  'نتائجك على هذا الجهاز': 'Your results on this device',
+  'نتيجة تجريبية': 'Experimental result',
+  'نتيجة تجريبية من نموذج وهمي للاختبار — ليست تصحيحًا حقيقيًا لتلاوتك.': 'An experimental result from a dummy test model — not a real correction of your recitation.',
+  'نتيجتك: {0} من {1}': 'Your score: {0} of {1}',
+  'نجمة تشجيع': 'Encouragement star',
+  'نساء': 'Women',
+  'نسخ نص التصدير': 'Copy export text',
+  'نص القرآن من مشروع Tanzil: النص العثماني إصدار 1.1 بخط مصحف المدينة (رواية حفص)، والبيانات الوصفية (أسماء السور وعدد الآيات والمكي/المدني وترتيب النزول وبدايات الأجزاء والصفحات) من ملف quran-data.xml إصدار 1.0.\nالمصدر: https://tanzil.net/download/\nالبيانات الوصفية: https://tanzil.net/res/text/metadata/quran-data.xml\nالترخيص: Creative Commons Attribution 3.0 (CC BY 3.0). شروطه: يجوز توزيع نسخ حرفية، ولا يجوز تغيير النص، ويجب ذكر المصدر (مشروع Tanzil) بوضوح مع رابط https://tanzil.net ليتتبع المستخدمون التحديثات، وإعادة إشعار حقوق النشر في الملفات التي تحتوي جزءًا معتبرًا من النص.': 'Quran text from the Tanzil project: the Uthmani text, version 1.1, in the Madinah mushaf font (Hafs riwaya), and the metadata (surah names, ayah counts, Makki/Madani, revelation order, and juz and page starts) from the quran-data.xml file, version 1.0.\nSource: https://tanzil.net/download/\nMetadata: https://tanzil.net/res/text/metadata/quran-data.xml\nLicense: Creative Commons Attribution 3.0 (CC BY 3.0). Its terms: verbatim copies may be distributed, the text may not be changed, the source (the Tanzil project) must be clearly credited with a link to https://tanzil.net so users can track updates, and the copyright notice must be reproduced in files containing a substantial part of the text.',
+  'نص ملف التصدير': 'Export file text',
+  'نصوص روايات ورش وقالون عن نافع والدوري عن أبي عمرو وخطوطها من مجمع الملك فهد لطباعة المصحف الشريف (KFGQPC)، بيانات الرسم العثماني: ورش وقالون الإصدار 0.10 والدوري الإصدار 0.09، منقولة حرفيًا دون أي تعديل. شروط المجمع: الاستخدام والنسخ والتوزيع مجانًا، دون بيع النص أو الخط أو تعديلهما، مع الإسناد. تبقى بشروط المجمع ولا تنتقل إلى AGPL. القراءة بها يدوية، والتصحيح بالذكاء الاصطناعي لحفص فقط حاليًا.': 'The texts of the Warsh and Qalun riwayat from Nafi\' and al-Duri from Abu \'Amr, and their fonts, are from the King Fahd Glorious Quran Printing Complex (KFGQPC), Uthmani script data: Warsh and Qalun version 0.10 and al-Duri version 0.09, reproduced verbatim without any modification. The Complex\'s terms: free use, copying, and distribution, without selling or modifying the text or font, with attribution. They remain under the Complex\'s terms and do not transfer to AGPL. Reading with them is manual, and AI correction is currently for Hafs only.',
+  'نطاق آيات غير صالح: {0}–{1}': 'Invalid ayah range: {0}–{1}',
+  'نفق تطوير Kaggle (مؤقت)': 'Kaggle development tunnel (temporary)',
+  'نقاط': 'Points',
+  'نهاية النطاق ({0}) تتجاوز آيات السورة ({1}).':
+      'Range end ({0}) exceeds the surah ayahs ({1}).',
+  'نوع الأسئلة': 'Question type',
+  'نُفذ «{0}» محليًا{1}.': 'Executed “{0}” locally{1}.',
+  'هدف ورد اليوم (آيات)': 'Today\'s wird goal (ayahs)',
+  'هذا القسم ضمن خطة المجمع، وسيبنى بمحتوى مرخص ومراجع قبل الإطلاق.': 'This section is part of the complex plan and will be built with licensed, reviewed content before launch.',
+  'هذا القسم قيد المراجعة.\n{0}': 'This section is under review.\n{0}',
+  'هذا المشارك محظور محليًا.': 'This participant is blocked locally.',
+  'هذا المشغل لصوتك أنت: تسجيلاتك داخل التطبيق، ودروس مسجلة موجودة على جهازك، وملفات تختارها بنفسك فتُنسخ إلى مجلد التطبيق. لا توجد هنا تسجيلات قرّاء أو محتوى خارجي؛ ذلك ينتظر تراخيصه ومراجعته قبل أي إضافة.': 'This player is for your own audio: your in-app recordings, recorded lessons on your device, and files you choose yourself, which are copied to the app folder. There are no reciter recordings or external content here; that awaits its licenses and review before any addition.',
+  'هذا المعلّم القرآني نموذج ذكاء اصطناعي قد يخطئ؛ فهو للإعانة فقط ولا يُعتمد عليه، وليس بديلاً عن معلّمٍ مُتقِنٍ مُجاز؛ لأنّ القرآن لا يُؤخذ إلا بالمشافهة.': 'This Quran teacher is an AI model that can err; it is for assistance only and must not be relied upon, and it is not a substitute for a qualified, certified teacher, because the Quran is only taken by direct oral transmission.',
+  'هذا النص ليس ملف عائلة صالحًا من «إصغاء». لم يتم استيراد شيء.':
+      'This text is not a valid Isghaa family file. Nothing was imported.',
+  'هذا تقدير مساعد بسيط، وليس فتوى، ولا يغني عن سؤال عالم موثوق يعرف حالك.': 'This is a simple assisting estimate, not a fatwa, and does not replace asking a trusted scholar who knows your situation.',
+  'هذه الجلسة تحتاج شيخًا موثقًا بالكامل.':
+      'This session needs a fully verified sheikh.',
+  'هذه الجلسة ليست مخصصة للقاصرين.':
+      'This session is not designated for minors.',
+  'هذه الجلسة ملغاة.': 'This session is canceled.',
+  'هذه حاسبة تقدير مساعدة لزكاة مال نقدي بسيط، وليست فتوى. أموال كعروض التجارة والديون والذهب والأسهم لها أحكام وتفاصيل لا تشملها. راجع عالمًا موثوقًا يعرف حالك قبل إخراج زكاتك، خاصة عند الشك.': 'This is an assisting estimation calculator for simple cash zakat, not a fatwa. Assets such as trade goods, debts, gold, and stocks have rulings and details it does not cover. Consult a trusted scholar who knows your situation before paying your zakat, especially when in doubt.',
+  'هوية موثقة': 'Verified identity',
+  'هوية موثقة فقط — لا إجازة موثقة':
+      'Verified identity only — no verified ijaza',
+  'وثائق يتحقق منها مع جهة الإصدار أو المجيز':
+      'Documents verified with the issuing authority or the certifier',
+  'ورد': 'Wird',
+  'ورد (آيات)': 'Wird (ayahs)',
+  'ورد رمضان: ختمة على أيام الشهر':
+      'Ramadan wird: a khatma over the days of the month',
+  'وردك اليومي: {0} صفحة (نحو {1} جزء)، أي نحو {2} صفحات بعد كل صلاة من الصلوات الخمس.': 'Your daily wird: {0} pages (about {1} juz), i.e. about {2} pages after each of the five prayers.',
+  'وضع الأطفال': 'Kids mode',
+  'وضع الضيف يعمل الآن': 'Guest mode is active now',
+  'ولي أمر': 'Parent/guardian',
+  'ولي الأمر': 'Parent/guardian',
+  'ولي الأمر حاضر وموافق على الحضور':
+      'Parent is present and consents to attendance',
+  'ولي الأمر يجب أن يكون بالغًا.': 'The parent must be an adult.',
+  'ولي الأمر يوافق على التسجيل': 'Parent consents to recording',
+  'يبدأ غير موثق؛ الاعتماد من اللجنة':
+      'Starts unverified; accreditation is by the committee',
+  'يمكنك الإملاء بزر الميكروفون في لوحة مفاتيح جهازك إن وُجد؛ التطبيق نفسه لا يسجّل صوتك ولا يتعرّف عليه، لكن إملاء لوحة المفاتيح خدمة جهازك وقد يعالج الصوت خارج الجهاز بحسب إعداداتها.': 'You can dictate with the microphone button on your device keyboard if it has one; the app itself does not record your voice or recognize it, but keyboard dictation is your device\'s service and may process audio off-device depending on its settings.',
+  'يحتاج ولي أمر حاضرًا وشيخًا موثقًا بالكامل وجلسة غير خاصة.': 'Needs a parent present, a fully verified sheikh, and a non-private session.',
+  'يحسب فقط: مالًا نقديًا مدّخرًا بلغ النصاب الذي ضبطته، بنسبة ٢٫٥٪.': 'It calculates only: saved cash money that reached the nisab you set, at 2.5%.',
+  'يدك مرفوعة': 'Your hand is raised',
+  'يسارًا': 'left',
+  'يساعد في المراجعة تحت إشراف': 'Helps with review under supervision',
+  'يمينًا': 'right',
+  'يوم واحد': 'one day',
+  'يومان': 'two days',
+  'يُحفظ ملف مشفَّر بكلمة مرور بتشفير قياسي (Argon2id + ChaCha20-Poly1305) مع تحقق سلامة يرفض أي تعديل. التطبيق نفسه لم يُدقَّق أمنيًا من جهة خارجية بعد — احتفظ بالملف وكلمة المرور في مكان آمن، فبدون كلمة المرور لا يمكن استرجاع البيانات.': 'An encrypted file is saved with a password using standard encryption (Argon2id + ChaCha20-Poly1305) with integrity checking that rejects any modification. The app itself has not yet been security-audited by an external party — keep the file and password in a safe place; without the password the data cannot be recovered.',
+  'خروج من وضع التركيز': 'Exit focus mode',
+  'إنقاص خط التركيز': 'Decrease focus font size',
+  'زيادة خط التركيز': 'Increase focus font size',
+  'حجم خط التركيز {0}': 'Focus font size {0}',
+  'عدم الإزعاج داخل إصغاء': 'Do not disturb in Isghaa',
+  'يكتم إشعارات إصغاء وحدها: التذكيرات الهادئة الذكية وتذكير الورد. لا يكتم إشعارات التطبيقات الأخرى ولا يفعّل وضع عدم إزعاج نظام التشغيل؛ ذلك من إعدادات جهازك.': 'Mutes Isghaa notifications only: the gentle smart reminders and the wird reminder. It does not mute other apps\' notifications or turn on your operating system\'s do-not-disturb mode; that is in your device settings.',
+  'الكتم أثناء وضع تركيز القراءة': 'Mute during reading focus mode',
+  'عند دخول التركيز تُستبعد إشعارات إصغاء القادمة، وتعود عند الخروج منه.': 'When you enter focus mode, upcoming Isghaa notifications are held back, and they return when you exit.',
+  'جدول عدم إزعاج يومي': 'Daily do-not-disturb schedule',
+  'من {0} إلى {1} كل يوم': 'From {0} to {1} every day',
+  'كتم إشعارات إصغاء في ساعات تختارها كل يوم.':
+      'Mute Isghaa notifications during hours you choose every day.',
+  'بداية الجدول ونهايته متساويتان، فلن يُكتم شيء بالجدول. اختر وقتين مختلفين.': 'The schedule start and end are the same, so the schedule will not mute anything. Choose two different times.',
+  'اختر بداية الجدول': 'Choose schedule start',
+  'اختر نهاية الجدول': 'Choose schedule end',
+  'شمول إشعارات الصلاة في الكتم': 'Include prayer notifications in muting',
+  'مطفأ افتراضيًا حتى لا يفوتك أذان. فعّله فقط إن أردت كتم إشعارات الصلاة أيضًا أثناء الجدول والتركيز.': 'Off by default so you do not miss an adhan. Turn it on only if you also want prayer notifications muted during the schedule and focus mode.',
+  'وضع تركيز القراءة': 'Reading focus mode',
+  'إشعارات إصغاء مكتومة أثناء التركيز، عدا إشعارات الصلاة.': 'Isghaa notifications are muted during focus mode, except prayer notifications.',
+  'إشعارات إصغاء مكتومة أثناء التركيز، بما فيها إشعارات الصلاة.': 'Isghaa notifications are muted during focus mode, including prayer notifications.',
+  'خط وضع التركيز': 'Focus mode font',
+  'حجم خط أكبر لقراءة التركيز بملء الشاشة؛ يُضبط أيضًا من داخل وضع التركيز نفسه.': 'A larger font size for full-screen focus reading; it can also be adjusted inside focus mode itself.',
+  'أنشطة ممتعة': 'Fun activities',
+  'حروف وكلمات وآيات من المصحف، وذكر قصير من الأذكار — كلها على هذا الجهاز.': 'Letters, words and ayahs from the mushaf, and a short dhikr from the adhkar — all on this device.',
+  'حرف وكلمة': 'Letter and word',
+  'ابحث عن الكلمة': 'Find the word',
+  'عدّ كلمات الآية': 'Count the ayah words',
+  'رتّب كلمات الآية': 'Order the ayah words',
+  'عدّاد ذكر قصير': 'Short dhikr counter',
+  'رجوع للأنشطة': 'Back to activities',
+  'نشاط آخر': 'Another activity',
+  'من سورة {0}، الآية {1}': 'From surah {0}, ayah {1}',
+  'أي كلمة تبدأ بحرف {0}؟': 'Which word starts with the letter {0}?',
+  'ابحث عن نفس الكلمة': 'Find the same word',
+  'كم كلمة في هذه الآية؟': 'How many words are in this ayah?',
+  'لا نشاط متاحًا الآن.': 'No activity is available right now.',
+  'اختر الكلمات بالترتيب': 'Choose the words in order',
+  'امسح آخر كلمة': 'Remove the last word',
+  'ابدأ من جديد': 'Start again',
+  'اختر ذكرًا قصيرًا وعدّه بهدوء': 'Choose a short dhikr and count it calmly',
+  '{0} • {1} • ×{2}': '{0} • {1} • ×{2}',
+  '{0} • {1}': '{0} • {1}',
+  '{0} من {1}': '{0} of {1}',
+  'اضغط للعدّ': 'Tap to count',
+  'عدّ من جديد': 'Count again',
+  'ذكر آخر': 'Another dhikr',
+  'الكلمة الناقصة': 'The missing word',
+  'نهاية الآية': 'End of the ayah',
+  'ذاكرة الكلمات': 'Word memory',
+  'عدّ الكلمة المتكررة': 'Count the repeated word',
+  'رتّب آيات السورة': 'Order the surah ayahs',
+  'من سورة {0}': 'From surah {0}',
+  'ما الكلمة الناقصة؟': 'Which word is missing?',
+  'ما نهاية الآية؟': 'How does the ayah end?',
+  'اقرأ الآية جيدًا، ثم أخفِها عندما تكون جاهزًا':
+      'Read the ayah well, then hide it when you are ready',
+  'أي كلمة كانت في الآية؟': 'Which word was in the ayah?',
+  'أنا جاهز، أخفِ الآية': 'I am ready, hide the ayah',
+  'أظهر الآية من جديد': 'Show the ayah again',
+  'كم مرة تظهر كلمة {0} في السورة؟':
+      'How many times does the word {0} appear in the surah?',
+  'اخترت {0} من {1}': 'You chose {0} of {1}',
+  'امسح آخر آية': 'Remove the last ayah',
+  'تعذّر تحميل البيانات المحلية.': 'Could not load the local data.',
+  'حاول مجددًا': 'Try again',
+  // إحصاءات ملحوظات التسميع المحلية (error_stats_page.dart).
+  'إحصاءات ملحوظات التسميع': 'Recitation note statistics',
+  'ملحوظاتك على جهازك فقط، لتتابع تقدمك بهدوء وتراجع درس كل نوع. لا مقارنة بأحد، وكل ملحوظة خطوة نحو إتقان أجمل.': 'Your notes stay on this device only, so you can follow your progress calmly and review the lesson for each kind. No comparison with anyone — every note is a step toward finer mastery.',
+  'لا ملحوظات مسجلة بعد': 'No notes recorded yet',
+  'ستظهر هنا ملحوظات تقارير تحليل حقيقية لرواية حفص بعد تسميعك، ويمكنك أيضًا إضافة علامة يدوية بنفسك. النتائج التجريبية لا تدخل هذه الإحصاءات.': 'Notes from real Hafs analysis reports will appear here after you recite, and you can also add a manual mark yourself. Experimental results never enter these statistics.',
+  'إضافة علامة يدوية': 'Add a manual mark',
+  'آخر ٩٠ يومًا': 'Last 90 days',
+  'كل الوقت': 'All time',
+  '{0} ملحوظة': '{0} notes',
+  '{0} جلسة تحليل': '{0} analysis sessions',
+  '{0} علامة يدوية': '{0} manual marks',
+  '{0} غير مؤكدة الإسناد': '{0} with uncertain attribution',
+  'اتجاه آخر ٣٠ يومًا': 'Trend of the last 30 days',
+  'لا بيانات كافية بعد لعرض اتجاه عادل: نحتاج {0} جلسات تحليل و{1} آية مسمّعة على الأقل في كلٍّ من آخر ٣٠ يومًا والـ٣٠ قبلها. واصل التسميع وسيظهر الاتجاه هنا.': 'Not enough data yet for a fair trend: we need at least {0} analysis sessions and {1} recited ayahs in each of the last 30 days and the 30 before them. Keep reciting and the trend will appear here.',
+  'ملحوظات أقل لكل ١٠٠ آية مسمّعة من الفترة السابقة، بارك الله فيك. واصل المراجعة بهدوء.': 'Fewer notes per 100 recited ayahs than the previous period — may Allah bless you. Keep reviewing calmly.',
+  'معدل الملحوظات قريب من الفترة السابقة. الثبات مع المراجعة تقدم أيضًا.': 'Your note rate is close to the previous period. Steadiness with review is progress too.',
+  'ملحوظات أكثر لكل ١٠٠ آية مسمّعة من الفترة السابقة. قد يعني ذلك مقاطع أصعب أو تدربًا أكثر، فلا لوم؛ راجع درس النوع الأكثر تكرارًا بهدوء.': 'More notes per 100 recited ayahs than the previous period. That may mean harder passages or more practice, so no blame; calmly review the lesson for your most frequent kind.',
+  'آخر ٣٠ يومًا: {0} ملحوظة لكل ١٠٠ آية ({1} جلسة) · قبلها: {2} ({3} جلسة)': 'Last 30 days: {0} notes per 100 ayahs ({1} sessions) · before: {2} ({3} sessions)',
+  'لا ملحوظات في هذه الفترة بعد.': 'No notes in this period yet.',
+  'الأكثر تكرارًا': 'Most frequent',
+  '{0} مرة': '{0} times',
+  'تحليل {0} · يدوي {1}': 'Analysis {0} · manual {1}',
+  'منها {0} غير مؤكدة': '{0} of them uncertain',
+  'التوزيع حسب النوع': 'Distribution by kind',
+  'التوزيع حسب السورة': 'Distribution by surah',
+  '{0} ملحوظة · {1} جلسة تحليل': '{0} notes · {1} analysis sessions',
+  '{0} لكل ١٠٠ آية': '{0} per 100 ayahs',
+  'آخر ٨ أسابيع': 'Last 8 weeks',
+  '{0} ملحوظة · {1} جلسة': '{0} notes · {1} sessions',
+  'أحدث الملحوظات': 'Latest notes',
+  'السورة {0}': 'Surah {0}',
+  'يدوي': 'Manual',
+  'تحليل': 'Analysis',
+  'غير مؤكدة الإسناد': 'Uncertain attribution',
+  'حذف هذه الملحوظة': 'Delete this note',
+  'حُذفت الملحوظة.': 'Note deleted.',
+  'حذف كل الملحوظات': 'Delete all notes',
+  'حذف كل ملحوظات الإحصاءات؟': 'Delete all statistics notes?',
+  'سيُحذف سجلّ الملحوظات وجلسات التحليل من هذا الجهاز نهائيًا، ولا يمكن التراجع. تقدمك ودروسك لا يتأثران.': 'The note log and analysis sessions will be permanently deleted from this device, with no undo. Your progress and lessons are unaffected.',
+  'حُذف سجلّ الملحوظات من هذا الجهاز.':
+      'The note log was deleted from this device.',
+  'نوع الملحوظة': 'Note kind',
+  'السورة': 'Surah',
+  'رقم الآية': 'Ayah number',
+  'اختر سورة وآية صحيحتين داخل المصحف.':
+      'Choose a valid surah and ayah within the mushaf.',
+  'حُفظت العلامة اليدوية على جهازك.': 'Manual mark saved on your device.',
+  'حدود هذه الإحصاءات: ملحوظات التحليل مساعدة قد تصيب وقد تخطئ وليست حكمًا نهائيًا ولا قياسًا لدقة النموذج، والعرض على شيخ متقن هو الأصل. تُحفظ على جهازك فقط وتدخل نسختك الاحتياطية المشفرة ويشملها «حذف كل البيانات» في الإعدادات، ولا تُرسل لأي خادم. النوع غير المعروف بعد يظهر بتسمية عامة بلا درس، ويُحتفظ بأحدث {0} ملحوظة و{1} جلسة فقط.': 'Limits of these statistics: analysis notes are an aid that may be right or wrong, not a final judgment and not a measure of model accuracy; reciting to a qualified sheikh is the foundation. They are stored only on your device, included in your encrypted backup, covered by "Delete all data" in Settings, and never sent to any server. A not-yet-known kind appears with a general label and no lesson, and only the latest {0} notes and {1} sessions are kept.',
+  'إحصاءات ملحوظات تسميعك ودرس كل نوع':
+      'Your recitation note statistics and the lesson for each kind',
+  'حُفظت ملحوظات هذا التحليل في إحصاءاتك المحلية على جهازك.': 'Notes from this analysis were saved to your local statistics on this device.',
+  'عرض إحصاءات ملحوظاتي': 'View my note statistics',
+};
+
+/// Indonesian renderings keyed by the same exact Arabic source text
+/// as [kEnglishUi] — the key sets must stay identical;
+/// test/i18n_indonesian_test.dart fails on any missing, extra,
+/// empty, placeholder-mismatched, or Arabic-script entry.
+const Map<String, String> kIndonesianUi = {
+  '\nالتسجيل مطلوب — بموافقة الجميع فقط':
+      '\nPerekaman diminta — hanya dengan persetujuan semua orang',
+  ' (الختمة {0}{1})': ' (khataman {0}{1})',
+  ' · قائمة الانتظار {0}': ' · daftar tunggu {0}',
+  ' إلى {0}': ' sampai {0}',
+  ' والجلسة ليست جارية': ' dan sesi tidak sedang berlangsung',
+  ' ورُقّي {0}': ' dan {0} dinaikkan',
+  ' ورُقّي {0} من الانتظار': ' dan {0} dinaikkan dari daftar tunggu',
+  ' — التكرار ×{0}': ' — pengulangan ×{0}',
+  ' — مرجع المصدر: كتاب {0}': ' — rujukan sumber: Kitab {0}',
+  ' • أفضل نتيجة {0}/{1}': ' • nilai terbaik {0}/{1}',
+  ' • محفوظ {0}': ' • tersimpan {0}',
+  ' • مكتمل': ' • selesai',
+  '(٣٥٤ يومًا)': '(354 hari)',
+  '٣ ختمات': '3 khataman',
+  '{0}\n\nحروف الحكم: {1}': '{0}\n\nHuruf-huruf kaidah: {1}',
+  '{0}\n{1} دقائق تقريبًا • {2} تمارين{3}':
+      '{0}\nSekitar {1} menit • {2} latihan{3}',
+  '{0} ({1} نقاط للسؤال)': '{0} ({1} poin per soal)',
+  '{0} {1} بلا ملحوظات، و': '{0} {1} tanpa catatan, dan',
+  '{0} آيات': '{0} ayat',
+  '{0} آية': '{0} ayat',
+  '{0} آية — {1}': '{0} ayat — {1}',
+  '{0} أيام': '{0} hari',
+  '{0} إجابة صحيحة من {1} ({2}٪) — المستوى {3}':
+      '{0} jawaban benar dari {1} ({2}%) — tingkat {3}',
+  '{0} ثانية': '{0} detik',
+  '{0} ثانية في المستوى {1}، والإجابة الأسرع تمنح نقاطًا إضافية': '{0} detik pada tingkat {1}, dan jawaban yang lebih cepat memberi poin tambahan',
+  '{0} جلسة — {1} مراجعة': '{0} sesi — {1} ulangan',
+  '{0} دقيقة': '{0} menit',
+  '{0} سورة {1}': '{0} Surah {1}',
+  '{0} صفحة': '{0} halaman',
+  '{0} عضو — ورد جماعي: {1}\nتقدم اليوم: {2} من {3} آية':
+      '{0} anggota — wirid kelompok: {1}\nKemajuan hari ini: {2} dari {3} ayat',
+  '{0} كلمة بلا ملحوظات': '{0} kata tanpa catatan',
+  '{0} مداخل': '{0} entri',
+  '{0} مدخلًا': '{0} entri',
+  '{0} ملحوظة للمراجعة': '{0} catatan untuk ditinjau',
+  '{0} من {1} آية': '{0} dari {1} ayat',
+  '{0} من {1} آية ({2}٪) — أتمّ الورد {3} من {4} تسجيلًا متوقعًا': '{0} dari {1} ayat ({2}%) — menyelesaikan wirid {3} dari {4} laporan yang diharapkan',
+  '{0} من {1} آية — أتمّ الورد {2} يومًا':
+      '{0} dari {1} ayat — menyelesaikan wirid {2} hari',
+  '{0} من {1} يومًا': '{0} dari {1} hari',
+  '{0} نتيجة، مرتبة بالصلة': '{0} hasil, diurutkan berdasarkan relevansi',
+  '{0} نقطة': '{0} poin',
+  '{0} نقطة — {1} من {2} ({3})': '{0} poin — {1} dari {2} ({3})',
+  '{0} يومًا': '{0} hari',
+  '{0} — {1}\n{2} · {3}\nالمقاعد المؤكدة {4}/{5}{6}{7}':
+      '{0} — {1}\n{2} · {3}\nKursi terkonfirmasi {4}/{5}{6}{7}',
+  '{0} — {1} حسابيًا — {2}': '{0} — {1} menurut perhitungan — {2}',
+  '{0} — {1} حسابيًا{2}': '{0} — {1} menurut perhitungan{2}',
+  '{0} — الحديث {1}': '{0} — Hadis {1}',
+  '{0} — اليوم: {1} من {2} آية': '{0} — hari ini: {1} dari {2} ayat',
+  '{0} — حديث رقم {1}': '{0} — Hadis nomor {1}',
+  '{0} • {1} دقائق تقريبًا{2}': '{0} • sekitar {1} menit{2}',
+  '{0} • {1} • حزمة المصحف ~{2} تقديريًا (Opus ‏24kbps)':
+      '{0} • {1} • paket mushaf ~{2} perkiraan (Opus 24kbps)',
+  '{0} • {1} • حزمة مصحف كامل تقديرية، والبث هو الافتراضي': '{0} • {1} • perkiraan paket mushaf penuh, dan streaming adalah pilihan bawaan',
+  '{0} • ~{1} تقديريًا{2}': '{0} • ~{1} perkiraan{2}',
+  '{0}. {1} ({2} آية)': '{0}. {1} ({2} ayat)',
+  '{0}/{1}: {2} حفظ ومراجعة، {3} ورد':
+      '{0}/{1}: {2} hafalan dan ulangan, {3} wirid',
+  '{0}: {1} نقطة': '{0}: {1} poin',
+  '{0}، عليها ملحوظة: {1}': '{0}, dengan catatan: {1}',
+  '{0}٪ من أيام الخطة منجزة': '{0}% hari rencana selesai',
+  '{0}٪ من المصحف — {1} إشارة مرجعية': '{0}% dari mushaf — {1} penanda',
+  'آخر ٣٠ يومًا': '30 hari terakhir',
+  'آخر ٧ أيام': '7 hari terakhir',
+  'آيات': 'Ayat',
+  'آيات أنجزها من ورد اليوم ({0})':
+      'Ayat yang diselesaikan dari wirid hari ini ({0})',
+  'آيات الفترة (حفظ + ورد + مراجعة)':
+      'Ayat periode (hafalan + wirid + ulangan)',
+  'آيات الورد لكل عضو في اليوم': 'Ayat wirid per anggota per hari',
+  'آيات محفوظة': 'Ayat yang dihafal',
+  'آيات محفوظة (٠–٦٢٣٦)': 'Ayat yang dihafal (0–6236)',
+  'آية من أي سورة؟': 'Ayat ini dari surah apa?',
+  'أ': 'A',
+  'أبناء': 'Anak-anak',
+  'أتممت {0} من {1} دروس': 'Anda menyelesaikan {0} dari {1} pelajaran',
+  'أتممت التسميع. لم يرصد هذا التحليل التجريبي ملحوظات — والحكم الحقيقي على التلاوة يكون بالعرض على شيخ متقن.': 'Anda menyelesaikan setoran. Analisis percobaan ini tidak menemukan catatan — dan penilaian bacaan yang sebenarnya datang dari menyetorkannya kepada syaikh yang ahli.',
+  'أتممت التسميع، بارك الله فيك. {0}{1} {2} للمراجعة بهدوء في: {3}. كل ملحوظة خطوة نحو إتقان أجمل.': 'Anda menyelesaikan setoran, semoga Allah memberkahi Anda. {0}{1} {2} untuk ditinjau dengan tenang pada: {3}. Setiap catatan adalah langkah menuju penguasaan yang lebih indah.',
+  'أتمّ {0} ورد اليوم.': '{0} menyelesaikan wirid hari ini.',
+  'أحسنت! تقدّم واضح، والمراجعة القصيرة تثبّته.':
+      'Bagus sekali! Kemajuan yang jelas, dan ulangan singkat memantapkannya.',
+  'أحسنت! قراءة جميلة': 'Bagus sekali! Bacaan yang indah',
+  'أحسنت! نجمة جديدة لك': 'Bagus sekali! Bintang baru untukmu',
+  'أحسنت. أول ما نزل صدر سورة العلق.':
+      'Bagus sekali. Yang pertama turun adalah awal Surah Al-\'Alaq.',
+  'أحسنت، أتممت التسميع ولم يرصد التحليل ملحوظات على هذه الآيات. واصل المراجعة، والعرض على شيخ متقن يزيدك إتقانًا.': 'Bagus sekali, Anda menyelesaikan setoran dan analisis tidak menemukan catatan pada ayat-ayat ini. Teruslah mengulang; menyetor kepada syaikh yang ahli menambah penguasaan Anda.',
+  'أحكام التجويد على رواية حفص، شرح مختصر بأمثلة من المصحف وتمارين فورية. لا يغني عن التلقي على معلم متقن.': 'Kaidah tajwid untuk riwayat Hafs: penjelasan ringkas dengan contoh dari mushaf dan latihan seketika. Ia tidak menggantikan belajar dari guru yang ahli.',
+  'أحكام النون الساكنة': 'Hukum nun sukun',
+  'أخرى': 'Lainnya',
+  'أخفِ بعض الكلمات': 'Sembunyikan sebagian kata',
+  'أدخل اسم الحلقة (حتى ٦٠ حرفًا) واسم المشرف (حتى ٤٠ حرفًا).': 'Masukkan nama halaqah (sampai 60 karakter) dan nama pembimbing (sampai 40 karakter).',
+  'أدخل اسم عضو صحيحًا (حتى ٤٠ حرفًا).':
+      'Masukkan nama anggota yang valid (sampai 40 karakter).',
+  'أدخل سعر جرام الذهب اليوم بعملتك بنفسك؛ التطبيق لا يجلب أسعارًا.': 'Masukkan sendiri harga gram emas hari ini dalam mata uang Anda; aplikasi tidak mengambil harga.',
+  'أدخل عدد آيات صحيحًا (٠–٦٢٣٦).': 'Masukkan jumlah ayat yang valid (0–6236).',
+  'أدخل عدد جرامات النصاب أكبر من صفر، أو اتركه كما هو.': 'Masukkan gram nisab lebih besar dari nol, atau biarkan sebagaimana adanya.',
+  'أدخل عنوان النفق أولًا.': 'Masukkan URL terowongan terlebih dahulu.',
+  'أدخل مبلغ المال المدّخر رقمًا صحيحًا.':
+      'Masukkan jumlah uang simpanan sebagai angka yang valid.',
+  'أدخل مبلغ النصاب بعملة مالك، أكبر من صفر.':
+      'Masukkan jumlah nisab dalam mata uang uang Anda, lebih besar dari nol.',
+  'أدخل مفتاح النفق (X-API-Key) أولًا.':
+      'Masukkan kunci terowongan (X-API-Key) terlebih dahulu.',
+  'أدخل مقدار آيات صحيحًا (١–٦٢٣٦) واختر يومًا واحدًا على الأقل.': 'Masukkan jumlah ayat yang valid (1–6236) dan pilih setidaknya satu hari.',
+  'أدر الهاتف {0} بمقدار {1}° حتى تتجه نحو القبلة (حسب {2}).': 'Putar ponsel {0} sebesar {1}° sampai Anda menghadap kiblat (menurut {2}).',
+  'أدوات الكتم والإخراج والحظر هنا إشراف محلي للتجربة؛ الخادم لاحقًا هو من يفرض الصلاحيات فعليًا. لا مراسلة خاصة بين الشيخ والمشاركين.': 'Alat untuk membisukan, mengeluarkan, dan memblokir di sini adalah pengawasan lokal untuk pengalaman; server akan menegakkan izin secara nyata nanti. Tidak ada pesan pribadi antara syaikh dan peserta.',
+  'أرسل الطلب للمراجعة': 'Kirim permohonan untuk ditinjau',
+  'أسئلة مراجعة من بنك موثق، وترتيب متجدد كل مرة.':
+      'Soal ulangan dari bank terverifikasi, diacak ulang setiap kali.',
+  'أسبوعي': 'Mingguan',
+  'أصبح {0} {1}ًا في الحلقة.': '{0} sekarang menjadi {1} dalam halaqah.',
+  'أظهر الكلمات': 'Tampilkan kata-katanya',
+  'أعد الرقم السري': 'Ulangi PIN',
+  'أعلى من الفترة السابقة بـ{0}٪':
+      'Lebih tinggi dari periode sebelumnya sebesar {0}%',
+  'أفراد العائلة': 'Anggota keluarga',
+  'أفضل نتيجة جديدة لك على هذا الجهاز!':
+      'Hasil terbaik baru untuk Anda di perangkat ini!',
+  'أفضل نتيجة: {0} نقطة ({1} من {2} — المستوى {3})':
+      'Hasil terbaik: {0} poin ({1} dari {2} — tingkat {3})',
+  'أقل من الفترة السابقة بـ{0}٪':
+      'Lebih rendah dari periode sebelumnya sebesar {0}%',
+  'أكمل الآية': 'Lengkapi ayat',
+  'أنت في رمضان {0} هـ: اليوم {1}، والمتبقي {2} حسابيًا': 'Anda berada di Ramadan {0} H: hari ke-{1}, tersisa {2} menurut perhitungan',
+  'أنت متجه نحو القبلة تقريبًا (حسب {0}).':
+      'Anda menghadap kira-kira ke arah kiblat (menurut {0}).',
+  'أنجز الورد كاملًا': 'Menyelesaikan wirid penuh',
+  'أهلًا {0}': 'Halo {0}',
+  'أهلًا بك': 'Selamat datang',
+  'أوافق على تسجيل الجلسة': 'Saya menyetujui perekaman sesi',
+  'أولياء الأمور': 'Orang tua/wali',
+  'أيام النشاط': 'Hari aktif',
+  'أيام الورد:': 'Hari wirid:',
+  'أُخرج من الجلسة': 'Dikeluarkan dari sesi',
+  'أُخرجت من هذه الجلسة ولا يمكن إعادة الحجز فيها.':
+      'Anda dikeluarkan dari sesi ini dan tidak dapat memesannya lagi.',
+  'أُزيل «{0}» من القائمة (الملف باقٍ على جهازك).':
+      'Menghapus “{0}” dari daftar (berkas tetap di perangkat Anda).',
+  'أُضيف {0} {1} من جهازك ونُسخ إلى مجلد التطبيق.': 'Menambahkan {0} {1} dari perangkat Anda dan menyalinnya ke folder aplikasi.',
+  'أُضيف «{0}» إلى الحلقة.': 'Menambahkan “{0}” ke halaqah.',
+  'أُضيف الملف الشخصي للشيخ «غير موثق بعد». الاعتماد تسجله اللجنة، ولا يستطيع الجدولة قبل توثيق الهوية على الأقل.': 'Profil syaikh ditambahkan sebagai “belum terverifikasi”. Akreditasi dicatat oleh panitia, dan ia tidak dapat menjadwalkan sebelum setidaknya verifikasi identitas.',
+  'أُغلق البلاغ محليًا بملاحظة مراجعة.':
+      'Laporan ditutup secara lokal dengan catatan peninjauan.',
+  'أُلغيت الجلسة محليًا وأُلغي {0} حجز نشط.':
+      'Sesi dibatalkan secara lokal dan {0} pemesanan aktif dibatalkan.',
+  'أُنشئت حلقة «{0}» على هذا الجهاز.': 'Halaqah “{0}” dibuat di perangkat ini.',
+  'أُوقف التشغيل.': 'Pemutaran berhenti.',
+  'إبدال': 'Penggantian (ibdal)',
+  'إثبات هوية وإجازة واختبار تلاوة حي':
+      'Bukti identitas dan ijazah serta tes bacaan langsung',
+  'إجابة صحيحة. ': 'Jawaban benar. ',
+  'إجابة صحيحة، أحسنت! +{0} نقطة': 'Jawaban benar, bagus sekali! +{0} poin',
+  'إجابة غير صحيحة. ': 'Jawaban salah. ',
+  'إجازة موثقة': 'Ijazah terverifikasi',
+  'إجازة موثقة واختبار حي ناجح':
+      'Ijazah terverifikasi dan tes langsung yang lulus',
+  'إجازة موثقة — بلا اختبار حي': 'Ijazah terverifikasi — tanpa tes langsung',
+  'إجراءات المشارك': 'Tindakan peserta',
+  'إخراج': 'Keluarkan',
+  'إخراج من الجلسة': 'Pengeluaran dari sesi',
+  'إخفاء المفتاح': 'Sembunyikan kunci',
+  'إدغام المتجانسين': 'Idgam mutajanisain (huruf semakhraj)',
+  'إدغام المتقاربين': 'Idgam mutaqaribain (huruf berdekatan makhraj)',
+  'إدغام المثلين': 'Idgam mutamasilain (huruf yang sama)',
+  'إذن الميكروفون غير ممنوح، فلم يبدأ التسجيل.':
+      'Izin mikrofon tidak diberikan, jadi perekaman tidak dimulai.',
+  'إذن الميكروفون مرفوض نهائيًا. فعّله من إعدادات الجهاز ثم حاول مجددًا.': 'Izin mikrofon ditolak permanen. Aktifkan dari pengaturan perangkat, lalu coba lagi.',
+  'إزالة من القائمة (لا يحذف الملف)':
+      'Hapus dari daftar (tidak menghapus berkas)',
+  'إصدار مرقّم لمجموعة القواعد وسجل تغييرات، حتى يُعرف بأي نسخة حُسب أي ناتج.': 'Versi bernomor dari kumpulan kaidah dan catatan perubahan, agar diketahui dengan versi apa suatu hasil dihitung.',
+  'إصدار ملف التصدير أو طريقة تشفيره غير مدعومة في هذه النسخة من التطبيق.': 'Versi berkas ekspor atau metode enkripsinya tidak didukung dalam versi aplikasi ini.',
+  'إصغاء — نُصغي لتلاوتك': 'Isghaa — Kami menyimak bacaan Anda',
+  'إضافة': 'Tambah',
+  'إضافة عضو': 'Tambah anggota',
+  'إضافة فرد': 'Tambah orang',
+  'إضافة ملف شخصي': 'Tambah profil',
+  'إظهار المفتاح': 'Tampilkan kunci',
+  'إعادة التمارين': 'Ulangi latihan',
+  'إعادة المحاولة': 'Coba lagi',
+  'إعداد ولي الأمر': 'Pengaturan orang tua',
+  'إعدادات ولي الأمر': 'Pengaturan orang tua',
+  'إغلاق': 'Tutup',
+  'إغلاق البلاغ': 'Tutup laporan',
+  'إغلاق البلاغ يحتاج ملاحظة مراجعة.':
+      'Menutup laporan memerlukan catatan peninjauan.',
+  'إكمال آية': 'Lengkapi ayat',
+  'إكمال ذكر': 'Selesaikan zikir',
+  'إلغاء': 'Batal',
+  'إلغاء الجلسة': 'Batalkan sesi',
+  'إلغاء الحجز': 'Batalkan pemesanan',
+  'إلغاء الكتم': 'Bunyikan lagi',
+  'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-1»، وإن بدأ قبله بيوم اختر «+1»، فينضبط العرض والعدّ معًا.': 'Jika bulan dimulai di negara Anda sehari setelah perhitungan ini, pilih “-1”; jika dimulai sehari sebelumnya, pilih “+1”, dan tampilan serta hitung mundur menyesuaikan bersama.',
+  'إنجاز {0} اليوم': 'Kemajuan {0} hari ini',
+  'إنجاز الورد': 'Penyelesaian wirid',
+  'إنشاء حساب عائلة': 'Buat akun keluarga',
+  'إيقاف': 'Berhenti',
+  'إيقاف مؤقت': 'Jeda',
+  'ابحث في {0}…': 'Cari di {0}…',
+  'ابحث في السيرة والقصص والأسماء والأدعية…':
+      'Cari sirah, kisah, nama, dan doa…',
+  'ابحث في كل المصادر': 'Cari semua sumber',
+  'ابحث في نص الحديث…': 'Cari teks hadis…',
+  'ابدأ التمارين ({0})': 'Mulai latihan ({0})',
+  'ابدأ المسابقة': 'Mulai kompetisi',
+  'ابدأ وضع الأطفال': 'Mulai mode anak',
+  'ابن ١': 'Anak laki-laki 1',
+  'ابن/ابنة': 'Anak laki-laki/perempuan',
+  'ابنة ١': 'Anak perempuan 1',
+  'اتجاه أعلى الهاتف يدويًا (إن عرفته من بوصلة أخرى): {0}°': 'Arah atas ponsel secara manual (jika Anda mengetahuinya dari kompas lain): {0}°',
+  'اتجاه القبلة: {0}° ({1})': 'Arah kiblat: {0}° ({1})',
+  'اتخاذ إجراء': 'Ambil tindakan',
+  'اتُّخذ إجراء': 'Tindakan diambil',
+  'احجز محليًا': 'Pesan secara lokal',
+  'احسب التقدير (٢٫٥٪)': 'Hitung perkiraan (2,5%)',
+  'اختبار الاتصال': 'Uji koneksi',
+  'اختبار تلاوة حي ناجح': 'Lulus tes bacaan langsung',
+  'اختبار حي': 'Tes langsung',
+  'اختبارات حدود ومدخلات ناقصة/متناقضة ترفض الحساب بدل تخمين نتيجة.': 'Tes batas dan masukan yang hilang/bertentangan yang menolak perhitungan alih-alih menebak hasil.',
+  'اختبر حفظك بأسئلة مولّدة من المصحف والأذكار المحلية فقط، مع شرح فوري ومصدر كل سؤال.': 'Uji hafalan Anda dengan soal yang dihasilkan hanya dari mushaf dan zikir lokal, dengan penjelasan seketika dan sumber untuk setiap soal.',
+  'اختر سورة قصيرة': 'Pilih surah pendek',
+  'اختر ملفات صوت من جهازك': 'Pilih berkas audio dari perangkat Anda',
+  'اختر ملفًا للتشغيل': 'Pilih berkas untuk diputar',
+  'اختيار الوقت': 'Pilih waktu',
+  'اختياري بالكامل، بلا إحراج وبلا مقارنة مؤذية.': 'Sepenuhnya opsional, tanpa rasa malu dan tanpa perbandingan yang merugikan.',
+  'ارفع يدك': 'Angkat tangan Anda',
+  'استئناف': 'Lanjutkan',
+  'استماع بالبث — بعد التحقق': 'Streaming — setelah verifikasi',
+  'استمع بالبث دون أن يمتلئ هاتفك، أو نزّل مصحف شيخ كاملًا (~{0} تقديريًا) للاستخدام دون اتصال، سورةً سورة قابلة للاستئناف والحذف والتثبيت.': 'Streaming tanpa memenuhi ponsel Anda, atau unduh mushaf penuh seorang syaikh (~{0} perkiraan) untuk luring, surah demi surah, dapat dilanjutkan, dihapus, dan disematkan.',
+  'استيراد': 'Impor',
+  'استيراد العائلة': 'Impor keluarga',
+  'استيراد ملف عائلة': 'Impor berkas keluarga',
+  'اسم الحلقة': 'Nama halaqah',
+  'اسم العضو': 'Nama anggota',
+  'اسم العضو غير صالح.': 'Nama anggota tidak valid.',
+  'اسم المشارك': 'Nama peserta',
+  'اسم المشرف': 'Nama pembimbing',
+  'اسم شيخ متطوع جديد': 'Nama syaikh sukarelawan baru',
+  'اسم مستعار (اختياري)': 'Nama panggilan (opsional)',
+  'اسم ولي الأمر الحاضر': 'Nama orang tua yang hadir',
+  'اعتماد مرجعية شرعية واضحة: مذهب أو قول معتمد، أو عرض الخلاف بصدق عند وجوده.': 'Mengacu pada rujukan syariah yang jelas: mazhab atau pendapat yang dipilih, atau menyajikan perbedaan secara jujur di mana ia ada.',
+  'اعتماد مسحوب': 'Akreditasi dicabut',
+  'اعتماد هذا الشيخ مسحوب.': 'Akreditasi syaikh ini dicabut.',
+  'افتح الكاميرا': 'Buka kamera',
+  'افتح المايك': 'Buka mikrofon',
+  'اكتمل التحليل': 'Analisis selesai',
+  'اكتمل التحليل.': 'Analisis selesai.',
+  'اكتمل التسجيل.': 'Perekaman selesai.',
+  'الآية {0}': 'Ayat {0}',
+  'الآية {0} — كلمة «{1}»': 'Ayat {0} — kata “{1}”',
+  'السورة {0}، الآية {1}': 'Surah {0}, ayat {1}',
+  'السورة {0}، الآية {1} — كلمة «{2}»': 'Surah {0}, ayat {1} — kata “{2}”',
+  'الآية التالية': 'Ayat berikutnya',
+  'الآية السابقة': 'Ayat sebelumnya',
+  'الأبناء': 'Anak-anak',
+  'الأحاديث': 'Hadis',
+  'الأحد': 'Minggu',
+  'الأذكار': 'Zikir',
+  'الأذكار من مجموعة «حصن المسلم» لسعيد بن علي بن وهف القحطاني، عبر مجموعة بيانات OpenDua إصدار v0.0.5 من Ihsan Labs في Human Development Fund، نُزّلت من الـAPI الرسمي.\nالموقع: https://opendua.org\nصفحة المطوّرين والـAPI: https://opendua.org/developers\nالترخيص: CC BY 4.0 على النص التحريري والبيانات الوصفية وبنية مجموعة البيانات (https://opendua.org/licence/data وhttps://creativecommons.org/licenses/by/4.0/). وOpenDua لا تدّعي ملكية النصوص الدينية نفسها (قرآن/حديث/دعاء)، وتطلب نسبة المجموعة إلى حصن المسلم وإيراد نص الإسناد التالي مع أي إعادة استخدام. لم تُستخدم التسجيلات الصوتية ولا الترجمة الإنجليزية ولا النقحرة من المصدر.': 'Zikir dari kumpulan “Hisnul Muslim” karya Sa\'id bin Ali bin Wahf al-Qahtani, melalui kumpulan data OpenDua versi v0.0.5 dari Ihsan Labs di Human Development Fund, diunduh dari API resmi.\nSitus web: https://opendua.org\nHalaman pengembang dan API: https://opendua.org/developers\nLisensi: CC BY 4.0 pada teks editorial, metadata, dan struktur dataset (https://opendua.org/licence/data dan https://creativecommons.org/licenses/by/4.0/). OpenDua tidak mengklaim kepemilikan teks agama itu sendiri (Al-Qur\'an/hadis/doa), dan meminta kumpulan ini diatribusikan kepada Hisnul Muslim serta teks atribusi berikut disertakan dalam penggunaan ulang apa pun. Rekaman audio, terjemahan Inggris, dan transliterasi dari sumber tidak digunakan.',
+  'الأربعاء': 'Rabu',
+  'الأربعون النووية والأربعون القدسية من مشروع fawazahmed0/hadith-api بترخيص The Unlicense (ملكية عامة)، منقولتان حرفيًا بإسنادهما كما نشرهما المصدر، والإسناد محفوظ أمانة علمية. يلزم مراجعة شرعية قبل الإطلاق.': 'Hadis Arbain Nawawi dan Arbain Qudsi dari proyek fawazahmed0/hadith-api di bawah The Unlicense (domain publik), direproduksi apa adanya dengan sanadnya sebagaimana diterbitkan sumber; sanad dipertahankan sebagai amanah ilmiah. Peninjauan syariah diperlukan sebelum peluncuran.',
+  'الأرقام المدخلة خارج النطاق القابل للحساب؛ راجعها.': 'Angka yang dimasukkan di luar rentang yang dapat dihitung; periksa kembali.',
+  'الأطفال والنساء للموثقين كاملًا فقط. أي تزوير أو مخالفة يعني سحب الاعتماد والتحقيق.': 'Anak-anak dan perempuan hanya untuk yang terverifikasi penuh. Pemalsuan atau pelanggaran apa pun berarti pencabutan akreditasi dan penyelidikan.',
+  'الأعضاء وإنجاز اليوم': 'Anggota dan kemajuan hari ini',
+  'الإجازة والسند': 'Ijazah dan sanad',
+  'الإحصاءات والتقارير': 'Statistik dan laporan',
+  'الإخفاء الحقيقي': 'Ikhfa haqiqi',
+  'الإخفاء الشفوي': 'Ikhfa syafawi',
+  'الإدخال اليدوي': 'Masukan manual',
+  'الإدغام الشفوي': 'Idgam syafawi',
+  'الإدغام بغنة': 'Idgam bigunnah',
+  'الإدغام بغير غنة': 'Idgam bilagunnah',
+  'الإشراف لشيخ الجلسة أو المشرف فقط.':
+      'Pengawasan hanya untuk syaikh sesi atau pembimbing.',
+  'الإظهار الحلقي': 'Izhar halqi',
+  'الإظهار الشفوي': 'Izhar syafawi',
+  'الإظهار المطلق': 'Izhar mutlak',
+  'الإقلاب': 'Iqlab',
+  'الإنجليزية: English Translation - Rowwad Translation Center، ترجمة فريق مركز روّاد للترجمة بالتعاون مع مكتب الدعوة بالربوة وجمعية خدمة المحتوى الإسلامي باللغات وموقع IslamHouse.com، عبر QuranEnc.com إصدار 1.0.22. الإندونيسية: Indonesian Translation - Ministry of Religious Affairs، صادرة عن وزارة الشؤون الدينية الإندونيسية ومطوَّرة بإشراف مركز روّاد للترجمة، عبر QuranEnc.com إصدار 1.0.1. التركية: Turkish Translation - Rowwad Translation Center، ترجمة فريق مركز روّاد للترجمة بالتعاون مع جمعية الدعوة بالربوة وجمعية خدمة المحتوى الإسلامي باللغات وموقع IslamHouse.com، عبر QuranEnc.com إصدار 1.0.4. الأردية: Urdu Translation - Muhammad Junagarhi، ترجمة محمد إبراهيم جوناگڑھی مطوَّرة بإشراف مركز روّاد للترجمة، عبر QuranEnc.com إصدار 1.1.3. البنغالية: Bengali Translation - Rowwad Translation Center، ترجمة فريق مركز روّاد للترجمة بالتعاون مع جمعية الدعوة بالربوة وجمعية خدمة المحتوى الإسلامي باللغات وموقع IslamHouse.com، عبر QuranEnc.com إصدار 1.1.4. الفرنسية: French Translation - Rachid Maach، ترجمة Rashid Ma’ash كما في وصف صفحة المصدر، عبر QuranEnc.com إصدار 1.0.3. الإسبانية: Spanish Translation - Isa Garcia، ترجمة Muhammad Isa Garcia كما في وصف صفحة المصدر، عبر QuranEnc.com إصدار 1.0.2. الصينية: Chinese Translation - Muhammad Suleiman، ترجمة Muhammad Makeen بمراجعة Muhammad Sulaiman وخبراء لغة آخرين كما في وصف صفحة المصدر، عبر QuranEnc.com إصدار 1.0.8. اليابانية: Japanese Translation - Saeed Sato، ترجمة Saeed Sato مطوَّرة بإشراف مركز روّاد للترجمة كما في وصف صفحة المصدر، عبر QuranEnc.com إصدار 1.0.13. الروسية: Russian Translation - Rowwad Translation Center، ترجمة فريق مركز روّاد للترجمة بالتعاون مع جمعية الدعوة بالربوة وجمعية خدمة المحتوى الإسلامي باللغات وموقع IslamHouse.com كما في وصف صفحة المصدر، عبر QuranEnc.com إصدار 1.0.1. البرتغالية: Portuguese Translation - Helmi Nasr، ترجمة Dr. Helmi Nasr مطوَّرة بإشراف مركز روّاد للترجمة كما في وصف صفحة المصدر، عبر QuranEnc.com إصدار 1.4.1. كلها منقولة حرفيًا بحواشيها بلا تعديل مع نسبة الناشر والمصدر وذكر الإصدار وفق شروط QuranEnc، وتُحدَّث وفق أحدث إصدار قبل كل إصدار للتطبيق. نصوص الترجمات تبقى بشروط مصدرها ولا تنتقل إلى AGPL.': 'Inggris: English Translation - Rowwad Translation Center, diterjemahkan oleh tim Rowwad Translation Center bekerja sama dengan Kantor Dakwah Rabwah, Asosiasi Layanan Konten Islam dalam Berbagai Bahasa, dan IslamHouse.com, melalui QuranEnc.com versi 1.0.22. Indonesia: Indonesian Translation - Ministry of Religious Affairs, diterbitkan oleh Kementerian Agama Republik Indonesia dan dikembangkan di bawah pengawasan Rowwad Translation Center, melalui QuranEnc.com versi 1.0.1. Turki: Turkish Translation - Rowwad Translation Center, diterjemahkan oleh tim Rowwad Translation Center bekerja sama dengan Asosiasi Dakwah Rabwah, Asosiasi Layanan Konten Islam dalam Berbagai Bahasa, dan IslamHouse.com, melalui QuranEnc.com versi 1.0.4. Urdu: Urdu Translation - Muhammad Junagarhi, diterjemahkan oleh Muhammad Ibrahim Junagarhi dan dikembangkan di bawah pengawasan Rowwad Translation Center, melalui QuranEnc.com versi 1.1.3. Bengali: Bengali Translation - Rowwad Translation Center, diterjemahkan oleh tim Rowwad Translation Center bekerja sama dengan Asosiasi Dakwah di Rabwah, Asosiasi Layanan Konten Islam dalam Berbagai Bahasa, dan IslamHouse.com, melalui QuranEnc.com versi 1.1.4. Prancis: French Translation - Rachid Maach, diterjemahkan oleh Rashid Ma’ash sebagaimana dalam deskripsi halaman sumber, melalui QuranEnc.com versi 1.0.3. Spanyol: Spanish Translation - Isa Garcia, diterjemahkan oleh Muhammad Isa Garcia sebagaimana dalam deskripsi halaman sumber, melalui QuranEnc.com versi 1.0.2. Cina: Chinese Translation - Muhammad Suleiman, diterjemahkan oleh Muhammad Makeen dan ditinjau oleh Muhammad Sulaiman serta ahli bahasa lain sebagaimana dalam deskripsi halaman sumber, melalui QuranEnc.com versi 1.0.8. Jepang: Japanese Translation - Saeed Sato, diterjemahkan oleh Saeed Sato dan dikembangkan di bawah pengawasan Rowwad Translation Center sebagaimana dalam deskripsi halaman sumber, melalui QuranEnc.com versi 1.0.13. Rusia: Russian Translation - Rowwad Translation Center, diterjemahkan oleh tim Rowwad Translation Center bekerja sama dengan Asosiasi Dakwah Rabwah, Asosiasi Layanan Konten Islam dalam Berbagai Bahasa, dan IslamHouse.com sebagaimana dalam deskripsi halaman sumber, melalui QuranEnc.com versi 1.0.1. Portugis: Portuguese Translation - Helmi Nasr, diterjemahkan oleh Dr. Helmi Nasr dan dikembangkan di bawah pengawasan Rowwad Translation Center sebagaimana dalam deskripsi halaman sumber, melalui QuranEnc.com versi 1.4.1. Semuanya direproduksi apa adanya dengan catatan kakinya, tanpa perubahan, dengan atribusi penerbit dan sumber serta penyebutan versi, menurut ketentuan QuranEnc, dan diperbarui ke versi terbaru sebelum setiap rilis aplikasi. Teks terjemahan tetap di bawah ketentuan sumbernya dan tidak berpindah ke AGPL.',
+  'الابتداء': 'Ibtida (memulai)',
+  'الاثنين': 'Senin',
+  'الاختبارات': 'Kuis',
+  'الاسم': 'Nama',
+  'الافتراضي {0} جرامًا وهو الشائع، ولك تغييره أو مراجعة عالم.': 'Nilai bawaannya {0} gram, yaitu pendapat yang umum, dan Anda boleh mengubahnya atau berkonsultasi dengan ulama.',
+  'الافتراضي الرفض، ورفض واحد يمنع التسجيل كله.': 'Pilihan bawaannya adalah menolak, dan satu penolakan mencegah semua perekaman.',
+  'الانتظار {0}': 'Daftar tunggu {0}',
+  'البث هو الافتراضي والتنزيل اختياري، لكن روابط البث والتنزيل غير مفعّلة بعد: تُفعَّل بعد التحقق من مصادر تسجيلات القراء وتراخيص البث والتنزيل قبل الإطلاق. الأحجام المعروضة تقديرية (Opus ‏24kbps).': 'Streaming adalah pilihan bawaan dan pengunduhan opsional, tetapi tautan streaming dan unduhan belum diaktifkan: keduanya akan diaktifkan setelah memverifikasi sumber rekaman qari dan lisensi streaming/unduhan sebelum peluncuran. Ukuran yang ditampilkan adalah perkiraan (Opus 24kbps).',
+  'البحث الموحّد': 'Pencarian terpadu',
+  'البدء: {0}': 'Mulai: {0}',
+  'البلاغ الآن قيد المراجعة محليًا.':
+      'Laporan sekarang sedang ditinjau secara lokal.',
+  'البلاغ غير موجود.': 'Laporan tidak ditemukan.',
+  'البلاغ يُحفظ على هذا الجهاز فقط ولا يصل أي جهة بعد.': 'Laporan tersimpan hanya di perangkat ini dan belum sampai ke pihak mana pun.',
+  'البلاغات محفوظة على هذا الجهاز فقط ولا تصل أي جهة بعد؛ حالات المراجعة هنا لتنظيمها حتى يصل الخادم.': 'Laporan tersimpan hanya di perangkat ini dan belum sampai ke pihak mana pun; status peninjauan di sini mengaturnya sampai server tiba.',
+  'البيانات محفوظة على هذا الجهاز فقط، بلا حساب وبلا خادم. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.': 'Data tersimpan hanya di perangkat ini, tanpa akun dan tanpa server. Gunakan ekspor terlindungi kata sandi untuk memindahkannya atau menyimpan cadangan.',
+  'التالي': 'Berikutnya',
+  'التالي: جدول الورد': 'Berikutnya: jadwal wirid',
+  'التجويد': 'Tajwid',
+  'الترتيب باسم مستعار وباختيارك، والأطفال والنساء في مجموعات منفصلة آمنة. النقاط على الدقة والثبات لا السرعة وحدها، مع تحقق ضد الغش وجوائز متبرع بها.': 'Peringkat berdasarkan nama panggilan dan pilihan Anda, dan anak-anak serta perempuan berada dalam kelompok aman yang terpisah. Poin untuk ketepatan dan konsistensi, bukan kecepatan semata, dengan verifikasi anticheat dan hadiah donasi.',
+  'التسجيل غير مؤهل: {0} مشارك مؤكد لم يوافق بعد{1}.': 'Perekaman belum dapat dilakukan: {0} peserta terkonfirmasi belum menyetujui{1}.',
+  'التسجيل غير مطلوب لهذه الجلسة.': 'Perekaman tidak diminta untuk sesi ini.',
+  'التسجيل لا يبدأ إلا بموافقة واضحة. للمشرف كتم أو إخراج أو حظر أي مسيء، والقاصرون بحضور ولي الأمر فقط.': 'Perekaman hanya dimulai dengan persetujuan yang jelas. Pembimbing dapat membisukan, mengeluarkan, atau memblokir pelanggar, dan anak di bawah umur hanya hadir dengan orang tua yang mendampingi.',
+  'التسجيل مؤهل: موافقة الجميع موجودة والجلسة جارية (لا تسجيل فعلي في هذه الطبقة).': 'Perekaman dapat dilakukan: persetujuan semua orang ada dan sesi sedang berlangsung (tidak ada perekaman sebenarnya pada lapisan ini).',
+  'التصحيح بالذكاء الاصطناعي متاح حاليًا لرواية حفص فقط، حتى لا يُحسب اختلاف رواية صحيح خطأً.': 'Koreksi AI saat ini hanya tersedia untuk riwayat Hafs, agar perbedaan riwayat yang benar tidak pernah dihitung sebagai kesalahan.',
+  'التطبيق مجاني بالكامل للمستخدم، وكوده مفتوح المصدر برخصة AGPLv3 (يُضاف نص الرخصة الرسمي قبل أول نشر عام). خط المصحف والتسجيلات والنموذج لكلٍّ منها رخصتها الخاصة وتُوثَّق منفصلة. والشعار الحالي مؤقت وقابل للاستبدال.': 'Aplikasi ini sepenuhnya gratis bagi pengguna, dan kodenya bersifat sumber terbuka di bawah AGPLv3 (teks lisensi resmi akan ditambahkan sebelum rilis publik pertama). Huruf mushaf, rekaman, dan model masing-masing memiliki lisensinya sendiri, didokumentasikan terpisah. Logo saat ini sementara dan dapat diganti.',
+  'التفخيم والترقيق': 'Tafkhim dan tarqiq',
+  'التفسير الميسر': 'Tafsir al-Muyassar',
+  'التفسير الميسر — الجزء {0} — ': 'Tafsir al-Muyassar — Juz {0} — ',
+  'التفسير الميسر — سورة {0} آية {1}':
+      'Tafsir al-Muyassar — Surah {0}, ayat {1}',
+  'التفسير الميسر، الناشر مجمع الملك فهد لطباعة المصحف الشريف، عبر QuranEnc.com إصدار 1.0.1، منقول حرفيًا بلا تعديل مع نسبة الناشر والمصدر وذكر الإصدار وفق شروط QuranEnc، ويُحدَّث وفق أحدث إصدار قبل كل إصدار للتطبيق. نص التفسير يبقى بشروط مصدره ولا ينتقل إلى AGPL.': 'Tafsir al-Muyassar, diterbitkan oleh Kompleks Percetakan Al-Qur\'an Raja Fahd, melalui QuranEnc.com versi 1.0.1, direproduksi apa adanya tanpa perubahan, dengan atribusi penerbit dan sumber serta penyebutan versi, menurut ketentuan QuranEnc, dan diperbarui ke versi terbaru sebelum setiap rilis aplikasi. Teks tafsir tetap di bawah ketentuan sumbernya dan tidak berpindah ke AGPL.',
+  'التقويم الهجري': 'Kalender Hijriah',
+  'التمرين التالي': 'Latihan berikutnya',
+  'الثلاثاء': 'Selasa',
+  'الجدول': 'Jadwal',
+  'الجزء {0} — ': 'Juz {0} — ',
+  'الجلسات وغرف الانتظار': 'Sesi dan ruang tunggu',
+  'الجلسة غير موجودة.': 'Sesi tidak ditemukan.',
+  'الجمعة': 'Jumat',
+  'الجمهور': 'Penonton',
+  'الحجب: وجود وارث قد يحجب غيره كليًا أو ينقص نصيبه، ويتغير الحكم بتغير التركيبة كلها.': 'Penghalangan (hajb): keberadaan seorang ahli waris dapat sepenuhnya menghalangi yang lain atau mengurangi bagiannya, dan hukumnya berubah mengikuti keseluruhan susunan.',
+  'الحجز غير موجود.': 'Pemesanan tidak ditemukan.',
+  'الحديث': 'Hadis',
+  'الحروف: {0}': 'Huruf: {0}',
+  'الحساب اختياري للمزامنة، والتطبيق كامل من غيره.': 'Akun bersifat opsional untuk sinkronisasi, dan aplikasi lengkap tanpanya.',
+  'الحساب محلي على الجهاز باتجاه الدائرة العظمى إلى الكعبة، والدرجة من الشمال الحقيقي باتجاه عقارب الساعة. حساسات الهواتف تقيس الشمال المغناطيسي وقد تتأثر بالمعدن والمغناطيس القريب، فابعد الهاتف عنهما وعايِر البوصلة عند الحاجة.': 'Perhitungan dilakukan lokal di perangkat menggunakan arah lingkaran besar ke Ka\'bah, dengan derajat searah jarum jam dari utara sejati. Sensor ponsel mengukur utara magnetik dan dapat terpengaruh logam dan magnet di dekatnya, jadi jauhkan ponsel darinya dan kalibrasi kompas bila perlu.',
+  'الحساب والعائلة': 'Akun & keluarga',
+  'الحلقات محلية على هذا الجهاز فقط حاليًا: بلا حسابات ولا دعوات ولا مزامنة بين الأجهزة، والمشرف يسجّل إنجاز كل عضو يدويًا هنا.': 'Halaqah untuk saat ini hanya lokal di perangkat ini: tanpa akun, undangan, atau sinkronisasi antarperangkat, dan pembimbing mencatat kemajuan setiap anggota secara manual di sini.',
+  'الحلقة ممتلئة.': 'Halaqah penuh.',
+  'الخروج برقم ولي الأمر': 'Keluar dengan PIN orang tua',
+  'الخروج من وضع الأطفال': 'Keluar dari mode anak',
+  'الخميس': 'Kamis',
+  'الدخول للبث — ينتظر خادم WebRTC': 'Gabung siaran — menunggu server WebRTC',
+  'الدرجة': 'Nilai',
+  'الدرجة ({0})': 'Nilai ({0})',
+  'الدرس المناسب: {0}': 'Pelajaran yang cocok: {0}',
+  'الدور': 'Peran',
+  'الذكاء الاصطناعي ينظم ترتيب الأسئلة ويشرح الإجابة من مصادر موثقة، ولا يخترع فتوى أو حكمًا. كل سؤال له مصدر ومراجعة شرعية.': 'AI mengatur urutan soal dan menjelaskan jawaban dari sumber terverifikasi; ia tidak mengarang fatwa atau hukum. Setiap soal memiliki sumber dan peninjauan syariah.',
+  'الرقم السري لولي الأمر': 'PIN orang tua',
+  'الرقم السري من ٤ إلى ٨ أرقام.': 'PIN terdiri dari 4 sampai 8 digit.',
+  'الرقم غير صحيح، حاول مجددًا.': 'PIN salah, coba lagi.',
+  'الرقمان غير متطابقين.': 'Kedua PIN tidak cocok.',
+  'الروايات — قراءة يدوية': 'Riwayat — membaca manual',
+  'الزكاة التقديرية (٢٫٥٪ من {0}{1}): {2}{3}':
+      'Perkiraan zakat (2,5% dari {0}{1}): {2}{3}',
+  'الزكاة والميراث': 'Zakat & waris',
+  'السؤال التالي': 'Soal berikutnya',
+  'السابق': 'Sebelumnya',
+  'السبت': 'Sabtu',
+  'السرعة': 'Kecepatan',
+  'السعة القصوى للمقاعد': 'Kapasitas kursi maksimum',
+  'السور والتنزيل': 'Surah dan pengunduhan',
+  'السورة التالية': 'Surah berikutnya',
+  'السورة السابقة': 'Surah sebelumnya',
+  'الشيخ': 'Syaikh',
+  'الشيخ المقرئ': 'Syaikh yang membaca',
+  'الشيخ غير موجود.': 'Syaikh tidak ditemukan.',
+  'الشيخ موثق، والمشاركة بإذن وإشراف.':
+      'Syaikh terverifikasi, dan keikutsertaan dengan izin dan pengawasan.',
+  'الشيوخ وشارات الاعتماد': 'Para syaikh dan lencana akreditasi',
+  'الصق نص ملف التصدير وأدخل كلمة مروره. يُتحقق من سلامة الملف أولًا؛ كلمة خاطئة أو ملف معدَّل يُرفض كليًا.': 'Tempel teks berkas ekspor dan masukkan kata sandinya. Integritas berkas diperiksa terlebih dahulu; kata sandi yang salah atau berkas yang diubah ditolak seluruhnya.',
+  'الصوت والخصوصية': 'Audio dan privasi',
+  'العائلة': 'Keluarga',
+  'العلق': 'Al-\'Alaq',
+  'العمر (اختياري — أقل من ١٨ يعني قاصرًا)':
+      'Usia (opsional — di bawah 18 berarti anak di bawah umur)',
+  'العمر (اختياري)': 'Usia (opsional)',
+  'العمر التقريبي (اختياري)': 'Perkiraan usia (opsional)',
+  'العمر من ٣ إلى ١٧ أو فارغ.': 'Usia dari 3 sampai 17, atau kosong.',
+  'العمر يجب أن يكون رقمًا.': 'Usia harus berupa angka.',
+  'العملة (اختياري، للعرض فقط)': 'Mata uang (opsional, hanya untuk tampilan)',
+  'العنوان بلا مضيف صالح.': 'URL tidak memiliki host yang valid.',
+  'العنوان يجب أن يبدأ بـ https:// حتى لا يسافر صوتك ومفتاحك بنص صريح.': 'URL harus dimulai dengan https:// agar audio dan kunci Anda tidak terkirim tanpa enkripsi.',
+  'العنوان يجب أن يكون عنوان النفق الأساسي فقط، بلا إضافات بعد ؟ أو #.':
+      'URL harus hanya URL dasar terowongan, tanpa tambahan setelah ? atau #.',
+  'العنوان يحتوي شرطة مائلة عكسية؛ انسخه كما هو من جلسة Kaggle.': 'URL mengandung garis miring terbalik; salin apa adanya dari sesi Kaggle.',
+  'العنوان يحتوي مسافات؛ انسخه كما هو من جلسة Kaggle.':
+      'URL mengandung spasi; salin apa adanya dari sesi Kaggle.',
+  'العول والردّ: قد تزيد السهام عن التركة أو تنقص عنها، ولكل حالة معالجة مقررة.': '\'Aul dan radd: bagian-bagian dapat melebihi harta warisan atau kurang darinya, dan setiap kasus memiliki penanganan yang ditentukan.',
+  'الغنة': 'Gunnah',
+  'الفاتحة': 'Al-Fatihah',
+  'القاصر يحتاج ولي أمر حاضرًا وموافقًا باسمه.': 'Anak di bawah umur memerlukan orang tua yang hadir dan menyetujui dengan nama.',
+  'القاهرة (افتراضيًا حتى يُربط الموقع)':
+      'Kairo (pilihan bawaan hingga lokasi terhubung)',
+  'القبلة': 'Kiblat',
+  'القرآن الكريم': 'Al-Qur\'an yang Mulia',
+  'القسم': 'Bagian',
+  'الكاميرا مفتوحة': 'Kamera terbuka',
+  'الكل': 'Semua',
+  'الكل ({0})': 'Semua ({0})',
+  'الكلمات المسطّرة بخط مموّج عليها ملحوظة للمراجعة في القائمة أسفل.': 'Kata yang digarisbawahi bergelombang memiliki catatan untuk ditinjau dalam daftar di bawah.',
+  'المال النقدي المدّخر': 'Uang tunai simpanan',
+  'المال لا يكون سالبًا؛ راجع المبلغ المدخل.':
+      'Uang tidak boleh negatif; periksa jumlah yang dimasukkan.',
+  'المال: {0}{1} — النصاب المضبوط: {2}{3}':
+      'Uang: {0}{1} — nisab yang ditetapkan: {2}{3}',
+  'المايك مفتوح': 'Mikrofon terbuka',
+  'المتطوعون واللايف': 'Sukarelawan dan siaran langsung',
+  'المجموعة': 'Kumpulan',
+  'المحفوظ إجمالًا': 'Total yang dihafal',
+  'المحفوظ على الجهاز الآن: {0} — سقف الكاش {1} يسري على غير المثبّت فقط، والمثبّت لا يُحذف تلقائيًا.': 'Tersimpan di perangkat sekarang: {0} — batas tembolok {1} hanya berlaku untuk item tak tersemat, dan item tersemat tidak pernah dihapus otomatis.',
+  'المد الطبيعي': 'Mad tabi\'i (asli)',
+  'المد العارض للسكون': 'Mad \'arid lissukun',
+  'المد اللازم': 'Mad lazim',
+  'المد المتصل': 'Mad muttasil',
+  'المد المنفصل': 'Mad munfasil',
+  'المدة بالدقائق (١٠–١٨٠)': 'Durasi dalam menit (10–180)',
+  'المدثر': 'Al-Muddassir',
+  'المرجع': 'Rujukan',
+  'المسابقات': 'Kompetisi',
+  'المسابقات والاختبارات': 'Kompetisi & kuis',
+  'المسافة التقريبية إلى الكعبة: {0} كم': 'Perkiraan jarak ke Ka\'bah: {0} km',
+  'المستوى': 'Tingkat',
+  'المشارك قاصر': 'Peserta adalah anak di bawah umur',
+  'المشاركون المؤكدون': 'Peserta terkonfirmasi',
+  'المشرف الوحيد لا يُحذف؛ احذف الحلقة كلها بدلًا من ذلك.':
+      'Pembimbing tunggal tidak dapat dihapus; hapus seluruh halaqah saja.',
+  'المشغل المحلي': 'Pemutar lokal',
+  'المصحف منزّل كاملًا': 'Mushaf penuh terunduh',
+  'المصدر: {0}': 'Sumber: {0}',
+  'المعرفة': 'Pengetahuan',
+  'المعلم والمتطوعون': 'Guru & sukarelawan',
+  'المعنى كما ورد في المصدر': 'Makna sebagaimana diberikan dalam sumber',
+  'المقاعد {0}/{1}': 'Kursi {0}/{1}',
+  'المقاعد ممتلئة: {0} في قائمة الانتظار رقم {1}.':
+      'Kursi penuh: {0} adalah daftar tunggu nomor {1}.',
+  'الملفات المختارة موجودة في القائمة أصلًا.':
+      'Berkas yang dipilih sudah ada dalam daftar.',
+  'المناسبة القادمة: {0}': 'Momen berikutnya: {0}',
+  'الموضوعات': 'Topik',
+  'الميراث علم دقيق متشابك: أصحاب فروض مقدّرة، وعصبات يأخذون الباقي، وترتيب بينهم.': 'Ilmu waris adalah ilmu yang teliti dan saling terkait: ahli waris dengan bagian tetap, \'ashabah yang mengambil sisa, dan urutan di antara mereka.',
+  'الميراث: لماذا لا توجد حاسبة؟': 'Waris: mengapa tidak ada kalkulator?',
+  'النتيجة': 'Nilai',
+  'النصاب: كيف تريد ضبطه؟': 'Nisab: bagaimana Anda ingin menetapkannya?',
+  'النفق حي: النموذج {0} على {1} ({2}). هذا نفق مؤقت يموت بانتهاء جلسة Kaggle. تنبيه: اختبار الصحة لا يتحقق من المفتاح؛ خطأ المفتاح يظهر عند أول تحليل (401).': 'Terowongan aktif: model {0} pada {1} ({2}). Ini terowongan sementara yang berhenti saat sesi Kaggle berakhir. Catatan: pemeriksaan kesehatan tidak memverifikasi kunci; kunci yang salah muncul pada analisis pertama (401).',
+  'النقاط': 'Poin',
+  'النقد المدّخر فقط؛ لا تضف بضائع تجارة أو ديونًا هنا.': 'Hanya uang tunai simpanan; jangan tambahkan barang dagangan atau utang di sini.',
+  'النوع': 'Jenis',
+  'الهوية الرسمية': 'Identitas resmi',
+  'الوقف': 'Waqaf (berhenti)',
+  'اليوم {0} من {1} في {2}، والسنة {3} هـ {4} حسابيًا':
+      'Hari ke-{0} dari {1} di {2}, dan tahun {3} H {4} menurut perhitungan',
+  'اليوم {0}: من صفحة {1} إلى {2}{3}':
+      'Hari {0}: dari halaman {1} sampai {2}{3}',
+  'اليوم ليس من أيام الورد المجدولة لهذه الحلقة.':
+      'Hari ini bukan salah satu hari wirid terjadwal halaqah ini.',
+  'امتحان مختلط': 'Ujian campuran',
+  'انتحال صفة شيخ': 'Meniru syaikh',
+  'انتقال حالة البلاغ غير مسموح.':
+      'Perpindahan status laporan ini tidak diizinkan.',
+  'انتهت هذه الجلسة.': 'Sesi ini telah berakhir.',
+  'انتهى التشغيل': 'Pemutaran selesai',
+  'انتهى الوقت. الصواب: {0}': 'Waktu habis. Yang benar: {0}',
+  'انتهى تشغيل «{0}».': 'Selesai memutar “{0}”.',
+  'ب': 'B',
+  'بالغون': 'Dewasa',
+  'بث مباشر': 'Siaran langsung',
+  'بث وتنزيل تلاوات القراء غير مفعّلين بعد: يُفعَّلان بعد التحقق من مصادر التسجيلات وتراخيصها قبل الإطلاق.': 'Streaming dan pengunduhan rekaman qari belum diaktifkan: keduanya akan diaktifkan setelah memverifikasi sumber rekaman dan lisensi sebelum peluncuran.',
+  'بحث': 'Cari',
+  'بحث واحد محلي في {0} مدخلًا، بلا شبكة. التشكيل وصور الألف والياء والتاء المربوطة لا تهم، ويفهم صيغ الكلمة (تعريف وجمع وضمائر)، وإن أخطأت حرفًا اقترح الأقرب موسومًا تقريبيًا.': 'Satu pencarian lokal di {0} entri, tanpa jaringan. Harakat dan bentuk alif, ya, dan ta marbuta tidak berpengaruh; ia memahami bentuk kata (kata sandang, jamak, kata ganti), dan jika Anda salah ketik satu huruf ia menyarankan yang terdekat, ditandai perkiraan.',
+  'بدء المراجعة': 'Mulai ulangan',
+  'بداية طيبة! راجع ما فاتك وستتحسن النتيجة سريعًا.': 'Awal yang baik! Tinjau yang Anda lewatkan dan hasilnya akan membaik dengan cepat.',
+  'بداية كلمة': 'Awal kata',
+  'بسعر الذهب': 'Menurut harga emas',
+  'بلا تصحيح': 'Tanpa koreksi',
+  'بلاغ إساءة': 'Laporan penyalahgunaan',
+  'بلاغ عن {0}': 'Laporan tentang {0}',
+  'بلاغات الإساءة المحلية': 'Laporan penyalahgunaan lokal',
+  'بلغ مالك النصاب الذي ضبطتَه في هذا التقدير البسيط وحده؛ وهذا ليس حكمًا بوجوب الزكاة عليك.': 'Uang Anda mencapai nisab yang Anda tetapkan dalam perkiraan sederhana ini saja; ini bukan ketetapan bahwa zakat wajib atas Anda.',
+  'بلغت حد التحليل المسموح مؤقتًا. حاول لاحقًا.': 'Anda telah mencapai batas analisis yang diizinkan untuk sementara. Coba lagi nanti.',
+  'به تخرج من وضع الأطفال وتعدّل الإعدادات.':
+      'Dengan itu Anda keluar dari mode anak dan mengubah pengaturan.',
+  'بيان حدود الوصية والديون وترتيب الحقوق قبل القسمة داخل الواجهة نفسها.': 'Menyatakan batas wasiat dan utang serta urutan hak sebelum pembagian di dalam antarmuka itu sendiri.',
+  'بيانات تجريبية للمعاينة': 'Data pratinjau percobaan',
+  'بيانات تجريبية للمعاينة فقط — ليست تصحيحًا لتلاوتك، وسيظهر تقريرك الحقيقي هنا بعد التحليل.': 'Hanya data pratinjau percobaan — bukan koreksi bacaan Anda; laporan Anda yang sebenarnya akan muncul di sini setelah analisis.',
+  'بيانات غير صالحة، راجع المدخلات.': 'Data tidak valid; periksa masukannya.',
+  'تأخير ١٠ ثوانٍ': 'Mundur 10 detik',
+  'تأكيد': 'Konfirmasi',
+  'تأكيد كلمة المرور': 'Konfirmasi kata sandi',
+  'تثبيت ضد الحذف التلقائي': 'Sematkan agar tidak terhapus otomatis',
+  'تجاوزت حصتك اليومية، فدخل طلبك طابورًا متدرجًا بأولوية أقل بدل رفضه؛ سيُحلَّل عند توفر سعة.': 'Anda melampaui kuota harian, jadi permintaan Anda masuk antrean bertahap dengan prioritas lebih rendah alih-alih ditolak; ia akan dianalisis saat kapasitas tersedia.',
+  'تجريبي': 'Percobaan',
+  'تجويد · ٢٤ دقيقة': 'Tajwid · 24 menit',
+  'تجويد · ٣١ دقيقة': 'Tajwid · 31 menit',
+  'تحتاج انتباهًا': 'Perlu perhatian',
+  'تحدي المراجعة': 'Tantangan ulangan',
+  'تحديث': 'Segarkan',
+  'تحديث التقدم': 'Perbarui kemajuan',
+  'تحرش أو إساءة لفظية': 'Pelecehan atau kekerasan verbal',
+  'تحقق من الاسم (١–٤٠ حرفًا) والعمر (١–١٢٠).':
+      'Periksa nama (1–40 karakter) dan usia (1–120).',
+  'تحقق هوية، خصوصًا لتعليم الأطفال والنساء':
+      'Verifikasi identitas, terutama untuk mengajar anak-anak dan perempuan',
+  'تذكير: تقدير مساعد لا فتوى؛ تحقق من حولان الحول وأنواع مالك الأخرى، وراجع عالمًا موثوقًا.': 'Pengingat: perkiraan yang membantu, bukan fatwa; verifikasi berlalunya haul dan jenis harta Anda yang lain, dan berkonsultasilah dengan ulama tepercaya.',
+  'تراجع': 'Kembali',
+  'ترتيب آخر ٧ أيام': 'Peringkat 7 hari terakhir',
+  'ترتيب السورة': 'Urutan surah',
+  'ترجمة المعاني — {0}': 'Terjemahan makna — {0}',
+  'تسجيل إنجاز جزئي': 'Catat kemajuan sebagian',
+  'تسجيل تلاوة': 'Perekaman bacaan',
+  'تسجيلي': 'Rekaman saya',
+  'تشغيل': 'Putar',
+  'تشكيل': 'Harakat',
+  'تصحيح التلاوة بنموذج Quran Muaalem الكبير على الخادم. الذكاء الاصطناعي مساعد قد يخطئ، وليس بديلًا عن شيخ أو معلم متقن مجاز؛ فاعرض تلاوتك على معلم مجاز للإجازة والضبط النهائي.': 'Koreksi bacaan menggunakan model besar Quran Muaalem di server. AI adalah alat bantu yang bisa keliru, bukan pengganti syaikh atau guru yang ahli dan bersanad; setorkan bacaan Anda kepada guru bersanad untuk ijazah dan ketelitian akhir.',
+  'تصحيح الرؤية المحلية': 'Koreksi rukyat lokal',
+  'تصدير': 'Ekspor',
+  'تصدير العائلة': 'Ekspor keluarga',
+  'تصدير تقرير PDF للعائلة أو المعلم':
+      'Ekspor laporan PDF untuk keluarga atau guru',
+  'تصدير تقرير تقدم PDF': 'Ekspor PDF laporan kemajuan',
+  'سيُنشأ ملف PDF عربي على جهازك فقط من بياناتك المحلية (المحفوظ والورد والمراجعة في {0})، ولن يُرفع إلى أي خادم. بعد قراءة تنبيه الخصوصية اختر بنفسك: حفظه عبر نظام التشغيل، أو فتح ورقة مشاركة النظام لإرساله للعائلة أو المعلم. لا يُرسل شيء قبل أن تختار وجهة في ورقة المشاركة.': 'PDF berbahasa Arab akan dibuat di perangkat Anda hanya dari data lokal Anda (hafalan, wirid, dan ulangan untuk {0}), dan tidak ada yang diunggah ke server. Setelah membaca pemberitahuan privasi, pilih sendiri: simpan melalui sistem operasi, atau buka lembar berbagi sistem untuk mengirimkannya kepada keluarga atau guru. Tidak ada yang terkirim sebelum Anda memilih tujuan di lembar berbagi.',
+  'تنبيه خصوصية: ملف PDF غير مشفَّر، ومن يصله يستطيع قراءة كل ما فيه. راجع محتواه وتأكد من المستلم قبل إرساله، خصوصًا إن تضمن بيانات طفل.': 'Pemberitahuan privasi: berkas PDF tidak terenkripsi, dan siapa pun yang menerimanya dapat membaca semua isinya. Tinjau isinya dan konfirmasi penerimanya sebelum mengirim, terutama jika mencakup data anak.',
+  'لا أبناء مسجلين في قسم العائلة، فلن يتضمن التقرير أسماء أو بيانات عائلة.': 'Tidak ada anak yang terdaftar di bagian keluarga, jadi laporan tidak akan mencakup nama atau data keluarga.',
+  'تضمين أسماء الأبناء وتقدمهم من قسم العائلة':
+      'Sertakan nama dan kemajuan anak-anak dari bagian keluarga',
+  'مغلق افتراضيًا. عند فتحه يظهر اسم كل ابن ومحفوظه وورده ونقاطه كما أُدخلت، بلا عمره.': 'Nonaktif secara bawaan. Saat aktif, nama setiap anak, ayat yang dihafal, wirid, dan poin muncul sebagaimana dimasukkan, tanpa usia mereka.',
+  'إنشاء وحفظ PDF': 'Buat dan simpan PDF',
+  'أُلغي الحفظ، ولم يُحفظ أي ملف.':
+      'Penyimpanan dibatalkan; tidak ada berkas yang tersimpan.',
+  'حُفظ تقرير PDF في: {0}': 'Laporan PDF tersimpan di: {0}',
+  'تعذّر إنشاء ملف PDF أو حفظه. لم يُرسل شيء إلى أي مكان.': 'PDF tidak dapat dibuat atau disimpan. Tidak ada yang dikirim ke mana pun.',
+  'إنشاء ومشاركة PDF': 'Buat dan bagikan PDF',
+  'تقرير تقدم الحفظ والمراجعة — إصغاء':
+      'Laporan kemajuan hafalan dan ulangan — Isghaa',
+  'اخترت وجهة مشاركة لتقرير PDF. تأكد من إتمام الإرسال في التطبيق الذي اخترته.': 'Anda memilih tujuan berbagi untuk laporan PDF. Pastikan pengiriman selesai di aplikasi yang Anda pilih.',
+  'فُتحت ورقة المشاركة، لكن النظام لم يؤكد ما اخترته. إن اخترت وجهة فتأكد من إتمام الإرسال في تطبيقها.': 'Lembar berbagi terbuka, tetapi sistem tidak mengonfirmasi pilihan Anda. Jika Anda memilih tujuan, pastikan pengiriman selesai di aplikasinya.',
+  'أُلغيت المشاركة، ولم يُرسل التقرير إلى أي مكان. يمكنك المحاولة مجددًا أو حفظ PDF بدلًا من ذلك.': 'Berbagi dibatalkan dan laporan tidak dikirim ke mana pun. Anda dapat mencoba lagi atau menyimpan PDF saja.',
+  'تعذّر إنشاء ملف PDF. لم يُرسل شيء إلى أي مكان.':
+      'PDF tidak dapat dibuat. Tidak ada yang dikirim ke mana pun.',
+  'تعذّرت مشاركة ملف PDF من التطبيق. يمكنك حفظه بدلًا من ذلك وإرساله بنفسك.': 'PDF tidak dapat dibagikan dari aplikasi. Anda dapat menyimpannya dan mengirimnya sendiri.',
+  'تصدير محمي بكلمة مرور': 'Ekspor terlindungi kata sandi',
+  'تطبيق مجاني مفتوح المصدر لحفظ القرآن وتصحيح التلاوة بالذكاء الاصطناعي، بلا إعلانات وبلا حسابات إجبارية. التقدم يُخزَّن على جهاز المستخدم.': 'Aplikasi gratis dan sumber terbuka untuk menghafal Al-Qur\'an dan koreksi bacaan dengan AI, tanpa iklan dan tanpa akun wajib. Kemajuan tersimpan di perangkat pengguna.',
+  'تعديل الفرد': 'Ubah orang',
+  'تعديل جدول الورد': 'Ubah jadwal wirid',
+  'تعديل فرد': 'Ubah orang',
+  'تعذّر إيقاف التسجيل: {0}': 'Tidak dapat menghentikan perekaman: {0}',
+  'تعذّر الإيقاف المؤقت. ({0})': 'Tidak dapat menjeda. ({0})',
+  'تعذّر الاتصال بخادم التحليل. تحقق من اتصالك بالإنترنت وحاول مجددًا؛ تسجيلك محفوظ على جهازك ولم يُرفع.': 'Tidak dapat terhubung ke server analisis. Periksa koneksi internet Anda dan coba lagi; rekaman Anda tersimpan di perangkat dan tidak diunggah.',
+  'تعذّر الاستئناف. ({0})': 'Tidak dapat melanjutkan. ({0})',
+  'تعذّر التشغيل': 'Tidak dapat memutar',
+  'تعذّر التقديم/التأخير. ({0})': 'Tidak dapat berpindah posisi putar. ({0})',
+  'تعذّر الوصول إلى نفق التطوير. غالبًا انتهت جلسة Kaggle فمات الرابط؛ شغّل جلسة جديدة وحدّث العنوان والمفتاح. تسجيلك محفوظ على جهازك.': 'Tidak dapat menjangkau terowongan pengembangan. Sesi Kaggle mungkin telah berakhir dan tautannya tidak lagi aktif; mulai sesi baru dan perbarui URL serta kuncinya. Rekaman Anda tersimpan di perangkat.',
+  'تعذّر بدء التسجيل: {0}': 'Tidak dapat memulai perekaman: {0}',
+  'تعذّر تشغيل «{0}». قد يكون الملف تالفًا أو بترميز لا يدعمه جهازك. ({1})': 'Tidak dapat memutar “{0}”. Berkas mungkin rusak atau dalam codec yang tidak didukung perangkat Anda. ({1})',
+  'تعذّر تشغيل التسجيل: {0}': 'Tidak dapat memutar rekaman: {0}',
+  'تعذّر تغيير سرعة التشغيل. ({0})':
+      'Tidak dapat mengubah kecepatan pemutaran. ({0})',
+  'تعذّر حذف التسجيل: {0}': 'Tidak dapat menghapus rekaman: {0}',
+  'تعذّر عرض نص الآية من بيانات المصحف المحلية.':
+      'Tidak dapat menampilkan teks ayat dari data mushaf lokal.',
+  'تعذّر فتح منتقي الملفات. ({0})': 'Tidak dapat membuka pemilih berkas. ({0})',
+  'تعذّر قراءة مجلدات الصوت المحلية. ({0})':
+      'Tidak dapat membaca folder audio lokal. ({0})',
+  'تعذّر نسخ {0} {1} فتُرك.': 'Tidak dapat menyalin {0} {1}, jadi dilewati.',
+  'تعذّر إنشاء الحلقة: راجع الأسماء والمقدار.':
+      'Tidak dapat membuat halaqah: periksa nama dan jumlahnya.',
+  'تعذّر اختبار الاتصال بالنفق؛ تأكد من العنوان وأن جلسة Kaggle ما زالت تعمل.': 'Tidak dapat menguji koneksi terowongan; periksa URL dan bahwa sesi Kaggle masih berjalan.',
+  'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.':
+      'Tidak dapat menyimpan di perangkat ini; coba lagi.',
+  'تعذّر بناء عميل النفق من العنوان المدخل.':
+      'Tidak dapat membangun klien terowongan dari URL yang dimasukkan.',
+  'تعذّر تحميل الترجمة من الجهاز.':
+      'Tidak dapat memuat terjemahan dari perangkat.',
+  'تعذّر تحميل التفسير': 'Tidak dapat memuat tafsir',
+  'تعذّر تحميل المصحف والأذكار المحلية':
+      'Tidak dapat memuat mushaf dan zikir lokal',
+  'تعذّر تحميل بيانات الأحاديث المحلية.':
+      'Tidak dapat memuat data hadis lokal.',
+  'تعذّر تحميل بيانات المعرفة المحلية.':
+      'Tidak dapat memuat data pengetahuan lokal.',
+  'تعذّر تحميل دروس التجويد': 'Tidak dapat memuat pelajaran tajwid',
+  'تعذّر تحميل مصادر البحث المحلية':
+      'Tidak dapat memuat sumber pencarian lokal',
+  'تعذّر تحميل نص الرواية من الجهاز.':
+      'Tidak dapat memuat teks riwayat dari perangkat.',
+  'تعذّر تحميل: {0} — البحث يعمل ببقية المصادر':
+      'Tidak dapat memuat: {0} — pencarian bekerja dengan sumber yang tersisa',
+  'تعذّر توليد أسئلة الآن، حاول مرة أخرى':
+      'Tidak dapat menghasilkan soal sekarang; coba lagi',
+  'تعذّر حفظ ملف التصدير على الجهاز.':
+      'Tidak dapat menyimpan berkas ekspor di perangkat.',
+  'تعذّر طلب إذن الإشعارات: {0}': 'Tidak dapat meminta izin notifikasi: {0}',
+  'تعذّر مسح الإعدادات من هذا الجهاز؛ حاول مجددًا.':
+      'Tidak dapat membersihkan pengaturan dari perangkat ini; coba lagi.',
+  'تعذّرت إعادة جدولة الإشعارات: {0}':
+      'Tidak dapat menjadwalkan ulang notifikasi: {0}',
+  'تعذّرت جدولة الإشعارات بالإعدادات الجديدة: {0}':
+      'Tidak dapat menjadwalkan notifikasi dengan pengaturan baru: {0}',
+  'تعذّرت قراءة الإعدادات المحفوظة على هذا الجهاز؛ أدخلها من جديد.': 'Tidak dapat membaca pengaturan yang tersimpan di perangkat ini; masukkan lagi.',
+  'تعقيده الشرعي باختصار:': 'Kerumitan hukumnya secara ringkas:',
+  'تغطية معتمدة للحجب والعول والردّ وذوي الأرحام والجد مع الإخوة والحالات الخاصة.': 'Cakupan yang disetujui tentang hajb, \'aul, radd, zawil arham, kakek bersama saudara, dan kasus-kasus khusus.',
+  'تغيير الإعدادات': 'Ubah pengaturan',
+  'تفاصيل البلاغ (١٠ أحرف على الأقل)':
+      'Detail laporan (setidaknya 10 karakter)',
+  'تفسير الآية {0} من السورة {1}': 'Tafsir ayat {0} dari surah {1}',
+  'تفسير سورة {0} — الآية {1}': 'Tafsir Surah {0} — ayat {1}',
+  'تفسير سورة رقم {0} — الآية {1}': 'Tafsir surah nomor {0} — ayat {1}',
+  'تفصيل الفترات الجزئية': 'Rincian subperiode',
+  'تقدم {0}': 'Kemajuan {0}',
+  'تقدم الحلقة آخر ٧ أيام': 'Kemajuan halaqah, 7 hari terakhir',
+  'تقدم الحلقة اليوم': 'Kemajuan halaqah hari ini',
+  'تقدمك محفوظ على جهازك. أنشئ حسابًا فقط إن أردت مزامنة بين أجهزتك ومتابعة عائلتك.': 'Kemajuan Anda tersimpan di perangkat. Buat akun hanya jika Anda ingin sinkronisasi antarperangkat dan pemantauan keluarga.',
+  'تقديم متطوع': 'Permohonan sukarelawan',
+  'تقديم ١٠ ثوانٍ': 'Maju 10 detik',
+  'تقرير {0}': 'Laporan {0}',
+  'تلاوة وتسميع وتصحيح أمام لجنة':
+      'Bacaan, setoran, dan koreksi di hadapan panitia',
+  'تم الاستيراد واستبدال البيانات الحالية.':
+      'Diimpor dan menggantikan data saat ini.',
+  'تم الاستيراد والدمج: أُضيف {0}، وحُدّث {1}.':
+      'Diimpor dan digabungkan: {0} ditambahkan, {1} diperbarui.',
+  'تم التحقق من المصدر والإذن (انظر قائمة تحقق التراخيص)':
+      'Sumber dan izin terverifikasi (lihat daftar periksa lisensi)',
+  'تم الحفظ في: {0}': 'Tersimpan di: {0}',
+  'تم تحديث تقدم «{0}».': 'Kemajuan “{0}” diperbarui.',
+  'تم حذف «{0}».': '“{0}” dihapus.',
+  'تم حفظ التعديل.': 'Perubahan tersimpan.',
+  'تمارين الدرس': 'Latihan pelajaran',
+  'تمت إضافة الفرد.': 'Orang ditambahkan.',
+  'تمرين {0} من {1}': 'Latihan {0} dari {1}',
+  'تنافس في الخير': 'Berlomba dalam kebaikan',
+  'تنبيه الذكاء الاصطناعي': 'Pemberitahuan AI',
+  'تنبيه صريح أن الناتج إرشادي وأن قسمة تركة حقيقية تُعرض على عالم/جهة مختصة.': 'Pemberitahuan eksplisit bahwa keluarannya adalah panduan dan pembagian harta warisan yang sebenarnya harus diajukan kepada ulama/pihak berwenang yang kompeten.',
+  'تنبيه قبل الحساب': 'Pemberitahuan sebelum menghitung',
+  'تنبيه: التصحيح بالذكاء الاصطناعي مساعد للمراجعة والتدرب، وليس بديلًا عن شيخ متقن تُعرض عليه التلاوة ويُتلقى عنه القرآن. قد يخطئ النموذج، فلا تعتمد عليه وحده في الحكم على قراءتك.': 'Catatan: koreksi AI adalah alat bantu untuk peninjauan dan latihan, bukan pengganti syaikh ahli tempat bacaan disetorkan dan Al-Qur\'an diterima darinya. Model dapat keliru, jadi jangan mengandalkannya semata untuk menilai bacaan Anda.',
+  'تنبيه: هذا تقويم حسابي مدني يعمل على الجهاز بلا إنترنت، للتنظيم والتخطيط. قد يفرق يومًا عن تقويم أم القرى وعن رؤية الهلال في بلدك، وبدايات رمضان وشوال وذي الحجة تثبت بالرؤية وإعلان الجهة المختصة، لا بهذا الحساب. واليوم الهجري شرعًا يبدأ بالمغرب، بينما يبدّل هذا العرض المدني التاريخ عند منتصف الليل.': 'Catatan: ini kalender sipil hasil perhitungan yang bekerja di perangkat tanpa internet, untuk pengaturan dan perencanaan. Ia dapat berbeda sehari dari kalender Ummul Qura dan dari rukyat hilal di negara Anda, dan awal Ramadan, Syawal, dan Zulhijah ditetapkan dengan rukyat dan pengumuman pihak berwenang, bukan perhitungan ini. Hari Hijriah secara syar\'i dimulai saat Magrib, sedangkan tampilan sipil ini mengganti tanggal pada tengah malam.',
+  'تنزيل الآن': 'Unduh sekarang',
+  'تنزيل السورة': 'Unduh surah',
+  'تنزيل المصحف كاملًا (~{0})': 'Unduh mushaf penuh (~{0})',
+  'تنزيل المصحف كاملًا يثبّت سوره فلا يحذفها سقف الكاش تلقائيًا. التنزيل المنفرد غير مثبّت حتى تثبّته بنفسك.': 'Mengunduh mushaf penuh menyematkan surah-surahnya agar batas tembolok tidak menghapusnya otomatis. Unduhan tersendiri tidak disematkan sampai Anda menyematkannya sendiri.',
+  'تنزيل كبير — يُفضّل Wi-Fi': 'Unduhan besar — Wi-Fi lebih disukai',
+  'تنفيذ': 'Jalankan',
+  'توثيق مصدر كل قاعدة (آية/حديث/إجماع/قول فقهي) وربطها بحالتها في المحرك.': 'Mendokumentasikan sumber setiap kaidah (ayat/hadis/ijmak/pendapat fikih) dan menghubungkannya dengan kasusnya dalam mesin.',
+  'توزيع مقترح على أيام رمضان من صفحات المصحف المدني (٦٠٤ صفحات)؛ اختر ٢٩ احتياطًا إن ثبت الشهر تسعة وعشرين بالرؤية.': 'Distribusi yang disarankan selama hari-hari Ramadan dari halaman mushaf Madinah (604 halaman); pilih 29 sebagai kehati-hatian seandainya bulan ditetapkan dua puluh sembilan hari dengan rukyat.',
+  'توزيع مقترح على ما تبقى من رمضان شاملًا اليوم ({0} حسابيًا) من صفحات المصحف المدني (٦٠٤ صفحات).': 'Distribusi yang disarankan selama sisa Ramadan termasuk hari ini ({0} menurut perhitungan), dari halaman mushaf Madinah (604 halaman).',
+  'ثبت: {0}': 'Terverifikasi: {0}',
+  'ج': 'C',
+  'جارية الآن': 'Langsung sekarang',
+  'جارٍ التسجيل…': 'Merekam…',
+  'جارٍ التشغيل': 'Memutar',
+  'جارٍ التنزيل': 'Mengunduh',
+  'جارٍ التنزيل… منزّلة {0} من ١١٤ سورة':
+      'Mengunduh… terunduh {0} dari 114 surah',
+  'جارٍ تجهيز «{0}»…': 'Menyiapkan “{0}”…',
+  'جارٍ تجهيز الملف…': 'Menyiapkan berkas…',
+  'جارٍ تحليل تلاوتك': 'Menganalisis bacaan Anda',
+  'جارٍ تحليل تلاوتك…': 'Menganalisis bacaan Anda…',
+  'جارٍ تحميل إعدادات نفق التطوير': 'Memuat pengaturan terowongan pengembangan',
+  'جارٍ تحميل بيانات المعرفة': 'Memuat data pengetahuan',
+  'جارٍ تشغيل «{0}».': 'Memutar “{0}”.',
+  'جارٍ تشغيل تسجيلك…': 'Memutar rekaman Anda…',
+  'جارٍ رفع تسجيلك للتحليل…': 'Mengunggah rekaman Anda untuk dianalisis…',
+  'جدول الأيام ({0})': 'Jadwal hari ({0})',
+  'جدول الورد الجماعي': 'Jadwal wirid kelompok',
+  'جدول الورد الجماعي: {0}': 'Jadwal wirid kelompok: {0}',
+  'جدولة جلسة': 'Jadwalkan sesi',
+  'جدولة محليًا': 'Jadwalkan secara lokal',
+  'جدولة وحجز وإشراف على هذا الجهاز فقط. لا بث صوت أو فيديو بعد — الدخول الفعلي ينتظر خادم بث WebRTC، والبلاغات والحظر محليان ولا يُرسلان لأي جهة بعد.': 'Penjadwalan, pemesanan, dan pengawasan hanya di perangkat ini. Belum ada streaming audio atau video — masuk yang sebenarnya menunggu server streaming WebRTC, dan laporan serta blokir bersifat lokal dan belum dikirim ke pihak mana pun.',
+  'جديد': 'Baru',
+  'جرامات النصاب (قابلة للضبط)': 'Gram nisab (dapat disesuaikan)',
+  'جزء بداية السورة': 'Juz tempat surah dimulai',
+  'جعله عضوًا': 'Jadikan anggota',
+  'جعله مشرفًا': 'Jadikan pembimbing',
+  'جلسات القاصرين والنساء للموثقين بالكامل فقط.': 'Sesi untuk anak di bawah umur dan perempuan hanya untuk yang terverifikasi penuh.',
+  'جلسات محدودة مشرفة قبل الاعتماد الكامل':
+      'Sesi terbatas yang diawasi sebelum akreditasi penuh',
+  'جلسات ومراجعات الفترة': 'Sesi dan ulangan periode',
+  'جلسة تسميع': 'Sesi setoran',
+  'جلسة جديدة بنفس الإعدادات': 'Sesi baru dengan pengaturan yang sama',
+  'جنوب': 'Selatan',
+  'جنوب شرق': 'Tenggara',
+  'جنوب غرب': 'Barat daya',
+  'جهات أو شيوخ معروفون يعرفونك':
+      'Lembaga atau para syaikh dikenal yang mengenal Anda',
+  'جُدولت «{0}» محليًا. لا بث فعلي حتى يصل خادم WebRTC.': '“{0}” terjadwal secara lokal. Tidak ada streaming sebenarnya sampai server WebRTC tiba.',
+  'حاسبة زكاة المال (تقدير بسيط)':
+      'Kalkulator zakat uang tunai (perkiraan sederhana)',
+  'حافظ': 'Hafiz',
+  'حالات خاصة وخلافية: الجد مع الإخوة، وذوو الأرحام، والحمل، والمفقود، وغيرها مما اختلف فيه الفقهاء.': 'Kasus khusus dan diperselisihkan: kakek bersama saudara, zawil arham, janin, orang hilang, dan lain-lain yang diperselisihkan para ahli fikih.',
+  'حالة غير معروفة': 'Status tidak diketahui',
+  'حاول مرة أخرى': 'Coba lagi',
+  'حجز مقعد': 'Pesan kursi',
+  'حجز ملغي': 'Pemesanan dibatalkan',
+  'حجم التسجيل خارج الحد المسموح للرفع.':
+      'Ukuran rekaman di luar batas unggah yang diizinkan.',
+  'حجم الصوت يتجاوز حد نفق التطوير ({0}MB)؛ قسّم التلاوة عند الوقفات إلى مقاطع أقصر.': 'Ukuran audio melebihi batas terowongan pengembangan ({0}MB); bagi bacaan pada jeda menjadi segmen yang lebih pendek.',
+  'حدث خطأ غير متوقع.': 'Terjadi kesalahan tak terduga.',
+  'حدث خطأ في خادم التحليل ({0}).':
+      'Terjadi kesalahan di server analisis ({0}).',
+  'حدود البيانات: الآيات المحفوظة إجمالًا بلا تواريخ في الحفظ المحلي، فالسلسلة الزمنية تأتي من خطة الحفظ وسجل النشاط. المحفوظ السابق لإنشاء خطة الحفظ يظهر كله في يوم إنشائها. كل شيء يُحسب على جهازك فقط.': 'Batas data: total ayat yang dihafal tidak memiliki tanggal dalam penyimpanan lokal, jadi deret waktu berasal dari rencana hafalan dan catatan aktivitas. Hafalan dari sebelum rencana dibuat semuanya muncul pada hari pembuatannya. Semuanya dihitung hanya di perangkat Anda.',
+  'حدود هذه الحاسبة': 'Batas kalkulator ini',
+  'حديث رقم {0} {1} {2}': 'Hadis nomor {0} {1} {2}',
+  'حذف': 'Hapus',
+  'حذف الحلقة': 'Hapus halaqah',
+  'حذف الحلقة؟': 'Hapus halaqah?',
+  'حذف العضو': 'Hapus anggota',
+  'حذف العضو؟': 'Hapus anggota?',
+  'حذف الفرد': 'Hapus orang',
+  'حذف الكل': 'Hapus semua',
+  'حذف الملف الشخصي': 'Hapus profil',
+  'حذف فرد؟': 'Hapus orang?',
+  'حذف كل المنزّل؟': 'Hapus semua unduhan?',
+  'حذف من الجهاز': 'Hapus dari perangkat',
+  'حرف أو كلمة': 'Huruf atau kata',
+  'حساب بالكسور الدقيقة (أعداد نسبية) لا بالأعداد العشرية، حتى لا تضيع فروق صغيرة.': 'Perhitungan dengan pecahan eksak (bilangan rasional), bukan desimal, agar perbedaan kecil tidak hilang.',
+  'حسابات الأطفال يديرها ولي الأمر، بلا محادثات مفتوحة وبلا إعلانات، ومع حذف كامل للبيانات بطلب ولي الأمر.': 'Akun anak dikelola oleh orang tua, tanpa obrolan terbuka dan tanpa iklan, dan penghapusan data penuh atas permintaan orang tua.',
+  'حساس البوصلة': 'Sensor kompas',
+  'حظر محلي': 'Blokir lokal',
+  'حفص عن عاصم': 'Hafs dari \'Ashim',
+  'حفظ': 'Simpan',
+  'حفظ {0} — ورد {1} — مراجعة {2} آية ({3} مرة) — {4} جلسة':
+      'Hafalan {0} — wirid {1} — ulangan {2} ayat ({3} kali) — {4} sesi',
+  'حفظ البلاغ محليًا': 'Simpan laporan secara lokal',
+  'حفظ جديد': 'Hafalan baru',
+  'حفظ جديد + مراجعة (آيات)': 'Hafalan baru + ulangan (ayat)',
+  'حفظ جديد في الفترة': 'Hafalan baru dalam periode',
+  'حفظ جماعي وتشجيع متبادل': 'Hafalan kelompok dan saling menyemangati',
+  'حفظ على هذا الجهاز': 'Simpan di perangkat ini',
+  'حفظ ومراجعة · ١٨ دقيقة': 'Hafalan dan ulangan · 18 menit',
+  'حفظ ١٢٪ · مراجعة اليوم': 'Hafalan 12% · ulangan hari ini',
+  'حفظ ٨٪ · ورد مكتمل': 'Hafalan 8% · wirid selesai',
+  'حكم تجويد': 'Kaidah tajwid',
+  'حلقات الحفظ': 'Halaqah hafalan',
+  'حلقة تسميع مباشرة': 'Halaqah setoran langsung',
+  'حلقة جديدة': 'Halaqah baru',
+  'حلقة حفظ جديدة': 'Halaqah hafalan baru',
+  'حول / المصادر': 'Tentang / Sumber',
+  'حُجز مقعد مؤكد لـ{0} محليًا.':
+      'Kursi terkonfirmasi dipesan untuk {0} secara lokal.',
+  'حُدّث جدول الورد الجماعي.': 'Jadwal wirid kelompok diperbarui.',
+  'حُذف {0} من الحلقة.': '{0} dihapus dari halaqah.',
+  'حُذفت الحلقة.': 'Halaqah dihapus.',
+  'أُلغي حجز {0}{1}.': 'Pemesanan {0} dibatalkan{1}.',
+  'حُذف التسجيل.': 'Rekaman dihapus.',
+  'حُفظ البلاغ محليًا بحالة «جديد».':
+      'Laporan tersimpan secara lokal dengan status “Baru”.',
+  'حُفظ العنوان والمفتاح على هذا الجهاز فقط. اختبر الاتصال للتأكد أن النفق حي.': 'URL dan kunci tersimpan hanya di perangkat ini. Uji koneksi untuk memastikan terowongan aktif.',
+  'ختمة واحدة': 'Satu khataman',
+  'ختمتان': 'Dua khataman',
+  'خدمة التحليل غير مضبوطة في هذه النسخة بعد. تسجيلك محفوظ على جهازك ولم يُرفع لأي مكان.': 'Layanan analisis belum dikonfigurasi dalam versi ini. Rekaman Anda tersimpan di perangkat dan tidak diunggah ke mana pun.',
+  'خطأ واحد في سهم وارث يظلم بقية الورثة؛ لذلك لا نقدّم حاسبة ميراث غير مراجعة.': 'Satu kesalahan dalam bagian seorang ahli waris menzalimi ahli waris lainnya; karena itu kami tidak menyajikan kalkulator waris yang belum ditinjau.',
+  'خطة الورد (الختمة)': 'Rencana wirid (khataman)',
+  'خيار للمطوّر لاختبار النموذج الحقيقي قبل وجود خادم إنتاجي، وليس جزءًا من الاستخدام العادي للتطبيق المجاني. الصق العنوان والمفتاح من جلسة Kaggle الحالية؛ يُحفظان على هذا الجهاز فقط (بلا تشفير إضافي)، ولا يُرسلان إلا إلى هذا العنوان، ويموتان بانتهاء الجلسة. بعد الحفظ يستخدم زر «حلّل تلاوتي» في التسميع هذا النفق. التحليل لحفص فقط.': 'Opsi pengembang untuk menguji model sebenarnya sebelum server produksi ada; ia bukan bagian dari penggunaan normal aplikasi gratis. Tempel URL dan kunci dari sesi Kaggle saat ini; keduanya tersimpan hanya di perangkat ini (tanpa enkripsi tambahan), dikirim hanya ke URL ini, dan mati saat sesi berakhir. Setelah menyimpan, tombol “Analisis bacaan saya” dalam setoran menggunakan terowongan ini. Analisis hanya untuk Hafs.',
+  'خيارات العضو': 'Opsi anggota',
+  'د': 'D',
+  'درس {0} — قسم {1} — ': 'Pelajaran {0} — bagian {1} — ',
+  'درس تجويد — مستوى {0} — ': 'Pelajaran tajwid — tingkat {0} — ',
+  'درس محلي': 'Pelajaran lokal',
+  'درس: {0}': 'Pelajaran: {0}',
+  'دروس التجويد': 'Pelajaran tajwid',
+  'دروس شيوخ مراجعة ومصنفة وقابلة للتنزيل':
+      'Pelajaran syaikh yang ditinjau, terkategori, dan dapat diunduh',
+  'دروس مسجلة': 'Pelajaran terekam',
+  'دمج مع الحالي (بدل الاستبدال)':
+      'Gabungkan dengan yang saat ini (alih-alih mengganti)',
+  'دوري المستوى': 'Liga tingkat',
+  'راجع الاسم أو العمر (العمر من ٣ إلى ١٧).':
+      'Periksa nama atau usia (usia dari 3 sampai 17).',
+  'راجع الحقول المظللة قبل الحفظ.':
+      'Periksa kolom yang disorot sebelum menyimpan.',
+  'راجع خاصة: {0}': 'Tinjau terutama: {0}',
+  'راجع هذا الموضع بهدوء، واستمع إلى قراءة متقنة ثم أعد التسميع.': 'Tinjau tempat ini dengan tenang, dengarkan bacaan yang tepat, lalu ulangi setoran.',
+  'راجعها: أول ما نزل صدر سورة العلق.':
+      'Tinjau kembali: yang pertama turun adalah awal Surah Al-\'Alaq.',
+  'راجعها واحدة واحدة بهدوء؛ هذه ملحوظات مساعدة من التحليل قد تصيب وقد تخطئ، وليست حكمًا نهائيًا على تلاوتك.': 'Tinjau satu per satu, dengan tenang; ini catatan bantuan dari analisis yang mungkin benar atau salah, bukan penilaian akhir atas bacaan Anda.',
+  'رجوع للسور': 'Kembali ke surah',
+  'رد النفق لكنه غير جاهز بعد. انتظر اكتمال تحميل النموذج في جلسة Kaggle ثم أعد الاختبار.': 'Terowongan merespons tetapi belum siap. Tunggu model selesai dimuat dalam sesi Kaggle, lalu uji lagi.',
+  'رد خادم التحليل أكبر من الحد المسموح.':
+      'Respons server analisis lebih besar dari batas yang diizinkan.',
+  'رد غير مفهوم من خادم التحليل.':
+      'Respons dari server analisis tidak dapat diuraikan.',
+  'رد غير مفهوم من نفق التطوير.':
+      'Respons dari terowongan pengembangan tidak dapat diuraikan.',
+  'رد نفق التطوير أكبر من الحد المسموح؛ أوقفت قراءته.': 'Respons terowongan pengembangan lebih besar dari batas yang diizinkan; pembacaannya dihentikan.',
+  'رسم أعمدة النشاط. {0}': 'Grafik batang aktivitas. {0}',
+  'رفض النفق المفتاح (401). تأكد أنك نسخت مفتاح جلسة Kaggle الحالية نفسها؛ كل جلسة جديدة لها عنوان ومفتاح جديدان.': 'Terowongan menolak kunci (401). Pastikan Anda menyalin kunci sesi Kaggle saat ini itu sendiri; setiap sesi baru memiliki URL dan kunci baru.',
+  'رفض بعد المراجعة': 'Tutup setelah peninjauan',
+  'رفض نفق التطوير الطلب ({0})':
+      'Terowongan pengembangan menolak permintaan ({0})',
+  'رقم الحديث': 'Nomor hadis',
+  'رقم السورة بين ١ و١١٤': 'Nomor surah antara 1 dan 114',
+  'رقم سري جديد (اتركه فارغًا للإبقاء)':
+      'PIN baru (biarkan kosong untuk mempertahankan)',
+  'رقم سري لولي الأمر (٤–٨ أرقام)': 'PIN orang tua (4–8 digit)',
+  'رمضان {0} هـ {1} ({2} حسابيًا)':
+      'Ramadan {0} H adalah {1} ({2} menurut perhitungan)',
+  'زيادة': 'Penambahan',
+  'سؤال {0} من {1}': 'Soal {0} dari {1}',
+  'سؤال تجريبي · {0}': 'Soal contoh · {0}',
+  'سباق الجزء': 'Lomba juz',
+  'سبب الإجراء (يُسجل محليًا)': 'Alasan tindakan (dicatat secara lokal)',
+  'سبعة أيام مراجعة بلا انقطاع قاسٍ':
+      'Tujuh hari ulangan tanpa gangguan yang keras',
+  'ستنزّل نحو {0} لتلاوة {1}. يُفضّل الاتصال بـWi-Fi حتى لا تُستهلك باقة البيانات. يمكنك الإيقاف والاستئناف في أي وقت، والسور المنزّلة تبقى محفوظة.': 'Anda akan mengunduh sekitar {0} untuk bacaan {1}. Wi-Fi lebih disukai agar kuota data Anda tidak habis. Anda dapat menjeda dan melanjutkan kapan saja, dan surah yang terunduh tetap tersimpan.',
+  'ستُحذف «{0}» وأعضاؤها وتسجيلاتها من هذا الجهاز.':
+      '“{0}”, anggota, dan catatannya akan dihapus dari perangkat ini.',
+  'سجل درسًا جديدًا كشيخ معتمد':
+      'Rekam pelajaran baru sebagai syaikh terakreditasi',
+  'سعر الجرام أو الجرامات خارج النطاق القابل للحساب؛ راجعهما.': 'Harga gram atau gramnya di luar rentang yang dapat dihitung; periksa kembali.',
+  'سعر الذهب والنصاب تدخلهما أنت محليًا؛ التطبيق لا يجلب أسعارًا ولا يخزّن مدخلاتك.': 'Anda memasukkan sendiri harga emas dan nisab secara lokal; aplikasi tidak mengambil harga dan tidak menyimpan masukan Anda.',
+  'سعر اليوم من مصدر تثق به': 'Harga hari ini dari sumber yang Anda percaya',
+  'سعر جرام الذهب بعملتك (تدخله أنت)':
+      'Harga gram emas dalam mata uang Anda (Anda memasukkannya)',
+  'سلامة قاصر': 'Keamanan anak di bawah umur',
+  'سند موثق وخبرة إقراء مثبتة': 'Sanad terverifikasi dan pengalaman mengajar Al-Qur\'an (iqra) yang terbukti',
+  'سهل': 'Mudah',
+  'سور': 'Surah',
+  'سورة {0}': 'Surah {0}',
+  'سورة {0} ({1} آية)': 'Surah {0} ({1} ayat)',
+  'سورة {0} — {1} — ': 'Surah {0} — {1} — ',
+  'سورة {0} — الآية {1}': 'Surah {0} — ayat {1}',
+  'سورة رقم {0} — {1} — ': 'Surah nomor {0} — {1} — ',
+  'سيرة': 'Sirah',
+  'سيُحذف {0} وتسجيلات إنجازه من الحلقة.':
+      '{0} dan catatan kemajuannya akan dihapus dari halaqah.',
+  'سيُحذف «{0}» وتقدمه من هذا الجهاز نهائيًا.':
+      '“{0}” dan kemajuannya akan dihapus permanen dari perangkat ini.',
+  'سيُحذف ما نُزّل من تلاوة {0} من الجهاز ({1})، بما فيه المثبّت. يمكنك التنزيل مجددًا لاحقًا.': 'Yang terunduh dari bacaan {0} akan dihapus dari perangkat ({1}), termasuk item tersemat. Anda dapat mengunduh lagi nanti.',
+  'سُجّل إنجاز {0}: {1} آية اليوم.':
+      'Kemajuan {0} tercatat: {1} ayat hari ini.',
+  'سُحب الاعتماد{0}': 'Akreditasi dicabut{0}',
+  'شارات صادقة، وإعادة تحقق دورية، وسحب فوري عند التزوير.': 'Lencana yang dapat dipercaya, verifikasi ulang berkala, dan pencabutan seketika atas pemalsuan.',
+  'شرح تعليمي مختصر من إعداد التطبيق مستند إلى المقدمة الجزرية لابن الجزري وتحفة الأطفال للجمزوري، وهما متنان من الملك العام، وأمثلة الآيات من نص المصحف المحلي. لا يغني عن التلقي على معلم.': 'Penjelasan edukatif ringkas yang disiapkan aplikasi, berdasarkan Muqaddimah al-Jazariyyah karya Ibnu al-Jazari dan Tuhfat al-Atfal karya al-Jamzuri, keduanya syair domain publik, dengan contoh ayat dari teks mushaf lokal. Ia tidak menggantikan belajar dari guru.',
+  'شرح قابل للتتبع لكل سهم: لماذا أخذ هذا الوارث هذا النصيب، وبأي قاعدة.': 'Penjelasan yang dapat ditelusuri untuk setiap bagian: mengapa ahli waris ini mengambil porsi ini, dan dengan kaidah apa.',
+  'شرق': 'Timur',
+  'شمال': 'Utara',
+  'شمال شرق': 'Timur laut',
+  'شمال غرب': 'Barat laut',
+  'شهري': 'Bulanan',
+  'شيخ غير معروف': 'Syaikh tidak dikenal',
+  'شيخ مقرئ': 'Syaikh yang membaca',
+  'شيخ موثق بالكامل': 'Syaikh terverifikasi penuh',
+  'شيخ يبدأ لايف والمستخدمون يشاركون بمايك وكاميرا': 'Seorang syaikh memulai sesi langsung dan pengguna bergabung dengan mikrofon dan kamera',
+  'صحّح العنوان أولًا ثم اختبر الاتصال.':
+      'Perbaiki URL terlebih dahulu, lalu uji koneksi.',
+  'صعب': 'Sulit',
+  'صفات الحروف': 'Sifat-sifat huruf',
+  'صفحة المصحف {0}': 'Halaman mushaf {0}',
+  'طال انتظار نتيجة التحليل (آخر حالة: {0}). يمكنك إعادة المتابعة لاحقًا بنفس رقم الطلب.': 'Menunggu hasil analisis terlalu lama (status terakhir: {0}). Anda dapat melanjutkan nanti dengan ID pekerjaan yang sama.',
+  'طلب تحليل غير صالح.': 'Permintaan analisis tidak valid.',
+  'طلب تسجيل الجلسة': 'Minta perekaman sesi',
+  'طلبك في طابور التحليل…': 'Permintaan Anda dalam antrean analisis…',
+  'عدد آيات السورة': 'Jumlah ayat dalam surah',
+  'عدد الأسئلة': 'Jumlah soal',
+  'عدد تكرار الذكر': 'Jumlah pengulangan zikir',
+  'عرض {0} من {1} نتيجة، مرتبة بالصلة':
+      'Menampilkan {0} dari {1} hasil, diurutkan berdasarkan relevansi',
+  'عرض المزيد': 'Tampilkan lebih banyak',
+  'عرض النتيجة': 'Tampilkan hasil',
+  'عضو': 'Anggota',
+  'عضو جديد': 'Anggota baru',
+  'عمر ولي الأمر (يجب أن يكون بالغًا)': 'Usia orang tua (harus dewasa)',
+  'عند الشك أو اختلاط أنواع المال، راجع عالمًا قبل إخراج الزكاة.': 'Bila ragu atau jenis harta bercampur, berkonsultasilah dengan ulama sebelum membayar zakat.',
+  'عند طلب التحليل يُرفع تسجيلك لخدمة التحليل، والباك إند الحالي يحذف نسخته المؤقتة بعد انتهاء المهمة؛ أما الملف على جهازك فيبقى حتى تحذفه بنفسك. التفاصيل والحدود الحالية في مسودة سياسة الخصوصية أعلاه.': 'Saat Anda meminta analisis, rekaman Anda diunggah ke layanan analisis, dan layanan saat ini menghapus salinan sementaranya setelah pekerjaan berakhir; berkas di perangkat Anda tetap ada sampai Anda menghapusnya sendiri. Detail dan batas saat ini ada dalam draf kebijakan privasi di atas.',
+  'عنوان الجلسة': 'Judul sesi',
+  'عنوان النفق (https)': 'URL terowongan (https)',
+  'عنوان غير مفهوم. الصقه كاملًا كما ظهر في جلسة Kaggle.': 'URL tidak dapat diuraikan. Tempel utuh sebagaimana muncul dalam sesi Kaggle.',
+  'عودة لقائمة الدروس': 'Kembali ke daftar pelajaran',
+  'عودة للدروس': 'Kembali ke pelajaran',
+  'غرب': 'Barat',
+  'غرفة الانتظار': 'Ruang tunggu',
+  'غرفة الانتظار مفتوحة': 'Ruang tunggu terbuka',
+  'غرفة الانتظار والحجز': 'Ruang tunggu dan pemesanan',
+  'غير منزّلة': 'Tidak terunduh',
+  'غير منزّلة — التنزيل اختياري للاستخدام دون اتصال':
+      'Tidak terunduh — pengunduhan opsional untuk luring',
+  'غير موثق بعد': 'Belum terverifikasi',
+  'غير مُتحقق بعد: لا بث ولا تنزيل قبل التحقق من مصدر التسجيل وإذن البث والتنزيل': 'Belum terverifikasi: tidak ada streaming atau pengunduhan sebelum memverifikasi sumber rekaman dan izin streaming/unduhan',
+  'فئة أذكار — {0} ذكرًا': 'Kategori zikir — {0} zikir',
+  'فتاوى موثقة': 'Fatwa terverifikasi',
+  'فتح في موضعه': 'Buka di tempat',
+  'فترة تجربة': 'Masa percobaan',
+  'فترة تجربة مشرفة مكتملة': 'Masa percobaan dengan pengawasan yang selesai',
+  'فريق العائلة': 'Tim keluarga',
+  'فشل التحليل': 'Analisis gagal',
+  'فشل التحليل على الخادم. تسجيلك على جهازك، ويمكنك إعادة المحاولة.': 'Analisis gagal di server. Rekaman Anda ada di perangkat, dan Anda dapat mencoba lagi.',
+  'فشل التنزيل — أعد المحاولة': 'Pengunduhan gagal — coba lagi',
+  'فقه': 'Fikih',
+  'فك التثبيت': 'Lepaskan sematan',
+  'في طابور التحليل': 'Dalam antrean analisis',
+  'في فترة التجربة السعة محدودة وتحت إشراف.':
+      'Selama masa percobaan, kapasitas terbatas dan diawasi.',
+  'قائمة الانتظار': 'Daftar tunggu',
+  'قائمة الانتظار رقم {0}': 'Daftar tunggu nomor {0}',
+  'قائمة الانتظار ممتلئة.': 'Daftar tunggu penuh.',
+  'قابل للضبط بالكامل؛ التطبيق لا يفرض مبلغًا.':
+      'Sepenuhnya dapat disesuaikan; aplikasi tidak memaksakan jumlah.',
+  'قادمة': 'Mendatang',
+  'قاصرون مع أولياء أمورهم': 'Anak di bawah umur bersama orang tuanya',
+  'قبل القسمة حقوق مرتبة: تجهيز الميت، ثم الديون، ثم الوصية في حدودها، ثم الميراث.': 'Sebelum pembagian ada hak-hak berurutan: mengurus jenazah, lalu utang, lalu wasiat dalam batasnya, lalu warisan.',
+  'قرآن': 'Al-Qur\'an',
+  'قراءة يدوية بالرواية المختارة (ورش، قالون، الدوري). التصحيح بالذكاء الاصطناعي متاح لرواية حفص فقط حاليًا، حتى لا تُخطَّأ قراءة صحيحة برواية أخرى.': 'Membaca manual dalam riwayat pilihan (Warsy, Qalun, ad-Duri). Koreksi AI saat ini hanya tersedia untuk riwayat Hafs, agar bacaan yang benar dalam riwayat lain tidak pernah dianggap salah.',
+  'قريب! حاول مرة أخرى': 'Hampir! Coba lagi',
+  'قسم الفتاوى مؤجل حتى اكتمال بناء التطبيق، ثم بحث تكامل رسمي مع إسلام ويب وأخذ إذن قبل أي استخدام لمحتواهم. لا محتوى منسوخ هنا.': 'Bagian fatwa ditunda sampai aplikasi dibangun, lalu integrasi resmi dengan IslamWeb akan dijajaki dan izin diperoleh sebelum penggunaan konten mereka apa pun. Tidak ada konten salinan di sini.',
+  'قسم معرفة — {0} مدخلًا': 'Bagian pengetahuan — {0} entri',
+  'قيد المراجعة': 'Sedang ditinjau',
+  'قيد المراجعة — لم يتوفر مصدر مرخّص موثق بعد': 'Sedang ditinjau — belum ada sumber berlisensi terverifikasi yang tersedia',
+  'قيم غير صالحة: المحفوظ والورد ٠–٦٢٣٦، والنقاط ٠–١٠٠٠٠٠٠٠.':
+      'Nilai tidak valid: hafalan dan wirid 0–6236, poin 0–10000000.',
+  'كبيسة (٣٥٥ يومًا)': 'kabisat (355 hari)',
+  'كتاب {0}، حديث {1}': 'Kitab {0}, Hadis {1}',
+  'كتم': 'Bisukan',
+  'كل الحلقات': 'Semua halaqah',
+  'كل القيم يجب أن تكون أرقامًا.': 'Semua nilai harus berupa angka.',
+  'كل المدخلات محلية على جهازك: لا تُحفظ ولا تُرسل، ولا يوجد سعر ذهب جاهز في التطبيق.': 'Semua masukan lokal di perangkat Anda: tidak disimpan dan tidak dikirim, dan tidak ada harga emas siap pakai dalam aplikasi.',
+  'كل درس مراجع قبل النشر، ومصنف وقابل للتنزيل.': 'Setiap pelajaran ditinjau sebelum diterbitkan, terkategori, dan dapat diunduh.',
+  'كل محاولة خطوة في الحفظ. راجع الآيات والأذكار ثم حاول مرة أخرى.': 'Setiap usaha adalah langkah dalam menghafal. Tinjau ayat dan zikir, lalu coba lagi.',
+  'كل يوم': 'Setiap hari',
+  'كلمات': 'kata',
+  'كلمة': 'kata',
+  'كلمة أو عبارة، بلا تشكيل إن شئت':
+      'Sebuah kata atau frasa, tanpa harakat jika Anda suka',
+  'كلمة المرور (٨ أحرف على الأقل)': 'Kata sandi (setidaknya 8 karakter)',
+  'كلمة المرور غير صحيحة أو الملف تالف/معدَّل. لم يتم استيراد شيء.':
+      'Kata sandi salah, atau berkas rusak/diubah. Tidak ada yang diimpor.',
+  'كلمة المرور قصيرة: ٨ أحرف على الأقل.':
+      'Kata sandi terlalu pendek: setidaknya 8 karakter.',
+  'كلمة مرور الملف': 'Kata sandi berkas',
+  'كلمتا المرور غير متطابقتين.': 'Kedua kata sandi tidak cocok.',
+  'اختر كلمة مرور لتشفير النسخة (Argon2id + XChaCha20-Poly1305). بدونها لا يمكن استعادة النسخة أبدًا، ولا توجد طريقة استرجاع؛ احفظها في مكان آمن منفصل عن الملف.': 'Pilih kata sandi untuk mengenkripsi cadangan (Argon2id + XChaCha20-Poly1305). Tanpanya cadangan tidak akan pernah dapat dipulihkan dan tidak ada pemulihan; simpan di tempat aman, terpisah dari berkas.',
+  'أدخل كلمة مرور هذه النسخة المشفّرة لاستعادتها. كلمة خاطئة أو ملف معدَّل يُرفض كليًا دون مساس ببياناتك.': 'Masukkan kata sandi cadangan terenkripsi ini untuk memulihkannya. Kata sandi yang salah atau berkas yang diubah ditolak seluruhnya tanpa menyentuh data Anda.',
+  'إنشاء النسخة المشفّرة': 'Buat cadangan terenkripsi',
+  'فك التشفير والتحقق': 'Dekripsi & verifikasi',
+  'كلمة مرور النسخة الاحتياطية': 'Kata sandi cadangan',
+  'أدخل كلمة مرور النسخة.': 'Masukkan kata sandi cadangan.',
+  'كلمتان': 'kata',
+  'كما يفتيك عالم تثق به': 'Sebagaimana dinasihatkan ulama yang Anda percaya',
+  'كيف تثبت الحفظ': 'Cara memantapkan hafalan',
+  'لا أقسام معرفة متاحة بعد. ستظهر هنا عند توفر مصادر موثقة الترخيص.': 'Belum ada bagian pengetahuan yang tersedia. Bagian-bagian itu akan muncul di sini saat sumber terverifikasi lisensinya tersedia.',
+  'لا بلاغات بعد.': 'Belum ada laporan.',
+  'لا بيانات في الفترة السابقة للمقارنة':
+      'Tidak ada data pada periode sebelumnya untuk perbandingan',
+  'لا ترجمة لهذا المرجع.': 'Tidak ada terjemahan untuk rujukan ini.',
+  'لا تضع بيانات اعتماد داخل العنوان؛ المفتاح في خانته.':
+      'Jangan letakkan kredensial di dalam URL; kunci masuk ke kolomnya.',
+  'لا توجد أحاديث محمّلة بعد.': 'Belum ada hadis yang dimuat.',
+  'لا توجد حاسبة ميراث في التطبيق حتى الآن، وهذا قرار مقصود: لن نقدّم حسابًا شرعيًا غير مراجع قد يظلم وارثًا. هذا القسم توثيق وشفافية فقط، بلا مدخلات ولا نتائج، وقسمة أي تركة حقيقية تُعرض على عالم أو جهة مختصة.': 'Belum ada kalkulator waris dalam aplikasi, dan itu keputusan yang disengaja: kami tidak akan menyajikan perhitungan hukum yang belum ditinjau yang dapat menzalimi ahli waris. Bagian ini hanya dokumentasi dan transparansi, tanpa masukan dan tanpa hasil, dan pembagian harta warisan apa pun yang sebenarnya harus diajukan kepada ulama atau pihak berwenang yang kompeten.',
+  'لا جلسات خاصة مع قاصر إطلاقًا.':
+      'Tidak ada sesi pribadi dengan anak di bawah umur, selamanya.',
+  'لا جلسات مجدولة بعد.': 'Belum ada sesi terjadwal.',
+  'لا حلقات بعد. أنشئ أول حلقة بزر «حلقة جديدة».':
+      'Belum ada halaqah. Buat halaqah pertama dengan tombol “Halaqah baru”.',
+  'لا سعر جاهز ولا اتصال بالإنترنت؛ الرقم منك محليًا.': 'Tidak ada harga siap pakai dan tidak ada koneksi internet; angkanya datang dari Anda, secara lokal.',
+  'لا شيخ مؤهل للجدولة بعد: يلزم توثيق هوية على الأقل من اللجنة.': 'Belum ada syaikh yang memenuhi syarat untuk menjadwalkan: setidaknya verifikasi identitas oleh panitia diperlukan.',
+  'لا شيخ مؤهل للجدولة بعد: يلزم توثيق هوية على الأقل، وجلسات القاصرين والنساء للموثقين بالكامل فقط.': 'Belum ada syaikh yang memenuhi syarat untuk menjadwalkan: setidaknya verifikasi identitas diperlukan, dan sesi untuk anak di bawah umur dan perempuan hanya untuk yang terverifikasi penuh.',
+  'لا لقب بلا إثبات. أكمل كل خطوة بصدق.':
+      'Tidak ada gelar tanpa bukti. Selesaikan setiap langkah dengan jujur.',
+  'لا لقب بلا إثبات، ولا جلسة بلا إشراف.':
+      'Tidak ada gelar tanpa bukti, dan tidak ada sesi tanpa pengawasan.',
+  'لا مدخلات بعد': 'Belum ada entri',
+  'لا مدخلات في هذا القسم بعد.': 'Belum ada entri dalam bagian ini.',
+  'لا مشاركين بعد.': 'Belum ada peserta.',
+  'لا مفتاح محفوظ لنفق التطوير. أدخل العنوان والمفتاح من إعدادات نفق التطوير أولًا.': 'Tidak ada kunci terowongan pengembangan tersimpan. Masukkan URL dan kunci dari pengaturan terowongan pengembangan terlebih dahulu.',
+  'لا ملحوظات في هذا التقرير. أحسنت، وواصل التسميع والمراجعة؛ فالإتقان يثبت بالتكرار والعرض على شيخ متقن.': 'Tidak ada catatan dalam laporan ini. Bagus sekali — teruskan setoran dan ulangan; penguasaan dimantapkan dengan pengulangan dan menyetor kepada syaikh yang ahli.',
+  'لا ملفات شخصية للشيوخ بعد.': 'Belum ada profil syaikh.',
+  'لا ملفات صوت محلية بعد. سجّل تلاوتك من قسم التسميع فتظهر هنا، أو اختر ملفات صوت من جهازك بالزر أعلاه.': 'Belum ada berkas audio lokal. Rekam bacaan Anda dari bagian setoran dan ia akan muncul di sini, atau pilih berkas audio dari perangkat Anda dengan tombol di atas.',
+  'لا نتائج مطابقة لبحثك في {0}. جرّب كلمات أقل؛ البحث يتجاهل التشكيل.': 'Tidak ada hasil yang cocok dengan pencarian Anda di {0}. Coba lebih sedikit kata; pencarian mengabaikan harakat.',
+  'لا نتائج مطابقة لبحثك.': 'Tidak ada hasil yang cocok dengan pencarian Anda.',
+  'لا نتائج مطابقة لبحثك. جرّب كلمات أقل أو صياغة أخرى؛ البحث يتجاهل التشكيل.': 'Tidak ada hasil yang cocok dengan pencarian Anda. Coba lebih sedikit kata atau redaksi lain; pencarian mengabaikan harakat.',
+  'لا مطابقة حرفية؛ هذه نتائج تقريبية لما يشبه نطق ما كتبته أو أمليته، فتحقق من النص قبل الاعتماد عليه.': 'Tidak ada kecocokan harfiah; ini hasil perkiraan untuk yang terdengar seperti yang Anda ketik atau diktekan, jadi verifikasi teksnya sebelum mengandalkannya.',
+  'لا مطابقة حرفية هنا؛ هذه نتائج بصيغة أخرى للكلمة نفسها (تعريف أو جمع أو ضمير).': 'Tidak ada kecocokan harfiah di sini; hasil ini menggunakan bentuk lain dari kata yang sama (kata sandang, jamak, atau kata ganti).',
+  'لا مطابقة حرفية ولا بصيغة الكلمة؛ هذه نتائج تقريبية لما يشبه كتابة أو نطق ما كتبته أو أمليته، فتحقق من النص قبل الاعتماد عليه.': 'Tidak ada kecocokan harfiah atau bentuk kata; ini hasil perkiraan untuk yang menyerupai ejaan atau bunyi yang Anda ketik atau diktekan, jadi verifikasi teksnya sebelum mengandalkannya.',
+  'لا نتائج مطابقة — جرّب كلمات أقل أو مصدرًا آخر':
+      'Tidak ada hasil yang cocok — coba lebih sedikit kata atau sumber lain',
+  'لا نشاط مؤرخًا بعد: ابدأ خطة حفظ أو سجّل جلسات، وستظهر هنا تقارير أسبوعية وشهرية من بياناتك المحلية.': 'Belum ada aktivitas bertanggal: mulai rencana hafalan atau catat sesi, dan laporan mingguan serta bulanan dari data lokal Anda akan muncul di sini.',
+  'لا نص لهذا المدخل في المصدر المتاح.':
+      'Tidak ada teks untuk entri ini dalam sumber yang tersedia.',
+  'لا يبدأ أي تسجيل إلا بموافقة كل مشارك مؤكد (ولي القاصر عنه)، ولا تسجيل فعلي في هذه الطبقة.': 'Tidak ada perekaman yang dimulai kecuali dengan persetujuan setiap peserta terkonfirmasi (orang tua anak di bawah umur atas namanya), dan tidak ada perekaman sebenarnya pada lapisan ini.',
+  'لا يتحقق من حولان الحول (مرور سنة قمرية على المال)، وهو شرط له تفاصيله.': 'Ia tidak memverifikasi berlalunya haul (setahun qamariah atas uang itu), syarat yang memiliki rinciannya sendiri.',
+  'لا يتوفر حساس بوصلة حاليًا، فالبوصلة ثابتة وشمالها لأعلى. وجّه أعلى الهاتف نحو الشمال ثم أدره {0}° باتجاه عقارب الساعة ({1})، أو أدخل اتجاه الهاتف يدويًا بالأسفل.': 'Tidak ada sensor kompas yang tersedia sekarang, jadi kompas tetap dengan utara di atas. Arahkan bagian atas ponsel ke utara, lalu putar {0}° searah jarum jam ({1}), atau masukkan arah ponsel secara manual di bawah.',
+  'لا يستطيع شيخ غير موثق الهوية جدولة جلسة.':
+      'Syaikh tanpa identitas terverifikasi tidak dapat menjadwalkan sesi.',
+  'لا يشمل الديون: ما لك عند الناس وما عليك، فلزكاتها وخصمها أحكام وخلاف.': 'Ia tidak mencakup utang: yang orang utang kepada Anda dan yang Anda utang, yang zakat dan pengurangannya memiliki hukum dan perbedaan pendapat.',
+  'لا يشمل الذهب والفضة والحلي والأسهم والرواتب والعقار المؤجر ونحوها، ولكلٍّ أحكامه.': 'Ia tidak mencakup emas, perak, perhiasan, saham, gaji, properti sewaan, dan sejenisnya; masing-masing memiliki hukumnya.',
+  'لا يشمل عروض التجارة وبضائعها، فلها تقويم وأحكام خاصة.': 'Ia tidak mencakup barang dagangan dan komoditas, yang memiliki penilaian dan hukumnya sendiri.',
+  'لا يمكن إشراف شيخ الجلسة نفسه.': 'Syaikh sesi tidak dapat diawasi.',
+  'لا يمكن الإبلاغ عن نفسك.': 'Anda tidak dapat melaporkan diri sendiri.',
+  'لا يمكن ترك الحلقة بلا مشرف.':
+      'Halaqah tidak dapat ditinggalkan tanpa pembimbing.',
+  'لا يمكن جدولة جلسة في الماضي.': 'Sesi tidak dapat dijadwalkan di masa lalu.',
+  'لا يوجد أبناء بعد — أضف فردًا بدور «ابن/ابنة» لتتبّع تقدمه.': 'Belum ada anak — tambahkan orang dengan peran “Anak laki-laki/perempuan” untuk mengikuti kemajuannya.',
+  'لا يوجد تفسير متاح لهذه الآية':
+      'Tidak ada tafsir yang tersedia untuk ayat ini',
+  'لا يوجد تقرير تحليل بعد. سمّع وسجّل، وسيظهر تقرير الملحوظات هنا بعد اكتمال التحليل.': 'Belum ada laporan analisis. Bacalah dan rekam, dan laporan catatan akan muncul di sini setelah analisis selesai.',
+  'لا يوجد ولي أمر بعد — أضف فردًا بدور «ولي أمر».': 'Belum ada orang tua/wali — tambahkan orang dengan peran “Orang tua/wali”.',
+  'لجنة تحقق وفترة تجربة مشرفة وشارات مستوى': 'Panitia verifikasi, masa percobaan dengan pengawasan, dan lencana tingkat',
+  'لديك حجز نشط في هذه الجلسة.':
+      'Anda memiliki pemesanan aktif dalam sesi ini.',
+  'للشيخ جلسة أخرى في وقت متداخل.':
+      'Syaikh memiliki sesi lain pada waktu yang tumpang tindih.',
+  'لم يتوفر مصدر مرخّص موثق لهذا القسم بعد، ولن نعرض محتوى غير موثق المصدر.': 'Belum ada sumber berlisensi terverifikasi yang tersedia untuk bagian ini, dan kami tidak akan menampilkan konten dari sumber yang belum terverifikasi.',
+  'لم يثبت بعد: {0}': 'Belum terverifikasi: {0}',
+  'لم يحدد التحليل كلمة بعينها هنا، فراجع الآية كلها بهدوء واستمع لقراءة متقنة.': 'Analisis tidak menunjuk kata tertentu di sini, jadi tinjau seluruh ayat dengan tenang dan dengarkan bacaan yang tepat.',
+  'لم يكن هناك تسجيل جارٍ.': 'Tidak ada perekaman yang sedang berjalan.',
+  'لم ينشر المصدر درجة منفصلة لهذا الحديث.':
+      'Sumber tidak menerbitkan derajat terpisah untuk hadis ini.',
+  'لم يُعثر على ملف التسجيل على الجهاز. سجّل مجددًا.':
+      'Berkas rekaman tidak ditemukan di perangkat. Rekam lagi.',
+  'لم يُعثر على ملف التسجيل.': 'Berkas rekaman tidak ditemukan.',
+  'لوحة ولي الأمر': 'Dasbor orang tua',
+  'ليست الإجابة الصحيحة. الصواب: {0}':
+      'Bukan jawaban yang benar. Yang benar: {0}',
+  'مؤقت لكل سؤال': 'Penghitung waktu per soal',
+  'ما أول سورة نزلت من القرآن الكريم؟':
+      'Surah apa yang pertama turun dari Al-Qur\'an yang Mulia?',
+  'ما الذي حدث؟ (إلزامي للإغلاق)': 'Apa yang terjadi? (wajib untuk menutup)',
+  'ما شاء الله، أداء ممتاز! واصل التثبيت والمراجعة.':
+      'Masyaallah, bacaan yang luar biasa! Teruslah memantapkan dan mengulang.',
+  'ما يلزم قبل بناء حاسبة ميراث':
+      'Apa yang diperlukan sebelum membangun kalkulator waris',
+  'مالك دون النصاب في هذا التقدير البسيط، فلا زكاة فيه بهذا الحساب وحده.': 'Uang Anda di bawah nisab dalam perkiraan sederhana ini, jadi tidak ada zakat yang wajib atasnya menurut perhitungan ini semata.',
+  'مبتدئ': 'Pemula',
+  'مبلغ النصاب بعملتك': 'Jumlah nisab dalam mata uang Anda',
+  'مبلغ مباشر': 'Jumlah langsung',
+  'متابعة وإشراف': 'Pemantauan dan pengawasan',
+  'متقدم': 'Lanjutan',
+  'متوسط': 'Menengah',
+  'متوقف مؤقتًا': 'Dijeda',
+  'متوقف مؤقتًا عند {0}.': 'Dijeda pada {0}.',
+  'متوقف مؤقتًا.': 'Dijeda.',
+  'متوقفة — قابلة للاستئناف': 'Dijeda — dapat dilanjutkan',
+  'مثال تجريبي لعرض شكل التقرير فقط — ليست ملحوظة على تلاوتك. في التقرير الحقيقي يظهر هنا شرح النموذج لموضع «{0}».': 'Contoh percobaan hanya untuk menunjukkan bentuk laporan — bukan catatan atas bacaan Anda. Dalam laporan sebenarnya, penjelasan model untuk “{0}” muncul di sini.',
+  'مثال: 100000': 'Contoh: 100000',
+  'مثال: جنيه': 'Contoh: rupiah',
+  'مثل الفترة السابقة تمامًا': 'Persis seperti periode sebelumnya',
+  'مجاز باختبار حي — اعتماد غير مكتمل':
+      'Bersanad dengan tes langsung — akreditasi belum lengkap',
+  'مجاز وموثق الهوية': 'Bersanad dan identitas terverifikasi',
+  'مجاني للجميع': 'Gratis untuk semua orang',
+  'مجموعات متقاربة في الحفظ والعمر':
+      'Kelompok yang dekat dalam hafalan dan usia',
+  'مجموعة حالات اختبار ذهبية معتمدة شرعيًا تغطي كل فرع، تُشغَّل مع كل تغيير.': 'Seperangkat kasus uji acuan yang disetujui secara syariah mencakup setiap cabang, dijalankan pada setiap perubahan.',
+  'مجموعة حديث — {0} حديثًا': 'Kumpulan hadis — {0} hadis',
+  'محتوى غير لائق': 'Konten tidak pantas',
+  'محرك قواعد منفصل نقي قابل للاختبار، لا منطق مبعثر داخل الواجهة.': 'Mesin kaidah yang terpisah, murni, dan dapat diuji, bukan logika yang tersebar di dalam antarmuka.',
+  'محفوظ: {0} آية ({1}٪ من المصحف) • ورد اليوم: {2}/{3} آية • نقاط: {4}': 'Dihafal: {0} ayat ({1}% dari mushaf) • Wirid hari ini: {2}/{3} ayat • Poin: {4}',
+  'محمد صديق المنشاوي': 'Mohamed Siddiq El-Minshawi',
+  'محمود خليل الحصري': 'Mahmoud Khalil Al-Husary',
+  'مخارج الحروف': 'Makhraj huruf',
+  'مخارج الحروف من الأساس': 'Makhraj huruf dari dasar',
+  'مختلطة (تشمل قاصرين مع أولياء أمورهم)':
+      'Campuran (termasuk anak di bawah umur bersama orang tuanya)',
+  'مد البدل': 'Mad badal',
+  'مد العوض': 'Mad \'iwad',
+  'مد اللين': 'Mad lin',
+  'مدة الجلسة غير صالحة.': 'Durasi sesi tidak valid.',
+  'مدخل واحد': 'Satu entri',
+  'مدخلان': 'Dua entri',
+  'مراجع': 'Rujukan',
+  'مراجع موثقة': 'Rujukan terverifikasi',
+  'مراجعة': 'Peninjauan',
+  'مراجعة الاعتماد': 'Peninjauan akreditasi',
+  'مراجعة تقنية:': 'Peninjauan teknis:',
+  'مراجعة شرعية:': 'Peninjauan syariah:',
+  'مراجعة عالم أو لجنة شرعية مؤهلة واعتماد مكتوب لنسخة القواعد قبل النشر.': 'Peninjauan oleh ulama atau panitia ahli syariah dan persetujuan tertulis atas versi kaidah sebelum diterbitkan.',
+  'مرتل': 'Murattal',
+  'مرجع المصدر': 'Rujukan sumber',
+  'مرفوض بعد المراجعة': 'Ditutup setelah peninjauan',
+  'مستوى {0}': 'tingkat {0}',
+  'مسح البحث': 'Bersihkan pencarian',
+  'مسح العنوان والمفتاح': 'Bersihkan URL dan kunci',
+  'مشاري راشد العفاسي': 'Mishary Rashid Alafasy',
+  'مشرف': 'Pembimbing',
+  'مصدر الأحاديث — hadith-api': 'Sumber hadis — hadith-api',
+  'مصدر الأذكار — OpenDua / حصن المسلم':
+      'Sumber zikir — OpenDua / Hisnul Muslim',
+  'مصدر التفسير — التفسير الميسر': 'Sumber tafsir — Tafsir al-Muyassar',
+  'مصدر ترجمات المعاني — QuranEnc.com':
+      'Sumber terjemahan makna — QuranEnc.com',
+  'مصدر دروس التجويد': 'Sumber pelajaran tajwid',
+  'مصدر المعرفة — السيرة والقصص والأسماء والأدعية':
+      'Sumber pengetahuan — sirah, kisah, nama, dan doa',
+  'السيرة النبوية: «السيرة النبوية وأخبار الخلفاء» لابن حبان عبر ويكي مصدر العربية، وقصص الأنبياء لابن كثير عبر ويكي مصدر العربية أيضًا، وكلاهما منسوخ تحت CC BY-SA 4.0 مع الإسناد والمشاركة بالمثل عند إعادة التوزيع. أسماء الله الحسنى: حزمة esmaulhusna_muslimbg بترخيص MIT، بالاسم العربي والمعنى الإنجليزي كما وردا في المصدر. الأدعية: أبواب حصن المسلم لسعيد بن علي بن وهف القحطاني عبر OpenDua dataset v0.0.5 بترخيص CC BY 4.0 على النص التحريري وبنية البيانات. الإسناد الكامل لكل قسم ظاهر داخل قسمه في التطبيق.': 'Sirah: as-Sirah an-Nabawiyyah wa Akhbar al-Khulafa karya Ibnu Hibban melalui Wikisource Arab, dan Qashash al-Anbiya karya Ibnu Katsir melalui Wikisource Arab juga, keduanya ditranskripsikan di bawah CC BY-SA 4.0 dengan atribusi dan berbagi serupa pada redistribusi. Nama-nama Allah: paket esmaulhusna_muslimbg di bawah lisensi MIT, dengan nama Arab dan makna Inggris sebagaimana dalam sumber. Doa: bab-bab Hisnul Muslim karya Sa\'id bin Ali bin Wahf al-Qahtani melalui kumpulan data OpenDua v0.0.5 di bawah CC BY 4.0 untuk teks editorial dan struktur dataset. Atribusi penuh untuk setiap bagian ditampilkan di dalam bagiannya dalam aplikasi.',
+  'مصدر خط المصحف — Amiri Quran': 'Sumber huruf mushaf — Amiri Quran',
+  'خط Amiri Quran إصدار 1.003 من خالد حسني / Alif Type، من الإصدار الرسمي لمشروع Amiri، بترخيص SIL Open Font License 1.1 (OFL-1.1) ونصه مدمج مع التطبيق. يُستخدم لنص الآيات فقط، ولا يخضع لترخيص AGPL الخاص بكود التطبيق، ولا يُباع منفردًا. وخط Noto Nastaliq Urdu إصدار 3.009 من مشروع Noto (The Noto Project Authors)، من إصداره الرسمي، بترخيص OFL-1.1 نفسه ونصه مدمج مع التطبيق، ويُستخدم لنص الترجمة الأردية فقط. وخط Noto Sans Bengali إصدار 3.011 من مشروع Noto أيضًا، من إصداره الرسمي، بترخيص OFL-1.1 نفسه ونصه مدمج مع التطبيق، ويُستخدم لنص الترجمة البنغالية فقط.': 'Huruf Amiri Quran versi 1.003 karya Khaled Hosny / Alif Type, dari rilis resmi proyek Amiri, di bawah SIL Open Font License 1.1 (OFL-1.1), yang teksnya dibundel dengan aplikasi. Ia digunakan hanya untuk teks ayat, tidak tercakup lisensi AGPL kode aplikasi, dan tidak boleh dijual tersendiri. Huruf Noto Nastaliq Urdu versi 3.009 karya Noto Project Authors, dari rilis resminya, di bawah lisensi OFL-1.1 yang sama, yang teksnya dibundel dengan aplikasi, dan digunakan hanya untuk teks terjemahan Urdu. Huruf Noto Sans Bengali versi 3.011, juga karya Noto Project Authors, dari rilis resminya, di bawah lisensi OFL-1.1 yang sama, yang teksnya dibundel dengan aplikasi, dan digunakan hanya untuk teks terjemahan Bengali.',
+  'مصدر روايات ورش وقالون والدوري — مجمع الملك فهد':
+      'Sumber riwayat Warsy, Qalun, dan ad-Duri — Kompleks Raja Fahd',
+  'مصدر نص القرآن — Tanzil': 'Sumber teks Al-Qur\'an — Tanzil',
+  'مطابقة بصيغة الكلمة': 'Kecocokan bentuk kata',
+  'مطابقة تامة': 'Kecocokan persis',
+  'مطابقة تقريبية': 'Kecocokan perkiraan',
+  'مطابقة جزئية': 'Kecocokan sebagian',
+  'معلم مجاز': 'Guru bersanad',
+  'معلم مساعد': 'Guru asisten',
+  'مفتاح النفق (X-API-Key)': 'Kunci terowongan (X-API-Key)',
+  'مقاطع عند الوقفات: {0} · حجم الرفع بعد تقليم الصمت الطويل: {1} كيلوبايت بدل {2}': 'Segmen pada jeda: {0} · ukuran unggah setelah memangkas keheningan panjang: {1} KB alih-alih {2}',
+  'مقاطع عند الوقفات: {0} · حجم الرفع: {1} كيلوبايت':
+      'Segmen pada jeda: {0} · ukuran unggah: {1} KB',
+  'مقطع واضح بمستواك الحقيقي':
+      'Klip yang jelas pada tingkat Anda yang sebenarnya',
+  'مقعد مؤكد': 'Kursi terkonfirmasi',
+  'مكتبة القراء': 'Pustaka qari',
+  'مكية أم مدنية؟': 'Makkiyah atau Madaniyah?',
+  'ملاحظة المراجعة': 'Catatan peninjauan',
+  'ملاحظة المراجعة: {0}': 'Catatan peninjauan: {0}',
+  'ملحوظات': 'catatan',
+  'ملحوظات للمراجعة': 'Catatan untuk ditinjau',
+  'ملحوظة': 'catatan',
+  'ملحوظة خفيفة': 'Catatan ringan',
+  'ملحوظة في التلاوة': 'Catatan bacaan',
+  'ملحوظة للمراجعة': 'Catatan untuk ditinjau',
+  'ملحوظتان': 'catatan',
+  'ملغاة': 'Dibatalkan',
+  'ملف': 'berkas',
+  'ملف الصوت فارغ؛ سجّل تلاوتك أولًا.':
+      'Berkas audio kosong; rekam bacaan Anda terlebih dahulu.',
+  'ملف شخصي محلي على هذا الجهاز فقط: بلا حساب وبلا محادثات وبلا إعلانات. الاسم المستعار والعمر التقريبي اختياريان.': 'Profil lokal hanya di perangkat ini: tanpa akun, tanpa obrolan, dan tanpa iklan. Nama panggilan dan perkiraan usia bersifat opsional.',
+  'ملفات': 'berkas',
+  'ملفاتك المحلية ({0})': 'Berkas lokal Anda ({0})',
+  'من جهازي': 'Dari perangkat saya',
+  'من يثبت جزءًا كاملًا أولًا بدقة':
+      'Siapa yang memantapkan satu juz penuh terlebih dahulu, dengan tepat',
+  'مناسبات قادمة': 'Momen mendatang',
+  'منتهية': 'Berakhir',
+  'منجز ورد اليوم (آيات)': 'Wirid hari ini selesai (ayat)',
+  'منزّلة': 'Terunduh',
+  'منزّلة {0} من ١١٤ سورة • {1} على الجهاز':
+      'Terunduh {0} dari 114 surah • {1} di perangkat',
+  'منزّلة {0} من ١١٤ سورة • المحفوظ {1}':
+      'Terunduh {0} dari 114 surah • tersimpan {1}',
+  'منزّلة ومثبّتة': 'Terunduh dan disematkan',
+  'منفذ العنوان خارج النطاق الصالح.': 'Port URL di luar rentang yang valid.',
+  'مهمة للمراجعة': 'Penting untuk ditinjau',
+  'موافقة تسجيل القاصر من ولي أمره فقط.': 'Persetujuan perekaman untuk anak di bawah umur hanya datang dari orang tuanya.',
+  'مُسح العنوان والمفتاح من هذا الجهاز نهائيًا.':
+      'URL dan kunci dibersihkan permanen dari perangkat ini.',
+  'نتائج البحث: {0}': 'Hasil pencarian: {0}',
+  'نتائجك على هذا الجهاز': 'Hasil Anda di perangkat ini',
+  'نتيجة تجريبية': 'Hasil percobaan',
+  'نتيجة تجريبية من نموذج وهمي للاختبار — ليست تصحيحًا حقيقيًا لتلاوتك.': 'Hasil percobaan dari model uji contoh — bukan koreksi sebenarnya atas bacaan Anda.',
+  'نتيجتك: {0} من {1}': 'Nilai Anda: {0} dari {1}',
+  'نجمة تشجيع': 'Bintang penyemangat',
+  'نساء': 'Perempuan',
+  'نسخ نص التصدير': 'Salin teks ekspor',
+  'نص القرآن من مشروع Tanzil: النص العثماني إصدار 1.1 بخط مصحف المدينة (رواية حفص)، والبيانات الوصفية (أسماء السور وعدد الآيات والمكي/المدني وترتيب النزول وبدايات الأجزاء والصفحات) من ملف quran-data.xml إصدار 1.0.\nالمصدر: https://tanzil.net/download/\nالبيانات الوصفية: https://tanzil.net/res/text/metadata/quran-data.xml\nالترخيص: Creative Commons Attribution 3.0 (CC BY 3.0). شروطه: يجوز توزيع نسخ حرفية، ولا يجوز تغيير النص، ويجب ذكر المصدر (مشروع Tanzil) بوضوح مع رابط https://tanzil.net ليتتبع المستخدمون التحديثات، وإعادة إشعار حقوق النشر في الملفات التي تحتوي جزءًا معتبرًا من النص.': 'Teks Al-Qur\'an dari proyek Tanzil: teks Utsmani, versi 1.1, dalam huruf mushaf Madinah (riwayat Hafs), dan metadata (nama surah, jumlah ayat, Makkiyah/Madaniyah, urutan turun, serta awal juz dan halaman) dari berkas quran-data.xml, versi 1.0.\nSumber: https://tanzil.net/download/\nMetadata: https://tanzil.net/res/text/metadata/quran-data.xml\nLisensi: Creative Commons Attribution 3.0 (CC BY 3.0). Ketentuannya: salinan apa adanya boleh didistribusikan, teks tidak boleh diubah, sumber (proyek Tanzil) harus dikreditkan dengan jelas dengan tautan ke https://tanzil.net agar pengguna dapat mengikuti pembaruan, dan pemberitahuan hak cipta harus direproduksi dalam berkas yang mengandung bagian substansial dari teks.',
+  'نص ملف التصدير': 'Teks berkas ekspor',
+  'نصوص روايات ورش وقالون عن نافع والدوري عن أبي عمرو وخطوطها من مجمع الملك فهد لطباعة المصحف الشريف (KFGQPC)، بيانات الرسم العثماني: ورش وقالون الإصدار 0.10 والدوري الإصدار 0.09، منقولة حرفيًا دون أي تعديل. شروط المجمع: الاستخدام والنسخ والتوزيع مجانًا، دون بيع النص أو الخط أو تعديلهما، مع الإسناد. تبقى بشروط المجمع ولا تنتقل إلى AGPL. القراءة بها يدوية، والتصحيح بالذكاء الاصطناعي لحفص فقط حاليًا.': 'Teks riwayat Warsy dan Qalun dari Nafi\' serta ad-Duri dari Abu \'Amr, dan hurufnya, berasal dari Kompleks Percetakan Al-Qur\'an Raja Fahd (KFGQPC), data rasm Utsmani: Warsy dan Qalun versi 0.10 dan ad-Duri versi 0.09, direproduksi apa adanya tanpa perubahan apa pun. Ketentuan Kompleks: penggunaan, penyalinan, dan distribusi gratis, tanpa menjual atau mengubah teks atau huruf, dengan atribusi. Keduanya tetap di bawah ketentuan Kompleks dan tidak berpindah ke AGPL. Membaca dengannya manual, dan koreksi AI saat ini hanya untuk Hafs.',
+  'نطاق آيات غير صالح: {0}–{1}': 'Rentang ayat tidak valid: {0}–{1}',
+  'نفق تطوير Kaggle (مؤقت)': 'Terowongan pengembangan Kaggle (sementara)',
+  'نقاط': 'Poin',
+  'نهاية النطاق ({0}) تتجاوز آيات السورة ({1}).':
+      'Akhir rentang ({0}) melebihi ayat surah ({1}).',
+  'نوع الأسئلة': 'Jenis soal',
+  'نُفذ «{0}» محليًا{1}.': '“{0}” dijalankan secara lokal{1}.',
+  'هدف ورد اليوم (آيات)': 'Target wirid hari ini (ayat)',
+  'هذا القسم ضمن خطة المجمع، وسيبنى بمحتوى مرخص ومراجع قبل الإطلاق.': 'Bagian ini adalah bagian dari rencana kompleks dan akan dibangun dengan konten berlisensi yang ditinjau sebelum peluncuran.',
+  'هذا القسم قيد المراجعة.\n{0}': 'Bagian ini sedang ditinjau.\n{0}',
+  'هذا المشارك محظور محليًا.': 'Peserta ini diblokir secara lokal.',
+  'هذا المشغل لصوتك أنت: تسجيلاتك داخل التطبيق، ودروس مسجلة موجودة على جهازك، وملفات تختارها بنفسك فتُنسخ إلى مجلد التطبيق. لا توجد هنا تسجيلات قرّاء أو محتوى خارجي؛ ذلك ينتظر تراخيصه ومراجعته قبل أي إضافة.': 'Pemutar ini untuk audio Anda sendiri: rekaman dalam aplikasi, pelajaran terekam di perangkat Anda, dan berkas yang Anda pilih sendiri, yang disalin ke folder aplikasi. Tidak ada rekaman qari atau konten eksternal di sini; itu menunggu lisensi dan peninjauannya sebelum penambahan apa pun.',
+  'هذا المعلّم القرآني نموذج ذكاء اصطناعي قد يخطئ؛ فهو للإعانة فقط ولا يُعتمد عليه، وليس بديلاً عن معلّمٍ مُتقِنٍ مُجاز؛ لأنّ القرآن لا يُؤخذ إلا بالمشافهة.': 'Guru Al-Qur\'an ini adalah model AI yang dapat keliru; ia hanya untuk bantuan dan tidak boleh diandalkan, dan bukan pengganti guru yang ahli dan bersanad, karena Al-Qur\'an hanya diambil dengan talaqqi lisan langsung.',
+  'هذا النص ليس ملف عائلة صالحًا من «إصغاء». لم يتم استيراد شيء.': 'Teks ini bukan berkas keluarga Isghaa yang valid. Tidak ada yang diimpor.',
+  'هذا تقدير مساعد بسيط، وليس فتوى، ولا يغني عن سؤال عالم موثوق يعرف حالك.': 'Ini perkiraan bantuan sederhana, bukan fatwa, dan tidak menggantikan bertanya kepada ulama tepercaya yang mengetahui keadaan Anda.',
+  'هذه الجلسة تحتاج شيخًا موثقًا بالكامل.':
+      'Sesi ini memerlukan syaikh yang terverifikasi penuh.',
+  'هذه الجلسة ليست مخصصة للقاصرين.':
+      'Sesi ini tidak diperuntukkan bagi anak di bawah umur.',
+  'هذه الجلسة ملغاة.': 'Sesi ini dibatalkan.',
+  'هذه حاسبة تقدير مساعدة لزكاة مال نقدي بسيط، وليست فتوى. أموال كعروض التجارة والديون والذهب والأسهم لها أحكام وتفاصيل لا تشملها. راجع عالمًا موثوقًا يعرف حالك قبل إخراج زكاتك، خاصة عند الشك.': 'Ini kalkulator perkiraan bantuan untuk zakat uang tunai sederhana, bukan fatwa. Harta seperti barang dagangan, utang, emas, dan saham memiliki hukum dan rincian yang tidak dicakupnya. Berkonsultasilah dengan ulama tepercaya yang mengetahui keadaan Anda sebelum membayar zakat, terutama bila ragu.',
+  'هوية موثقة': 'Identitas terverifikasi',
+  'هوية موثقة فقط — لا إجازة موثقة':
+      'Hanya identitas terverifikasi — tanpa ijazah terverifikasi',
+  'وثائق يتحقق منها مع جهة الإصدار أو المجيز':
+      'Dokumen terverifikasi dengan pihak penerbit atau pemberi ijazah',
+  'ورد': 'Wirid',
+  'ورد (آيات)': 'Wirid (ayat)',
+  'ورد رمضان: ختمة على أيام الشهر':
+      'Wirid Ramadan: khataman selama hari-hari bulan itu',
+  'وردك اليومي: {0} صفحة (نحو {1} جزء)، أي نحو {2} صفحات بعد كل صلاة من الصلوات الخمس.': 'Wirid harian Anda: {0} halaman (sekitar {1} juz), yaitu sekitar {2} halaman setelah setiap salat lima waktu.',
+  'وضع الأطفال': 'Mode anak',
+  'وضع الضيف يعمل الآن': 'Mode tamu aktif sekarang',
+  'ولي أمر': 'Orang tua/wali',
+  'ولي الأمر': 'Orang tua/wali',
+  'ولي الأمر حاضر وموافق على الحضور':
+      'Orang tua hadir dan menyetujui kehadiran',
+  'ولي الأمر يجب أن يكون بالغًا.': 'Orang tua harus dewasa.',
+  'ولي الأمر يوافق على التسجيل': 'Orang tua menyetujui perekaman',
+  'يبدأ غير موثق؛ الاعتماد من اللجنة':
+      'Dimulai belum terverifikasi; akreditasi oleh panitia',
+  'يمكنك الإملاء بزر الميكروفون في لوحة مفاتيح جهازك إن وُجد؛ التطبيق نفسه لا يسجّل صوتك ولا يتعرّف عليه، لكن إملاء لوحة المفاتيح خدمة جهازك وقد يعالج الصوت خارج الجهاز بحسب إعداداتها.': 'Anda dapat mendikte dengan tombol mikrofon pada papan ketik perangkat Anda jika ada; aplikasi itu sendiri tidak merekam suara Anda atau mengenalinya, tetapi dikte papan ketik adalah layanan perangkat Anda dan mungkin memproses audio di luar perangkat tergantung pengaturannya.',
+  'يحتاج ولي أمر حاضرًا وشيخًا موثقًا بالكامل وجلسة غير خاصة.': 'Memerlukan orang tua yang hadir, syaikh terverifikasi penuh, dan sesi yang tidak pribadi.',
+  'يحسب فقط: مالًا نقديًا مدّخرًا بلغ النصاب الذي ضبطته، بنسبة ٢٫٥٪.': 'Ia hanya menghitung: uang tunai simpanan yang mencapai nisab yang Anda tetapkan, sebesar 2,5%.',
+  'يدك مرفوعة': 'Tangan Anda terangkat',
+  'يسارًا': 'kiri',
+  'يساعد في المراجعة تحت إشراف': 'Membantu ulangan di bawah pengawasan',
+  'يمينًا': 'kanan',
+  'يوم واحد': 'satu hari',
+  'يومان': 'dua hari',
+  'يُحفظ ملف مشفَّر بكلمة مرور بتشفير قياسي (Argon2id + ChaCha20-Poly1305) مع تحقق سلامة يرفض أي تعديل. التطبيق نفسه لم يُدقَّق أمنيًا من جهة خارجية بعد — احتفظ بالملف وكلمة المرور في مكان آمن، فبدون كلمة المرور لا يمكن استرجاع البيانات.': 'Berkas terenkripsi disimpan dengan kata sandi menggunakan enkripsi standar (Argon2id + ChaCha20-Poly1305) dengan pemeriksaan integritas yang menolak perubahan apa pun. Aplikasi itu sendiri belum diaudit keamanannya oleh pihak eksternal — simpan berkas dan kata sandi di tempat aman; tanpa kata sandi data tidak dapat dipulihkan.',
+  'خروج من وضع التركيز': 'Keluar dari mode fokus',
+  'إنقاص خط التركيز': 'Kurangi ukuran huruf fokus',
+  'زيادة خط التركيز': 'Tambah ukuran huruf fokus',
+  'حجم خط التركيز {0}': 'Ukuran huruf fokus {0}',
+  'عدم الإزعاج داخل إصغاء': 'Jangan ganggu di Isghaa',
+  'يكتم إشعارات إصغاء وحدها: التذكيرات الهادئة الذكية وتذكير الورد. لا يكتم إشعارات التطبيقات الأخرى ولا يفعّل وضع عدم إزعاج نظام التشغيل؛ ذلك من إعدادات جهازك.': 'Hanya membisukan notifikasi Isghaa: pengingat cerdas yang lembut dan pengingat wirid. Ia tidak membisukan notifikasi aplikasi lain atau menyalakan mode jangan ganggu sistem operasi Anda; itu ada di pengaturan perangkat Anda.',
+  'الكتم أثناء وضع تركيز القراءة': 'Bisukan selama mode fokus membaca',
+  'عند دخول التركيز تُستبعد إشعارات إصغاء القادمة، وتعود عند الخروج منه.': 'Saat Anda masuk mode fokus, notifikasi Isghaa yang akan datang ditahan, dan kembali saat Anda keluar.',
+  'جدول عدم إزعاج يومي': 'Jadwal mode jangan ganggu harian',
+  'من {0} إلى {1} كل يوم': 'Dari {0} sampai {1} setiap hari',
+  'كتم إشعارات إصغاء في ساعات تختارها كل يوم.':
+      'Bisukan notifikasi Isghaa selama jam yang Anda pilih setiap hari.',
+  'بداية الجدول ونهايته متساويتان، فلن يُكتم شيء بالجدول. اختر وقتين مختلفين.': 'Awal dan akhir jadwal sama, jadi jadwal tidak akan membisukan apa pun. Pilih dua waktu yang berbeda.',
+  'اختر بداية الجدول': 'Pilih awal jadwal',
+  'اختر نهاية الجدول': 'Pilih akhir jadwal',
+  'شمول إشعارات الصلاة في الكتم': 'Sertakan notifikasi salat untuk dibisukan',
+  'مطفأ افتراضيًا حتى لا يفوتك أذان. فعّله فقط إن أردت كتم إشعارات الصلاة أيضًا أثناء الجدول والتركيز.': 'Nonaktif secara bawaan agar Anda tidak melewatkan azan. Aktifkan hanya jika Anda juga ingin notifikasi salat dibisukan selama jadwal dan mode fokus.',
+  'وضع تركيز القراءة': 'Mode fokus membaca',
+  'إشعارات إصغاء مكتومة أثناء التركيز، عدا إشعارات الصلاة.': 'Notifikasi Isghaa dibisukan selama mode fokus, kecuali notifikasi salat.',
+  'إشعارات إصغاء مكتومة أثناء التركيز، بما فيها إشعارات الصلاة.': 'Notifikasi Isghaa dibisukan selama mode fokus, termasuk notifikasi salat.',
+  'خط وضع التركيز': 'Huruf mode fokus',
+  'حجم خط أكبر لقراءة التركيز بملء الشاشة؛ يُضبط أيضًا من داخل وضع التركيز نفسه.': 'Ukuran huruf lebih besar untuk membaca fokus layar penuh; ia juga dapat disesuaikan di dalam mode fokus itu sendiri.',
+  'أنشطة ممتعة': 'Aktivitas menyenangkan',
+  'حروف وكلمات وآيات من المصحف، وذكر قصير من الأذكار — كلها على هذا الجهاز.': 'Huruf, kata, dan ayat dari mushaf, dan zikir pendek dari zikir — semuanya di perangkat ini.',
+  'حرف وكلمة': 'Huruf dan kata',
+  'ابحث عن الكلمة': 'Temukan kata',
+  'عدّ كلمات الآية': 'Hitung kata ayat',
+  'رتّب كلمات الآية': 'Urutkan kata ayat',
+  'عدّاد ذكر قصير': 'Penghitung zikir pendek',
+  'رجوع للأنشطة': 'Kembali ke aktivitas',
+  'نشاط آخر': 'Aktivitas lain',
+  'من سورة {0}، الآية {1}': 'Dari surah {0}, ayat {1}',
+  'أي كلمة تبدأ بحرف {0}؟': 'Kata apa yang dimulai dengan huruf {0}?',
+  'ابحث عن نفس الكلمة': 'Temukan kata yang sama',
+  'كم كلمة في هذه الآية؟': 'Berapa kata dalam ayat ini?',
+  'لا نشاط متاحًا الآن.': 'Tidak ada aktivitas yang tersedia sekarang.',
+  'اختر الكلمات بالترتيب': 'Pilih kata menurut urutan',
+  'امسح آخر كلمة': 'Hapus kata terakhir',
+  'ابدأ من جديد': 'Mulai lagi',
+  'اختر ذكرًا قصيرًا وعدّه بهدوء':
+      'Pilih zikir pendek dan hitung dengan tenang',
+  '{0} • {1} • ×{2}': '{0} • {1} • ×{2}',
+  '{0} • {1}': '{0} • {1}',
+  '{0} من {1}': '{0} dari {1}',
+  'اضغط للعدّ': 'Ketuk untuk menghitung',
+  'عدّ من جديد': 'Hitung lagi',
+  'ذكر آخر': 'Zikir lain',
+  'الكلمة الناقصة': 'Kata yang hilang',
+  'نهاية الآية': 'Akhir ayat',
+  'ذاكرة الكلمات': 'Memori kata',
+  'عدّ الكلمة المتكررة': 'Hitung kata yang berulang',
+  'رتّب آيات السورة': 'Urutkan ayat surah',
+  'من سورة {0}': 'Dari surah {0}',
+  'ما الكلمة الناقصة؟': 'Kata apa yang hilang?',
+  'ما نهاية الآية؟': 'Bagaimana ayat berakhir?',
+  'اقرأ الآية جيدًا، ثم أخفِها عندما تكون جاهزًا':
+      'Baca ayat dengan baik, lalu sembunyikan saat Anda siap',
+  'أي كلمة كانت في الآية؟': 'Kata apa yang ada dalam ayat?',
+  'أنا جاهز، أخفِ الآية': 'Saya siap, sembunyikan ayat',
+  'أظهر الآية من جديد': 'Tampilkan ayat lagi',
+  'كم مرة تظهر كلمة {0} في السورة؟': 'Berapa kali kata {0} muncul dalam surah?',
+  'اخترت {0} من {1}': 'Anda memilih {0} dari {1}',
+  'امسح آخر آية': 'Hapus ayat terakhir',
+  'تعذّر تحميل البيانات المحلية.': 'Data lokal tidak dapat dimuat.',
+  'حاول مجددًا': 'Coba lagi',
+  'إحصاءات ملحوظات التسميع': 'Statistik catatan bacaan',
+  'ملحوظاتك على جهازك فقط، لتتابع تقدمك بهدوء وتراجع درس كل نوع. لا مقارنة بأحد، وكل ملحوظة خطوة نحو إتقان أجمل.': 'Catatan Anda tetap hanya di perangkat ini, agar Anda dapat mengikuti kemajuan dengan tenang dan meninjau pelajaran untuk setiap jenis. Tanpa perbandingan dengan siapa pun — setiap catatan adalah langkah menuju penguasaan yang lebih halus.',
+  'لا ملحوظات مسجلة بعد': 'Belum ada catatan yang terekam',
+  'ستظهر هنا ملحوظات تقارير تحليل حقيقية لرواية حفص بعد تسميعك، ويمكنك أيضًا إضافة علامة يدوية بنفسك. النتائج التجريبية لا تدخل هذه الإحصاءات.': 'Catatan dari laporan analisis Hafs yang sebenarnya akan muncul di sini setelah Anda membaca, dan Anda juga dapat menambahkan tanda manual sendiri. Hasil percobaan tidak pernah masuk statistik ini.',
+  'إضافة علامة يدوية': 'Tambah tanda manual',
+  'آخر ٩٠ يومًا': '90 hari terakhir',
+  'كل الوقت': 'Sepanjang waktu',
+  '{0} ملحوظة': '{0} catatan',
+  '{0} جلسة تحليل': '{0} sesi analisis',
+  '{0} علامة يدوية': '{0} tanda manual',
+  '{0} غير مؤكدة الإسناد': '{0} dengan atribusi tidak pasti',
+  'اتجاه آخر ٣٠ يومًا': 'Tren 30 hari terakhir',
+  'لا بيانات كافية بعد لعرض اتجاه عادل: نحتاج {0} جلسات تحليل و{1} آية مسمّعة على الأقل في كلٍّ من آخر ٣٠ يومًا والـ٣٠ قبلها. واصل التسميع وسيظهر الاتجاه هنا.': 'Belum cukup data untuk tren yang adil: kami memerlukan setidaknya {0} sesi analisis dan {1} ayat yang dibaca pada masing-masing 30 hari terakhir dan 30 hari sebelumnya. Teruslah membaca dan tren akan muncul di sini.',
+  'ملحوظات أقل لكل ١٠٠ آية مسمّعة من الفترة السابقة، بارك الله فيك. واصل المراجعة بهدوء.': 'Catatan per 100 ayat yang dibaca lebih sedikit daripada periode sebelumnya — semoga Allah memberkahi Anda. Teruslah mengulang dengan tenang.',
+  'معدل الملحوظات قريب من الفترة السابقة. الثبات مع المراجعة تقدم أيضًا.': 'Tingkat catatan Anda dekat dengan periode sebelumnya. Keteguhan dengan ulangan juga kemajuan.',
+  'ملحوظات أكثر لكل ١٠٠ آية مسمّعة من الفترة السابقة. قد يعني ذلك مقاطع أصعب أو تدربًا أكثر، فلا لوم؛ راجع درس النوع الأكثر تكرارًا بهدوء.': 'Catatan per 100 ayat yang dibaca lebih banyak daripada periode sebelumnya. Itu mungkin berarti bagian yang lebih sulit atau latihan yang lebih banyak, jadi tidak ada celaan; tinjau dengan tenang pelajaran untuk jenis Anda yang paling sering.',
+  'آخر ٣٠ يومًا: {0} ملحوظة لكل ١٠٠ آية ({1} جلسة) · قبلها: {2} ({3} جلسة)': '30 hari terakhir: {0} catatan per 100 ayat ({1} sesi) · sebelumnya: {2} ({3} sesi)',
+  'لا ملحوظات في هذه الفترة بعد.': 'Belum ada catatan dalam periode ini.',
+  'الأكثر تكرارًا': 'Paling sering',
+  '{0} مرة': '{0} kali',
+  'تحليل {0} · يدوي {1}': 'Analisis {0} · manual {1}',
+  'منها {0} غير مؤكدة': '{0} di antaranya tidak pasti',
+  'التوزيع حسب النوع': 'Distribusi menurut jenis',
+  'التوزيع حسب السورة': 'Distribusi menurut surah',
+  '{0} ملحوظة · {1} جلسة تحليل': '{0} catatan · {1} sesi analisis',
+  '{0} لكل ١٠٠ آية': '{0} per 100 ayat',
+  'آخر ٨ أسابيع': '8 minggu terakhir',
+  '{0} ملحوظة · {1} جلسة': '{0} catatan · {1} sesi',
+  'أحدث الملحوظات': 'Catatan terbaru',
+  'السورة {0}': 'Surah {0}',
+  'يدوي': 'Manual',
+  'تحليل': 'Analisis',
+  'غير مؤكدة الإسناد': 'Atribusi tidak pasti',
+  'حذف هذه الملحوظة': 'Hapus catatan ini',
+  'حُذفت الملحوظة.': 'Catatan dihapus.',
+  'حذف كل الملحوظات': 'Hapus semua catatan',
+  'حذف كل ملحوظات الإحصاءات؟': 'Hapus semua catatan statistik?',
+  'سيُحذف سجلّ الملحوظات وجلسات التحليل من هذا الجهاز نهائيًا، ولا يمكن التراجع. تقدمك ودروسك لا يتأثران.': 'Catatan log dan sesi analisis akan dihapus permanen dari perangkat ini, tanpa dapat dibatalkan. Kemajuan dan pelajaran Anda tidak terpengaruh.',
+  'حُذف سجلّ الملحوظات من هذا الجهاز.':
+      'Log catatan dihapus dari perangkat ini.',
+  'نوع الملحوظة': 'Jenis catatan',
+  'السورة': 'Surah',
+  'رقم الآية': 'Nomor ayat',
+  'اختر سورة وآية صحيحتين داخل المصحف.':
+      'Pilih surah dan ayat yang valid dalam mushaf.',
+  'حُفظت العلامة اليدوية على جهازك.':
+      'Tanda manual tersimpan di perangkat Anda.',
+  'حدود هذه الإحصاءات: ملحوظات التحليل مساعدة قد تصيب وقد تخطئ وليست حكمًا نهائيًا ولا قياسًا لدقة النموذج، والعرض على شيخ متقن هو الأصل. تُحفظ على جهازك فقط وتدخل نسختك الاحتياطية المشفرة ويشملها «حذف كل البيانات» في الإعدادات، ولا تُرسل لأي خادم. النوع غير المعروف بعد يظهر بتسمية عامة بلا درس، ويُحتفظ بأحدث {0} ملحوظة و{1} جلسة فقط.': 'Batas statistik ini: catatan analisis adalah alat bantu yang mungkin benar atau salah, bukan penilaian akhir dan bukan ukuran ketepatan model; menyetor kepada syaikh yang ahli adalah fondasinya. Catatan hanya tersimpan di perangkat Anda, termasuk dalam cadangan terenkripsi Anda, tercakup oleh "Hapus semua data" di Pengaturan, dan tidak pernah dikirim ke server mana pun. Jenis yang belum diketahui muncul dengan label umum dan tanpa pelajaran, dan hanya {0} catatan serta {1} sesi terbaru yang disimpan.',
+  'إحصاءات ملحوظات تسميعك ودرس كل نوع':
+      'Statistik catatan bacaan Anda dan pelajaran untuk setiap jenis',
+  'حُفظت ملحوظات هذا التحليل في إحصاءاتك المحلية على جهازك.': 'Catatan dari analisis ini tersimpan ke statistik lokal Anda di perangkat ini.',
+  'عرض إحصاءات ملحوظاتي': 'Lihat statistik catatan saya',
+};
+
+extension LocalizedSourceText on String {
+  /// This Arabic source string in [language]: itself for Arabic, its
+  /// [kEnglishUi]/[kIndonesianUi] entry for English/Indonesian
+  /// (Arabic fallback if untranslated; the coverage tests make that
+  /// fallback unreachable for wrapped UI strings).
+  String tr(AppLanguage language) => switch (language) {
+    AppLanguage.ar => this,
+    AppLanguage.en => kEnglishUi[this] ?? this,
+    AppLanguage.id => kIndonesianUi[this] ?? this,
+  };
+
+  /// Like [tr] for a template with {0}, {1}, … slots filled from [args]
+  /// in order. The Arabic template is the call-site string itself.
+  /// An arg that is a `String Function(AppLanguage)` is resolved in
+  /// [language] first — for nested localized labels inside a stored
+  /// notice template, so a language switch re-renders the whole notice.
+  String trf(AppLanguage language, List<Object?> args) {
+    // Single pass, like AppStrings.fmt: an arg that itself contains
+    // a {n}-looking substring (a participant name in a stored notice
+    // template) is inserted verbatim, never re-substituted.
+    return tr(language).replaceAllMapped(RegExp(r'\{(\d+)\}'), (m) {
+      final index = int.parse(m.group(1)!);
+      if (index >= args.length) return m.group(0)!;
+      final arg = args[index];
+      final value = arg is String Function(AppLanguage) ? arg(language) : arg;
+      return '$value';
+    });
+  }
+}

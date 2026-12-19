@@ -1,0 +1,1873 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Isghaa (إصغاء) recitation-analysis backend — API layer.
+
+Contract (see README for the full version):
+  GET  /health                 liveness + queue/model status (no auth)
+  GET  /ready                  readiness: model warmup + store (no auth)
+  GET  /metrics                Prometheus-text aggregate metrics
+  GET  /admin/monitor          local monitoring dashboard (HTML)
+  GET  /admin/monitor.json     aggregate JSON behind the dashboard
+                               (metrics/monitor: ISGHAA_METRICS_TOKEN
+                               if set, else loopback peers only)
+  POST /v1/devices/register    anonymous device identity -> 201
+                               {device_id, device_token, expires_at}
+  POST /v1/analyze             multipart audio + surah/ayah range +
+                               riwaya -> 202 {job_id, priority,
+                               quota, poll_url}. Optional
+                               Idempotency-Key header: same key or
+                               same content fingerprint (audio +
+                               range) replays the original job with
+                               no second quota reservation
+                               (idempotent_replay=true); same key
+                               with different content -> 409
+                               IDEMPOTENCY_KEY_CONFLICT; duplicate
+                               while accepting -> 409
+                               IDEMPOTENCY_IN_PROGRESS. No header =
+                               legacy behaviour (always a new job).
+                               See app/idempotency.py.
+  GET  /v1/jobs/{job_id}       job status and, when done, the result
+
+Auth: production identity is the per-device HMAC-signed token from
+registration (``Authorization: Bearer v1.…``); quota and job ownership
+bind to the identity inside the verified token only. The legacy shared
+``ISGHAA_API_TOKEN`` + ``X-Client-Id`` path remains optional for
+development/compatibility and lives in a separate identity namespace,
+so it can never read a device job or spend a device quota.
+
+Privacy: uploaded audio is written to a temp file, analysed, and
+deleted immediately afterwards — including on error. It is never
+stored, logged, or retained by the model port.
+"""
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import json
+import logging
+import math
+import os
+import re
+import secrets
+import tempfile
+import time
+import uuid
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exception_handlers import (
+    http_exception_handler,
+    request_validation_exception_handler,
+)
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from starlette.datastructures import Headers
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from .audio import ALLOWED_SUFFIXES, matches_magic, wav_duration_seconds
+from .client_ip import parse_trusted_proxies, resolve_client_ip
+from .config import Settings
+from .device_auth import (
+    TOKEN_PREFIX,
+    DeviceTokenError,
+    device_identity,
+    issue_device_token,
+    verify_device_token,
+)
+from .device_revocation import DeviceRevocationRegistry
+from .idempotency import (
+    CLAIMED,
+    CONFLICT,
+    IDEMPOTENCY_KEY_RE,
+    ContentFingerprint,
+    IdempotencyRecord,
+    InMemoryIdempotencyStore,
+    hash_identity,
+    hash_key,
+)
+from .jobs import PRIORITY_LOW, PRIORITY_NORMAL, Job
+from .metrics import MetricsRegistry, ReadinessState
+from .monitor import (
+    MONITOR_CSP,
+    MONITOR_HTML,
+    build_monitor_payload,
+    metrics_access_allowed,
+)
+from .model_port import (
+    AnalysisRequest,
+    FakeModel,
+    ModelPort,
+    RecitationError,
+    WordPosition,
+)
+from .muaalem_model import MuaalemModelPort
+from .ports import (
+    IdempotencyPort,
+    JobQueuePort,
+    JobStorePort,
+    QuotaPort,
+)
+from .quran import normalize_riwaya, validate_range
+from .store_backends import build_store_backend
+
+VERSION = "0.1.0"
+_CHUNK = 64 * 1024
+log = logging.getLogger("isghaa.api")
+# X-Client-Id (legacy shared-token path only) is a quota key, not a
+# credential: keep it short and boring so it cannot bloat memory or
+# smuggle control characters into logs. Device identities never come
+# from this header — only from a verified signed token.
+_CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+class _AuthFailure(Exception):
+    """Auth/identity failure with a client-safe uniform error body."""
+
+    def __init__(self, status: int, code: str, message_ar: str, message_en: str):
+        super().__init__(code)
+        self.status, self.code = status, code
+        self.message_ar, self.message_en = message_ar, message_en
+
+
+class _RateLimiter:
+    """Sliding-window limiter for submissions, per (IP, client id).
+
+    In-memory/per-process like the quota; a multi-instance deployment
+    needs this (and quota) in shared storage. The IP key comes from
+    app/client_ip.py: X-Forwarded-For is honoured only from an
+    explicitly trusted proxy peer, never from a direct client.
+    """
+
+    # Hard cap on distinct buckets: rotating keys (identities, or
+    # source IPs behind a botnet) must not grow this dict without
+    # bound inside one window. Past the cap a NEW key is refused
+    # (429) until idle buckets expire; known keys keep working.
+    _MAX_BUCKETS = 20000
+
+    def __init__(self, per_minute: int) -> None:
+        self._limit = per_minute
+        self._hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+        self._last_cleanup = 0.0
+
+    def _cleanup(self, now: float) -> None:
+        # Rotating keys must not grow this dict forever: drop
+        # buckets idle for a full window (not just empty ones,
+        # which rotating keys never become on their own). The
+        # scan is throttled by the callers: unthrottled, every
+        # allowed request past 10k keys paid an O(n) scan, so key
+        # rotation was itself a CPU amplifier.
+        self._last_cleanup = now
+        for k in [k for k, v in self._hits.items()
+                  if not v or now - v[-1] >= 60.0]:
+            del self._hits[k]
+
+    def check(self, key: tuple[str, str]) -> float | None:
+        """None if a hit would be allowed, else Retry-After seconds.
+
+        Records nothing and — crucially — creates no bucket for a
+        new key: the guard checks the per-identity and aggregate
+        per-IP limiters together and records only when BOTH pass.
+        Recording the per-identity hit first (the previous order)
+        meant every aggregate-rejected rotation still minted a
+        fresh bucket, so one IP rotating identities grew the dict
+        without bound while being "rate limited"."""
+        now = time.monotonic()
+        hits = self._hits.get(key)
+        if hits is None:
+            if len(self._hits) >= self._MAX_BUCKETS:
+                if now - self._last_cleanup >= 10.0:
+                    self._cleanup(now)
+                if len(self._hits) >= self._MAX_BUCKETS:
+                    return 60.0
+            return None
+        while hits and now - hits[0] >= 60.0:
+            hits.popleft()
+        if len(hits) >= self._limit:
+            return max(1.0, 60.0 - (now - hits[0]))
+        return None
+
+    def record(self, key: tuple[str, str]) -> None:
+        """Record one hit; call only after check() passed for every
+        limiter guarding the request (no await in between, so the
+        check/record pair is atomic on the event loop)."""
+        now = time.monotonic()
+        self._hits[key].append(now)
+        if len(self._hits) > 10000 and now - self._last_cleanup >= 10.0:
+            self._cleanup(now)
+
+    def allow(self, key: tuple[str, str]) -> float | None:
+        """None if allowed, else seconds to wait (Retry-After)."""
+        retry = self.check(key)
+        if retry is None:
+            self.record(key)
+        return retry
+
+
+def _rate_limit_bucket(client_ip_value: str) -> str:
+    """Rate-limit key for an IP: IPv4 exact, IPv6 collapsed to its
+    /64. A single IPv6 host normally owns a whole /64 (privacy
+    addresses rotate freely inside it), so keying on the exact
+    address would let one host mint identities / submit without
+    ever hitting a per-IP limit. IPv4 stays exact: NAT already
+    shares one address between many users, and widening to a
+    subnet would punish unrelated neighbours. Only limiter keys
+    use this — the metrics loopback check keeps the exact peer."""
+    try:
+        address = ipaddress.ip_address(client_ip_value)
+    except ValueError:
+        return client_ip_value  # e.g. TestClient's "testclient"
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.IPv6Network(
+            (address, 64), strict=False).network_address) + "/64"
+    return str(address)
+
+
+class _GuardMiddleware:
+    """Pure-ASGI guard for the authenticated upload surface.
+
+    Runs, in order, before routing/multipart parsing:
+    1. Content-Length fast-path rejection of oversized bodies;
+    2. authentication for /v1/analyze and /v1/jobs/* (identity is
+       stashed in scope state for the handler);
+    3. submission rate limits (per IP+identity and aggregate
+       per-IP) for POST /v1/analyze, and generous polling limits
+       for GET /v1/jobs/*;
+    4. a hard cap on ACTUAL streamed body bytes for the upload:
+       the body is spooled (RAM to 1MiB, then a temp file) while
+       counting, and aborted with 413 the moment it passes
+       max_audio_bytes + multipart margin. A chunked upload
+       carries no Content-Length for step 1, and without this the
+       multipart parser spooled it to disk in full before the
+       handler's streaming cap ran — one anonymous device could
+       fill the disk with a single request. The spooled body is
+       then replayed to the downstream app and deleted.
+
+    Pure ASGI (not BaseHTTPMiddleware) so the body handling and
+    disconnect semantics stay exact. Security headers are added
+    to every response passing through.
+    """
+
+    def __init__(self, app, *, settings, metrics, limiter,
+                 ip_limiter, poll_limiter, poll_ip_limiter,
+                 resolve_identity, client_ip) -> None:
+        self._app = app
+        self._settings = settings
+        self._metrics = metrics
+        self._limiter = limiter
+        self._ip_limiter = ip_limiter
+        self._poll_limiter = poll_limiter
+        self._poll_ip_limiter = poll_ip_limiter
+        self._resolve_identity = resolve_identity
+        self._client_ip = client_ip
+        self._max_body_bytes = settings.max_audio_bytes + 64 * 1024
+
+    async def _send_json(self, send, status: int, payload: dict,
+                         extra_headers=()) -> None:
+        body = json.dumps(payload).encode()
+        await send({
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode()),
+                (b"x-content-type-options", b"nosniff"),
+                (b"cache-control", b"no-store"),
+                (b"referrer-policy", b"no-referrer"),
+                *extra_headers,
+            ],
+        })
+        await send({"type": "http.response.body", "body": body})
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        method = scope["method"]
+        path = scope["path"]
+        headers = Headers(scope=scope)
+
+        length = headers.get("content-length")
+        if length is not None:
+            try:
+                too_big = int(length) > self._max_body_bytes
+            except ValueError:
+                too_big = True
+            if too_big:
+                self._metrics.record_error("audio")
+                await self._send_json(send, 413, {"detail": {
+                    "code": "AUDIO_TOO_LARGE",
+                    "message_ar": "حجم الطلب يتجاوز الحد المسموح.",
+                    "message_en": "Request body exceeds the size limit."}})
+                return
+
+        # Authenticate BEFORE routing/multipart parsing, so an
+        # unauthenticated or forged-token upload is rejected
+        # without spooling its body to disk. OPTIONS (CORS
+        # preflight) carries no credentials and is handled by
+        # the CORS middleware downstream.
+        if method != "OPTIONS" and (
+            path == "/v1/analyze" or path.startswith("/v1/jobs/")
+        ):
+            try:
+                identity = self._resolve_identity(
+                    headers.get("authorization"),
+                    headers.get("x-client-id"),
+                )
+            except _AuthFailure as failure:
+                self._metrics.record_error("auth")
+                await self._send_json(send, failure.status, {"detail": {
+                    "code": failure.code,
+                    "message_ar": failure.message_ar,
+                    "message_en": failure.message_en}})
+                return
+            scope.setdefault("state", {})["identity"] = identity
+
+        if method == "GET" and path.startswith("/v1/jobs/"):
+            # Polling was unlimited: one identity could flood job
+            # reads, and on the Postgres backend every read queues
+            # on the single shared-connection lock, serialising the
+            # whole API. Generous caps (300/min per IP+identity,
+            # 900/min aggregate per IP — far above an app polling
+            # a few jobs once a second) bound that without touching
+            # legitimate polling. Checked/recorded as a pair, like
+            # submissions, so rotation mints no buckets.
+            bucket = _rate_limit_bucket(
+                self._client_ip(Request(scope)))
+            identity_key = (bucket, scope["state"]["identity"])
+            ip_key = (bucket, "poll-ip")
+            retry = self._poll_limiter.check(identity_key)
+            if retry is None:
+                retry = self._poll_ip_limiter.check(ip_key)
+            if retry is not None:
+                self._metrics.record_error("rate_limited")
+                await self._send_json(
+                    send, 429, {"detail": {
+                        "code": "RATE_LIMITED",
+                        "message_ar": "طلبات كثيرة في وقت قصير؛ انتظر قليلًا ثم حاول.",
+                        "message_en": "Too many requests; retry shortly."}},
+                    extra_headers=[
+                        (b"retry-after", str(int(retry)).encode())],
+                )
+                return
+            self._poll_limiter.record(identity_key)
+            self._poll_ip_limiter.record(ip_key)
+
+        spool = None
+        downstream_receive = receive
+        if method == "POST" and path == "/v1/analyze":
+            # Rate-limit before the upload is read/spooled: a
+            # limited flood must not pay (or make us pay) full
+            # upload + spool cost per request.
+            bucket = _rate_limit_bucket(
+                self._client_ip(Request(scope)))
+            identity_key = (bucket, scope["state"]["identity"])
+            ip_key = (bucket, "analyze-ip")
+            # Check BOTH, then record BOTH: recording the
+            # per-identity hit before the aggregate check let
+            # aggregate-rejected identity rotation mint a fresh
+            # limiter bucket per request (unbounded dict growth
+            # from one IP while nominally rate-limited).
+            retry = self._limiter.check(identity_key)
+            if retry is None:
+                retry = self._ip_limiter.check(ip_key)
+            if retry is not None:
+                self._metrics.record_error("rate_limited")
+                await self._send_json(
+                    send, 429, {"detail": {
+                        "code": "RATE_LIMITED",
+                        "message_ar": "طلبات كثيرة في وقت قصير؛ انتظر قليلًا ثم حاول.",
+                        "message_en": "Too many submissions; retry shortly."}},
+                    extra_headers=[
+                        (b"retry-after", str(int(retry)).encode())],
+                )
+                return
+            self._limiter.record(identity_key)
+            self._ip_limiter.record(ip_key)
+            # Spool the body under the byte cap (see class notes).
+            tmp_dir = self._settings.tmp_dir
+            if tmp_dir is not None:
+                tmp_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            spool = tempfile.SpooledTemporaryFile(
+                max_size=1024 * 1024,
+                dir=str(tmp_dir) if tmp_dir is not None else None,
+            )
+            seen = 0
+            while True:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    spool.close()
+                    return  # client went away mid-upload
+                if message["type"] != "http.request":
+                    continue
+                chunk = message.get("body", b"")
+                seen += len(chunk)
+                if seen > self._max_body_bytes:
+                    spool.close()
+                    self._metrics.record_error("audio")
+                    await self._send_json(send, 413, {"detail": {
+                        "code": "AUDIO_TOO_LARGE",
+                        "message_ar": "حجم الطلب يتجاوز الحد المسموح.",
+                        "message_en": "Request body exceeds the size limit."}})
+                    return
+                spool.write(chunk)
+                if not message.get("more_body", False):
+                    break
+            spool.seek(0)
+            exhausted = False
+
+            async def replay_receive():
+                nonlocal exhausted
+                if exhausted:
+                    # Body fully replayed: anything further is the
+                    # disconnect signal from the real transport.
+                    return await receive()
+                chunk = spool.read(_CHUNK)
+                if chunk:
+                    return {"type": "http.request", "body": chunk,
+                            "more_body": True}
+                exhausted = True
+                return {"type": "http.request", "body": b"",
+                        "more_body": False}
+
+            downstream_receive = replay_receive
+
+        async def send_with_security_headers(message) -> None:
+            if message["type"] == "http.response.start":
+                present = {name.lower()
+                           for name, _ in message.get("headers", [])}
+                extra = [
+                    (name, value)
+                    for name, value in (
+                        (b"x-content-type-options", b"nosniff"),
+                        (b"cache-control", b"no-store"),
+                        (b"referrer-policy", b"no-referrer"),
+                    )
+                    if name not in present
+                ]
+                if extra:
+                    message = {**message, "headers": [
+                        *message.get("headers", []), *extra]}
+            await send(message)
+
+        try:
+            await self._app(scope, downstream_receive,
+                            send_with_security_headers)
+        finally:
+            if spool is not None:
+                spool.close()
+
+
+def _error(status: int, code: str, message_ar: str, message_en: str) -> HTTPException:
+    return HTTPException(
+        status_code=status,
+        detail={"code": code, "message_ar": message_ar, "message_en": message_en},
+    )
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _error_payload(error: RecitationError, request: AnalysisRequest) -> dict:
+    """Serialize one error: legacy flat fields verbatim (old clients
+    unchanged) plus the optional contract-v2 ``position``.
+
+    A position is only sent when it is internally consistent with the
+    request and the legacy fields — a model returning a wrong surah,
+    an ayah outside the requested range, a mismatched ayah/word, or a
+    negative index gets ``position: null`` instead of making clients
+    highlight the wrong word. The note itself is never dropped.
+    """
+    payload = asdict(error)
+    # Alignment metadata is additive; sanitise it like position so a
+    # misbehaving model cannot send a non-finite/out-of-range
+    # confidence or a non-boolean uncertain flag to clients.
+    confidence = error.alignment_confidence
+    payload["alignment_confidence"] = (
+        float(confidence)
+        if isinstance(confidence, (int, float))
+        and not isinstance(confidence, bool)
+        and math.isfinite(confidence)
+        and 0.0 <= confidence <= 1.0
+        else None
+    )
+    payload["alignment_uncertain"] = error.alignment_uncertain is True
+    method = error.alignment_method
+    payload["alignment_method"] = (
+        method if isinstance(method, str) and 0 < len(method) <= 64 else None
+    )
+    position = error.position
+    valid = (
+        isinstance(position, WordPosition)
+        and _is_int(position.surah)
+        and position.surah == request.surah
+        and _is_int(position.ayah)
+        and position.ayah == error.ayah
+        and request.ayah_start <= position.ayah <= request.ayah_end
+        and (
+            position.word_index is None
+            or (
+                _is_int(position.word_index)
+                and position.word_index >= 0
+                and position.word_index == error.word_index
+            )
+        )
+        and (
+            position.word_index_in_range is None
+            or (
+                _is_int(position.word_index_in_range)
+                and position.word_index_in_range >= 0
+            )
+        )
+        # Uncertain alignment must never highlight a word.
+        and not (
+            payload["alignment_uncertain"]
+            and position.word_index is not None
+        )
+    )
+    payload["position"] = asdict(position) if valid else None
+    return payload
+
+
+def _valid_count(value: object) -> int | None:
+    """A model-reported count, or None when absent/malformed."""
+    return value if _is_int(value) and value >= 0 else None
+
+
+def _result_summary(result, request: AnalysisRequest) -> dict:
+    """Contract-v3 additive summary: labelled-confidence tallies and
+    recitation coverage, computed deterministically from the result
+    itself (never a model-invented score).
+
+    ``certain_errors`` counts errors whose alignment is not marked
+    uncertain; ``uncertain_errors`` the rest. ``coverage_ratio`` is
+    predicted/reference phoneme count clamped to 1.0 — a heuristic
+    completeness signal (a half-recited range scores ~0.5), not an
+    accuracy measure — and ``None`` when the model reported no
+    phoneme counts, which clients must treat as uncertain.
+    """
+    errors = result.errors
+    uncertain = sum(1 for e in errors if e.alignment_uncertain is True)
+    reference_phonemes = _valid_count(result.reference_phoneme_count)
+    predicted_phonemes = _valid_count(result.predicted_phoneme_count)
+    coverage = (
+        min(1.0, predicted_phonemes / reference_phonemes)
+        if reference_phonemes and predicted_phonemes is not None
+        else None
+    )
+    return {
+        "range_ayah_count": request.ayah_end - request.ayah_start + 1,
+        "total_errors": len(errors),
+        "certain_errors": len(errors) - uncertain,
+        "uncertain_errors": uncertain,
+        "high_severity_certain_errors": sum(
+            1
+            for e in errors
+            if e.alignment_uncertain is not True and e.severity == "high"
+        ),
+        "reference_word_count": _valid_count(result.reference_word_count)
+        or None,
+        "coverage_ratio": coverage,
+    }
+
+
+def _build_model(settings: Settings) -> ModelPort:
+    if settings.model_backend == "fake":
+        return FakeModel()
+    if settings.model_backend == "muaalem":
+        return MuaalemModelPort(
+            model_path=settings.model_path,
+            dtype=settings.model_dtype,
+            torch_threads=settings.model_threads,
+            max_audio_seconds=settings.max_audio_seconds,
+            device=settings.model_device,
+        )
+    raise ValueError(
+        f"Unknown ISGHAA_MODEL_BACKEND={settings.model_backend!r} "
+        "(expected 'fake' or 'muaalem')"
+    )
+
+
+def create_app(
+    settings: Settings | None = None,
+    model: ModelPort | None = None,
+    quota: QuotaPort | None = None,
+    job_store: JobStorePort | None = None,
+    queue: JobQueuePort | None = None,
+    device_revocation: DeviceRevocationRegistry | None = None,
+    idempotency_store: IdempotencyPort | None = None,
+) -> FastAPI:
+    """App factory. ``quota``/``job_store``/``queue``/
+    ``idempotency_store`` accept any implementation of the
+    app/ports.py interfaces. Whatever is not injected comes from
+    the configured store backend (``ISGHAA_STORE_BACKEND``: memory
+    by default, or the optional Redis/Postgres adapters —
+    docs/scaling-redis-postgres.md). Injecting quota/job_store/
+    queue without an idempotency store keeps the historical
+    no-touch-the-backend behaviour and uses in-memory idempotency."""
+    settings = settings or Settings.from_env()
+    if (
+        not settings.api_token
+        and not settings.device_token_secret
+        and not settings.allow_unauthenticated
+    ):
+        raise ValueError(
+            "ISGHAA_DEVICE_TOKEN_SECRET (production) or ISGHAA_API_TOKEN "
+            "(legacy/dev) is required (or set "
+            "ISGHAA_ALLOW_UNAUTHENTICATED=1 for local development only)"
+        )
+    model = model or _build_model(settings)
+    metrics = MetricsRegistry()
+    readiness = ReadinessState(warmup_enabled=settings.model_warmup)
+    # Revocation deny-list: injected (tests) or built from the
+    # configured file (missing/corrupt file = startup error).
+    # NB: `is not None`, not `or` — an empty registry is falsy via
+    # __len__ and must not be silently replaced.
+    revocation = (
+        device_revocation
+        if device_revocation is not None
+        else DeviceRevocationRegistry(path=settings.revoked_devices_file)
+    )
+    trusted_proxies = parse_trusted_proxies(settings.trusted_proxy_ips)
+    # Build the configured backend only for the pieces not injected,
+    # so tests injecting all three never touch Redis/Postgres.
+    backend = None
+    if quota is None or job_store is None or queue is None:
+        backend = build_store_backend(settings)
+        quota = quota or backend.quota
+        job_store = job_store or backend.job_store
+        if idempotency_store is None:
+            idempotency_store = backend.idempotency
+    if idempotency_store is None:
+        idempotency_store = InMemoryIdempotencyStore(
+            settings.idempotency_retention_seconds
+        )
+    idempotency = idempotency_store
+
+    def refund_quota(identity: str, duration_seconds: float,
+                     quota_day: str | None = None) -> None:
+        # Single refund path so aggregate quota metrics can never
+        # drift from actual refunds (timeout/failure/cancel/drop).
+        quota.refund(identity, duration_seconds, quota_day)
+        metrics.record_quota_refund(duration_seconds)
+
+    async def handle_job(job: Job) -> None:
+        job.status = "running"
+        job.started_at = datetime.now(timezone.utc)
+        analysis_started = time.monotonic()
+        outcome = "failed"
+        try:
+            job_store.update(job)
+            job.result = await asyncio.wait_for(
+                model.analyze(job.audio_path, job.request),
+                timeout=settings.analysis_timeout_seconds,
+            )
+            job.status = "succeeded"
+            outcome = "succeeded"
+        except TimeoutError:
+            outcome = "timeout"
+            # Hung/slow model: fail terminally, refund, and free the
+            # worker for the next job instead of pinning it forever.
+            job.status = "failed"
+            job.error = "ANALYSIS_TIMEOUT"
+            log.warning("analysis timed out for job %s after %.3fs",
+                        job.id, settings.analysis_timeout_seconds)
+            refund_quota(job.identity, job.request.duration_seconds,
+                         job.quota_day)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is None or task.cancelling() == 0:
+                # The model raised CancelledError itself without the
+                # worker being cancelled (chaos/buggy adapter):
+                # treating it as shutdown would silently kill this
+                # worker and shrink concurrency. Fail the job only.
+                job.status = "failed"
+                job.error = "ANALYSIS_FAILED"
+                log.exception(
+                    "model raised CancelledError spontaneously for job %s",
+                    job.id)
+                refund_quota(job.identity, job.request.duration_seconds,
+                             job.quota_day)
+            else:
+                # Shutdown mid-analysis: terminal state + quota
+                # refund, then propagate so the worker actually stops.
+                outcome = "cancelled"
+                job.status = "failed"
+                job.error = "ANALYSIS_CANCELLED"
+                refund_quota(job.identity, job.request.duration_seconds,
+                             job.quota_day)
+                raise
+        except Exception:  # model failure must not kill the worker
+            job.status = "failed"
+            # Never echo exception text (paths, ffmpeg stderr) to clients.
+            job.error = "ANALYSIS_FAILED"
+            log.exception("analysis failed for job %s", job.id)
+            refund_quota(job.identity, job.request.duration_seconds,
+                         job.quota_day)
+        finally:
+            metrics.record_job(
+                outcome, time.monotonic() - analysis_started
+            )
+            if outcome != "succeeded":
+                metrics.record_error(f"analysis_{outcome}")
+            # Audio is deleted ALWAYS: success, model error, anything.
+            job.audio_path.unlink(missing_ok=True)
+            job.audio_deleted = not job.audio_path.exists()
+            job.finished_at = datetime.now(timezone.utc)
+            try:
+                job_store.update(job)
+            except Exception:
+                log.exception("job store update failed for job %s", job.id)
+
+    def refund_dropped(dropped: Job) -> None:
+        # Crash-recovered jobs (durable backends): their quota
+        # reservation is refunded to its original day, exactly like
+        # stop()-dropped jobs in the lifespan below.
+        refund_quota(dropped.identity,
+                     dropped.request.duration_seconds,
+                     dropped.quota_day)
+
+    if queue is None:
+        assert backend is not None
+        queue = backend.make_queue(handle_job, on_dropped=refund_dropped,
+                                   store=job_store)
+
+    _prune_last_run: list[float | None] = [None]
+
+    def prune_finished_quietly() -> None:
+        # Retention cleanup is best-effort: a durable-store hiccup
+        # must not fail an otherwise valid request (the next call
+        # retries the prune). Throttled to once per 10s process-wide:
+        # this runs on every submission and every job poll, and on
+        # the Postgres backend each prune is two DELETE scans under
+        # the single shared-connection lock — unthrottled, ordinary
+        # polling (let alone a polling flood) serialised the whole
+        # API behind retention housekeeping. Retention windows are
+        # an hour / a day; evicting up to 10s late changes nothing.
+        now = time.monotonic()
+        if _prune_last_run[0] is not None and now - _prune_last_run[0] < 10.0:
+            return
+        _prune_last_run[0] = now
+        try:
+            queue.prune_finished(settings.job_retention_seconds)
+        except Exception:
+            log.exception("job retention prune failed")
+        try:
+            idempotency.prune_expired()
+        except Exception:
+            log.exception("idempotency retention prune failed")
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if settings.tmp_dir is not None:
+            settings.tmp_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            # Orphan sweep: any isghaa-* file present before start
+            # belongs to a dead process (crash/kill) and is a
+            # recording that must not linger — even with a durable
+            # store backend, queued audio is instance-local and a
+            # restarted instance cannot resume it (its jobs are
+            # recovered as failed + refunded). tmp_dir must
+            # therefore be dedicated to this instance, never shared
+            # between live instances.
+            swept = 0
+            for orphan in settings.tmp_dir.glob("isghaa-*"):
+                try:
+                    orphan.unlink()
+                    swept += 1
+                except OSError:
+                    log.warning("could not delete orphan temp audio %s",
+                                orphan.name)
+            if swept:
+                log.info("deleted %d orphan temp audio file(s)", swept)
+        await queue.start()
+
+        async def _warmup() -> None:
+            # Background: /health (liveness) must answer while the
+            # weights load; /ready turns green only after a dummy
+            # inference succeeds. A failure is terminal for this
+            # process (restart to retry) and makes /v1/analyze fail
+            # fast instead of spending quota on unrunnable jobs.
+            try:
+                warmup = getattr(model, "warmup", None)
+                if warmup is not None:
+                    await warmup()
+            except asyncio.CancelledError:
+                task = asyncio.current_task()
+                if task is not None and task.cancelling() > 0:
+                    raise  # shutdown during warmup; state stays pending
+                # The model raised CancelledError itself without the
+                # warmup task being cancelled (buggy adapter, same
+                # chaos case handle_job guards): propagating would
+                # leave readiness "pending" forever — /ready 503
+                # with no failure recorded and /v1/analyze still
+                # accepting jobs onto a model that never warmed.
+                # Record it as the warmup failure it is.
+                readiness.mark_failed()
+                metrics.record_warmup("failed")
+                metrics.record_error("warmup_failed")
+                log.exception(
+                    "model warmup raised CancelledError spontaneously; "
+                    "replica is not ready (restart to retry)"
+                )
+            except Exception:
+                readiness.mark_failed()
+                metrics.record_warmup("failed")
+                metrics.record_error("warmup_failed")
+                log.exception(
+                    "model warmup failed; replica is not ready "
+                    "(check model path/device/dtype, then restart)"
+                )
+            else:
+                readiness.mark_ready()
+                metrics.record_warmup("succeeded")
+                log.info("model warmup succeeded; replica is ready")
+
+        warmup_task = (
+            asyncio.create_task(_warmup(), name="isghaa-model-warmup")
+            if settings.model_warmup
+            else None
+        )
+
+        async def _retention_prune_loop() -> None:
+            # Retention must not depend on user traffic: pruning
+            # only on submit/poll meant finished results (user
+            # data) and idempotency records outlived their
+            # retention window indefinitely on an idle service.
+            # Prune once at startup (durable stores may hold
+            # already-expired records from before a restart), then
+            # every minute; prune_finished_quietly throttles and
+            # swallows store errors, so this loop cannot die on a
+            # store hiccup.
+            while True:
+                await asyncio.sleep(60.0)
+                prune_finished_quietly()
+
+        prune_finished_quietly()
+        prune_task = asyncio.create_task(
+            _retention_prune_loop(), name="isghaa-retention-prune"
+        )
+        try:
+            yield
+        finally:
+            prune_task.cancel()
+            try:
+                await prune_task
+            except asyncio.CancelledError:
+                pass
+            if warmup_task is not None and not warmup_task.done():
+                warmup_task.cancel()
+                try:
+                    await warmup_task
+                except asyncio.CancelledError:
+                    pass
+            # Queued jobs that never ran: audio already deleted by
+            # stop(); refund their quota reservations here.
+            try:
+                for dropped in await queue.stop():
+                    refund_quota(dropped.identity,
+                                 dropped.request.duration_seconds,
+                                 dropped.quota_day)
+            finally:
+                if backend is not None:
+                    backend.close()
+
+    def client_ip(request: Request) -> str:
+        """Per-IP rate-limit key: direct peer, unless that peer is a
+        configured trusted proxy, in which case the unspoofable
+        (rightmost-untrusted) X-Forwarded-For entry — client_ip.py."""
+        peer = request.client.host if request.client else None
+        # Combine ALL X-Forwarded-For header lines in wire order
+        # (RFC 9110 list-header semantics). headers.get() returns
+        # only the FIRST line: if a proxy appends the real client
+        # as a second header line instead of extending the client's
+        # line, reading only the first would hand the limit key to
+        # the client's spoofed value and rotating it would bypass
+        # the per-IP limit entirely. Joined, the chain walk in
+        # client_ip.py sees the spoof left of the real client.
+        forwarded = ", ".join(
+            value.decode("latin-1")
+            for name, value in request.scope.get("headers", [])
+            if name.lower() == b"x-forwarded-for"
+        ) or None
+        return resolve_client_ip(peer, forwarded, trusted_proxies)
+
+    def _legacy_identity(x_client_id: str | None) -> str:
+        raw = (x_client_id or "").strip() or "anonymous"
+        if not _CLIENT_ID_RE.match(raw):
+            raise _AuthFailure(
+                422, "INVALID_CLIENT_ID",
+                "معرّف العميل غير صالح.", "Invalid X-Client-Id.")
+        # Separate namespace: a legacy client id equal to some device
+        # id still cannot touch that device's quota or jobs.
+        return f"legacy:{raw}"
+
+    def resolve_identity(
+        authorization: str | None, x_client_id: str | None
+    ) -> str:
+        """Resolve the quota/job-owner identity from credentials.
+
+        Device token: identity comes only from the verified signature
+        (X-Client-Id is ignored). Legacy shared token: identity from
+        X-Client-Id (dev/compat only). No credential: only the
+        explicit unauthenticated local-dev mode, and only when no
+        real credential is configured — configuring a device secret
+        or shared token closes the open path even if the dev flag
+        was left set.
+        """
+        token: str | None = None
+        if authorization:
+            scheme, _, rest = authorization.partition(" ")
+            if scheme.lower() != "bearer" or not rest.strip():
+                raise _AuthFailure(
+                    401, "UNAUTHORIZED",
+                    "توكن غير صالح أو مفقود.",
+                    "Missing or invalid bearer token.")
+            token = rest.strip()
+        if (
+            token is not None
+            and settings.api_token
+            and secrets.compare_digest(
+                token.encode(), settings.api_token.encode()
+            )
+        ):
+            return _legacy_identity(x_client_id)
+        if token is not None and token.startswith(TOKEN_PREFIX):
+            if not settings.device_token_secret:
+                raise _AuthFailure(
+                    401, "DEVICE_TOKEN_INVALID",
+                    "توكن الجهاز غير صالح.",
+                    "Invalid device token.")
+            try:
+                device_id = verify_device_token(
+                    settings.device_token_secret, token
+                )
+            except DeviceTokenError as exc:
+                if exc.code == "DEVICE_TOKEN_EXPIRED":
+                    raise _AuthFailure(
+                        401, exc.code,
+                        "انتهت صلاحية توكن الجهاز؛ سجّل الجهاز من جديد.",
+                        "Device token expired; register the device again.",
+                    ) from None
+                raise _AuthFailure(
+                    401, exc.code,
+                    "توكن الجهاز غير صالح.",
+                    "Invalid device token.") from None
+            # Individual revocation, checked only after signature +
+            # expiry pass: a forged token naming a revoked id got
+            # DEVICE_TOKEN_INVALID above, never this code.
+            if revocation.is_revoked(device_id):
+                raise _AuthFailure(
+                    401, "DEVICE_TOKEN_REVOKED",
+                    "أُلغي توكن هذا الجهاز؛ سجّل الجهاز من جديد.",
+                    "This device token has been revoked; "
+                    "register the device again.")
+            return device_identity(device_id)
+        if token is not None:
+            raise _AuthFailure(
+                401, "UNAUTHORIZED",
+                "توكن غير صالح أو مفقود.",
+                "Missing or invalid bearer token.")
+        if (
+            settings.allow_unauthenticated
+            and not settings.api_token
+            and not settings.device_token_secret
+        ):
+            return _legacy_identity(x_client_id)
+        raise _AuthFailure(
+            401, "UNAUTHORIZED",
+            "يلزم توكن جهاز صالح؛ سجّل الجهاز أولًا.",
+            "A valid device token is required; register the device first.")
+
+    def identity_or_raise(
+        request: Request,
+        authorization: str | None,
+        x_client_id: str | None,
+    ) -> str:
+        identity = getattr(request.state, "identity", None)
+        if identity is not None:
+            return identity
+        try:
+            return resolve_identity(authorization, x_client_id)
+        except _AuthFailure as failure:
+            raise _error(failure.status, failure.code,
+                         failure.message_ar, failure.message_en) from None
+
+
+    app = FastAPI(
+        title="Isghaa Recitation Analysis API",
+        version=VERSION,
+        lifespan=lifespan,
+        docs_url="/docs" if settings.enable_docs else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if settings.enable_docs else None,
+    )
+    if settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(settings.cors_origins),
+            allow_methods=["GET", "POST"],
+            allow_headers=[
+                "Authorization", "Content-Type", "X-Client-Id",
+                "Idempotency-Key",
+            ],
+            allow_credentials=False,
+        )
+    limiter = _RateLimiter(settings.rate_limit_per_minute)
+    # Aggregate per-IP submission cap (3x the per-identity limit):
+    # the per-(IP, identity) limiter alone is bypassed by rotating
+    # freshly registered identities, each with its own bucket.
+    # 3x leaves room for a few legitimate users behind one NAT
+    # (a reciter submits roughly 5 segments/minute) while bounding
+    # what one address can push into the queue.
+    ip_limiter = _RateLimiter(settings.rate_limit_per_minute * 3)
+    # Job polling caps (see _GuardMiddleware): fixed generous
+    # values, not tied to the submission limit — polling is cheap
+    # per request but was unbounded against the shared store lock.
+    poll_limiter = _RateLimiter(300)
+    poll_ip_limiter = _RateLimiter(900)
+    register_limiter = _RateLimiter(
+        settings.device_register_rate_limit_per_minute
+    )
+
+    # Pure-ASGI guard (auth + rate limit + streamed-body cap
+    # before multipart parsing; see _GuardMiddleware).
+    app.add_middleware(
+        _GuardMiddleware,
+        settings=settings,
+        metrics=metrics,
+        limiter=limiter,
+        ip_limiter=ip_limiter,
+        poll_limiter=poll_limiter,
+        poll_ip_limiter=poll_ip_limiter,
+        resolve_identity=resolve_identity,
+        client_ip=client_ip,
+    )
+    # Added last => outermost: counts every response, including
+    # guard rejections (413/auth) that never reach a handler.
+    # Route groups are fixed strings; the raw path (which can carry
+    # a job id) is never recorded.
+    @app.middleware("http")
+    async def _count_http(request: Request, call_next):
+        path = request.url.path
+        if path in ("/health", "/ready", "/metrics"):
+            route = path[1:]
+        elif path.startswith("/admin/monitor"):
+            route = "monitor"
+        elif path == "/v1/devices/register":
+            route = "register"
+        elif path == "/v1/analyze":
+            route = "analyze"
+        elif path.startswith("/v1/jobs/"):
+            route = "job"
+        else:
+            route = "other"
+        try:
+            response = await call_next(request)
+        except Exception:
+            metrics.record_http(route, request.method, 500)
+            metrics.record_error("server")
+            raise
+        metrics.record_http(route, request.method, response.status_code)
+        return response
+
+    # Error-type counting for raised HTTP errors, keyed by the
+    # fixed error code -> type map (never client input). Responses
+    # are delegated to FastAPI's default handlers unchanged.
+    _ERROR_TYPE_BY_CODE = {
+        "UNAUTHORIZED": "auth",
+        "DEVICE_TOKEN_INVALID": "auth",
+        "DEVICE_TOKEN_EXPIRED": "auth",
+        "DEVICE_TOKEN_REVOKED": "auth",
+        "INVALID_CLIENT_ID": "auth",
+        "RATE_LIMITED": "rate_limited",
+        "RIWAYA_NOT_SUPPORTED_FOR_AI": "riwaya_not_supported",
+        "INVALID_SURAH": "validation",
+        "INVALID_AYAH_RANGE": "validation",
+        "AYAH_OUT_OF_RANGE": "validation",
+        "UNSUPPORTED_AUDIO_FORMAT": "audio",
+        "EMPTY_AUDIO": "audio",
+        "AUDIO_TOO_LARGE": "audio",
+        "AUDIO_TOO_LONG": "audio",
+        "DURATION_REQUIRED": "audio",
+        "JOB_NOT_FOUND": "not_found",
+        "DEVICE_REGISTRATION_DISABLED": "disabled",
+        "QUEUE_FULL": "queue_full",
+        "MODEL_NOT_READY": "model_not_ready",
+        "SERVICE_UNAVAILABLE": "store_unavailable",
+        "INVALID_IDEMPOTENCY_KEY": "validation",
+        "IDEMPOTENCY_KEY_CONFLICT": "idempotency_conflict",
+        "IDEMPOTENCY_IN_PROGRESS": "idempotency_in_progress",
+    }
+
+    async def _count_http_error(request: Request, exc):
+        code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
+        if code in ("METRICS_UNAUTHORIZED", "METRICS_DISABLED"):
+            # The metrics surface refusing a scrape is not a service
+            # error; counting it would let unauthenticated scraping
+            # inflate the very counters it cannot read.
+            return await http_exception_handler(request, exc)
+        error_type = _ERROR_TYPE_BY_CODE.get(code)
+        if error_type is None:
+            error_type = {
+                401: "auth", 403: "auth", 404: "not_found",
+                405: "method_not_allowed", 413: "audio",
+                422: "validation", 429: "rate_limited",
+            }.get(exc.status_code,
+                  "server" if exc.status_code >= 500 else "validation")
+        metrics.record_error(error_type)
+        return await http_exception_handler(request, exc)
+
+    async def _count_validation_error(request: Request, exc):
+        metrics.record_error("validation")
+        return await request_validation_exception_handler(request, exc)
+
+    app.add_exception_handler(StarletteHTTPException, _count_http_error)
+    app.add_exception_handler(
+        RequestValidationError, _count_validation_error)
+
+    app.state.settings = settings
+    app.state.model = model
+    app.state.quota = quota
+    app.state.queue = queue
+    app.state.job_store = job_store
+    app.state.idempotency_store = idempotency
+    app.state.store_backend = settings.store_backend
+    app.state.metrics = metrics
+    app.state.readiness = readiness
+    app.state.device_revocation = revocation
+
+    _queue_snapshot_last_log = [0.0]
+
+    def _queue_snapshot() -> tuple[int | None, int | None, bool]:
+        # With a durable backend, depth reads the shared store; if
+        # it is unreachable health/readiness/metrics must still
+        # answer (and say so) instead of 500ing. The backend name
+        # is safe to expose; its URL/DSN never is.
+        try:
+            return queue.depth, queue.running, True
+        except Exception:
+            # Throttled: health/ready/metrics are scraped every few
+            # seconds, so a down store must not turn into a
+            # traceback-per-scrape log flood.
+            now = time.monotonic()
+            if now - _queue_snapshot_last_log[0] >= 60.0:
+                _queue_snapshot_last_log[0] = now
+                log.exception("queue depth read failed")
+            return None, None, False
+
+    @app.get("/health")
+    async def health() -> dict:
+        # Liveness only: green even while the model warms up or
+        # after a failed warmup, so an orchestrator does not
+        # restart-loop a process whose real problem is weights /
+        # device / dtype. Use /ready to gate traffic.
+        queue_depth, running_jobs, store_ok = _queue_snapshot()
+        return {
+            "status": "ok",
+            "version": VERSION,
+            "model_backend": settings.model_backend,
+            "model_name": model.name,
+            "is_fake_model": model.is_fake,
+            "store_backend": settings.store_backend,
+            "store_ok": store_ok,
+            "max_concurrency": settings.max_concurrency,
+            "queue_depth": queue_depth,
+            "running_jobs": running_jobs,
+            "daily_quota_minutes": settings.daily_quota_minutes,
+            "device_auth_enabled": bool(settings.device_token_secret),
+            "shared_token_enabled": bool(settings.api_token),
+            # POST /v1/analyze honours Idempotency-Key (replay with
+            # no second quota charge); clients may safely resume an
+            # ambiguous upload with the same key/recording.
+            "idempotency_supported": True,
+            "model_ready": readiness.model_ready,
+            "warmup_state": readiness.state,
+        }
+
+    @app.get("/ready")
+    async def ready() -> JSONResponse:
+        """Readiness for load balancers / orchestrators: 200 only
+        after model warmup succeeded (or was explicitly disabled)
+        and the store answers; 503 while warming or after a failed
+        warmup. Carries the resolved compute device/dtype so an
+        operator can verify a replica landed on the intended card
+        class — never the model path, GPU name, or any secret."""
+        queue_depth, running_jobs, store_ok = _queue_snapshot()
+        snapshot = readiness.snapshot()
+        is_ready = snapshot["model_ready"] and store_ok
+        return JSONResponse(
+            status_code=200 if is_ready else 503,
+            content={
+                "status": "ready" if is_ready else "not_ready",
+                "version": VERSION,
+                "model_backend": settings.model_backend,
+                "model_name": model.name,
+                "is_fake_model": model.is_fake,
+                "compute": getattr(model, "compute_info", None),
+                "store_backend": settings.store_backend,
+                "store_ok": store_ok,
+                "queue_depth": queue_depth,
+                "running_jobs": running_jobs,
+                **snapshot,
+            },
+        )
+
+    def require_metrics_access(request: Request) -> None:
+        """Gate for /metrics + /admin/monitor[.json]: disabled ->
+        404; token configured -> token required (Bearer /
+        X-Metrics-Token / Basic password); no token -> loopback
+        peer only (resolved client IP behind a trusted proxy)."""
+        if not settings.metrics_enabled:
+            raise _error(
+                404, "METRICS_DISABLED",
+                "المقاييس غير مفعّلة على هذا الخادم.",
+                "Metrics are not enabled on this server.",
+            )
+        if metrics_access_allowed(
+            configured_token=settings.metrics_token,
+            authorization=request.headers.get("authorization"),
+            x_metrics_token=request.headers.get("x-metrics-token"),
+            peer=client_ip(request),
+        ):
+            return
+        challenge = (
+            'Basic realm="isghaa-monitor", charset="UTF-8"'
+            if request.url.path.startswith("/admin/")
+            else "Bearer"
+        )
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "METRICS_UNAUTHORIZED",
+                "message_ar": "المقاييس متاحة محليًا أو بمفتاح المقاييس فقط.",
+                "message_en": "Metrics require the metrics token "
+                              "(or a loopback connection).",
+            },
+            headers={"WWW-Authenticate": challenge},
+        )
+
+    @app.get("/metrics")
+    async def metrics_endpoint(request: Request) -> PlainTextResponse:
+        """Prometheus-text aggregate metrics: HTTP/request/job/
+        warmup counters by fixed outcome, errors by fixed type,
+        aggregate quota reservations/refunds, analysis-duration
+        histogram, queue/running gauges, model readiness. No
+        identities, job ids, paths, or configuration values."""
+        require_metrics_access(request)
+        queue_depth, running_jobs, _store_ok = _queue_snapshot()
+        return PlainTextResponse(
+            metrics.render_prometheus(
+                queue_depth=queue_depth,
+                running_jobs=running_jobs,
+                model_ready=readiness.model_ready,
+            ),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+
+    @app.get("/admin/monitor.json")
+    async def monitor_json(request: Request) -> dict:
+        """Aggregate JSON behind the local dashboard. Same access
+        gate and same privacy contract as /metrics."""
+        require_metrics_access(request)
+        queue_depth, running_jobs, store_ok = _queue_snapshot()
+        return build_monitor_payload(
+            snapshot=metrics.snapshot(),
+            readiness=readiness.snapshot(),
+            queue_depth=queue_depth,
+            running_jobs=running_jobs,
+            store_ok=store_ok,
+            store_backend=settings.store_backend,
+            model_backend=settings.model_backend,
+            is_fake_model=model.is_fake,
+            max_concurrency=settings.max_concurrency,
+            queue_max_size=settings.queue_max_size,
+            daily_quota_minutes=settings.daily_quota_minutes,
+        )
+
+    @app.get("/admin/monitor")
+    async def monitor_page(request: Request) -> HTMLResponse:
+        """Local monitoring dashboard: one self-contained HTML page
+        (no external assets) polling /admin/monitor.json."""
+        require_metrics_access(request)
+        return HTMLResponse(
+            MONITOR_HTML,
+            headers={
+                "Content-Security-Policy": MONITOR_CSP,
+                "X-Frame-Options": "DENY",
+            },
+        )
+
+    @app.post("/v1/devices/register", status_code=201)
+    async def register_device(request: Request) -> JSONResponse:
+        """Mint an anonymous device identity (no account, no personal
+        data). The device id is always server-generated; any
+        client-supplied id/body is ignored, so an existing identity
+        can never be claimed. Store the token in the platform
+        keystore; losing it means registering a fresh identity."""
+        if not settings.device_token_secret:
+            raise _error(
+                503,
+                "DEVICE_REGISTRATION_DISABLED",
+                "تسجيل الأجهزة غير مفعّل على هذا الخادم.",
+                "Device registration is not enabled on this server.",
+            )
+        retry = register_limiter.allow(
+            (_rate_limit_bucket(client_ip(request)), "register"))
+        if retry is not None:
+            metrics.record_error("rate_limited")
+            return JSONResponse(
+                status_code=429,
+                headers={"Retry-After": str(int(retry))},
+                content={"detail": {
+                    "code": "RATE_LIMITED",
+                    "message_ar": "تسجيلات كثيرة في وقت قصير؛ انتظر قليلًا ثم حاول.",
+                    "message_en": "Too many registrations; retry shortly."}})
+        issued = issue_device_token(
+            settings.device_token_secret, settings.device_token_ttl_seconds
+        )
+        return JSONResponse(
+            status_code=201,
+            content={
+                "device_id": issued.device_id,
+                "device_token": issued.token,
+                "token_type": "device",
+                "issued_at": datetime.fromtimestamp(
+                    issued.issued_at, timezone.utc).isoformat(),
+                "expires_at": datetime.fromtimestamp(
+                    issued.expires_at, timezone.utc).isoformat(),
+                "expires_in_seconds": settings.device_token_ttl_seconds,
+                "daily_quota_minutes": settings.daily_quota_minutes,
+            },
+        )
+
+    @app.post("/v1/analyze", status_code=202)
+    async def analyze(
+        request: Request,
+        file: UploadFile = File(...),
+        surah: int = Form(...),
+        ayah_start: int = Form(...),
+        ayah_end: int = Form(...),
+        riwaya: str = Form("hafs"),
+        duration_seconds: float | None = Form(None),
+        authorization: str | None = Header(None),
+        x_client_id: str | None = Header(None),
+        idempotency_key: str | None = Header(None),
+    ) -> JSONResponse:
+        identity = identity_or_raise(request, authorization, x_client_id)
+        # Optional Idempotency-Key (app/idempotency.py). Absent/empty
+        # = legacy behaviour, always a new job. A malformed key is
+        # rejected before any audio/quota handling so it can never
+        # silently degrade into a non-idempotent submission.
+        idempotency_key = (idempotency_key or "").strip() or None
+        if idempotency_key is not None and not IDEMPOTENCY_KEY_RE.match(
+            idempotency_key
+        ):
+            raise _error(
+                422, "INVALID_IDEMPOTENCY_KEY",
+                "مفتاح عدم التكرار غير صالح.",
+                "Invalid Idempotency-Key.",
+            )
+        if readiness.warmup_failed:
+            # Model cannot run on this replica: fail fast before
+            # quota/audio handling. (Rate limiting already ran in
+            # the guard middleware, before multipart parsing.)
+            # While warmup is still pending, jobs queue normally
+            # and wait on load.
+            metrics.record_request("model_not_ready")
+            metrics.record_error("model_not_ready")
+            return JSONResponse(
+                status_code=503,
+                headers={"Retry-After": "30"},
+                content={"detail": {
+                    "code": "MODEL_NOT_READY",
+                    "message_ar": "نموذج التحليل غير جاهز على هذا الخادم؛ حاول بعد قليل.",
+                    "message_en": "The analysis model is not ready on this server; retry shortly."}})
+        prune_finished_quietly()
+
+        # Hafs-only AI correction, with a clear bilingual message.
+        if normalize_riwaya(riwaya) is None:
+            raise _error(
+                422,
+                "RIWAYA_NOT_SUPPORTED_FOR_AI",
+                "التصحيح بالذكاء الاصطناعي متاح حاليًا لرواية حفص فقط، "
+                "حتى لا يُحسب اختلاف رواية صحيح خطأً. باقي الروايات "
+                "متاحة في المصحف والاستماع والحفظ اليدوي بدون تصحيح آلي.",
+                "AI correction currently supports Hafs only, so a correct "
+                "riwaya difference is never marked wrong. Other riwayat "
+                "remain available for mushaf, listening and manual "
+                "memorisation without AI correction.",
+            )
+        range_error = validate_range(surah, ayah_start, ayah_end)
+        if range_error is not None:
+            raise _error(
+                422,
+                range_error,
+                "نطاق السورة/الآيات غير صالح.",
+                "Invalid surah/ayah range.",
+            )
+
+        suffix = Path(file.filename or "").suffix.lower()
+        if suffix not in ALLOWED_SUFFIXES:
+            raise _error(
+                422,
+                "UNSUPPORTED_AUDIO_FORMAT",
+                f"صيغة الصوت غير مدعومة. المدعوم: {', '.join(sorted(ALLOWED_SUFFIXES))}",
+                f"Unsupported audio format. Allowed: {', '.join(sorted(ALLOWED_SUFFIXES))}",
+            )
+
+        # Stream to a temp file with a hard size cap; delete on any error.
+        tmp_dir = settings.tmp_dir or Path(tempfile.gettempdir())
+        tmp_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        audio_path = tmp_dir / f"isghaa-{uuid.uuid4().hex}{suffix}"
+        size = 0
+        head = b""
+        # Content fingerprint for idempotency, hashed while
+        # streaming so the audio is never re-read or retained.
+        fingerprint = (
+            ContentFingerprint(
+                surah=surah, ayah_start=ayah_start, ayah_end=ayah_end,
+                riwaya="hafs",
+            )
+            if idempotency_key is not None
+            else None
+        )
+        try:
+            fd = os.open(audio_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as out:
+                while chunk := await file.read(_CHUNK):
+                    size += len(chunk)
+                    if size > settings.max_audio_bytes:
+                        raise _error(
+                            413,
+                            "AUDIO_TOO_LARGE",
+                            f"حجم الصوت يتجاوز الحد ({settings.max_audio_bytes} بايت).",
+                            f"Audio exceeds the size limit ({settings.max_audio_bytes} bytes).",
+                        )
+                    if len(head) < 16:
+                        head += chunk[: 16 - len(head)]
+                    if fingerprint is not None:
+                        fingerprint.update(chunk)
+                    out.write(chunk)
+            if size == 0:
+                raise _error(
+                    422, "EMPTY_AUDIO", "ملف الصوت فارغ.", "Audio file is empty."
+                )
+
+            if not matches_magic(suffix, head):
+                raise _error(
+                    422, "UNSUPPORTED_AUDIO_FORMAT",
+                    "محتوى الملف لا يطابق صيغة الصوت المعلنة.",
+                    "File content does not match the declared audio format.",
+                )
+            duration = wav_duration_seconds(audio_path)
+            if duration is None:
+                duration = duration_seconds
+            # NaN/inf would slip past <= and > checks and poison quota.
+            if duration is None or not math.isfinite(duration) or duration <= 0:
+                raise _error(
+                    422,
+                    "DURATION_REQUIRED",
+                    "تعذّر تحديد مدة الصوت؛ أرسل duration_seconds مع الطلب.",
+                    "Could not determine audio duration; send duration_seconds.",
+                )
+            if duration > settings.max_audio_seconds:
+                raise _error(
+                    422,
+                    "AUDIO_TOO_LONG",
+                    f"مدة الصوت تتجاوز الحد ({settings.max_audio_seconds} ثانية). "
+                    "قسّم التسميع لمقاطع أقصر.",
+                    f"Audio exceeds the duration limit "
+                    f"({settings.max_audio_seconds}s). Split the recitation "
+                    "into shorter segments.",
+                )
+        except BaseException:
+            audio_path.unlink(missing_ok=True)
+            raise
+
+        # Idempotency claim, after the upload is fully validated (an
+        # invalid upload never burns a key) and before quota (a
+        # replay never spends quota twice). The duplicate's audio
+        # temp file is deleted on every non-claimed exit: a replay
+        # must not become a second stored recording.
+        idem_identity_hash = idem_key_hash = idem_fingerprint = None
+        claimed_job_id: str | None = None
+
+        def release_claim() -> None:
+            if claimed_job_id is None:
+                return
+            try:
+                idempotency.release(
+                    identity_hash=idem_identity_hash,
+                    fingerprint=idem_fingerprint,
+                    job_id=claimed_job_id,
+                )
+            except Exception:
+                # The pending record expires on its own; a failed
+                # release must not mask the original refusal.
+                log.exception("idempotency release failed")
+
+        def replay_response(
+            record: IdempotencyRecord, existing_job: Job
+        ) -> JSONResponse:
+            metrics.record_request("idempotent_replay")
+            return JSONResponse(
+                status_code=202,
+                headers={"Idempotent-Replay": "true"},
+                content={
+                    "job_id": existing_job.id,
+                    "status": existing_job.status,
+                    "priority": record.priority or existing_job.priority,
+                    "over_quota": (
+                        record.over_quota
+                        if record.priority is not None
+                        else existing_job.over_quota
+                    ),
+                    "queue_position": record.queue_position or 0,
+                    "poll_url": f"/v1/jobs/{existing_job.id}",
+                    "quota": record.quota,
+                    "idempotent_replay": True,
+                    "message_ar": (
+                        "هذا التسجيل أُرسل من قبل؛ أعدنا طلبك السابق "
+                        "نفسه دون خصم حصة جديدة."
+                    ),
+                    "message_en": (
+                        "This recording was already submitted; your "
+                        "original request is returned with no new "
+                        "quota charge."
+                    ),
+                },
+            )
+
+        def in_progress_response() -> JSONResponse:
+            metrics.record_error("idempotency_in_progress")
+            return JSONResponse(
+                status_code=409,
+                headers={"Retry-After": "2"},
+                content={"detail": {
+                    "code": "IDEMPOTENCY_IN_PROGRESS",
+                    "message_ar": (
+                        "طلبك السابق نفسه ما زال يُستلم؛ أعد المحاولة "
+                        "بعد لحظات بالمفتاح نفسه وستصلك نتيجته دون "
+                        "تكرار."
+                    ),
+                    "message_en": (
+                        "Your identical previous submission is still "
+                        "being accepted; retry shortly with the same "
+                        "key to receive it without duplication."
+                    )}},
+            )
+
+        if idempotency_key is not None:
+            assert fingerprint is not None
+            idem_identity_hash = hash_identity(identity)
+            idem_key_hash = hash_key(idempotency_key)
+            idem_fingerprint = fingerprint.hexdigest()
+            supersede_job_id: str | None = None
+            for _attempt in range(3):
+                candidate_job_id = uuid.uuid4().hex
+                try:
+                    claim = idempotency.claim(
+                        identity_hash=idem_identity_hash,
+                        key_hash=idem_key_hash,
+                        fingerprint=idem_fingerprint,
+                        job_id=candidate_job_id,
+                        supersede_job_id=supersede_job_id,
+                    )
+                except Exception:
+                    audio_path.unlink(missing_ok=True)
+                    log.exception("idempotency claim failed")
+                    raise _error(
+                        503, "SERVICE_UNAVAILABLE",
+                        "الخدمة غير متاحة مؤقتًا؛ حاول بعد قليل.",
+                        "Service temporarily unavailable; retry shortly.",
+                    ) from None
+                if claim.outcome == CONFLICT:
+                    audio_path.unlink(missing_ok=True)
+                    raise _error(
+                        409, "IDEMPOTENCY_KEY_CONFLICT",
+                        "مفتاح عدم التكرار هذا استُعمل من قبل لتسجيل "
+                        "مختلف؛ لم يُنشأ طلب جديد ولم تُخصم حصة.",
+                        "This Idempotency-Key was already used for a "
+                        "different recording; no new job was created "
+                        "and no quota was charged.",
+                    )
+                if claim.outcome == CLAIMED:
+                    claimed_job_id = candidate_job_id
+                    break
+                record = claim.record
+                assert record is not None
+                try:
+                    existing_job = job_store.get(record.job_id)
+                except Exception:
+                    audio_path.unlink(missing_ok=True)
+                    log.exception("idempotency job lookup failed")
+                    raise _error(
+                        503, "SERVICE_UNAVAILABLE",
+                        "الخدمة غير متاحة مؤقتًا؛ حاول بعد قليل.",
+                        "Service temporarily unavailable; retry shortly.",
+                    ) from None
+                if (
+                    existing_job is not None
+                    and existing_job.identity != identity
+                ):
+                    # Records are identity-scoped, so this means
+                    # store corruption: fail closed, never replay
+                    # another identity's job.
+                    audio_path.unlink(missing_ok=True)
+                    log.error(
+                        "idempotency record job identity mismatch")
+                    raise _error(
+                        503, "SERVICE_UNAVAILABLE",
+                        "الخدمة غير متاحة مؤقتًا؛ حاول بعد قليل.",
+                        "Service temporarily unavailable; retry shortly.",
+                    )
+                if record.is_pending:
+                    if not record.pending_is_stale():
+                        audio_path.unlink(missing_ok=True)
+                        return in_progress_response()
+                    if existing_job is None:
+                        # Claiming process died before submitting:
+                        # take over the claim.
+                        supersede_job_id = record.job_id
+                        continue
+                    # Claiming process died after submitting but
+                    # before completing the record: adopt its job.
+                    try:
+                        idempotency.complete(
+                            identity_hash=idem_identity_hash,
+                            fingerprint=idem_fingerprint,
+                            job_id=record.job_id,
+                            priority=existing_job.priority,
+                            over_quota=existing_job.over_quota,
+                            queue_position=0,
+                            quota=asdict(quota.snapshot(identity)),
+                        )
+                    except Exception:
+                        log.exception(
+                            "idempotency adopt-complete failed")
+                    audio_path.unlink(missing_ok=True)
+                    return replay_response(record, existing_job)
+                if existing_job is None or existing_job.status == "failed":
+                    # Pruned result, or a failed job whose quota was
+                    # already refunded: a retry must be free to run
+                    # as a new job instead of replaying the failure.
+                    supersede_job_id = record.job_id
+                    continue
+                audio_path.unlink(missing_ok=True)
+                return replay_response(record, existing_job)
+            else:
+                # Repeatedly raced a changing record; asking the
+                # client to retry with the same key is safe.
+                audio_path.unlink(missing_ok=True)
+                return in_progress_response()
+
+        # Quota: deduct up front; over quota -> low priority, not rejection.
+        try:
+            snapshot = quota.reserve(identity, duration)
+        except Exception:
+            # Durable quota store unreachable: delete the audio and
+            # answer 503 — never queue a job whose quota state is
+            # unknown, and never keep the recording.
+            release_claim()
+            audio_path.unlink(missing_ok=True)
+            log.exception("quota reserve failed")
+            raise _error(
+                503, "SERVICE_UNAVAILABLE",
+                "الخدمة غير متاحة مؤقتًا؛ حاول بعد قليل.",
+                "Service temporarily unavailable; retry shortly.",
+            ) from None
+        metrics.record_quota_reservation(
+            duration, over_quota=snapshot.over_quota)
+        priority = PRIORITY_LOW if snapshot.over_quota else PRIORITY_NORMAL
+        job = Job(
+            request=AnalysisRequest(
+                surah=surah,
+                ayah_start=ayah_start,
+                ayah_end=ayah_end,
+                riwaya="hafs",
+                duration_seconds=duration,
+            ),
+            audio_path=audio_path,
+            identity=identity,
+            priority=priority,
+            over_quota=snapshot.over_quota,
+            quota_day=snapshot.quota_day,
+            # Pre-generated at claim time so the idempotency record
+            # names this job even if the process dies mid-submit.
+            **({"id": claimed_job_id} if claimed_job_id else {}),
+        )
+        try:
+            position = await queue.submit(job)
+        except Exception:
+            refund_quota(identity, duration, snapshot.quota_day)
+            release_claim()
+            audio_path.unlink(missing_ok=True)
+            log.exception("queue submit failed for job %s", job.id)
+            raise _error(
+                503, "SERVICE_UNAVAILABLE",
+                "الخدمة غير متاحة مؤقتًا؛ حاول بعد قليل.",
+                "Service temporarily unavailable; retry shortly.",
+            ) from None
+        if position is None:
+            # Queue genuinely full (capacity, not quota): refund + delete,
+            # and say so explicitly with a retry hint.
+            metrics.record_request("queue_full")
+            metrics.record_error("queue_full")
+            refund_quota(identity, duration, snapshot.quota_day)
+            # No job was created: free the key/fingerprint so the
+            # client's retry is a fresh submission, not a replay of
+            # a refusal.
+            release_claim()
+            audio_path.unlink(missing_ok=True)
+            return JSONResponse(
+                status_code=503,
+                headers={"Retry-After": "30"},
+                content={
+                    "detail": {
+                        "code": "QUEUE_FULL",
+                        "message_ar": "الطابور ممتلئ مؤقتًا، حاول بعد قليل.",
+                        "message_en": "Queue is temporarily full; retry shortly.",
+                    }
+                },
+            )
+
+        if claimed_job_id is not None:
+            try:
+                idempotency.complete(
+                    identity_hash=idem_identity_hash,
+                    fingerprint=idem_fingerprint,
+                    job_id=claimed_job_id,
+                    priority=priority,
+                    over_quota=snapshot.over_quota,
+                    queue_position=position,
+                    quota=asdict(snapshot),
+                )
+            except Exception:
+                # The job is accepted either way; duplicates see the
+                # pending record (409, then stale-adopt) instead of
+                # a clean replay. Never fail an accepted job here.
+                log.exception("idempotency complete failed")
+
+        if snapshot.over_quota:
+            message_ar = (
+                "تجاوزت حصتك اليومية، فدخل طلبك طابورًا متدرجًا بأولوية "
+                "أقل بدل رفضه؛ سيُحلَّل عند توفر سعة."
+            )
+            message_en = (
+                "Daily quota exceeded: your request entered the gradual "
+                "low-priority queue instead of being rejected and will be "
+                "analysed as capacity frees up."
+            )
+        else:
+            message_ar = "استُلم طلبك ودخل طابور التحليل."
+            message_en = "Request accepted and queued for analysis."
+
+        metrics.record_request("accepted")
+        return JSONResponse(
+            status_code=202,
+            content={
+                "job_id": job.id,
+                "status": job.status,
+                "priority": priority,
+                "over_quota": snapshot.over_quota,
+                "queue_position": position,
+                "poll_url": f"/v1/jobs/{job.id}",
+                "quota": asdict(snapshot),
+                "idempotent_replay": False,
+                "message_ar": message_ar,
+                "message_en": message_en,
+            },
+        )
+
+    @app.get("/v1/jobs/{job_id}")
+    async def get_job(
+        job_id: str,
+        request: Request,
+        authorization: str | None = Header(None),
+        x_client_id: str | None = Header(None),
+    ) -> dict:
+        identity = identity_or_raise(request, authorization, x_client_id)
+        prune_finished_quietly()
+        try:
+            job = queue.get(job_id)
+        except Exception:
+            # job_id is attacker-controlled path text: never log it
+            # raw (newline log forging). Server-issued ids are
+            # 32 hex chars; anything else logs as a placeholder.
+            log.exception(
+                "job lookup failed for job %s",
+                job_id if re.fullmatch(r"[0-9a-f]{32}", job_id)
+                else "<malformed>",
+            )
+            raise _error(
+                503, "SERVICE_UNAVAILABLE",
+                "الخدمة غير متاحة مؤقتًا؛ حاول بعد قليل.",
+                "Service temporarily unavailable; retry shortly.",
+            ) from None
+        # A job is readable only by the exact identity (device token
+        # or legacy client) that submitted it — 404, not 403, so
+        # existence is not confirmed to others.
+        if job is None or job.identity != identity:
+            raise _error(
+                404, "JOB_NOT_FOUND", "الطلب غير موجود.", "Job not found."
+            )
+        result = None
+        if job.result is not None:
+            result = {
+                "model_name": job.result.model_name,
+                "is_fake": job.result.is_fake,
+                # Additive: old clients ignore unknown fields. v2 adds
+                # the optional per-error `position` object; v3 adds
+                # the `summary` tallies/coverage. Every v1 field
+                # keeps its name, type, and meaning.
+                "contract_version": 3,
+                "summary": _result_summary(job.result, job.request),
+                "warnings": job.result.warnings,
+                "errors": [
+                    _error_payload(e, job.request) for e in job.result.errors
+                ],
+            }
+        return {
+            "job_id": job.id,
+            "status": job.status,
+            "priority": job.priority,
+            "over_quota": job.over_quota,
+            "request": asdict(job.request),
+            "result": result,
+            "error": job.error,
+            "audio_deleted": job.audio_deleted,
+            "created_at": job.created_at.isoformat(),
+            "started_at": job.started_at.isoformat() if job.started_at else None,
+            "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+        }
+
+    return app
+
+
+def _default_app() -> FastAPI:
+    settings = Settings.from_env()
+    if (
+        not settings.api_token
+        and not settings.device_token_secret
+        and not settings.allow_unauthenticated
+    ):
+        # Importable for tooling/tests, but locked: an unknown random
+        # token means every authenticated route 401s until the operator
+        # sets ISGHAA_DEVICE_TOKEN_SECRET (or explicitly allows
+        # unauthenticated local dev). Never silently open.
+        from dataclasses import replace
+
+        settings = replace(settings, api_token=secrets.token_hex(32))
+        log.warning(
+            "ISGHAA_DEVICE_TOKEN_SECRET unset: API locked (401) until configured"
+        )
+    return create_app(settings)
+
+
+app = _default_app()

@@ -1,0 +1,993 @@
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'accessibility.dart';
+import 'i18n.dart';
+
+import 'local_store.dart';
+import 'quran_data.dart';
+
+// الورد اليومي / خطة الختمة: وحدة محلية مستقلة بالكامل.
+// الحسابات نقية وقابلة للحفظ JSON؛ الربط بالحفظ المحلي والتنقّل
+// مسؤولية المنسّق (main.dart) عبر الـcallbacks في [WirdPage].
+
+/// طريقة تحديد مقدار الورد اليومي.
+enum WirdMode {
+  /// ختمة خلال عدد أيام محدد، موزّعة على الصفحات بالتساوي.
+  durationDays,
+
+  /// عدد صفحات ثابت كل يوم.
+  pagesPerDay,
+
+  /// عدد آيات ثابت كل يوم.
+  ayahsPerDay,
+}
+
+/// استراتيجية إعادة الجدولة عند التأخر عن الخطة.
+enum WirdRescheduleStrategy {
+  /// توزيع المتبقي بالتساوي على الأيام المتبقية حتى تاريخ النهاية الأصلي.
+  /// إن كان تاريخ النهاية قد فات، يُوزّع المتبقي على نفس عدد الأيام
+  /// المتبقية بدءًا من اليوم (أي تمديد فعلي بنفس الإيقاع تقريبًا).
+  redistribute,
+
+  /// إبقاء مقادير الأيام المتبقية كما هي وترحيل مواعيدها لتبدأ من اليوم،
+  /// فيتأخر تاريخ النهاية بمقدار أيام التأخر.
+  extend,
+}
+
+/// فهرس مشتق من [QuranData]: تحويل بين الموضع العام للآية
+/// (0..6235) و(سورة:آية) والصفحة، دون تعديل quran_data.dart.
+class WirdMushafIndex {
+  WirdMushafIndex._(
+    this.data,
+    this._offsets,
+    this._pageStarts,
+    this.totalAyahs,
+    this.totalPages,
+  );
+
+  factory WirdMushafIndex.fromData(QuranData data) {
+    final offsets = <int>[];
+    final pageStarts = <int>[];
+    var global = 0;
+    var currentPage = 0;
+    for (final surah in data.surahs) {
+      offsets.add(global);
+      for (var ayah = 1; ayah <= surah.ayahCount; ayah++) {
+        final page = data.pageOf(surah.number, ayah);
+        if (page != currentPage) {
+          currentPage = page;
+          pageStarts.add(global);
+        }
+        global++;
+      }
+    }
+    return WirdMushafIndex._(data, offsets, pageStarts, global, currentPage);
+  }
+
+  final QuranData data;
+  final List<int> _offsets;
+
+  /// الموضع العام لأول آية في كل صفحة (الصفحة 1 عند الفهرس 0).
+  final List<int> _pageStarts;
+
+  final int totalAyahs;
+  final int totalPages;
+
+  /// الموضع العام (0-based) لآية معينة.
+  int globalOf(AyahPosition position) =>
+      _offsets[position.surah - 1] + position.ayah - 1;
+
+  /// (سورة:آية) عند موضع عام معين.
+  AyahPosition positionAt(int global) {
+    var lo = 0, hi = _offsets.length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi + 1) ~/ 2;
+      if (_offsets[mid] <= global) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return AyahPosition(surah: lo + 1, ayah: global - _offsets[lo] + 1);
+  }
+
+  /// صفحة المصحف (1..604) التي تقع فيها آية عند موضع عام معين.
+  int pageAt(int global) {
+    var lo = 0, hi = _pageStarts.length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi + 1) ~/ 2;
+      if (_pageStarts[mid] <= global) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return lo + 1;
+  }
+
+  /// الموضع العام لأول آية في صفحة [page] (1-based).
+  int pageStartGlobal(int page) => _pageStarts[page - 1];
+
+  bool isPageStart(int global) => _pageStarts.contains(global);
+}
+
+/// ورد يوم واحد: نطاق متصل من الآيات ببداية ونهاية وصفحة لكل منهما.
+class WirdDay {
+  const WirdDay({
+    required this.dayIndex,
+    required this.start,
+    required this.end,
+    required this.startPage,
+    required this.endPage,
+    required this.startGlobal,
+    required this.endGlobal,
+  });
+
+  /// رقم اليوم داخل الخطة (1-based).
+  final int dayIndex;
+  final AyahPosition start;
+  final AyahPosition end;
+  final int startPage;
+  final int endPage;
+
+  /// المواضع العامة الشاملة للبداية والنهاية (0-based).
+  final int startGlobal;
+  final int endGlobal;
+
+  int get ayahCount => endGlobal - startGlobal + 1;
+  int get pageCount => endPage - startPage + 1;
+
+  /// وصف عربي للنطاق، مثل: «من الفاتحة 1 إلى البقرة 141».
+  String rangeLabel(String Function(int surahNumber) surahName) =>
+      'من ${surahName(start.surah)} ${start.ayah} '
+      'إلى ${surahName(end.surah)} ${end.ayah}';
+
+  Map<String, dynamic> toJson() => {
+    'day': dayIndex,
+    'start': start.toJson(),
+    'end': end.toJson(),
+    'startPage': startPage,
+    'endPage': endPage,
+    'startGlobal': startGlobal,
+    'endGlobal': endGlobal,
+  };
+
+  static WirdDay? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    final day = json['day'];
+    final start = AyahPosition.fromJson(json['start']);
+    final end = AyahPosition.fromJson(json['end']);
+    final startPage = json['startPage'];
+    final endPage = json['endPage'];
+    final startGlobal = json['startGlobal'];
+    final endGlobal = json['endGlobal'];
+    if (day is! int ||
+        start == null ||
+        end == null ||
+        startPage is! int ||
+        endPage is! int ||
+        startGlobal is! int ||
+        endGlobal is! int) {
+      return null;
+    }
+    if (day < 1 ||
+        day > 6236 ||
+        startGlobal < 0 ||
+        endGlobal < startGlobal ||
+        endGlobal > 6235 ||
+        startPage < 1 ||
+        startPage > 604 ||
+        endPage < startPage ||
+        endPage > 604) {
+      return null;
+    }
+    return WirdDay(
+      dayIndex: day,
+      start: start,
+      end: end,
+      startPage: startPage,
+      endPage: endPage,
+      startGlobal: startGlobal,
+      endGlobal: endGlobal,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is WirdDay &&
+      other.dayIndex == dayIndex &&
+      other.start == start &&
+      other.end == end &&
+      other.startPage == startPage &&
+      other.endPage == endPage &&
+      other.startGlobal == startGlobal &&
+      other.endGlobal == endGlobal;
+
+  @override
+  int get hashCode => Object.hash(
+    dayIndex,
+    start,
+    end,
+    startPage,
+    endPage,
+    startGlobal,
+    endGlobal,
+  );
+
+  @override
+  String toString() =>
+      'WirdDay($dayIndex, ${start.key}..${end.key}, '
+      'pages $startPage..$endPage)';
+}
+
+/// خطة ختمة كاملة: أيام متصلة تغطي المصحف كله دون فجوات أو تكرار،
+/// مع تقدم متسلسل (عدد الأيام المنجزة). كائن غير قابل للتعديل؛
+/// كل عملية ترجع خطة جديدة ليحفظها المنسّق.
+class WirdPlan {
+  const WirdPlan._({
+    required this.mode,
+    required this.value,
+    required this.startDate,
+    required this.days,
+    required this.completedDays,
+  });
+
+  /// ختمة خلال [days] يومًا، موزّعة على الصفحات بالتساوي
+  /// (حدود الأيام عند بدايات الصفحات). إن زادت الأيام عن عدد الصفحات
+  /// يُوزّع بالآيات بالتساوي بدلًا من ترك أيام فارغة.
+  factory WirdPlan.byDuration({
+    required WirdMushafIndex index,
+    required int days,
+    DateTime? startDate,
+  }) {
+    if (days < 1 || days > index.totalAyahs) {
+      throw ArgumentError.value(
+        days,
+        'days',
+        'must be between 1 and ${index.totalAyahs}',
+      );
+    }
+    final ranges = days <= index.totalPages
+        ? _pageRanges(
+            index,
+            1,
+            index.totalPages,
+            _evenSizes(index.totalPages, days),
+          )
+        : _ayahRanges(
+            index,
+            0,
+            index.totalAyahs - 1,
+            _evenSizes(index.totalAyahs, days),
+          );
+    return WirdPlan._(
+      mode: WirdMode.durationDays,
+      value: days,
+      startDate: _dateOnly(startDate ?? DateTime.now()),
+      days: _numbered(index, ranges, 1),
+      completedDays: 0,
+    );
+  }
+
+  /// مقدار يومي ثابت بالصفحات؛ اليوم الأخير قد يكون أقل.
+  factory WirdPlan.byPagesPerDay({
+    required WirdMushafIndex index,
+    required int pagesPerDay,
+    DateTime? startDate,
+  }) {
+    if (pagesPerDay < 1) {
+      throw ArgumentError.value(pagesPerDay, 'pagesPerDay', 'must be >= 1');
+    }
+    final sizes = _fixedSizes(index.totalPages, pagesPerDay);
+    return WirdPlan._(
+      mode: WirdMode.pagesPerDay,
+      value: pagesPerDay,
+      startDate: _dateOnly(startDate ?? DateTime.now()),
+      days: _numbered(index, _pageRanges(index, 1, index.totalPages, sizes), 1),
+      completedDays: 0,
+    );
+  }
+
+  /// مقدار يومي ثابت بالآيات؛ اليوم الأخير قد يكون أقل.
+  factory WirdPlan.byAyahsPerDay({
+    required WirdMushafIndex index,
+    required int ayahsPerDay,
+    DateTime? startDate,
+  }) {
+    if (ayahsPerDay < 1) {
+      throw ArgumentError.value(ayahsPerDay, 'ayahsPerDay', 'must be >= 1');
+    }
+    final sizes = _fixedSizes(index.totalAyahs, ayahsPerDay);
+    return WirdPlan._(
+      mode: WirdMode.ayahsPerDay,
+      value: ayahsPerDay,
+      startDate: _dateOnly(startDate ?? DateTime.now()),
+      days: _numbered(
+        index,
+        _ayahRanges(index, 0, index.totalAyahs - 1, sizes),
+        1,
+      ),
+      completedDays: 0,
+    );
+  }
+
+  final WirdMode mode;
+
+  /// الإعداد الأصلي: عدد الأيام أو الصفحات/الآيات اليومية حسب [mode].
+  /// بعد إعادة توزيع خطة مدة يصبح مساويًا لعدد أيام الخطة الجديد.
+  final int value;
+
+  /// تاريخ اليوم الأول (تاريخ فقط، دون وقت).
+  final DateTime startDate;
+
+  final List<WirdDay> days;
+
+  /// عدد الأيام المنجزة من بداية الخطة بالتسلسل.
+  final int completedDays;
+
+  int get totalDays => days.length;
+  int get remainingDays => totalDays - completedDays;
+  bool get isComplete => completedDays >= totalDays;
+
+  /// آيات أُنجزت فعلًا (حتى نهاية آخر يوم منجز).
+  int get completedAyahs =>
+      completedDays == 0 ? 0 : days[completedDays - 1].endGlobal + 1;
+
+  int get totalAyahs => days.last.endGlobal + 1;
+  int get remainingAyahs => totalAyahs - completedAyahs;
+
+  /// نسبة الإنجاز بالآيات (0..1).
+  double get progressFraction =>
+      totalAyahs == 0 ? 0 : completedAyahs / totalAyahs;
+
+  int get progressPercent => (progressFraction * 100).round();
+
+  /// ورد اليوم الحالي (أول يوم غير منجز)، أو null عند إتمام الختمة.
+  WirdDay? get currentDay => isComplete ? null : days[completedDays];
+
+  /// آخر يوم منجز، أو null إن لم يُنجز شيء بعد.
+  WirdDay? get previousDay =>
+      completedDays == 0 ? null : days[completedDays - 1];
+
+  /// اليوم التالي لورد اليوم الحالي، أو null إن لم يوجد.
+  WirdDay? get nextDay =>
+      completedDays + 1 < totalDays ? days[completedDays + 1] : null;
+
+  /// الأيام المنجزة بالترتيب.
+  List<WirdDay> get pastDays => days.sublist(0, completedDays);
+
+  /// الأيام القادمة بعد ورد اليوم الحالي.
+  List<WirdDay> get upcomingDays => completedDays + 1 >= totalDays
+      ? const []
+      : days.sublist(completedDays + 1);
+
+  /// الموضع الحالي: بداية ورد اليوم، أو نهاية المصحف عند الإتمام.
+  AyahPosition get currentPosition => currentDay?.start ?? days.last.end;
+
+  /// تاريخ نهاية الخطة المجدول.
+  DateTime get endDate => startDate.add(Duration(days: totalDays - 1));
+
+  /// التاريخ المجدول ليوم برقمه (1-based).
+  DateTime scheduledDateFor(int dayIndex) =>
+      startDate.add(Duration(days: dayIndex - 1));
+
+  /// عدد الأيام المتأخرة حتى [today]: أيام مجدولة قبل اليوم ولم تُنجز.
+  /// ورد اليوم نفسه لا يُعد تأخرًا.
+  int daysBehindOn(DateTime today) {
+    final elapsed = _dateOnly(today).difference(startDate).inDays;
+    final dueBeforeToday = elapsed.clamp(0, totalDays);
+    final behind = dueBeforeToday - completedDays;
+    return behind > 0 ? behind : 0;
+  }
+
+  bool isBehindOn(DateTime today) => daysBehindOn(today) > 0;
+
+  /// إنجاز ورد اليوم الحالي. عند الإتمام الكامل ترجع الخطة نفسها.
+  WirdPlan completeCurrentDay() {
+    if (isComplete) return this;
+    return _copy(completedDays: completedDays + 1);
+  }
+
+  /// التراجع عن إنجاز آخر يوم منجز.
+  WirdPlan undoLastCompletion() {
+    if (completedDays == 0) return this;
+    return _copy(completedDays: completedDays - 1);
+  }
+
+  /// إعادة جدولة عند التأخر (أو التقدم) بحيث يصبح ورد اليوم الحالي
+  /// مجدولًا في [today]، مع الحفاظ على الأيام المنجزة كما هي.
+  WirdPlan reschedule({
+    required WirdMushafIndex index,
+    required WirdRescheduleStrategy strategy,
+    DateTime? today,
+  }) {
+    if (isComplete) return this;
+    final todayDate = _dateOnly(today ?? DateTime.now());
+    final newStart = todayDate.subtract(Duration(days: completedDays));
+
+    if (strategy == WirdRescheduleStrategy.extend) {
+      return _copy(startDate: newStart);
+    }
+
+    // redistribute: الإبقاء على تاريخ النهاية الأصلي إن أمكن.
+    final current = currentDay!;
+    final pageAligned =
+        mode != WirdMode.ayahsPerDay && index.isPageStart(current.startGlobal);
+    final remainingUnits = pageAligned
+        ? index.totalPages - current.startPage + 1
+        : remainingAyahs;
+    var count = endDate.difference(todayDate).inDays + 1;
+    if (count < 1) count = remainingDays;
+    if (count > remainingUnits) count = remainingUnits;
+
+    final sizes = _evenSizes(remainingUnits, count);
+    final ranges = pageAligned
+        ? _pageRanges(index, current.startPage, index.totalPages, sizes)
+        : _ayahRanges(index, current.startGlobal, index.totalAyahs - 1, sizes);
+    final newDays = [
+      ...pastDays,
+      ..._numbered(index, ranges, completedDays + 1),
+    ];
+    return WirdPlan._(
+      mode: mode,
+      value: mode == WirdMode.durationDays ? newDays.length : value,
+      startDate: newStart,
+      days: newDays,
+      completedDays: completedDays,
+    );
+  }
+
+  WirdPlan _copy({DateTime? startDate, int? completedDays}) => WirdPlan._(
+    mode: mode,
+    value: value,
+    startDate: startDate ?? this.startDate,
+    days: days,
+    completedDays: completedDays ?? this.completedDays,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'v': 1,
+    'mode': mode.name,
+    'value': value,
+    'startDate': _formatDate(startDate),
+    'completedDays': completedDays,
+    'days': [for (final d in days) d.toJson()],
+  };
+
+  /// يرجع null عند أي بيانات تالفة أو غير متصلة، فلا تعيق فتح المصحف.
+  static WirdPlan? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    final rawDays = json['days'];
+    // خطة ختمة: يوم على الأقل لكل آية كحد أقصى نظري.
+    if (rawDays is! List<dynamic> || rawDays.isEmpty || rawDays.length > 6236) {
+      return null;
+    }
+    final days = <WirdDay>[];
+    for (final entry in rawDays) {
+      final day = WirdDay.fromJson(entry);
+      if (day == null) return null;
+      days.add(day);
+    }
+    // تحقق من التغطية المتصلة الكاملة للمصحف دون فجوات أو تكرار:
+    // خطة مقطوعة/مصنوعة لا تُبنى عليها حسابات تقدم مضللة.
+    if (days.first.startGlobal != 0 || days.last.endGlobal != 6235) {
+      return null;
+    }
+    if (days.first.startPage != 1 || days.last.endPage != 604) return null;
+    for (var i = 0; i < days.length; i++) {
+      if (days[i].dayIndex != i + 1) return null;
+      if (i > 0 &&
+          (days[i].startGlobal != days[i - 1].endGlobal + 1 ||
+              days[i].startPage < days[i - 1].startPage)) {
+        return null;
+      }
+    }
+    final mode = WirdMode.values.where((m) => m.name == json['mode']);
+    final value = json['value'];
+    final completed = json['completedDays'];
+    final startDate = _parseDate(json['startDate']);
+    if (mode.isEmpty ||
+        value is! int ||
+        value < 1 ||
+        value > 100000 ||
+        completed is! int ||
+        startDate == null) {
+      return null;
+    }
+    return WirdPlan._(
+      mode: mode.first,
+      value: value,
+      startDate: startDate,
+      days: days,
+      completedDays: completed.clamp(0, days.length),
+    );
+  }
+
+  /// ترميز نصي جاهز للحفظ المحلي كما في LocalState.encode.
+  String encode() => jsonEncode(toJson());
+
+  static WirdPlan? decode(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return fromJson(jsonDecode(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! WirdPlan ||
+        other.mode != mode ||
+        other.value != value ||
+        other.startDate != startDate ||
+        other.completedDays != completedDays ||
+        other.days.length != days.length) {
+      return false;
+    }
+    for (var i = 0; i < days.length; i++) {
+      if (other.days[i] != days[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(mode, value, startDate, completedDays, Object.hashAll(days));
+
+  @override
+  String toString() =>
+      'WirdPlan($mode, $value, $completedDays/$totalDays days done)';
+}
+
+DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+String _formatDate(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-'
+    '${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
+
+DateTime? _parseDate(Object? raw) {
+  if (raw is! String) return null;
+  final parsed = DateTime.tryParse(raw);
+  return parsed == null ? null : _dateOnly(parsed);
+}
+
+/// أحجام أجزاء متساوية قدر الإمكان: تختلف بواحد على الأكثر، والأكبر أولًا.
+List<int> _evenSizes(int total, int parts) {
+  final base = total ~/ parts;
+  final extra = total % parts;
+  return [for (var i = 0; i < parts; i++) base + (i < extra ? 1 : 0)];
+}
+
+/// أحجام بمقدار ثابت، والجزء الأخير هو الباقي.
+List<int> _fixedSizes(int total, int perPart) {
+  final sizes = <int>[];
+  var remaining = total;
+  while (remaining > 0) {
+    final size = remaining < perPart ? remaining : perPart;
+    sizes.add(size);
+    remaining -= size;
+  }
+  return sizes;
+}
+
+typedef _Range = ({int startGlobal, int endGlobal, int startPage, int endPage});
+
+/// نطاقات أيام محددة بحدود الصفحات، من صفحة [firstPage] إلى [lastPage].
+List<_Range> _pageRanges(
+  WirdMushafIndex index,
+  int firstPage,
+  int lastPage,
+  List<int> pageSizes,
+) {
+  final ranges = <_Range>[];
+  var page = firstPage;
+  for (final size in pageSizes) {
+    final endPage = page + size - 1;
+    final startGlobal = index.pageStartGlobal(page);
+    final endGlobal = endPage < index.totalPages
+        ? index.pageStartGlobal(endPage + 1) - 1
+        : index.totalAyahs - 1;
+    ranges.add((
+      startGlobal: startGlobal,
+      endGlobal: endGlobal,
+      startPage: page,
+      endPage: endPage,
+    ));
+    page = endPage + 1;
+  }
+  assert(page == lastPage + 1);
+  return ranges;
+}
+
+/// نطاقات أيام محددة بعدد الآيات، من موضع عام إلى آخر.
+List<_Range> _ayahRanges(
+  WirdMushafIndex index,
+  int firstGlobal,
+  int lastGlobal,
+  List<int> ayahSizes,
+) {
+  final ranges = <_Range>[];
+  var global = firstGlobal;
+  for (final size in ayahSizes) {
+    final endGlobal = global + size - 1;
+    ranges.add((
+      startGlobal: global,
+      endGlobal: endGlobal,
+      startPage: index.pageAt(global),
+      endPage: index.pageAt(endGlobal),
+    ));
+    global = endGlobal + 1;
+  }
+  assert(global == lastGlobal + 1);
+  return ranges;
+}
+
+List<WirdDay> _numbered(
+  WirdMushafIndex index,
+  List<_Range> ranges,
+  int firstDayIndex,
+) {
+  return [
+    for (var i = 0; i < ranges.length; i++)
+      WirdDay(
+        dayIndex: firstDayIndex + i,
+        start: index.positionAt(ranges[i].startGlobal),
+        end: index.positionAt(ranges[i].endGlobal),
+        startPage: ranges[i].startPage,
+        endPage: ranges[i].endPage,
+        startGlobal: ranges[i].startGlobal,
+        endGlobal: ranges[i].endGlobal,
+      ),
+  ];
+}
+
+/// شاشة الورد/الختمة (جسم فقط، بلا Scaffold؛ يضعها المنسّق داخل هيكله).
+///
+/// - [plan] الخطة المحفوظة إن وجدت؛ بدونها تظهر شاشة اختيار مدة/مقدار.
+/// - [onPlanChanged] يُستدعى مع كل خطة جديدة (إنشاء/إنجاز/إعادة جدولة)
+///   ليحفظها المنسّق محليًا، مثلًا عبر `plan.encode()`.
+/// - [onCompleteToday] يُستدعى أيضًا عند ضغط «أنجزت ورد اليوم»
+///   بالخطة بعد الإنجاز.
+/// - [today] لتثبيت تاريخ اليوم في الاختبارات.
+class WirdPage extends StatefulWidget {
+  const WirdPage({
+    super.key,
+    required this.data,
+    this.plan,
+    this.onPlanChanged,
+    this.onCompleteToday,
+    this.today,
+  });
+
+  final QuranData data;
+  final WirdPlan? plan;
+  final ValueChanged<WirdPlan>? onPlanChanged;
+  final ValueChanged<WirdPlan>? onCompleteToday;
+  final DateTime? today;
+
+  @override
+  State<WirdPage> createState() => _WirdPageState();
+}
+
+class _WirdPageState extends State<WirdPage> {
+  WirdPlan? _plan;
+  WirdMushafIndex? _index;
+  WirdMode _mode = WirdMode.durationDays;
+  int _amount = 30;
+
+  static const _presets = <WirdMode, List<int>>{
+    WirdMode.durationDays: [7, 15, 30, 60, 90],
+    WirdMode.pagesPerDay: [1, 2, 5, 10, 20],
+    WirdMode.ayahsPerDay: [10, 20, 50, 100, 200],
+  };
+
+  WirdMushafIndex get index => _index ??= WirdMushafIndex.fromData(widget.data);
+
+  DateTime get _today => widget.today ?? DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _plan = widget.plan;
+  }
+
+  @override
+  void didUpdateWidget(WirdPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.plan != oldWidget.plan) _plan = widget.plan;
+    if (!identical(widget.data, oldWidget.data)) _index = null;
+  }
+
+  void _apply(WirdPlan plan) {
+    setState(() => _plan = plan);
+    widget.onPlanChanged?.call(plan);
+  }
+
+  void _createPlan() {
+    final plan = switch (_mode) {
+      WirdMode.durationDays => WirdPlan.byDuration(
+        index: index,
+        days: _amount,
+        startDate: _today,
+      ),
+      WirdMode.pagesPerDay => WirdPlan.byPagesPerDay(
+        index: index,
+        pagesPerDay: _amount,
+        startDate: _today,
+      ),
+      WirdMode.ayahsPerDay => WirdPlan.byAyahsPerDay(
+        index: index,
+        ayahsPerDay: _amount,
+        startDate: _today,
+      ),
+    };
+    _apply(plan);
+  }
+
+  void _completeToday() {
+    final plan = _plan;
+    if (plan == null || plan.isComplete) return;
+    final updated = plan.completeCurrentDay();
+    setState(() => _plan = updated);
+    widget.onCompleteToday?.call(updated);
+    widget.onPlanChanged?.call(updated);
+  }
+
+  String _surahName(int number) => context.language.surahName(
+    number,
+    widget.data.surah(number).name,
+    widget.data.surah(number).englishName,
+  );
+
+  String _rangeLabel(WirdDay day) =>
+      context.strings.fmt(context.strings.wirdRangeTemplate, {
+        'startName': _surahName(day.start.surah),
+        'startAyah': day.start.ayah,
+        'endName': _surahName(day.end.surah),
+        'endAyah': day.end.ayah,
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: context.language.textDirection,
+      child: _plan == null ? _buildSetup(context) : _buildPlan(context, _plan!),
+    );
+  }
+
+  Widget _buildSetup(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = context.strings;
+    final unitLabel = switch (_mode) {
+      WirdMode.durationDays => s.wirdUnitDuration,
+      WirdMode.pagesPerDay => s.wirdUnitPages,
+      WirdMode.ayahsPerDay => s.wirdUnitAyahs,
+    };
+    // Embedded in the main screen's own scroll view: shrink-wrap and
+    // never scroll independently, or the viewport gets unbounded height.
+    return ListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(s.wirdNewPlan, style: theme.textTheme.titleLarge),
+        const SizedBox(height: 16),
+        // شرائح تلفّ بدل SegmentedButton: مقاطعه الثلاثة بعرض أدنى
+        // ثابت تفيض عن البطاقة على عرض ضيق/خط كبير (مصفوفة الإجهاد).
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final mode in WirdMode.values)
+              ChoiceChip(
+                label: Text(switch (mode) {
+                  WirdMode.durationDays => s.wirdModeDuration,
+                  WirdMode.pagesPerDay => s.wirdModePages,
+                  WirdMode.ayahsPerDay => s.wirdModeAyahs,
+                }),
+                selected: _mode == mode,
+                onSelected: (_) => setState(() {
+                  _mode = mode;
+                  _amount = _presets[_mode]![2];
+                }),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final preset in _presets[_mode]!)
+              ChoiceChip(
+                label: Text('$preset'),
+                selected: _amount == preset,
+                onSelected: (_) => setState(() => _amount = preset),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // زرا تعديل الكمية بتسمية صريحة، والقيمة تُعلن عند تغيّرها.
+            AccessibleIconButton(
+              icon: Icons.remove_circle_outline,
+              label: s.wirdDecreaseAmount,
+              onPressed: _amount > 1 ? () => setState(() => _amount--) : null,
+            ),
+            // القيمة تلفّ بين الزرين بدل دفع أحدهما خارج البطاقة.
+            Flexible(
+              child: LiveRegionText(
+                '$_amount $unitLabel',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium,
+              ),
+            ),
+            AccessibleIconButton(
+              icon: Icons.add_circle_outline,
+              label: s.wirdIncreaseAmount,
+              onPressed: () => setState(() => _amount++),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: _createPlan, child: Text(s.wirdStart)),
+      ],
+    );
+  }
+
+  Widget _buildPlan(BuildContext context, WirdPlan plan) {
+    final theme = Theme.of(context);
+    final s = context.strings;
+    final current = plan.currentDay;
+    final behind = plan.daysBehindOn(_today);
+    // Embedded in the main screen's own scroll view: shrink-wrap and
+    // never scroll independently, or the viewport gets unbounded height.
+    return ListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.fmt(s.wirdProgressTemplate, {
+                    'percent': plan.progressPercent,
+                  }),
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                LinearProgressIndicator(value: plan.progressFraction),
+                const SizedBox(height: 8),
+                Text(
+                  s.fmt(s.wirdDaysDoneTemplate, {
+                    'done': plan.completedDays,
+                    'total': plan.totalDays,
+                    'remaining': plan.remainingDays,
+                  }),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (plan.isComplete)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: [
+                  const Icon(Icons.check_circle_outline, size: 48),
+                  const SizedBox(height: 12),
+                  Text(s.wirdComplete),
+                ],
+              ),
+            ),
+          )
+        else ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.fmt(s.wirdTodayTemplate, {'day': current!.dayIndex}),
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(_rangeLabel(current)),
+                  Text(
+                    s.fmt(s.wirdPagesTemplate, {
+                      'start': current.startPage,
+                      'end': current.endPage,
+                      'pages': current.pageCount,
+                      'ayahs': current.ayahCount,
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: _completeToday,
+                    child: Text(s.wirdDoneToday),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (behind > 0) ...[
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s.fmt(s.wirdBehindTemplate, {'days': behind})),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () => _apply(
+                            plan.reschedule(
+                              index: index,
+                              strategy: WirdRescheduleStrategy.redistribute,
+                              today: _today,
+                            ),
+                          ),
+                          child: Text(s.wirdRedistribute),
+                        ),
+                        OutlinedButton(
+                          onPressed: () => _apply(
+                            plan.reschedule(
+                              index: index,
+                              strategy: WirdRescheduleStrategy.extend,
+                              today: _today,
+                            ),
+                          ),
+                          child: Text(s.wirdExtend),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+        const SizedBox(height: 12),
+        if (plan.previousDay != null)
+          _dayTile(context, s.wirdPrevious, plan.previousDay!),
+        if (plan.nextDay != null) _dayTile(context, s.wirdNext, plan.nextDay!),
+        const SizedBox(height: 12),
+        TextButton(
+          onPressed: () => setState(() => _plan = null),
+          child: Text(s.wirdNewPlan),
+        ),
+      ],
+    );
+  }
+
+  Widget _dayTile(BuildContext context, String title, WirdDay day) {
+    final s = context.strings;
+    return Card(
+      child: ListTile(
+        title: Text(
+          s.fmt(s.wirdDayTitleTemplate, {'title': title, 'day': day.dayIndex}),
+        ),
+        subtitle: Text(
+          '${_rangeLabel(day)}\n'
+          '${s.fmt(s.wirdDayPagesTemplate, {'start': day.startPage, 'end': day.endPage})}',
+        ),
+      ),
+    );
+  }
+}

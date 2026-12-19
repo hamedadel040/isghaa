@@ -1,0 +1,590 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'safe_prefs.dart';
+
+import 'i18n.dart';
+
+// دروس التجويد المحلية لتطبيق «إصغاء» (رواية حفص).
+//
+// الشرح صياغة تعليمية مختصرة مستندة إلى متن تحفة الأطفال للجمزوري
+// والمقدمة الجزرية لابن الجزري (ملك عام)، وأمثلة الآيات مراجع فقط
+// (سورة/آية/موضع تركيز) يُقرأ نصها من بيانات المصحف المحلية
+// assets/quran/quran.json — انظر assets/tajweed/SOURCE.md.
+// كل شيء يعمل من الـasset المدمج، بلا شبكة.
+
+const tajweedAssetPath = 'assets/tajweed/tajweed.json';
+
+/// مستويات الدروس الثلاثة.
+enum TajweedLevel {
+  beginner('beginner', 'مبتدئ'),
+  intermediate('intermediate', 'متوسط'),
+  advanced('advanced', 'متقدم');
+
+  const TajweedLevel(this.code, this.labelAr);
+
+  final String code;
+  final String labelAr;
+
+  String labelFor(AppLanguage language) => labelAr.tr(language);
+
+  static TajweedLevel fromCode(String code) => values.firstWhere(
+    (level) => level.code == code,
+    orElse: () => throw FormatException('مستوى تجويد غير معروف: $code'),
+  );
+}
+
+/// نوع خطأ تسميع يربط الدرس والتمرين بأخطاء نموذج التصحيح لاحقًا.
+///
+/// [code] هو المعرف الثابت الذي تُحفظ به البيانات ويُتوقع أن يرسله
+/// الباك إند في حقل `type` بتقرير الأخطاء (انظر RecitationErrorReport
+/// في analysis_client.dart)؛ و[lessonId] هو الدرس الذي يعالج هذا الخطأ،
+/// فيمكن توجيه المستخدم من خطأ في التسميع إلى الدرس المناسب مباشرة.
+enum TajweedErrorType {
+  nunIzhar('nun_izhar', 'الإظهار الحلقي', 'nun-izhar-idgham'),
+  nunIdghamGhunnah('nun_idgham_ghunnah', 'الإدغام بغنة', 'nun-izhar-idgham'),
+  nunIdghamNoGhunnah(
+    'nun_idgham_no_ghunnah',
+    'الإدغام بغير غنة',
+    'nun-izhar-idgham',
+  ),
+  nunIqlab('nun_iqlab', 'الإقلاب', 'nun-iqlab-ikhfa'),
+  nunIkhfa('nun_ikhfa', 'الإخفاء الحقيقي', 'nun-iqlab-ikhfa'),
+  nunIzharMutlaq('nun_izhar_mutlaq', 'الإظهار المطلق', 'nun-iqlab-ikhfa'),
+  meemIkhfaShafawi('meem_ikhfa_shafawi', 'الإخفاء الشفوي', 'meem-sakinah'),
+  meemIdghamShafawi('meem_idgham_shafawi', 'الإدغام الشفوي', 'meem-sakinah'),
+  meemIzharShafawi('meem_izhar_shafawi', 'الإظهار الشفوي', 'meem-sakinah'),
+  maddTabii('madd_tabii', 'المد الطبيعي', 'madd-asli'),
+  maddBadal('madd_badal', 'مد البدل', 'madd-asli'),
+  maddIwad('madd_iwad', 'مد العوض', 'madd-asli'),
+  maddMuttasil('madd_muttasil', 'المد المتصل', 'madd-muttasil-munfasil'),
+  maddMunfasil('madd_munfasil', 'المد المنفصل', 'madd-muttasil-munfasil'),
+  maddLazim('madd_lazim', 'المد اللازم', 'madd-lazim-arid-leen'),
+  maddArid('madd_arid', 'المد العارض للسكون', 'madd-lazim-arid-leen'),
+  maddLeen('madd_leen', 'مد اللين', 'madd-lazim-arid-leen'),
+  makhraj('makhraj', 'مخارج الحروف', 'makharij'),
+  sifat('sifat', 'صفات الحروف', 'sifat-1'),
+  tafkhimTarqiq('tafkhim_tarqiq', 'التفخيم والترقيق', 'sifat-2'),
+  waqf('waqf', 'الوقف', 'waqf-types'),
+  ibtida('ibtida', 'الابتداء', 'waqf-how'),
+  ghunnah('ghunnah', 'الغنة', 'ghunnah-idgham'),
+  idghamMithlayn('idgham_mithlayn', 'إدغام المثلين', 'ghunnah-idgham'),
+  idghamMutajanisayn(
+    'idgham_mutajanisayn',
+    'إدغام المتجانسين',
+    'ghunnah-idgham',
+  ),
+  idghamMutaqaribayn(
+    'idgham_mutaqaribayn',
+    'إدغام المتقاربين',
+    'ghunnah-idgham',
+  );
+
+  const TajweedErrorType(this.code, this.labelAr, this.lessonId);
+
+  final String code;
+  final String labelAr;
+
+  String labelFor(AppLanguage language) => labelAr.tr(language);
+
+  /// الدرس الأساسي الذي يعالج هذا النوع من الأخطاء.
+  final String lessonId;
+
+  static TajweedErrorType? fromCode(String code) {
+    for (final type in values) {
+      if (type.code == code) return type;
+    }
+    return null;
+  }
+}
+
+/// مرجع مثال قرآني: لا يحمل نص الآية، بل موضعه وموضع التركيز فيه.
+/// نص الآية يُقرأ من QuranData المحلية وقت العرض.
+class TajweedExample {
+  const TajweedExample({
+    required this.surah,
+    required this.ayah,
+    required this.focus,
+    required this.note,
+  });
+
+  final int surah; // 1-114
+  final int ayah; // 1-based داخل السورة
+
+  /// موضع الحكم داخل الآية، كما هو حرفيًا في نص المصحف المحلي.
+  final String focus;
+
+  /// شرح موجز لموضع الحكم في هذا المثال.
+  final String note;
+
+  factory TajweedExample.fromJson(Map<String, dynamic> json) => TajweedExample(
+    surah: json['surah'] as int,
+    ayah: json['ayah'] as int,
+    focus: json['focus'] as String,
+    note: json['note'] as String? ?? '',
+  );
+}
+
+/// قسم شرح داخل الدرس (قاعدة واحدة غالبًا).
+class TajweedSection {
+  const TajweedSection({
+    required this.title,
+    required this.body,
+    this.letters,
+    this.examples = const [],
+  });
+
+  final String title;
+  final String body;
+
+  /// حروف الحكم إن وجدت، مثل «ي ن م و».
+  final String? letters;
+  final List<TajweedExample> examples;
+
+  factory TajweedSection.fromJson(Map<String, dynamic> json) => TajweedSection(
+    title: json['title'] as String,
+    body: json['body'] as String,
+    letters: json['letters'] as String?,
+    examples: [
+      for (final example in json['examples'] as List? ?? const [])
+        TajweedExample.fromJson(example as Map<String, dynamic>),
+    ],
+  );
+}
+
+/// نوع التمرين التفاعلي.
+enum TajweedExerciseKind {
+  /// اختيار الحكم في مثال (إظهار/إدغام/إخفاء...).
+  identifyRule('identifyRule'),
+
+  /// تمييز نوع المد في مثال.
+  maddType('maddType');
+
+  const TajweedExerciseKind(this.code);
+
+  final String code;
+
+  static TajweedExerciseKind fromCode(String code) => values.firstWhere(
+    (kind) => kind.code == code,
+    orElse: () => throw FormatException('نوع تمرين غير معروف: $code'),
+  );
+}
+
+/// تمرين اختيار من متعدد بإجابة فورية، مرتبط بنوع خطأ تسميع.
+class TajweedExercise {
+  const TajweedExercise({
+    required this.id,
+    required this.kind,
+    required this.question,
+    required this.surah,
+    required this.ayah,
+    required this.focus,
+    required this.choices,
+    required this.correctIndex,
+    required this.explanation,
+    required this.errorType,
+  });
+
+  final String id;
+  final TajweedExerciseKind kind;
+  final String question;
+  final int surah;
+  final int ayah;
+
+  /// موضع الحكم داخل الآية، كما هو حرفيًا في نص المصحف المحلي.
+  final String focus;
+  final List<String> choices;
+  final int correctIndex;
+
+  /// تعليل الإجابة الصحيحة، يظهر فور الاختيار.
+  final String explanation;
+  final TajweedErrorType errorType;
+
+  bool isCorrect(int choiceIndex) => choiceIndex == correctIndex;
+
+  factory TajweedExercise.fromJson(Map<String, dynamic> json) {
+    final errorType = TajweedErrorType.fromCode(json['errorType'] as String);
+    if (errorType == null) {
+      throw FormatException('نوع خطأ غير معروف: ${json['errorType']}');
+    }
+    final choices = (json['choices'] as List).cast<String>();
+    final correctIndex = json['correctIndex'] as int;
+    if (choices.length < 2 ||
+        correctIndex < 0 ||
+        correctIndex >= choices.length) {
+      throw FormatException('تمرين غير صالح: ${json['id']}');
+    }
+    return TajweedExercise(
+      id: json['id'] as String,
+      kind: TajweedExerciseKind.fromCode(json['kind'] as String),
+      question: json['question'] as String,
+      surah: json['surah'] as int,
+      ayah: json['ayah'] as int,
+      focus: json['focus'] as String,
+      choices: choices,
+      correctIndex: correctIndex,
+      explanation: json['explanation'] as String,
+      errorType: errorType,
+    );
+  }
+}
+
+/// درس تجويد واحد بمستواه وأقسامه وتمارينه وأنواع الأخطاء التي يعالجها.
+class TajweedLesson {
+  const TajweedLesson({
+    required this.id,
+    required this.level,
+    required this.title,
+    required this.summary,
+    required this.minutes,
+    required this.errorTypes,
+    required this.sections,
+    required this.exercises,
+  });
+
+  final String id;
+  final TajweedLevel level;
+  final String title;
+  final String summary;
+
+  /// زمن تقديري لدراسة الدرس بالدقائق.
+  final int minutes;
+
+  /// أنواع أخطاء التسميع التي يعالجها هذا الدرس.
+  final List<TajweedErrorType> errorTypes;
+  final List<TajweedSection> sections;
+  final List<TajweedExercise> exercises;
+
+  factory TajweedLesson.fromJson(Map<String, dynamic> json) => TajweedLesson(
+    id: json['id'] as String,
+    level: TajweedLevel.fromCode(json['level'] as String),
+    title: json['title'] as String,
+    summary: json['summary'] as String,
+    minutes: json['minutes'] as int,
+    errorTypes: [
+      for (final code in (json['errorTypes'] as List).cast<String>())
+        TajweedErrorType.fromCode(code) ??
+            (throw FormatException('نوع خطأ غير معروف: $code')),
+    ],
+    sections: [
+      for (final section in json['sections'] as List)
+        TajweedSection.fromJson(section as Map<String, dynamic>),
+    ],
+    exercises: [
+      for (final exercise in json['exercises'] as List)
+        TajweedExercise.fromJson(exercise as Map<String, dynamic>),
+    ],
+  );
+}
+
+/// بيانات الدروس كلها كما في الـasset المحلي.
+class TajweedData {
+  const TajweedData({required this.lessons, this.attribution});
+
+  final List<TajweedLesson> lessons;
+
+  /// نص إسناد المصدر لعرضه في الدرس أو شاشة «حول».
+  final String? attribution;
+
+  List<TajweedLesson> lessonsOf(TajweedLevel level) => [
+    for (final lesson in lessons)
+      if (lesson.level == level) lesson,
+  ];
+
+  TajweedLesson? lessonById(String id) {
+    for (final lesson in lessons) {
+      if (lesson.id == id) return lesson;
+    }
+    return null;
+  }
+
+  /// الدرس الذي يعالج نوع خطأ تسميع، أو null إن كان النوع غير معروف.
+  ///
+  /// نقطة الربط مع نموذج التصحيح: مرّر كود الخطأ القادم من تقرير
+  /// التسميع (حقل `type`) ليُوجَّه المستخدم إلى الدرس المناسب.
+  TajweedLesson? lessonForErrorCode(String code) {
+    final type = TajweedErrorType.fromCode(code);
+    return type == null ? null : lessonById(type.lessonId);
+  }
+
+  /// كل الدروس التي تعالج نوع الخطأ (الأساسي أولًا إن تعددت).
+  List<TajweedLesson> lessonsForErrorType(TajweedErrorType type) {
+    final result = [
+      for (final lesson in lessons)
+        if (lesson.errorTypes.contains(type)) lesson,
+    ];
+    result.sort((a, b) {
+      if (a.id == type.lessonId) return -1;
+      if (b.id == type.lessonId) return 1;
+      return 0;
+    });
+    return result;
+  }
+
+  static TajweedData parse(String raw) {
+    final json = jsonDecode(raw) as Map<String, dynamic>;
+    return TajweedData(
+      lessons: [
+        for (final lesson in json['lessons'] as List)
+          TajweedLesson.fromJson(lesson as Map<String, dynamic>),
+      ],
+      attribution: json['attribution'] as String?,
+    );
+  }
+
+  static TajweedData? _cached;
+
+  /// يُحلَّل مرة واحدة ويُخزَّن: إعادة فتح الشاشة أو بناء فهرس
+  /// البحث لا تعيد قراءة الـasset وتحليله.
+  static Future<TajweedData> load() async {
+    if (_cached != null) return _cached!;
+    final raw = await rootBundle.loadString(tajweedAssetPath);
+    try {
+      return _cached = parse(raw);
+    } finally {
+      // إخلاء النص الخام من كاش rootBundle؛ المحلَّل في _cached يكفي.
+      rootBundle.evict(tajweedAssetPath);
+    }
+  }
+
+  /// إخلاء عند ضغط الذاكرة: البيانات قابلة لإعادة التحليل من
+  /// الـasset، والصفحة المفتوحة تحتفظ بمرجعها فلا تتأثر.
+  static void releaseCache() => _cached = null;
+}
+
+/// تقدم درس واحد: هل أُتمّ، وأفضل نتيجة تمارين وصل إليها المستخدم.
+class TajweedLessonProgress {
+  const TajweedLessonProgress({
+    this.completed = false,
+    this.bestCorrect = 0,
+    this.bestTotal = 0,
+    this.attempts = 0,
+  });
+
+  final bool completed;
+
+  /// أفضل عدد إجابات صحيحة في محاولة واحدة، من [bestTotal] تمرينًا.
+  final int bestCorrect;
+  final int bestTotal;
+
+  /// عدد محاولات التمارين المنتهية.
+  final int attempts;
+
+  double get bestFraction => bestTotal == 0 ? 0 : bestCorrect / bestTotal;
+
+  Map<String, dynamic> toJson() => {
+    'completed': completed,
+    'bestCorrect': bestCorrect,
+    'bestTotal': bestTotal,
+    'attempts': attempts,
+  };
+
+  static TajweedLessonProgress? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    final bestCorrect = json['bestCorrect'];
+    final bestTotal = json['bestTotal'];
+    final attempts = json['attempts'];
+    if (bestCorrect is! int ||
+        bestTotal is! int ||
+        attempts is! int ||
+        bestCorrect < 0 ||
+        bestTotal < 0 ||
+        bestCorrect > bestTotal ||
+        bestTotal > 10000 ||
+        attempts < 0 ||
+        attempts > 100000) {
+      return null;
+    }
+    return TajweedLessonProgress(
+      completed: json['completed'] == true,
+      bestCorrect: bestCorrect,
+      bestTotal: bestTotal,
+      attempts: attempts,
+    );
+  }
+}
+
+/// تقدم المستخدم في دروس التجويد كلها، قابل للحفظ محليًا.
+class TajweedProgress {
+  TajweedProgress([Map<String, TajweedLessonProgress>? lessons])
+    : lessons = lessons ?? {};
+
+  final Map<String, TajweedLessonProgress> lessons;
+
+  TajweedLessonProgress of(String lessonId) =>
+      lessons[lessonId] ?? const TajweedLessonProgress();
+
+  bool isCompleted(String lessonId) => of(lessonId).completed;
+
+  int completedCount(TajweedData data) =>
+      data.lessons.where((lesson) => isCompleted(lesson.id)).length;
+
+  double completedFraction(TajweedData data) =>
+      data.lessons.isEmpty ? 0 : completedCount(data) / data.lessons.length;
+
+  /// يسجل نتيجة محاولة تمارين منتهية ويحدّث أفضل نتيجة.
+  /// إتمام الدرس يكون بإنهاء تمارينه كلها مرة واحدة على الأقل.
+  void recordAttempt(String lessonId, int correct, int total) {
+    final previous = of(lessonId);
+    final isBest = total > 0 && correct >= previous.bestCorrect;
+    lessons[lessonId] = TajweedLessonProgress(
+      completed: previous.completed || total > 0,
+      bestCorrect: isBest ? correct : previous.bestCorrect,
+      bestTotal: isBest ? total : previous.bestTotal,
+      attempts: previous.attempts + 1,
+    );
+  }
+
+  String encode() => jsonEncode({
+    'v': 1,
+    'lessons': {
+      for (final entry in lessons.entries) entry.key: entry.value.toJson(),
+    },
+  });
+
+  static TajweedProgress decode(String? raw) {
+    if (raw == null || raw.isEmpty) return TajweedProgress();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return TajweedProgress();
+      final lessons = decoded['lessons'];
+      if (lessons is! Map<String, dynamic>) return TajweedProgress();
+      // معرّفات دروس قصيرة وعدد محصور؛ التالف يُسقَط وحده.
+      final out = <String, TajweedLessonProgress>{};
+      var scanned = 0;
+      for (final entry in lessons.entries) {
+        if (++scanned > 4000 || out.length >= 1000) break;
+        if (entry.key.isEmpty || entry.key.length > 128) continue;
+        final value = TajweedLessonProgress.fromJson(entry.value);
+        if (value != null) out[entry.key] = value;
+      }
+      return TajweedProgress(out);
+    } catch (_) {
+      // بيانات محلية تالفة يجب ألا تمنع فتح الدروس.
+      return TajweedProgress();
+    }
+  }
+}
+
+/// واجهة تخزين تقدم التجويد، قابلة للدمج مع تخزين التطبيق العام
+/// (نفس نمط LocalStore في local_store.dart).
+abstract interface class TajweedProgressStore {
+  Future<TajweedProgress> load();
+  Future<void> save(TajweedProgress progress);
+}
+
+/// تخزين دائم محلي عبر SharedPreferences، بلا حساب وبلا شبكة.
+class SharedPrefsTajweedProgressStore implements TajweedProgressStore {
+  static const _key = 'isghaa.tajweed_progress.v1';
+
+  @override
+  Future<TajweedProgress> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return TajweedProgress.decode(safePrefsString(prefs, _key));
+  }
+
+  @override
+  Future<void> save(TajweedProgress progress) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, progress.encode());
+  }
+}
+
+/// تخزين في الذاكرة للاختبارات والمعاينة.
+class MemoryTajweedProgressStore implements TajweedProgressStore {
+  MemoryTajweedProgressStore([TajweedProgress? initial])
+    : _progress = initial ?? TajweedProgress();
+
+  TajweedProgress _progress;
+  int saveCount = 0;
+
+  @override
+  Future<TajweedProgress> load() async =>
+      TajweedProgress.decode(_progress.encode());
+
+  @override
+  Future<void> save(TajweedProgress progress) async {
+    saveCount++;
+    _progress = TajweedProgress.decode(progress.encode());
+  }
+}
+
+/// نتيجة الإجابة عن تمرين واحد داخل جلسة التمارين.
+class TajweedAnswerResult {
+  const TajweedAnswerResult({
+    required this.exercise,
+    required this.choiceIndex,
+    required this.isCorrect,
+  });
+
+  final TajweedExercise exercise;
+  final int choiceIndex;
+  final bool isCorrect;
+}
+
+/// جلسة تمارين درس واحد: إجابة فورية لكل تمرين، ثم ملخص في النهاية.
+///
+/// لا يمكن تغيير إجابة بعد اختيارها، ولا الانتقال للتمرين التالي قبل
+/// الإجابة عن الحالي، حتى تكون النتيجة صادقة.
+class TajweedQuizSession {
+  TajweedQuizSession(this.lesson)
+    : assert(lesson.exercises.isNotEmpty, 'الدرس بلا تمارين');
+
+  final TajweedLesson lesson;
+  final List<TajweedAnswerResult> _results = [];
+  int _index = 0;
+
+  int get index => _index;
+  int get total => lesson.exercises.length;
+  TajweedExercise get current => lesson.exercises[_index];
+  List<TajweedAnswerResult> get results => List.unmodifiable(_results);
+
+  /// إجابة التمرين الحالي إن أُجيب عنه، وإلا null.
+  TajweedAnswerResult? get currentResult =>
+      _results.length > _index ? _results[_index] : null;
+
+  bool get answeredCurrent => currentResult != null;
+  bool get isLast => _index == total - 1;
+  bool get finished => _results.length == total && isLast && answeredCurrent;
+
+  int get correctCount => _results.where((r) => r.isCorrect).length;
+  double get fraction => total == 0 ? 0 : correctCount / total;
+
+  /// أنواع أخطاء التمارين التي أخطأ فيها المستخدم في هذه الجلسة،
+  /// لربطها بدروسها أو بعرضها في ملخص النتيجة.
+  List<TajweedErrorType> get missedErrorTypes => [
+    for (final result in _results)
+      if (!result.isCorrect) result.exercise.errorType,
+  ];
+
+  /// يجيب عن التمرين الحالي ويعيد النتيجة فورًا، أو null إن كان
+  /// التمرين مجابًا عنه أصلًا أو الاختيار خارج النطاق.
+  TajweedAnswerResult? answer(int choiceIndex) {
+    if (answeredCurrent) return null;
+    if (choiceIndex < 0 || choiceIndex >= current.choices.length) {
+      return null;
+    }
+    final result = TajweedAnswerResult(
+      exercise: current,
+      choiceIndex: choiceIndex,
+      isCorrect: current.isCorrect(choiceIndex),
+    );
+    _results.add(result);
+    return result;
+  }
+
+  /// ينتقل للتمرين التالي؛ يعيد false إن لم يُجب عن الحالي أو انتهت
+  /// التمارين.
+  bool next() {
+    if (!answeredCurrent || isLast) return false;
+    _index++;
+    return true;
+  }
+
+  void reset() {
+    _results.clear();
+    _index = 0;
+  }
+}

@@ -1,0 +1,203 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'onboarding.dart';
+import 'riwayat.dart';
+import 'i18n.dart';
+
+/// صفحة قراءة يدوية برواية ورش أو قالون أو الدوري: اختيار الرواية
+/// والسورة، وعرض آياتها بخط المجمع الخاص بها مع سطر الإسناد دائمًا.
+///
+/// قراءة يدوية فقط: لا تصحيح ذكي هنا (التصحيح لحفص فقط)، وتنبيه
+/// صريح بذلك في الصفحة حتى لا يظن القارئ أن قراءته ستُصحَّح.
+/// مرّر [dataLoader] للاختبار؛ الافتراضي يحمّل من الـasset.
+class RiwayatPage extends StatefulWidget {
+  const RiwayatPage({
+    super.key,
+    this.initialRiwaya,
+    this.initialSurah = 1,
+    this.dataLoader,
+  });
+
+  /// رواية البداية الصريحة؛ عند غيابها تُستخدم رواية الإعداد
+  /// الاختياري المحفوظة إن كانت من روايات القراءة اليدوية،
+  /// وإلا ورش. التصحيح الذكي لحفص فقط في كل الأحوال.
+  final Riwaya? initialRiwaya;
+  final int initialSurah;
+  final Future<RiwayaData> Function(Riwaya riwaya)? dataLoader;
+
+  @override
+  State<RiwayatPage> createState() => _RiwayatPageState();
+}
+
+class _RiwayatPageState extends State<RiwayatPage> {
+  late Riwaya _riwaya = widget.initialRiwaya ?? Riwaya.warsh;
+  late int _surah = widget.initialSurah.clamp(1, 114);
+  late Future<RiwayaData> _future = _load();
+  bool _riwayaTouched = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialRiwaya == null) {
+      const SharedPrefsOnboardingStore()
+          .loadProfile()
+          .then((profile) {
+            final manual = profile?.riwaya.manualRiwaya;
+            if (!mounted || _riwayaTouched || manual == null) return;
+            if (manual != _riwaya) _selectRiwaya(manual);
+          })
+          .catchError((Object _) {});
+    }
+  }
+
+  Future<RiwayaData> _load() =>
+      widget.dataLoader?.call(_riwaya) ?? RiwayaData.load(_riwaya);
+
+  void _selectRiwaya(Riwaya riwaya) {
+    _riwayaTouched = true;
+    if (riwaya == _riwaya) return;
+    setState(() {
+      _riwaya = riwaya;
+      _future = _load();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('الروايات — قراءة يدوية'.tr(context.language)),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                for (final riwaya in Riwaya.values)
+                  ChoiceChip(
+                    label: Text(riwaya.labelForCode(context.language.code)),
+                    selected: _riwaya == riwaya,
+                    onSelected: (_) => _selectRiwaya(riwaya),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Text(
+              'قراءة يدوية بالرواية المختارة (ورش، قالون، الدوري). التصحيح بالذكاء الاصطناعي متاح لرواية حفص فقط حاليًا، حتى لا تُخطَّأ قراءة صحيحة برواية أخرى.'
+                  .tr(context.language),
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder<RiwayaData>(
+              future: _future,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Text(
+                      'تعذّر تحميل نص الرواية من الجهاز.'.tr(context.language),
+                    ),
+                  );
+                }
+                final data = snapshot.data;
+                if (data == null) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final surah = data.surah(_surah)!;
+                return Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            icon: Icon(context.language.backChevron),
+                            tooltip: 'السورة السابقة'.tr(context.language),
+                            onPressed: _surah > 1
+                                ? () => setState(() => _surah--)
+                                : null,
+                          ),
+                          Expanded(
+                            child: DropdownButton<int>(
+                              value: _surah,
+                              isExpanded: true,
+                              underline: const SizedBox.shrink(),
+                              items: [
+                                for (final s in data.surahs)
+                                  DropdownMenuItem(
+                                    value: s.number,
+                                    child: Text(
+                                      '{0}. {1} ({2} آية)'.trf(
+                                        context.language,
+                                        [
+                                          s.number,
+                                          context.language.surahName(
+                                            s.number,
+                                            s.nameAr.trim(),
+                                            s.nameEn.trim(),
+                                          ),
+                                          s.ayahCount,
+                                        ],
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) {
+                                  setState(() => _surah = value);
+                                }
+                              },
+                            ),
+                          ),
+                          IconButton(
+                            icon: Icon(context.language.forwardChevron),
+                            tooltip: 'السورة التالية'.tr(context.language),
+                            onPressed: _surah < 114
+                                ? () => setState(() => _surah++)
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView.builder(
+                        // Reset scroll when surah/riwaya changes instead of
+                        // landing mid-surah at the previous offset.
+                        key: ValueKey('${_riwaya.name}-$_surah'),
+                        padding: const EdgeInsets.all(16),
+                        itemCount: surah.ayahCount,
+                        itemBuilder: (context, index) => Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            surah.verses[index],
+                            textDirection: TextDirection.rtl,
+                            style: TextStyle(
+                              fontFamily: _riwaya.fontFamily,
+                              fontSize: 24,
+                              height: 1.9,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                      child: Text(
+                        data.source.attribution,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

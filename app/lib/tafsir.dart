@@ -1,0 +1,136 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+
+// طبقة بيانات التفسير: «التفسير الميسر» (مجمع الملك فهد لطباعة المصحف
+// الشريف) عبر QuranEnc.com، الإصدار 1.0.1، بشروط إعادة نشر المصدر
+// (نقل حرفي بلا تعديل + إسناد الناشر والمصدر ورقم الإصدار) —
+// انظر assets/tafsir/SOURCE.md. كل شيء يعمل من الـasset المدمج، بلا شبكة.
+// ملاحظة للدمج: سجّل الـasset في pubspec.yaml:
+//   - assets/tafsir/tafsir_muyassar.json
+
+const tafsirAssetPath = 'assets/tafsir/tafsir_muyassar.json';
+
+/// بيانات مصدر التفسير كما في ملف البيانات، لعرض الإسناد شرطًا
+/// من شروط إعادة النشر.
+class TafsirSource {
+  const TafsirSource({
+    required this.title,
+    required this.publisher,
+    required this.source,
+    required this.key,
+    required this.version,
+    required this.url,
+    required this.attribution,
+  });
+
+  final String title;
+  final String publisher;
+  final String source;
+  final String key;
+  final String version;
+  final String url;
+
+  /// سطر الإسناد الجاهز للعرض مع كل تفسير.
+  final String attribution;
+
+  factory TafsirSource.fromJson(Map<String, dynamic> json) => TafsirSource(
+    title: json['title'] as String,
+    publisher: json['publisher'] as String,
+    source: json['source'] as String,
+    key: json['key'] as String,
+    version: json['version'] as String,
+    url: json['url'] as String,
+    attribution: json['attribution'] as String,
+  );
+}
+
+/// التفسير كاملًا مربوطًا بالسورة والآية (ترقيم حفص، 1-based،
+/// نفس ترقيم assets/quran/quran.json).
+class TafsirData {
+  TafsirData._(this.source, this._surahs);
+
+  final TafsirSource source;
+
+  /// نصوص التفسير لكل سورة بترتيب آياتها؛ الفهرس 0 = السورة 1.
+  final List<List<String>> _surahs;
+
+  static TafsirData? _cached;
+
+  static Future<TafsirData> load({AssetBundle? bundle}) async {
+    if (_cached != null) return _cached!;
+    final assets = bundle ?? rootBundle;
+    final raw = await assets.loadString(tafsirAssetPath);
+    try {
+      return _cached = parse(raw);
+    } finally {
+      // النص الخام (2.53MB) لا يبقى في كاش الـbundle بعد التحليل؛
+      // النسخة المحللة في _cached هي المرجع الوحيد.
+      assets.evict(tafsirAssetPath);
+    }
+  }
+
+  /// إخلاء عند ضغط الذاكرة: يُعاد التحليل من الـasset عند
+  /// الفتح التالي، والصفحة المفتوحة تحتفظ بمرجعها.
+  static void releaseCache() => _cached = null;
+
+  @visibleForTesting
+  static void clearCacheForTesting() => _cached = null;
+
+  /// يحلّل ملف البيانات ويتحقق من سلامة بنيته: 114 سورة مرقمة
+  /// بالتتابع، وكل مدخل نص غير فارغ. يرمي [FormatException] عند
+  /// أي خلل حتى لا يُعرض تفسير منسوب لآية غير آيته.
+  static TafsirData parse(String raw) {
+    final json = jsonDecode(raw) as Map<String, dynamic>;
+    final source = TafsirSource.fromJson(
+      json['source'] as Map<String, dynamic>,
+    );
+    final entries = json['surahs'] as List<dynamic>;
+    if (entries.length != 114) {
+      throw FormatException(
+        'tafsir data must hold 114 surahs, found ${entries.length}',
+      );
+    }
+    final surahs = <List<String>>[];
+    for (var i = 0; i < entries.length; i++) {
+      final entry = entries[i] as Map<String, dynamic>;
+      if (entry['n'] != i + 1) {
+        throw FormatException(
+          'tafsir surah out of order at index $i: n=${entry['n']}',
+        );
+      }
+      final verses = (entry['verses'] as List<dynamic>).cast<String>();
+      if (verses.isEmpty || verses.any((v) => v.trim().isEmpty)) {
+        throw FormatException('tafsir surah ${i + 1} has empty entries');
+      }
+      surahs.add(List.unmodifiable(verses));
+    }
+    return TafsirData._(source, List.unmodifiable(surahs));
+  }
+
+  int get surahCount => _surahs.length;
+
+  int get totalEntries => _surahs.fold(0, (sum, verses) => sum + verses.length);
+
+  /// عدد مداخل التفسير في سورة (يساوي عدد آياتها)، أو 0 لسورة
+  /// خارج 1..114.
+  int ayahCount(int surah) =>
+      (surah < 1 || surah > _surahs.length) ? 0 : _surahs[surah - 1].length;
+
+  /// نص تفسير آية بعينها حرفيًا كما في المصدر، أو null إن كان
+  /// المرجع خارج النطاق (سورة خارج 1..114 أو آية خارج سورتها).
+  /// لا يُرجع نصًا بديلًا أو مختصرًا أبدًا.
+  String? tafsirFor(int surah, int ayah) {
+    if (surah < 1 || surah > _surahs.length) return null;
+    final verses = _surahs[surah - 1];
+    if (ayah < 1 || ayah > verses.length) return null;
+    return verses[ayah - 1];
+  }
+
+  bool hasTafsir(int surah, int ayah) => tafsirFor(surah, ayah) != null;
+
+  /// تفسير سورة كاملة بترتيب الآيات، أو قائمة فارغة لسورة خارج النطاق.
+  List<String> surahTafsir(int surah) =>
+      (surah < 1 || surah > _surahs.length) ? const [] : _surahs[surah - 1];
+}

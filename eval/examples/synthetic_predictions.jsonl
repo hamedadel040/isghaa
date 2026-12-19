@@ -1,0 +1,8 @@
+{"sample_id": "SYNTHETIC-01", "predicted_errors": []}
+{"sample_id": "SYNTHETIC-02", "predicted_errors": [{"category": "harakah", "word_index": 1}]}
+{"sample_id": "SYNTHETIC-03", "predicted_errors": [{"category": "word_deletion", "word_index": 2}]}
+{"sample_id": "SYNTHETIC-04", "predicted_errors": [{"category": "word_deletion", "word_index": 4}]}
+{"sample_id": "SYNTHETIC-05", "predicted_errors": [{"category": "harakah", "word_index": 1}]}
+{"sample_id": "SYNTHETIC-06", "predicted_errors": []}
+{"sample_id": "SYNTHETIC-07", "predicted_errors": [{"category": "qalqalah", "word_index": 0}, {"category": "shadda", "word_index": 0}]}
+{"sample_id": "SYNTHETIC-08", "predicted_errors": [{"category": "ikhfa", "word_index": 4}]}
