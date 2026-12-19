@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /// استعادة كلمة المرور وحذف الحساب الاختياري في «إصغاء» —
-/// منطق خلف منفذ قابل للاختبار، بلا أي اتصال حي في هذا البناء.
+/// منطق خلف منفذ قابل للاختبار. التنفيذ الإنتاجي في
+/// account_recovery_client.dart (Supabase GoTrue + RPC حذف)،
+/// ولا يعمل إلا بإعداد وقت بناء كامل؛ بلا إعداد يبقى خاملًا
+/// صريحًا كما كان، ولا اتصال حي مختبر بعد (اختبارات وهمية).
 ///
 /// قواعد ثابتة لهذه الطبقة:
 /// - الضيف/المحلي كامل دائمًا: الاستعادة والحذف طبقة حساب
 ///   اختيارية، وفشلهما أو غيابهما لا يحجب شيئًا ولا يمسّ
 ///   البيانات المحلية (تقدم/عائلة/أطفال/تسجيلات/إعدادات).
-/// - لا تنفيذ حي بعد: المنفذ الإنتاجي الوحيد هنا
-///   [UnavailableAccountRecoveryPort]، فلا يُرسل بريد فعلي ولا
-///   يُحذف حساب فعلي، والواجهة تقول ذلك صراحةً بدل ادعاء نجاح.
-///   الاختبارات وحدها تحقن منفذًا وهميًا. قبل التفعيل لمستخدمين
-///   يلزم تنفيذ خادمي حقيقي (انظر عقد المنفذ أدناه) واختبار حي
-///   وتحديث سياسة الخصوصية بالمضيف وحقوق الحذف.
+/// - التفعيل مشروط بالإعداد: حذف الحساب يحتاج إعداد Supabase
+///   (عنوان + مفتاح عام) ومخططًا خادميًا مطبقًا فيه RPC الحذف؛
+///   واستعادة كلمة المرور تحتاج فوقه رابط عودة HTTPS مضبوطًا
+///   وقت البناء ومسموحًا خادميًا. أي نقص = غير مفعّل صراحةً في
+///   الواجهة، لا بريد ولا حذف وهميان. لم يُختبر ضد خادم حي بعد.
 /// - الاستعادة لا تكشف وجود الحساب: رسالة نجاح واحدة محايدة
 ///   («إن كان لهذا البريد حساب…»)، ولا نوع خطأ «حساب غير موجود»
 ///   أصلًا في هذه الطبقة؛ التنفيذ الخادمي المستقبلي يجب أن يرد
@@ -29,22 +31,29 @@
 /// - كلمة مرور تأكيد الحذف لا تُحفظ ولا تُطبع؛ تمرَّر للمنفذ
 ///   عند ضغط الزر فقط ثم تُنسى، والواجهة تمسح حقلها بعد النجاح.
 ///
-/// عقد التنفيذ الخادمي المستقبلي (غير مبني بعد):
-/// - الاستعادة: طلب بريد إعادة تعيين من خادم الحساب المضبوط
-///   (مثل GoTrue `POST /auth/v1/recover`) بقالب رسالة عربي/
-///   إنجليزي وصفحة/رابط إعادة تعيين آمن منتهي الصلاحية، وردّ
-///   موحّد لا يكشف وجود الحساب، وحدود معدل خادمية وSMTP خاص.
-/// - الحذف: نقطة خادمية موثّقة بجلسة المستخدم نفسه (مثل Edge
-///   Function تتحقق من JWT وكلمة المرور ثم تحذف مستخدم Auth
-///   وبياناته الخادمية بمفتاح خدمة لا يصل التطبيق أبدًا)؛ حذف
-///   مستخدم Supabase من العميل بالمفتاح العام غير ممكن ولا
-///   يُحاوَل. يجب أن يكون الحذف ذرّيًا بقدر الإمكان وأن يردّ
-///   نجاحًا فقط بعد اكتماله فعليًا.
+/// عقد التنفيذ الخادمي (العميل في account_recovery_client.dart):
+/// - الاستعادة: GoTrue `POST /auth/v1/recover` مع PKCE (S256)
+///   ورابط عودة HTTPS واحد مضبوط وقت البناء؛ المُتحقق (verifier)
+///   في مخزن الجهاز الآمن قصير العمر، فالرابط وحده لا يكفي ومن
+///   يعترضه لا يملك شيئًا، وفتحه يجب أن يكون على الجهاز نفسه
+///   الذي طلب الرسالة. إكمالها: تبادل الكود بجلسة استعادة
+///   (`grant_type=pkce`) ثم `PUT /auth/v1/user` بكلمة جديدة ثم
+///   إبطال كل الجلسات (`logout?scope=global`). يلزم خادميًا:
+///   قالب رسالة عربي/إنجليزي، SMTP خاص، حدود معدل، وسماح رابط
+///   العودة في إعدادات Auth، ونطاق روابط تطبيق موثّقة
+///   (App Links/Universal Links) — كلها قبل التفعيل لمستخدمين.
+/// - الحذف: إعادة مصادقة بكلمة المرور أولًا (توكن مسروق وحده
+///   لا يحذف)، التحقق أن الجلسة الطازجة لصاحب الحساب نفسه، ثم
+///   RPC `delete_my_account()` (security definer، يحذف
+///   auth.users فيتسلسل لبياناته؛ انظر supabase/migrations).
+///   لا مفتاح خدمة في التطبيق أبدًا، والنجاح لا يُعلن إلا برد
+///   خادمي ناجح؛ غياب RPC (مخطط غير مطبق) = غير مفعّل صراحةً.
 library;
 
 import 'package:flutter/foundation.dart';
 
-import 'account_auth.dart' show isPlausibleEmail;
+import 'account_auth.dart'
+    show AccountSession, isPlausibleEmail, kMinAccountPasswordLength;
 import 'i18n.dart';
 
 /// تصنيف أخطاء الاستعادة/الحذف لرسائل عربية/إنجليزية/إندونيسية
@@ -76,6 +85,16 @@ enum AccountRecoveryErrorKind {
 
   /// خطأ خادم غير مصنّف؛ لا تفاصيل خام ولا ادعاء نجاح.
   server,
+
+  /// رابط عودة الاستعادة غير صالح/منتهٍ/مستهلَك، أو فُتح على
+  /// جهاز غير الذي طلب الرسالة (لا مُتحقق PKCE هنا).
+  invalidResetLink,
+
+  /// كلمة المرور الجديدة قصيرة أو مرفوضة بسياسة الخادم.
+  weakPassword,
+
+  /// كلمتا المرور الجديدتان غير متطابقتين (تحقق محلي).
+  passwordMismatch,
 }
 
 /// خطأ استعادة/حذف مصنّف؛ [messageFor] هي النص الوحيد المعروض.
@@ -99,7 +118,8 @@ class AccountRecoveryException implements Exception {
         language,
       ),
     AccountRecoveryErrorKind.wrongPassword =>
-      'كلمة المرور غير صحيحة؛ لم يُحذف حسابك.'.tr(language),
+      'كلمة المرور غير صحيحة أو تعذّر تأكيد حسابك، فلم نكمل الحذف. إن كنت حذفته قبل قليل وانقطع الاتصال فقد يكون الحذف قد تمّ؛ سجّل الخروج وحاول الدخول للتحقق.'
+          .tr(language),
     AccountRecoveryErrorKind.rateLimited =>
       'محاولات كثيرة في وقت قصير؛ انتظر قليلًا ثم حاول مجددًا.'.tr(language),
     AccountRecoveryErrorKind.network =>
@@ -111,6 +131,15 @@ class AccountRecoveryException implements Exception {
       ),
     AccountRecoveryErrorKind.server =>
       'حدث خطأ في خادم الحساب؛ حاول مجددًا بعد قليل.'.tr(language),
+    AccountRecoveryErrorKind.invalidResetLink =>
+      'رابط الاستعادة غير صالح أو انتهت صلاحيته أو فُتح على جهاز آخر. اطلب رسالة جديدة من هذا الجهاز وافتح رابطها عليه نفسه.'
+          .tr(language),
+    AccountRecoveryErrorKind.weakPassword =>
+      'كلمة المرور قصيرة أو مرفوضة؛ اختر كلمة أطول (٨ أحرف على الأقل).'.tr(
+        language,
+      ),
+    AccountRecoveryErrorKind.passwordMismatch =>
+      'كلمتا المرور غير متطابقتين؛ أعد كتابتهما.'.tr(language),
   };
 
   @override
@@ -118,12 +147,20 @@ class AccountRecoveryException implements Exception {
 }
 
 /// منفذ استعادة كلمة المرور وحذف الحساب: الواجهة الوحيدة التي
-/// يعرفها المتحكمان والواجهة. لا تنفيذ حي في هذا البناء؛
-/// الاختبارات تحقن وهميًا، والإنتاجي [UnavailableAccountRecoveryPort].
+/// يعرفها المتحكمان والواجهة. الإنتاجي
+/// `SupabaseAccountRecoveryPort` (account_recovery_client.dart)
+/// مشروط بإعداد وقت البناء؛ الاختبارات تحقن وهميًا، وبلا إعداد
+/// [UnavailableAccountRecoveryPort].
 abstract interface class AccountRecoveryPort {
-  /// هل الخدمة مفعّلة أصلًا؟ false = رسالة صريحة، لا ادعاء إرسال
-  /// ولا حذف، ولا يُستدعى أيٌّ من الطريقتين.
+  /// هل الخدمتان مفعّلتان معًا؟ (للنصوص العامة فقط؛ كل تدفق
+  /// يسأل عن توفره هو حتى لا يحجب نقص رابط العودة حق الحذف.)
   bool get isAvailable;
+
+  /// طلب رسالة الاستعادة وإكمالها مفعّلان (إعداد + رابط عودة).
+  bool get isPasswordResetAvailable;
+
+  /// حذف الحساب خادميًا مفعّل (إعداد Supabase؛ RPC خادميًا).
+  bool get isAccountDeletionAvailable;
 
   /// طلب رسالة إعادة تعيين كلمة المرور لبريد.
   ///
@@ -132,19 +169,43 @@ abstract interface class AccountRecoveryPort {
   /// [AccountRecoveryException] (معدل/شبكة/خادم/غير مفعّل).
   Future<void> requestPasswordReset({required String email});
 
+  /// تبادل رابط العودة (كود PKCE) بجلسة استعادة في الذاكرة
+  /// فقط. رابط مشوّه/منتهٍ/مستهلَك/من جهاز آخر =
+  /// [AccountRecoveryErrorKind.invalidResetLink]. الجلسة المعادة
+  /// لا تُحفظ على الجهاز ولا تُعرض؛ استعمالها الوحيد تغيير
+  /// كلمة المرور ثم إبطال الجلسات.
+  Future<AccountSession> exchangePasswordResetLink(Uri link);
+
+  /// تعيين كلمة مرور جديدة بجلسة الاستعادة وإبطال كل جلسات
+  /// الحساب. كلمة ضعيفة خادميًا =
+  /// [AccountRecoveryErrorKind.weakPassword] وتبقى جلسة
+  /// الاستعادة صالحة لإعادة المحاولة بكلمة أقوى (الكود نفسه
+  /// مستهلَك ولا يُعاد تبادله). يعيد true إن أُبطلت كل الجلسات
+  /// فعلًا؛ false يعني غُيّرت الكلمة وتعذّر الإبطال الشامل
+  /// (يُعلن للمستخدم، لا يُخفى ولا يُدّعى عكسه).
+  Future<bool> completePasswordReset({
+    required AccountSession recoverySession,
+    required String newPassword,
+  });
+
   /// حذف حساب صاحب الجلسة خادميًا بعد إعادة تأكيد كلمة المرور.
   ///
-  /// النجاح يعني اكتمال الحذف الخادمي فعليًا (حساب المصادقة
-  /// وبياناته الخادمية المرتبطة)؛ أي فشل يرمي خطأ مصنّفًا ولا
-  /// يغيّر شيئًا محليًا. [accessToken] سرّ لا يُطبع ولا يُحفظ.
+  /// [email]/[expectedUserId] هوية الجلسة الحالية: التنفيذ يعيد
+  /// المصادقة بكلمة المرور ويتحقق أن الجلسة الطازجة للشخص
+  /// نفسه قبل الحذف، فتوكن مسروق وحده لا يحذف وحساب آخر لا
+  /// يُحذف بالخطأ. النجاح يعني اكتمال الحذف الخادمي فعليًا؛
+  /// أي فشل يرمي خطأ مصنّفًا ولا يغيّر شيئًا محليًا. الأسرار
+  /// ([accessToken]/[password]) لا تُطبع ولا تُحفظ.
   Future<void> deleteAccount({
     required String accessToken,
+    required String email,
+    required String expectedUserId,
     required String password,
   });
 }
 
-/// المنفذ الإنتاجي الحالي: غير مفعّل صراحةً. لا شبكة، لا بريد،
-/// لا حذف — حتى يُبنى التنفيذ الخادمي ويُختبر حيًا.
+/// منفذ غير مفعّل صراحةً (بناء بلا إعداد): لا شبكة، لا بريد،
+/// لا حذف — والواجهة تعلن ذلك بدل ادعاء نجاح.
 class UnavailableAccountRecoveryPort implements AccountRecoveryPort {
   const UnavailableAccountRecoveryPort();
 
@@ -152,13 +213,34 @@ class UnavailableAccountRecoveryPort implements AccountRecoveryPort {
   bool get isAvailable => false;
 
   @override
+  bool get isPasswordResetAvailable => false;
+
+  @override
+  bool get isAccountDeletionAvailable => false;
+
+  @override
   Future<void> requestPasswordReset({required String email}) async {
+    throw const AccountRecoveryException(AccountRecoveryErrorKind.unavailable);
+  }
+
+  @override
+  Future<AccountSession> exchangePasswordResetLink(Uri link) async {
+    throw const AccountRecoveryException(AccountRecoveryErrorKind.unavailable);
+  }
+
+  @override
+  Future<bool> completePasswordReset({
+    required AccountSession recoverySession,
+    required String newPassword,
+  }) async {
     throw const AccountRecoveryException(AccountRecoveryErrorKind.unavailable);
   }
 
   @override
   Future<void> deleteAccount({
     required String accessToken,
+    required String email,
+    required String expectedUserId,
     required String password,
   }) async {
     throw const AccountRecoveryException(AccountRecoveryErrorKind.unavailable);
@@ -222,7 +304,7 @@ class PasswordResetController extends ChangeNotifier {
 
   PasswordResetStatus get status => _status;
   AccountRecoveryException? get error => _error;
-  bool get isAvailable => _port.isAvailable;
+  bool get isAvailable => _port.isPasswordResetAvailable;
   bool get isSending => _status == PasswordResetStatus.sending;
 
   /// طلبات مقبولة داخل النافذة الحالية (للعرض/الاختبار).
@@ -366,11 +448,13 @@ class AccountDeletionController extends ChangeNotifier {
     required this._accountEmail,
     required this._accessToken,
     required this._onDeleted,
-  });
+    String? Function()? accountUserId,
+  }) : _accountUserId = accountUserId ?? (() => null);
 
   final AccountRecoveryPort _port;
   final String? Function() _accountEmail;
   final String? Function() _accessToken;
+  final String? Function() _accountUserId;
   final Future<void> Function() _onDeleted;
 
   AccountDeletionStep _step = AccountDeletionStep.explanation;
@@ -382,7 +466,7 @@ class AccountDeletionController extends ChangeNotifier {
 
   AccountDeletionStep get step => _step;
   AccountRecoveryException? get error => _error;
-  bool get isAvailable => _port.isAvailable;
+  bool get isAvailable => _port.isAccountDeletionAvailable;
   bool get acknowledged => _acknowledged;
   bool get isDeleting => _step == AccountDeletionStep.deleting;
 
@@ -438,7 +522,14 @@ class AccountDeletionController extends ChangeNotifier {
       );
     }
     final token = _accessToken();
-    if (token == null || token.isEmpty) {
+    final email = _accountEmail();
+    final userId = _accountUserId();
+    if (token == null ||
+        token.isEmpty ||
+        email == null ||
+        email.isEmpty ||
+        userId == null ||
+        userId.isEmpty) {
       return _fail(
         const AccountRecoveryException(AccountRecoveryErrorKind.sessionExpired),
       );
@@ -454,7 +545,12 @@ class AccountDeletionController extends ChangeNotifier {
     _error = null;
     _notify();
     try {
-      await _port.deleteAccount(accessToken: token, password: password);
+      await _port.deleteAccount(
+        accessToken: token,
+        email: email,
+        expectedUserId: userId,
+        password: password,
+      );
     } on AccountRecoveryException catch (e) {
       return _fail(e);
     } catch (_) {
@@ -497,6 +593,147 @@ class AccountDeletionController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    super.dispose();
+  }
+}
+
+/// خطوات إكمال استعادة كلمة المرور من رابط العودة.
+enum PasswordResetCompletionStep {
+  /// تبادل كود الرابط بجلسة استعادة جارٍ.
+  exchanging,
+
+  /// جلسة الاستعادة جاهزة؛ بانتظار كلمة مرور جديدة.
+  ready,
+
+  /// تعيين الكلمة الجديدة وإبطال الجلسات جارٍ.
+  updating,
+
+  /// غُيّرت كلمة المرور؛ يسجّل المستخدم الدخول بها من جديد.
+  done,
+
+  /// فشل مصنّف. إن كانت جلسة الاستعادة جاهزة أصلًا (كلمة
+  /// ضعيفة/شبكة) تبقى إعادة المحاولة ممكنة بلا رابط جديد؛
+  /// وإن فشل التبادل نفسه فلا إعادة إلا برسالة جديدة.
+  failed,
+}
+
+/// متحكم إكمال الاستعادة: يبادل رابط العودة مرة واحدة، يحتفظ
+/// بجلسة الاستعادة في الذاكرة فقط، ويعيّن كلمة جديدة.
+///
+/// - الكود أحادي الاستعمال: فشل تعيين الكلمة (ضعيفة/شبكة) لا
+///   يعيد تبادل الرابط، بل يعيد التعيين بالجلسة نفسها.
+/// - كلمة المرور الجديدة لا تُحفظ في المتحكم؛ تمرَّر لحظة
+///   التعيين فقط، والواجهة تمسح حقليها بعد النجاح.
+/// - عند النجاح تُنسى جلسة الاستعادة من الذاكرة ولا تُحفظ على
+///   الجهاز؛ الدخول التالي بكلمة المرور الجديدة إثباتها.
+class PasswordResetCompletionController extends ChangeNotifier {
+  PasswordResetCompletionController({required this._port, required this._link});
+
+  final AccountRecoveryPort _port;
+  final Uri _link;
+
+  PasswordResetCompletionStep _step = PasswordResetCompletionStep.exchanging;
+  AccountRecoveryException? _error;
+  AccountSession? _recoverySession;
+  bool _allSessionsRevoked = false;
+  bool _started = false;
+  bool _disposed = false;
+
+  PasswordResetCompletionStep get step => _step;
+  AccountRecoveryException? get error => _error;
+  bool get isAvailable => _port.isPasswordResetAvailable;
+
+  /// بريد صاحب جلسة الاستعادة للعرض فقط (تأكيد لمن نغيّر).
+  String? get accountEmail => _recoverySession?.user.email;
+
+  /// هل أُبطلت كل جلسات الحساب بعد تغيير الكلمة فعلًا؟
+  bool get allSessionsRevoked => _allSessionsRevoked;
+
+  bool get canSubmit =>
+      _recoverySession != null &&
+      (_step == PasswordResetCompletionStep.ready ||
+          _step == PasswordResetCompletionStep.failed);
+
+  /// تبادل الرابط مرة واحدة عند فتح صفحة الإكمال. آمنة عند
+  /// التكرار (لا تبادل ثانٍ لكود مستهلَك).
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    if (!isAvailable) {
+      _fail(
+        const AccountRecoveryException(AccountRecoveryErrorKind.unavailable),
+      );
+      return;
+    }
+    try {
+      _recoverySession = await _port.exchangePasswordResetLink(_link);
+      _error = null;
+      _step = PasswordResetCompletionStep.ready;
+      _notify();
+    } on AccountRecoveryException catch (e) {
+      _fail(e);
+    } catch (_) {
+      _fail(const AccountRecoveryException(AccountRecoveryErrorKind.server));
+    }
+  }
+
+  /// تعيين كلمة مرور جديدة بعد تأكيد مطابق. true عند اكتمال
+  /// التغيير خادميًا؛ كل فشل يبقي إمكان إعادة المحاولة ما دامت
+  /// جلسة الاستعادة حية.
+  Future<bool> submit(String newPassword, String confirmation) async {
+    final session = _recoverySession;
+    if (session == null || !canSubmit) return false;
+    if (newPassword.length < kMinAccountPasswordLength ||
+        newPassword.length > 256) {
+      _fail(
+        const AccountRecoveryException(AccountRecoveryErrorKind.weakPassword),
+      );
+      return false;
+    }
+    if (newPassword != confirmation) {
+      _fail(
+        const AccountRecoveryException(
+          AccountRecoveryErrorKind.passwordMismatch,
+        ),
+      );
+      return false;
+    }
+    _step = PasswordResetCompletionStep.updating;
+    _error = null;
+    _notify();
+    try {
+      _allSessionsRevoked = await _port.completePasswordReset(
+        recoverySession: session,
+        newPassword: newPassword,
+      );
+    } on AccountRecoveryException catch (e) {
+      _fail(e);
+      return false;
+    } catch (_) {
+      _fail(const AccountRecoveryException(AccountRecoveryErrorKind.server));
+      return false;
+    }
+    _recoverySession = null;
+    _error = null;
+    _step = PasswordResetCompletionStep.done;
+    _notify();
+    return true;
+  }
+
+  void _fail(AccountRecoveryException e) {
+    _error = e;
+    _step = PasswordResetCompletionStep.failed;
+    _notify();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _recoverySession = null;
     super.dispose();
   }
 }

@@ -7,6 +7,10 @@
 #   * every app/assets/<dir>/ has a SOURCE.md (license provenance)
 #   * bundled asset JSON files parse
 #   * tools/ci/*.sh pass `bash -n`; workflow YAML parses (if PyYAML)
+#   * workflow structure stays as intended (check_workflow.py +
+#     its mutation tests): SHA-pinned actions, read-only permissions,
+#     secrets only in the manual integration job, referenced paths
+#     exist, pinned runner/tool versions match the repo
 #
 # The secrets scan prints file:line only, never the matched value.
 # Exit: 0 pass, 1 a check failed, 2 python missing.
@@ -146,6 +150,19 @@ sys.exit(bad)
 PYEOF
 }
 ci_step static-yaml "GitHub workflow YAML parses" yaml_check || note_fail
+
+# --- workflow structure (beyond parse) + validator mutation tests ---------
+# Remote CI is only trustworthy if the workflow cannot drift: unpinned
+# actions, write permissions, secrets outside the manual integration
+# job, or a renamed script must fail here, locally, not on the runner.
+# Without PyYAML both parts skip, like static-yaml above; the remote
+# static job installs PyYAML, so it is enforced there.
+workflow_check() {
+  cd "$CI_ROOT" && "$PYTHON" tools/ci/check_workflow.py && \
+    "$PYTHON" -m unittest discover -s tools/ci -p 'test_*.py'
+}
+ci_step static-workflow "workflow structure + validator mutation tests" \
+  workflow_check || note_fail
 
 # --- content-pack server manifest matches catalog + assets ----------------
 # Payloads under site/packs/*/ are generated (gitignored); the committed

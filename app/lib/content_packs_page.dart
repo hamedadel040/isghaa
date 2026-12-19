@@ -1,15 +1,18 @@
 /// واجهة حزم المحتوى الاختيارية: ترجمات وروايات تُنزَّل عند الطلب
-/// لتقليل حجم التطبيق، مع حالاتها وأحجامها وإدارتها (تنزيل/استئناف/
-/// تحديث/حذف) وتنبيه بيانات الهاتف قبل التنزيل الكبير.
+/// من المصدر المنشور لتقليل حجم التطبيق لاحقًا، مع حالاتها
+/// وأحجامها وإدارتها (تنزيل/استئناف/تحديث/حذف) وتنبيه بيانات
+/// الهاتف قبل التنزيل الكبير.
 ///
-/// الربط: درج «المجمع» يفتح [ContentPacksRoutePage] التي تنشئ
-/// مديرًا إنتاجيًا واحدًا لكل زيارة على مجلد مستندات التطبيق
-/// وتحمّل حالته من المانيفست، فتبقى الحالات صحيحة بين الزيارات.
-/// الإعداد الإنتاجي الحالي `ContentPackManager.production(...)`
-/// يعطّل التنزيل ويعرض رسالة صريحة بأن المصدر غير مفعّل بعد، فلا
-/// أزرار وهمية تعمل؛ والمحتوى يبقى مضمّنًا في التطبيق حتى يُفعَّل
-/// خادم الحزم وتُزال الأصول من pubspec. نصوص هذه الصفحة ثنائية
-/// محليًا (عربي/إنجليزي)؛ عنوان الدرج نفسه في AppStrings.
+/// الربط: درج «المجمع» يفتح [ContentPacksRoutePage] التي تستخدم
+/// مديرًا إنتاجيًا واحدًا مشتركًا يعيش مع التطبيق على مجلد
+/// مستندات التطبيق ومفعّلًا على `https://isghaa.vercel.app/packs/`
+/// ببصمات SHA-256، فلا يتنافس مديران على نفس الأجزاء عند التنقل
+/// من الصفحة وإليها أثناء تنزيل. الأصول ما تزال مضمّنة في
+/// التطبيق وتُقرأ منها، فالتنزيل اختياري الآن ولا يقلّل حجم
+/// التثبيت الحالي — تقولها الصفحة صراحة. إن تعذّر الوصول لمجلد
+/// التخزين تُعرض الصفحة بتنزيل معطّل ورسالة صريحة بدل تنزيل
+/// يتبخر عند إعادة التشغيل. نصوص الصفحة ثلاثية محليًا
+/// (عربي/إنجليزي/إندونيسي)؛ عنوان الدرج نفسه في AppStrings.
 library;
 
 import 'dart:io';
@@ -20,14 +23,22 @@ import 'package:path_provider/path_provider.dart';
 import 'content_packs.dart';
 import 'i18n.dart';
 
-/// رسالة صريحة تظهر ما دام مصدر الحزم غير مفعّل.
-const String kContentPacksPendingMessageAr =
-    'الترجمات والروايات مضمّنة في التطبيق حاليًا، وتنزيلها كحزم اختيارية غير مفعّل بعد: يُفعَّل بعد تجهيز مصدر الحزم والتحقق من نشره بنفس شروط تراخيص المصادر. الأحجام المعروضة مقاسة من الملفات الفعلية.';
-const String kContentPacksPendingMessageEn =
-    'Translations and riwayat are currently bundled in the app. Downloading them as optional packs is not enabled yet; it will be enabled once the pack source is ready and verified under the sources\' license terms. Shown sizes are measured from the actual files.';
+/// رسالة المصدر الصريحة ما دام التنزيل مفعّلًا: من أين، وبأي
+/// تحقق، وماذا يرى المضيف، وأن المحتوى مضمّن حاليًا أيضًا.
+const String kContentPacksSourceMessageAr =
+    'تُنزَّل الحزم عند طلبك فقط من isghaa.vercel.app/packs عبر HTTPS، وتُتحقق بصمة SHA-256 لكل ملف قبل تثبيته. الترجمات والروايات مضمّنة في التطبيق حاليًا أيضًا، فالتنزيل اختياري ولا يقلّل حجم التثبيت الحالي. عند التنزيل يرى مضيف الملفات عنوان IP والحزمة المطلوبة.';
+const String kContentPacksSourceMessageEn =
+    'Packs download only when you ask, from isghaa.vercel.app/packs over HTTPS, and every file is verified by its SHA-256 fingerprint before installing. Translations and riwayat are currently bundled in the app too, so downloading is optional and does not reduce the current install size. When you download, the file host sees your IP address and the requested pack.';
+const String kContentPacksSourceMessageId =
+    'Paket hanya diunduh saat Anda memintanya, dari isghaa.vercel.app/packs melalui HTTPS, dan setiap berkas diverifikasi dengan sidik jari SHA-256 sebelum dipasang. Terjemahan dan riwayat saat ini juga terpasang di aplikasi, jadi mengunduh bersifat pilihan dan tidak mengurangi ukuran pemasangan saat ini. Saat mengunduh, host berkas melihat alamat IP Anda dan paket yang diminta.';
 
-const String kContentPacksPendingMessageId =
-    'Terjemahan dan riwayat saat ini terpasang di aplikasi. Mengunduhnya sebagai paket pilihan belum diaktifkan; akan diaktifkan setelah sumber paket siap dan terverifikasi sesuai syarat lisensi sumbernya. Ukuran yang ditampilkan diukur dari berkas sebenarnya.';
+/// رسالة صريحة عند تعذّر تخزين الحزم على الجهاز فتعطيل التنزيل.
+const String kContentPacksUnavailableMessageAr =
+    'تعذّر الوصول إلى مجلد تخزين الحزم على هذا الجهاز، فتنزيل الحزم غير متاح الآن. الترجمات والروايات مضمّنة في التطبيق وتعمل دون تنزيل.';
+const String kContentPacksUnavailableMessageEn =
+    'The pack storage folder on this device could not be reached, so pack downloads are unavailable right now. Translations and riwayat are bundled in the app and work without downloading.';
+const String kContentPacksUnavailableMessageId =
+    'Folder penyimpanan paket di perangkat ini tidak dapat dijangkau, jadi unduhan paket tidak tersedia saat ini. Terjemahan dan riwayat terpasang di aplikasi dan bekerja tanpa mengunduh.';
 
 /// Page-local trilingual text (Arabic source, English, Indonesian).
 String _t(BuildContext context, String ar, String en, String id) =>
@@ -37,15 +48,78 @@ String _t(BuildContext context, String ar, String en, String id) =>
       AppLanguage.id => id,
     };
 
-/// نقطة دخول الدرج: تبني المدير الإنتاجي على
-/// `<مستندات التطبيق>/content_packs` وتحمّله قبل العرض. فشل الوصول
-/// للمجلد لا يعطّل الصفحة: تُعرض بمخزن ذاكرة مع رسالة «غير مفعّل»
-/// نفسها، لأن التنزيل معطّل أصلًا حتى يُفعَّل مصدر الحزم.
-/// [documentsDirectory] seam للاختبارات فقط.
+/// نقطة دخول الدرج: مدير إنتاجي واحد مشترك يعيش مع التطبيق على
+/// `<مستندات التطبيق>/content_packs` مفعّلًا على المصدر المنشور،
+/// يُبنى ويُحمَّل مرة واحدة فتبقى الحالات والتنزيل الجاري صحيحة
+/// بين الزيارات ولا يتنافس مديران على نفس الأجزاء. فشل الوصول
+/// للمجلد لا يعطّل الصفحة: تُعرض بتنزيل معطّل صراحة (لا تنزيل
+/// لذاكرة تتبخر) وتُعاد محاولة التهيئة في الزيارة التالية.
+/// [documentsDirectory]/[fetcher]/[networkProbe] seams للاختبارات
+/// فقط: عند تمرير أيٍّ منها يُبنى مدير مستقل يُلغى ويُتخلص منه
+/// عند مغادرة الصفحة، ولا شبكة حقيقية في الاختبارات.
 class ContentPacksRoutePage extends StatefulWidget {
-  const ContentPacksRoutePage({super.key, this.documentsDirectory});
+  const ContentPacksRoutePage({
+    super.key,
+    this.documentsDirectory,
+    this.fetcher,
+    this.networkProbe,
+  });
 
   final Future<Directory> Function()? documentsDirectory;
+  final PackFetcher? fetcher;
+  final NetworkProbe? networkProbe;
+
+  static Future<ContentPackManager>? _sharedManager;
+
+  static Future<ContentPackManager> _createManager({
+    Future<Directory> Function()? documentsDirectory,
+    PackFetcher? fetcher,
+    NetworkProbe? networkProbe,
+  }) async {
+    try {
+      Directory docs;
+      if (documentsDirectory != null) {
+        docs = await documentsDirectory();
+      } else {
+        // بعض المنصات/البيئات بلا مجلد مستندات: الدعم ثم المؤقت
+        // قبل تعطيل التنزيل صراحة.
+        try {
+          docs = await getApplicationDocumentsDirectory();
+        } catch (_) {
+          try {
+            docs = await getApplicationSupportDirectory();
+          } catch (_) {
+            docs = await getTemporaryDirectory();
+          }
+        }
+      }
+      final manager = ContentPackManager.production(
+        store: FilePackStore(Directory('${docs.path}/content_packs')),
+        fetcher: fetcher,
+        networkProbe: networkProbe,
+      );
+      await manager.load();
+      return manager;
+    } catch (e) {
+      debugPrint('تعذّرت تهيئة تخزين حزم المحتوى: $e');
+      // تخزين غير متاح: كتالوج للعرض فقط بتنزيل معطّل صراحة.
+      return ContentPackManager(store: InMemoryPackStore());
+    }
+  }
+
+  /// للاختبارات فقط: التخلص من المدير المشترك حتى لا تتسرب حالة
+  /// بين اختبارات تفتح الصفحة من مسار التطبيق الحقيقي.
+  static Future<void> resetSharedManagerForTesting() async {
+    final shared = _sharedManager;
+    _sharedManager = null;
+    if (shared != null) {
+      try {
+        (await shared.timeout(const Duration(seconds: 5))).dispose();
+      } catch (_) {
+        // تهيئة معلقة في اختبار: لا تحبس الإنهاء.
+      }
+    }
+  }
 
   @override
   State<ContentPacksRoutePage> createState() => _ContentPacksRoutePageState();
@@ -53,6 +127,12 @@ class ContentPacksRoutePage extends StatefulWidget {
 
 class _ContentPacksRoutePageState extends State<ContentPacksRoutePage> {
   ContentPackManager? _manager;
+  bool _ownsManager = false;
+
+  bool get _hasSeams =>
+      widget.documentsDirectory != null ||
+      widget.fetcher != null ||
+      widget.networkProbe != null;
 
   @override
   void initState() {
@@ -61,20 +141,25 @@ class _ContentPacksRoutePageState extends State<ContentPacksRoutePage> {
   }
 
   Future<void> _load() async {
-    ContentPackManager manager;
-    try {
-      final docs =
-          await (widget.documentsDirectory ??
-              getApplicationDocumentsDirectory)();
-      manager = ContentPackManager.production(
-        store: FilePackStore(Directory('${docs.path}/content_packs')),
+    final ContentPackManager manager;
+    if (_hasSeams) {
+      _ownsManager = true;
+      manager = await ContentPacksRoutePage._createManager(
+        documentsDirectory: widget.documentsDirectory,
+        fetcher: widget.fetcher,
+        networkProbe: widget.networkProbe,
       );
-      await manager.load();
-    } catch (_) {
-      manager = ContentPackManager.production(store: InMemoryPackStore());
+    } else {
+      manager = await (ContentPacksRoutePage._sharedManager ??=
+          ContentPacksRoutePage._createManager());
+      if (!manager.downloadsEnabled) {
+        // تهيئة فاشلة (تخزين): لا تُحبس للأبد، الزيارة التالية
+        // تعيد المحاولة؛ هذه الصفحة تبقى على المعطّل الصريح.
+        ContentPacksRoutePage._sharedManager = null;
+      }
     }
     if (!mounted) {
-      manager.dispose();
+      if (_ownsManager) manager.dispose();
       return;
     }
     setState(() => _manager = manager);
@@ -82,7 +167,7 @@ class _ContentPacksRoutePageState extends State<ContentPacksRoutePage> {
 
   @override
   void dispose() {
-    _manager?.dispose();
+    if (_ownsManager) _manager?.dispose();
     super.dispose();
   }
 
@@ -129,30 +214,41 @@ class ContentPacksPage extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (!manager.downloadsEnabled)
-                Card(
-                  color: scheme.surfaceContainerHighest,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.info_outline, color: scheme.primary),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _t(
-                              context,
-                              kContentPacksPendingMessageAr,
-                              kContentPacksPendingMessageEn,
-                              kContentPacksPendingMessageId,
-                            ),
-                          ),
+              Card(
+                color: scheme.surfaceContainerHighest,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        manager.downloadsEnabled
+                            ? Icons.cloud_download_outlined
+                            : Icons.info_outline,
+                        color: scheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          manager.downloadsEnabled
+                              ? _t(
+                                  context,
+                                  kContentPacksSourceMessageAr,
+                                  kContentPacksSourceMessageEn,
+                                  kContentPacksSourceMessageId,
+                                )
+                              : _t(
+                                  context,
+                                  kContentPacksUnavailableMessageAr,
+                                  kContentPacksUnavailableMessageEn,
+                                  kContentPacksUnavailableMessageId,
+                                ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
+              ),
               const SizedBox(height: 12),
               _UsageHeader(manager: manager),
               const SizedBox(height: 16),
@@ -288,20 +384,66 @@ class _PackTile extends StatelessWidget {
 
   String _errorText(BuildContext context, PackErrorCode? code) =>
       switch (code) {
-        PackErrorCode.offline => _t(context, 'لا اتصال', 'offline', 'luring'),
+        PackErrorCode.offline => _t(
+          context,
+          'لا اتصال بالشبكة',
+          'no network connection',
+          'tidak ada koneksi jaringan',
+        ),
         PackErrorCode.checksumMismatch => _t(
           context,
-          'ملف تالف، أعد التنزيل',
-          'corrupt file, retry',
-          'berkas rusak, coba lagi',
+          'ملف تالف لا يطابق بصمته، أعد التنزيل',
+          'corrupt file failing its fingerprint, retry',
+          'berkas rusak tidak cocok dengan sidik jarinya, coba lagi',
+        ),
+        PackErrorCode.sizeMismatch => _t(
+          context,
+          'حجم ملف غير متوقع، أعد التنزيل',
+          'unexpected file size, retry',
+          'ukuran berkas tidak terduga, coba lagi',
         ),
         PackErrorCode.storageCapExceeded => _t(
           context,
-          'تجاوز سقف المساحة',
-          'storage cap exceeded',
-          'melebihi batas penyimpanan',
+          'تجاوز سقف مساحة الحزم، احذف حزمة أولًا',
+          'pack storage cap exceeded, delete a pack first',
+          'melebihi batas penyimpanan paket, hapus paket dulu',
         ),
-        _ => _t(context, 'خطأ شبكة', 'network error', 'kesalahan jaringan'),
+        PackErrorCode.storageError => _t(
+          context,
+          'تعذّرت الكتابة على الجهاز، تحقق من المساحة المتاحة',
+          'could not write on this device, check free space',
+          'tidak dapat menulis di perangkat ini, periksa ruang kosong',
+        ),
+        PackErrorCode.alreadyDownloading => _t(
+          context,
+          'تنزيل آخر جارٍ الآن، انتظر انتهاءه',
+          'another download is in progress, wait for it',
+          'unduhan lain sedang berjalan, tunggu selesai',
+        ),
+        PackErrorCode.downloadsDisabled => _t(
+          context,
+          'تنزيل الحزم غير متاح الآن',
+          'pack downloads are unavailable right now',
+          'unduhan paket tidak tersedia saat ini',
+        ),
+        PackErrorCode.pinned => _t(
+          context,
+          'الحزمة قيد الاستخدام',
+          'pack is in use',
+          'paket sedang digunakan',
+        ),
+        PackErrorCode.httpError => _t(
+          context,
+          'رفض خادم الحزم الطلب، حاول لاحقًا',
+          'the pack server refused the request, try later',
+          'server paket menolak permintaan, coba lagi nanti',
+        ),
+        _ => _t(
+          context,
+          'خطأ شبكة، الجزء المنزل محفوظ للاستئناف',
+          'network error, downloaded part kept for resume',
+          'kesalahan jaringan, bagian terunduh disimpan untuk dilanjutkan',
+        ),
       };
 
   Future<void> _download(BuildContext context) async {
@@ -346,15 +488,19 @@ class _PackTile extends StatelessWidget {
             await manager.download(pack.id, confirmedMobileData: true);
           } on PackException catch (e2) {
             if (context.mounted) _showError(context, e2.code);
+          } catch (_) {
+            if (context.mounted) _showError(context, null);
           }
         }
         return;
       }
       _showError(context, e.code);
+    } catch (_) {
+      if (context.mounted) _showError(context, null);
     }
   }
 
-  void _showError(BuildContext context, PackErrorCode code) {
+  void _showError(BuildContext context, PackErrorCode? code) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(_errorText(context, code))));
   }
@@ -370,15 +516,15 @@ class _PackTile extends StatelessWidget {
           state.pinned
               ? _t(
                   dialogContext,
-                  'هذه الحزمة قيد الاستخدام حاليًا. حذفها يحرّر ${formatPackBytes(pack.totalBytes)} ويمكن إعادة تنزيلها لاحقًا.',
-                  'This pack is currently in use. Deleting frees ${formatPackBytes(pack.totalBytes)}; it can be downloaded again later.',
-                  'Paket ini sedang digunakan. Menghapusnya membebaskan ${formatPackBytes(pack.totalBytes)} dan dapat diunduh lagi nanti.',
+                  'هذه الحزمة قيد الاستخدام حاليًا. حذفها يحرّر ${formatPackBytes(manager.storedBytesFor(pack.id))} ويمكن إعادة تنزيلها لاحقًا.',
+                  'This pack is currently in use. Deleting frees ${formatPackBytes(manager.storedBytesFor(pack.id))}; it can be downloaded again later.',
+                  'Paket ini sedang digunakan. Menghapusnya membebaskan ${formatPackBytes(manager.storedBytesFor(pack.id))} dan dapat diunduh lagi nanti.',
                 )
               : _t(
                   dialogContext,
-                  'سيحرّر الحذف ${formatPackBytes(pack.totalBytes)} ويمكن إعادة التنزيل لاحقًا.',
-                  'Deleting frees ${formatPackBytes(pack.totalBytes)}; it can be downloaded again later.',
-                  'Penghapusan membebaskan ${formatPackBytes(pack.totalBytes)} dan dapat diunduh lagi nanti.',
+                  'سيحرّر الحذف ${formatPackBytes(manager.storedBytesFor(pack.id))} ويمكن إعادة التنزيل لاحقًا.',
+                  'Deleting frees ${formatPackBytes(manager.storedBytesFor(pack.id))}; it can be downloaded again later.',
+                  'Penghapusan membebaskan ${formatPackBytes(manager.storedBytesFor(pack.id))} dan dapat diunduh lagi nanti.',
                 ),
         ),
         actions: [
@@ -394,7 +540,13 @@ class _PackTile extends StatelessWidget {
       ),
     );
     if (confirmed == true) {
-      await manager.delete(pack.id, force: state.pinned);
+      try {
+        await manager.delete(pack.id, force: state.pinned);
+      } on PackException catch (e) {
+        if (context.mounted) _showError(context, e.code);
+      } catch (_) {
+        if (context.mounted) _showError(context, PackErrorCode.storageError);
+      }
     }
   }
 
@@ -452,6 +604,7 @@ class _PackTile extends StatelessWidget {
                 value: state.status == PackStatus.verifying
                     ? null
                     : state.progressFor(pack),
+                semanticsLabel: _statusText(context, state),
               ),
             ],
             const SizedBox(height: 8),
@@ -479,12 +632,12 @@ class _PackTile extends StatelessWidget {
                         : null,
                     icon: const Icon(Icons.download_outlined),
                     label: Text(
-                      state.status == PackStatus.paused
+                      state.downloadedBytes > 0
                           ? _t(context, 'استئناف', 'Resume', 'Lanjutkan')
                           : _t(context, 'تنزيل', 'Download', 'Unduh'),
                     ),
                   ),
-                if (state.isInstalled && !busy)
+                if (!busy && (state.isInstalled || state.downloadedBytes > 0))
                   OutlinedButton.icon(
                     onPressed: () => _delete(context, state),
                     icon: const Icon(Icons.delete_outline),

@@ -30,6 +30,12 @@ import 'tajweed_page.dart';
 import 'tafsir_page.dart';
 import 'quiz_page.dart';
 import 'family_page.dart' as family_ui;
+import 'account_recovery_client.dart'
+    show
+        kPasswordResetRedirectFromEnv,
+        parsePasswordResetRedirect,
+        passwordResetLinkFromRouteName;
+import 'password_reset_page.dart';
 import 'dev_endpoint.dart';
 import 'hijri_page.dart';
 import 'knowledge_page.dart';
@@ -50,7 +56,7 @@ import 'content_packs_page.dart';
 import 'focus_mode.dart';
 import 'settings.dart' show MushafTextSettings, SharedPrefsSettingsStore;
 
-// تطبيق حفظ قرآن مجاني مفتوح المصدر — AGPLv3
+// تطبيق حفظ قرآن مجاني بالكامل بلا إعلانات ولا اشتراكات — AGPLv3
 // النسخة الأولى: الهيكل والتصميم والأقسام الخمسة، بلا حسابات، والتقدم محلي.
 
 void main() {
@@ -250,6 +256,7 @@ class MuaalemApp extends StatefulWidget {
 
 class _MuaalemAppState extends State<MuaalemApp> with WidgetsBindingObserver {
   AppThemeMode _mode = AppThemeMode.dawn;
+  final _themeListenable = ValueNotifier<AppThemeMode>(AppThemeMode.dawn);
 
   /// اختيار لمسه المستخدم في هذه الجلسة يغلب المحفوظ إن وصل التحميل
   /// بعده، فلا يُستبدل اختيار جديد بقيمة قديمة.
@@ -289,6 +296,7 @@ class _MuaalemAppState extends State<MuaalemApp> with WidgetsBindingObserver {
           .where((m) => m.name == saved)
           .firstOrNull;
       if (!mounted || _themeChosen || mode == null) return;
+      _themeListenable.value = mode;
       setState(() => _mode = mode);
     } catch (_) {
       // فشل قراءة المحفوظ لا يمنع فتح التطبيق بالثيم الافتراضي.
@@ -297,6 +305,7 @@ class _MuaalemAppState extends State<MuaalemApp> with WidgetsBindingObserver {
 
   void _setTheme(AppThemeMode mode) {
     _themeChosen = true;
+    _themeListenable.value = mode;
     setState(() => _mode = mode);
     // الحفظ أفضل-جهد: اختيار الجلسة يعمل حتى لو فشلت الكتابة.
     SharedPreferences.getInstance()
@@ -349,11 +358,58 @@ class _MuaalemAppState extends State<MuaalemApp> with WidgetsBindingObserver {
             ),
           ),
         ),
-        home: HomeShell(
-          palette: palette,
-          mode: effectiveMode,
-          onThemeChanged: _setTheme,
-        ),
+        // رابط عودة استعادة كلمة المرور (رابط عميق موثّق):
+        // مسار واحد معروف يفتح صفحة تعيين كلمة جديدة فوق
+        // الرئيسية، وأي مسار آخر يعود للرئيسية كما كان. بلا
+        // رابط عودة مضبوط وقت البناء لا يُفتح شيء (خامل).
+        // ملاحظة تفعيل: نطاق الروابط الموثّقة وintent-filter/
+        // associated-domains تُضبط مع النطاق الفعلي قبل الإطلاق
+        // (docs/account-auth.md)؛ التوجيه هنا جاهز ومختبَر وهميًا.
+        onGenerateRoute: (routeSettings) {
+          final link = passwordResetLinkFromRouteName(
+            routeSettings.name ?? '',
+            parsePasswordResetRedirect(kPasswordResetRedirectFromEnv),
+          );
+          if (link == null) return null;
+          return MaterialPageRoute<void>(
+            settings: routeSettings,
+            builder: (_) => PasswordResetPage(link: link),
+          );
+        },
+        onGenerateInitialRoutes: (initialRoute) {
+          final link = passwordResetLinkFromRouteName(
+            initialRoute,
+            parsePasswordResetRedirect(kPasswordResetRedirectFromEnv),
+          );
+          return [
+            MaterialPageRoute<void>(
+              settings: const RouteSettings(name: '/'),
+              builder: (_) => ValueListenableBuilder<AppThemeMode>(
+                valueListenable: _themeListenable,
+                builder: (_, mode, _) {
+                  final dark =
+                      mode == AppThemeMode.night ||
+                      mode == AppThemeMode.contrastDark;
+                  final effective = system.highContrast
+                      ? (dark
+                            ? AppThemeMode.contrastDark
+                            : AppThemeMode.contrast)
+                      : mode;
+                  return HomeShell(
+                    palette: Palette.of(effective),
+                    mode: effective,
+                    onThemeChanged: _setTheme,
+                  );
+                },
+              ),
+            ),
+            if (link != null)
+              MaterialPageRoute<void>(
+                settings: RouteSettings(name: initialRoute),
+                builder: (_) => PasswordResetPage(link: link),
+              ),
+          ];
+        },
       ),
     );
   }

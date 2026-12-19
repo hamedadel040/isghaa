@@ -3,8 +3,12 @@
 // الصوت)، لا يظهر في الفتحات اللاحقة، وزرّه يقود لجلسة تسميع
 // حقيقية واحدة بلا بطاقة تجريبية وهمية. ودرج «المجمع» يصل فعلًا
 // لصفحة حزم المحتوى.
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:muaalem_app/content_packs_page.dart';
 import 'package:muaalem_app/i18n.dart';
 import 'package:muaalem_app/main.dart';
 import 'package:muaalem_app/onboarding.dart';
@@ -36,9 +40,9 @@ void main() {
   Future<void> pumpUntilFound(WidgetTester tester, Finder finder) async {
     for (var i = 0; i < 40; i++) {
       if (finder.evaluate().isNotEmpty) return;
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 16));
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
       );
       await tester.pump();
     }
@@ -158,27 +162,69 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('المجمع يصل لحزم المحتوى مع رسالة عدم التفعيل الصريحة', (
+  testWidgets('المجمع يصل لحزم المحتوى المفعّلة مع رسالة المصدر', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({kOnboardingSeenKey: 'seen'});
     await LanguageController.instance.setLanguage(AppLanguage.ar);
+    // مجلد مستندات حقيقي مؤقت حتى تُبنى الصفحة بمديرها الإنتاجي
+    // المفعّل (بلا أي ضغطة تنزيل فلا شبكة في الاختبار).
+    final docs = Directory.systemTemp.createTempSync('packs-journey-');
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async => docs.path);
+    addTearDown(() async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      await ContentPacksRoutePage.resetSharedManagerForTesting();
+      if (docs.existsSync()) docs.deleteSync(recursive: true);
+    });
     await pumpApp(tester);
-
     await tester.tap(find.byIcon(Icons.menu));
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     final packs = find.text('حزم المحتوى');
-    await tester.scrollUntilVisible(
-      packs,
-      300,
-      scrollable: find.byType(Scrollable).last,
-    );
+    for (
+      var i = 0;
+      i < 12 && (packs.evaluate().isEmpty || tester.getCenter(packs).dy > 2000);
+      i++
+    ) {
+      await tester.drag(
+        find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(ListView),
+        ),
+        const Offset(0, -500),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(packs, findsOneWidget);
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(packs);
-    await pumpUntilFound(tester, find.textContaining('غير مفعّل بعد'));
+    await tester.ensureVisible(packs);
+    await tester.pump(const Duration(seconds: 2));
+    tester
+        .widget<InkWell>(
+          find.ancestor(of: packs, matching: find.byType(InkWell)).first,
+        )
+        .onTap!();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 2)),
+    );
+    for (
+      var i = 0;
+      i < 30 && find.text('ترجمات المعاني').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+    }
     expect(find.text('ترجمات المعاني'), findsOneWidget);
+    expect(find.text('تنزيل'), findsWidgets);
+    expect(find.textContaining('isghaa.vercel.app/packs'), findsWidgets);
     expect(find.textContaining('التصحيح الذكي لحفص فقط'), findsWidgets);
   });
 }

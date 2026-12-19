@@ -1,5 +1,5 @@
 // طبقة حزم المحتوى الاختيارية عند الطلب (ترجمات معاني وروايات):
-// تصميم ومنطق تنزيل لتقليل حجم التطبيق، بلا خادم فعلي بعد.
+// تنزيل فعلي مفعّل من مصدر ثابت منشور، لتقليل حجم التطبيق لاحقًا.
 //
 // لماذا: الأصول الحالية ~31.5MB، منها الترجمات العشر ~19.9MB
 // والروايات الثلاث (نص+خط) ~5.3MB وخط الأردية ~0.6MB — أي نحو
@@ -17,10 +17,16 @@
 // للحزم إن لزم تقليل إضافي لاحقًا، لا الآن.
 //
 // حدود صادقة:
-// * لا خادم حزم موجودًا بعد: [ContentPackManager.production] معطّل
-//   التنزيل صراحة (نفس أسلوب مكتبة القراء)، ولا روابط وهمية تعمل.
-//   التفعيل يحتاج استضافة ثابتة (object storage + CDN) تنشر نفس
-//   الملفات بمسار `<packId>/<version>/<fileName>` وبصمات الكتالوج.
+// * المصدر المنشور هو [kContentPackBaseUri] (ملفات ثابتة على موقع
+//   المشروع) بمسار `<packId>/<version>/<fileName>` وبصمات الكتالوج،
+//   و[ContentPackManager.production] مفعّل عليه فعليًا. التنزيل لا
+//   يبدأ إلا بضغطة المستخدم، وعندها يرى المضيف عنوان IP والحزمة
+//   المطلوبة (موثّق في الخصوصية).
+// * الأصول ما تزال مضمّنة في التطبيق وطبقتا الترجمة/الروايات
+//   تقرآن منها، لا من الحزم المنزلة بعد؛ فالتنزيل الآن اختياري
+//   ولا يقلّل حجم التثبيت الحالي ولا يغيّر ما يُعرض. ربط القراءة
+//   بالحزمة وتحميل خطوطها ديناميكيًا وإزالة الأصول من pubspec
+//   خطوة لاحقة منفصلة.
 // * تراخيص المحتوى لا تتغير بالتنزيل: شروط QuranEnc (نقل حرفي +
 //   إسناد + أحدث إصدار) وشروط مجمع الملك فهد (مجاني، بلا بيع أو
 //   تعديل، مع الإسناد) تسري على الحزم كما على المضمّن؛ انظر
@@ -43,9 +49,9 @@
 // التحقق من البصمة يجري في isolate (compute): بصمة أكبر ملف
 // (5.9MB) قِيست ~1s على آلة التطوير، فلا تُجمَّد الواجهة بها.
 //
-// الربط (يتركه المنسق): أنشئ مديرًا واحدًا يعيش مع التطبيق، مرّر
-// FilePackStore على مجلد مستندات التطبيق، واعرض ContentPacksPage،
-// واجعل طبقتا الترجمة/الروايات تقرآن من الحزمة المنزلة عند توفرها.
+// الربط: ContentPacksRoutePage تنشئ مديرًا إنتاجيًا واحدًا مشتركًا
+// يعيش مع التطبيق على FilePackStore بمجلد مستندات التطبيق، حتى لا
+// يتنافس مديران على نفس الأجزاء عند التنقل من الصفحة وإليها.
 library;
 
 import 'dart:async';
@@ -56,6 +62,11 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, compute;
 import 'package:http/http.dart' as http;
 
 import 'kids.dart' show sha256Hex;
+
+/// جذر نشر حزم المحتوى الإنتاجي المنشور. الشرطة الأخيرة جزء من
+/// العقد (بدونها يستبدل [Uri.resolve] آخر مقطع)، والمدير يطبّع
+/// غيابها دفاعيًا أيضًا حتى لا يكسر عنوان بلا شرطة التنزيل كله.
+const String kContentPackBaseUri = 'https://isghaa.vercel.app/packs/';
 
 /// نوع الحزمة الاختيارية.
 enum PackKind { translation, riwaya }
@@ -601,6 +612,7 @@ enum PackErrorCode {
   unknownPack,
   alreadyDownloading,
   cancelled,
+  storageError,
 }
 
 class PackException implements Exception {
@@ -659,37 +671,108 @@ abstract interface class PackFetcher {
   Future<FetchResponse> fetch(Uri url, {required int rangeStart});
 }
 
-/// جالب HTTP حقيقي بطلب Range للاستئناف. لا يُستخدم إلا بعد تفعيل
-/// خادم الحزم وتمرير عنوانه للمدير.
+/// جالب HTTP حقيقي بطلب Range للاستئناف من المصدر المنشور.
+///
+/// أمان الشبكة: إعادة التوجيه معطّلة صراحة فلا يحوّل ردٌّ الطلبَ
+/// إلى مضيف آخر أو يخفّضه إلى http (البصمة تحمي المحتوى، لكنها لا
+/// تحمي الخصوصية ولا تمنع إرسال الطلب لمكان لم يقصده المستخدم)،
+/// ورد 206 لا يُقبل إلا بـContent-Range يبدأ من الموضع المطلوب
+/// حرفيًا، ومهلة لرد الخادم ومهلة خمول للتيار حتى لا يعلّق تنزيل
+/// للأبد على اتصال ميت.
 class HttpPackFetcher implements PackFetcher {
-  HttpPackFetcher({http.Client? client}) : _client = client ?? http.Client();
+  HttpPackFetcher({
+    http.Client? client,
+    this.responseTimeout = const Duration(seconds: 30),
+    this.idleTimeout = const Duration(seconds: 60),
+  }) : _client = client ?? http.Client();
 
   final http.Client _client;
 
+  /// مهلة انتظار ترويسات الرد قبل اعتبار الاتصال ميتًا.
+  final Duration responseTimeout;
+
+  /// مهلة خمول التيار بين قطعتين متتاليتين.
+  final Duration idleTimeout;
+
+  static final RegExp _contentRange = RegExp(r'^bytes (\d+)-(\d+)/(\d+|\*)$');
+
+  /// يغلق العميل الداخلي. المدير يستدعيها عند التخلص منه؛ المدير
+  /// المشترك الإنتاجي يعيش مع التطبيق فلا يُغلق عمليًا.
+  void close() => _client.close();
+
   @override
   Future<FetchResponse> fetch(Uri url, {required int rangeStart}) async {
-    final request = http.Request('GET', url);
+    final request = http.Request('GET', url)
+      ..followRedirects = false
+      ..maxRedirects = 0;
     if (rangeStart > 0) {
       request.headers['Range'] = 'bytes=$rangeStart-';
     }
     final http.StreamedResponse response;
     try {
-      response = await _client.send(request);
-    } on http.ClientException catch (e) {
-      throw PackException(PackErrorCode.networkError, e.message);
-    }
-    if (response.statusCode == 206) {
-      return FetchResponse(body: response.stream, resumed: rangeStart > 0);
+      response = await _client.send(request).timeout(responseTimeout);
+    } on PackException {
+      rethrow;
+    } catch (e) {
+      // ClientException/TimeoutException/أخطاء مقبس: كلها خطأ شبكة
+      // مهيكل للواجهة، لا استثناء خام يعلّق حالة التنزيل.
+      throw PackException(PackErrorCode.networkError, '$e');
     }
     if (response.statusCode == 200) {
-      return FetchResponse(body: response.stream, resumed: false);
+      return FetchResponse(
+        body: response.stream.timeout(idleTimeout),
+        resumed: false,
+      );
     }
-    // استنزف التيار حتى لا يبقى اتصال معلق، ثم ارفض.
-    await response.stream.drain<void>().catchError((_) {});
+    if (response.statusCode == 206) {
+      final header = response.headers['content-range'];
+      final match = header == null ? null : _contentRange.firstMatch(header);
+      final start = match == null ? null : int.tryParse(match.group(1)!);
+      final end = match == null ? null : int.tryParse(match.group(2)!);
+      final totalRaw = match?.group(3);
+      final total = totalRaw == null || totalRaw == '*'
+          ? null
+          : int.tryParse(totalRaw);
+      final lengthHeader = int.tryParse(
+        response.headers['content-length'] ?? '',
+      );
+      final valid =
+          start != null &&
+          start == rangeStart &&
+          end != null &&
+          end >= start &&
+          (total == null || end < total) &&
+          (lengthHeader == null || lengthHeader == end - start + 1);
+      if (!valid) {
+        // 206 من موضع غير المطلوب يعني بايتات لا تلتصق بالجزء
+        // المحفوظ؛ رفضه هنا أرخص من بصمة فاشلة بعد تنزيل كامل.
+        await _drain(response);
+        throw PackException(
+          PackErrorCode.httpError,
+          'invalid Content-Range for $url',
+        );
+      }
+      return FetchResponse(
+        body: response.stream.timeout(idleTimeout),
+        resumed: rangeStart > 0,
+      );
+    }
+    // يشمل 3xx: لا نتبع إعادة توجيه لمصدر محتوى ثابت معروف.
+    await _drain(response);
     throw PackException(
       PackErrorCode.httpError,
       'HTTP ${response.statusCode} for $url',
     );
+  }
+
+  Future<void> _drain(http.StreamedResponse response) async {
+    // استنزف التيار حتى لا يبقى اتصال معلق، بمهلة حتى لا يعلّق
+    // الاستنزاف نفسه على خادم لا يرسل ولا يغلق.
+    try {
+      await response.stream.drain<void>().timeout(responseTimeout);
+    } catch (_) {
+      // الرفض قائم أصلًا؛ فشل الاستنزاف لا يغيّر الحكم.
+    }
   }
 }
 
@@ -863,14 +946,24 @@ class FilePackStore implements PackStore {
   Future<String?> readManifest() async =>
       await _manifestFile.exists() ? _manifestFile.readAsString() : null;
 
+  static int _manifestTmpCounter = 0;
+
   @override
   Future<void> writeManifest(String json) async {
     await root.create(recursive: true);
     // كتابة مؤقتة ثم إعادة تسمية: انقطاع أثناء الكتابة لا يفسد
-    // المانيفست السابق.
-    final tmp = File('${root.path}/manifest.json.tmp');
-    await tmp.writeAsString(json, flush: true);
-    await tmp.rename(_manifestFile.path);
+    // المانيفست السابق. اسم المؤقت فريد لكل كتابة حتى لا تتصادم
+    // كتابتان متزامنتان على نفس الملف.
+    final tmp = File(
+      '${root.path}/manifest.json.tmp.$pid.${_manifestTmpCounter++}',
+    );
+    try {
+      await tmp.writeAsString(json, flush: true);
+      await tmp.rename(_manifestFile.path);
+    } catch (_) {
+      if (await tmp.exists()) await tmp.delete();
+      rethrow;
+    }
   }
 }
 
@@ -897,7 +990,9 @@ Future<String> _sha256(List<int> bytes) => bytes.length > 512 * 1024
     : Future.value(sha256Hex(bytes));
 
 /// مدير الحزم: حالات، تنزيل قابل للاستئناف والإلغاء، تحقق بصمة،
-/// تحديث ذرّي (القديم يعمل حتى يثبت الجديد)، حذف، سقف مساحة مع
+/// تحديث يبقي القديم حتى تتحقق ملفات الجديد كلها ثم يستبدلها
+/// ملفًا ملفًا (انقطاع أثناء الاستبدال نفسه قد يخلط إصدارين،
+/// والمانيفست لا يدّعي الجديد قبل اكتماله)، حذف، سقف مساحة مع
 /// إخلاء LRU لا يمس المثبّت قيد الاستخدام، وتنبيه Wi-Fi.
 class ContentPackManager extends ChangeNotifier {
   ContentPackManager({
@@ -906,6 +1001,7 @@ class ContentPackManager extends ChangeNotifier {
     this.fetcher,
     this.baseUri,
     this.policy = const PackPolicy(),
+    this.downloadIdleTimeout = const Duration(seconds: 60),
     NetworkProbe? networkProbe,
     DateTime Function()? clock,
   }) : _networkProbe = networkProbe ?? (() async => NetworkKind.unknown),
@@ -915,25 +1011,77 @@ class ContentPackManager extends ChangeNotifier {
     }
   }
 
-  /// الإعداد الإنتاجي الحالي: لا خادم حزم بعد، فالتنزيل معطّل
-  /// صراحة والحزم تبقى مضمّنة في التطبيق حتى يُفعَّل المصدر.
-  factory ContentPackManager.production({required PackStore store}) =>
-      ContentPackManager(store: store);
+  /// الإعداد الإنتاجي: تنزيل مفعّل فعليًا من المصدر المنشور
+  /// [kContentPackBaseUri] عبر HTTPS وببصمات الكتالوج. [fetcher]
+  /// و[networkProbe] حقن للاختبارات فقط (عميل وهمي، بلا شبكة
+  /// حقيقية)؛ الافتراضي جالب HTTP حقيقي ومسبار «غير معروف» حذر
+  /// فيُطلب تأكيد قبل التنزيل الكبير حتى يتوفر مسبار اتصال فعلي.
+  factory ContentPackManager.production({
+    required PackStore store,
+    PackFetcher? fetcher,
+    NetworkProbe? networkProbe,
+  }) => ContentPackManager(
+    store: store,
+    fetcher: fetcher ?? HttpPackFetcher(),
+    baseUri: Uri.parse(kContentPackBaseUri),
+    networkProbe: networkProbe,
+  );
 
   final PackStore store;
   final List<ContentPack> catalog;
   final PackFetcher? fetcher;
 
-  /// جذر نشر الحزم (https)، أو null ما دام المصدر غير مفعّل.
+  /// جذر نشر الحزم (https)، أو null عند تعطيل المصدر صراحة
+  /// (تخزين غير متاح مثلًا) فتُعطَّل أزرار التنزيل بدل وهمها.
   final Uri? baseUri;
   final PackPolicy policy;
+
+  /// أقصى خمول بلا بايتات أثناء تنزيل ملف قبل اعتباره منقطعًا
+  /// (الجزء محفوظ للاستئناف). يكمّل مهلة [HttpPackFetcher] ويحمي
+  /// حتى من جالب لا يفرض مهلة تيار بنفسه.
+  final Duration downloadIdleTimeout;
   final NetworkProbe _networkProbe;
   final DateTime Function() _clock;
 
   final Map<String, PackState> _states = {};
   final Set<String> _cancelRequested = {};
 
-  bool get downloadsEnabled => fetcher != null && baseUri != null;
+  /// حزم لها تنزيل محجوز أو جارٍ الآن. الحجز متزامن قبل أول await
+  /// حتى لا يمرّ ضغطتان متتاليتان، والتنزيلات متسلسلة عالميًا حتى
+  /// لا يتجاوز تنزيلان معًا سقف المساحة الذي فحصه كلٌّ وحده.
+  final Set<String> _activeDownloads = {};
+
+  /// إصدار الكتالوج الذي تنتمي إليه أجزاء `.part` المحفوظة لكل
+  /// حزمة، مسجل في المانيفست قبل أول بايت: جزء من إصدار أقدم لا
+  /// يُستأنف عليه إصدار جديد أبدًا (يُرمى عند التحميل).
+  final Map<String, String> _partialVersions = {};
+
+  bool _disposed = false;
+
+  /// التنزيل مفعّل فقط بجالب وعنوان صالح آمن معًا؛ عنوان http غير
+  /// محلي أو ببيانات اعتماد/استعلام لا يفعّل الأزرار ثم يفشل.
+  bool get downloadsEnabled => fetcher != null && _isUsableBaseUri(baseUri);
+
+  static bool _isUsableBaseUri(Uri? uri) {
+    if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+      return false;
+    }
+    if (uri.hasQuery || uri.hasFragment) return false;
+    if (uri.scheme == 'https') return true;
+    // http لخادم تطوير محلي فقط؛ محتوى ديني لا يسافر مكشوفًا ولا
+    // يقبل حقنًا في الطريق (البصمة خط دفاع ثانٍ لا أول).
+    return uri.scheme == 'http' &&
+        (uri.host == 'localhost' || uri.host == '127.0.0.1');
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    cancelAll();
+    final f = fetcher;
+    if (f is HttpPackFetcher) f.close();
+    super.dispose();
+  }
 
   ContentPack packById(String packId) {
     for (final pack in catalog) {
@@ -967,39 +1115,86 @@ class ContentPackManager extends ChangeNotifier {
 
   void _setState(String packId, PackState state) {
     _states[packId] = state;
-    notifyListeners();
+    // تنزيل ينهي عمله بعد التخلص من المدير لا يرمي من الإشعار.
+    if (!_disposed) notifyListeners();
+  }
+
+  /// بايتات محفوظة لحزمة واحدة: مثبتها + جزؤها القابل للاستئناف.
+  int storedBytesFor(String packId) {
+    final state = stateOf(packId);
+    return (state.installedVersion != null
+            ? (_installedBytes[packId] ?? 0)
+            : 0) +
+        state.downloadedBytes;
   }
 
   /// يقرأ المانيفست والأجزاء المحفوظة ويبني الحالات الابتدائية.
   /// مانيفست تالف أو غائب يعني «لا شيء مثبت» لا انهيارًا؛ وملفات
   /// مثبتة بلا قيد مانيفست (انقطاع قبل الحفظ) لا تُعد مثبتة.
   Future<void> load() async {
+    if (_activeDownloads.isNotEmpty) {
+      // إعادة تحميل أثناء تنزيل تعيد بناء الحالات تحت قدميه.
+      throw const PackException(PackErrorCode.alreadyDownloading);
+    }
     final manifest = await _readManifest();
+    var cleaned = false;
     for (final pack in catalog) {
+      final entry = manifest[pack.id];
+      var partialVersion = entry?.partialVersion;
+      if (partialVersion != null && partialVersion != pack.version) {
+        // أجزاء من إصدار كتالوج أقدم: استئنافها بالإصدار الجديد
+        // يلصق بايتات إصدارين ويفسد البصمة حتمًا، فتُرمى الآن.
+        for (final file in pack.files) {
+          await store.discardPartial(pack.id, file.name);
+        }
+        partialVersion = null;
+        cleaned = true;
+      }
+      if (partialVersion == null) {
+        _partialVersions.remove(pack.id);
+      } else {
+        _partialVersions[pack.id] = partialVersion;
+      }
       var partial = 0;
       for (final file in pack.files) {
-        partial += await store.partialLength(pack.id, file.name);
+        final length = await store.partialLength(pack.id, file.name);
+        if (length > file.sizeBytes) {
+          // جزء أطول من الملف نفسه تالف حتمًا: لا يُحسب ولا يُستأنف.
+          await store.discardPartial(pack.id, file.name);
+          cleaned = true;
+        } else {
+          partial += length;
+        }
       }
-      final entry = manifest[pack.id];
-      if (entry == null) {
+      final installedVersion = entry?.installedVersion;
+      if (entry == null || installedVersion == null) {
         _installedBytes.remove(pack.id);
         _states[pack.id] = PackState(
           status: partial > 0 ? PackStatus.paused : PackStatus.notDownloaded,
           downloadedBytes: partial,
+          pinned: entry?.pinned ?? false,
+          lastUsedAt: entry?.lastUsedAt,
         );
         continue;
       }
       _installedBytes[pack.id] = entry.bytes;
-      final outdated = comparePackVersions(entry.version, pack.version) < 0;
+      final outdated = comparePackVersions(installedVersion, pack.version) < 0;
       _states[pack.id] = PackState(
         status: outdated ? PackStatus.updateAvailable : PackStatus.installed,
         downloadedBytes: partial,
-        installedVersion: entry.version,
+        installedVersion: installedVersion,
         pinned: entry.pinned,
         lastUsedAt: entry.lastUsedAt,
       );
     }
-    notifyListeners();
+    if (!_disposed) notifyListeners();
+    if (cleaned) {
+      // تثبيت التنظيف حتى لا يتكرر كل إقلاع؛ فشله لا يمنع العرض
+      // لأن التنظيف نفسه يعاد بأمان في التحميل التالي.
+      try {
+        await _persistManifest();
+      } catch (_) {}
+    }
   }
 
   Future<Map<String, _ManifestEntry>> _readManifest() async {
@@ -1029,33 +1224,51 @@ class ContentPackManager extends ChangeNotifier {
     }
   }
 
-  Future<void> _persistManifest() async {
-    final manifest = <String, dynamic>{};
-    for (final pack in catalog) {
-      final state = _states[pack.id]!;
-      if (!state.isInstalled || state.installedVersion == null) continue;
-      manifest[pack.id] = _ManifestEntry(
-        version: state.installedVersion!,
-        bytes: _installedBytes[pack.id] ?? pack.totalBytes,
-        pinned: state.pinned,
-        lastUsedAt: state.lastUsedAt,
-      ).toJson();
-    }
-    await store.writeManifest(jsonEncode(manifest));
+  Future<void>? _manifestPersistChain;
+
+  /// حفظ المانيفست متسلسل: كتابتان متزامنتان (تثبيت/حذف/تثبيت
+  /// قيد استخدام) لا تتصادمان، ولقطة كل كتابة تُبنى عند تنفيذها
+  /// فلا تكتب حالة أقدم فوق أحدث. خطأ كتابة يصل مستدعيها ولا
+  /// يسمّم السلسلة لمن بعدها.
+  Future<void> _persistManifest() {
+    final run = (_manifestPersistChain ?? Future<void>.value()).then((_) async {
+      final manifest = <String, dynamic>{};
+      for (final pack in catalog) {
+        final state = _states[pack.id]!;
+        final partialVersion = _partialVersions[pack.id];
+        if (state.installedVersion == null && partialVersion == null) {
+          continue;
+        }
+        manifest[pack.id] = _ManifestEntry(
+          installedVersion: state.installedVersion,
+          bytes: state.installedVersion == null
+              ? 0
+              : (_installedBytes[pack.id] ?? pack.totalBytes),
+          pinned: state.pinned,
+          lastUsedAt: state.lastUsedAt,
+          partialVersion: partialVersion,
+        ).toJson();
+      }
+      await store.writeManifest(jsonEncode(manifest));
+    });
+    _manifestPersistChain = run.catchError((_) {});
+    return run;
   }
 
   Uri _urlFor(ContentPack pack, PackFile file) {
-    final base = baseUri!;
-    // https إلزامي إلا لخادم تطوير محلي؛ محتوى ديني لا يسافر مكشوفًا
-    // ولا يقبل حقنًا في الطريق (البصمة خط دفاع ثانٍ لا أول).
-    final isLoopback = base.host == 'localhost' || base.host == '127.0.0.1';
-    if (base.scheme != 'https' && !isLoopback) {
-      throw PackException(
+    final base = baseUri;
+    if (!_isUsableBaseUri(base)) {
+      throw const PackException(
         PackErrorCode.downloadsDisabled,
         'pack source must be https',
       );
     }
-    return base.resolve(pack.remotePath(file));
+    // تطبيع الشرطة الأخيرة: بدونها يستبدل resolve آخر مقطع من
+    // المسار (…/packs تصبح …/<packId>/…) فيضيع جذر النشر كله.
+    final root = base!.path.endsWith('/')
+        ? base
+        : base.replace(path: '${base.path}/');
+    return root.resolve(pack.remotePath(file));
   }
 
   /// ينزّل حزمة (أو يحدّثها) مع استئناف من الجزء المحفوظ.
@@ -1063,14 +1276,18 @@ class ContentPackManager extends ChangeNotifier {
   /// يرمي [PackException] بـneedsWifiConfirmation قبل أي بايت إن
   /// كانت الشبكة غير Wi-Fi مؤكدة والحجم المتبقي كبيرًا ولم يمرَّر
   /// [confirmedMobileData]؛ الواجهة تسأل المستخدم ثم تعيد المحاولة.
-  /// الإلغاء عبر [cancel] يبقي الجزء للاستئناف ولا يرمي.
+  /// الإلغاء عبر [cancel] يبقي الجزء للاستئناف ولا يرمي، ويعمل
+  /// أثناء انتظار الشبكة وأثناء التحقق من البصمات أيضًا.
+  /// التنزيلات متسلسلة: تنزيل ثانٍ أثناء آخر يُرفض صراحة حتى يبقى
+  /// فحص سقف المساحة صادقًا ولا تتنافس كتابتان على المانيفست.
   Future<void> download(
     String packId, {
     bool confirmedMobileData = false,
   }) async {
     final pack = packById(packId);
     final before = _states[packId]!;
-    if (before.status == PackStatus.downloading ||
+    if (_activeDownloads.isNotEmpty ||
+        before.status == PackStatus.downloading ||
         before.status == PackStatus.verifying) {
       throw const PackException(PackErrorCode.alreadyDownloading);
     }
@@ -1078,74 +1295,84 @@ class ContentPackManager extends ChangeNotifier {
     if (!downloadsEnabled) {
       throw const PackException(PackErrorCode.downloadsDisabled);
     }
-    for (final file in pack.files) {
-      if (!_isValidSha256(file.sha256)) {
-        // بصمة غير مقاسة بعد (خط الأردية): رفض صريح بدل تنزيل
-        // بلا تحقق.
-        throw PackException(PackErrorCode.missingChecksum, file.name);
-      }
-    }
+    _validateCatalogEntry(pack);
 
-    // المتبقي فعليًا بعد خصم ما هو محفوظ للاستئناف.
-    var saved = 0;
-    for (final file in pack.files) {
-      final length = await store.partialLength(pack.id, file.name);
-      saved += length > file.sizeBytes ? file.sizeBytes : length;
-    }
-    final remaining = pack.totalBytes - saved;
-
-    final network = await _networkProbe();
-    if (network == NetworkKind.offline) {
-      throw const PackException(PackErrorCode.offline);
-    }
-    if (!confirmedMobileData &&
-        policy.needsWifiConfirmation(
-          network: network,
-          remainingBytes: remaining,
-        )) {
-      throw const PackException(PackErrorCode.needsWifiConfirmation);
-    }
-
-    // سقف المساحة على ذروة الاستخدام أثناء التنزيل: المثبت القديم
-    // يبقى حتى يثبت الجديد، فالذروة = الحالي + المتبقي.
-    if (usageBytes + remaining > policy.maxTotalBytes) {
-      throw const PackException(PackErrorCode.storageCapExceeded);
-    }
-
+    // الحجز متزامن قبل أول await: ضغطة ثانية في نفس الإطار ترى
+    // الحجز فتُرفض، بدل تنزيلين يلصقان بايتاتهما في نفس الجزء.
+    _activeDownloads.add(packId);
     _cancelRequested.remove(packId);
-    _setState(
-      packId,
-      before.copyWith(
-        status: PackStatus.downloading,
-        downloadedBytes: saved,
-        clearError: true,
-      ),
-    );
-
+    var started = false;
     try {
+      // المتبقي فعليًا بعد خصم ما هو محفوظ صالح للاستئناف؛ جزء
+      // أطول من ملفه سيُرمى فلا يُخصم من المتبقي ولا من تنبيه
+      // بيانات الهاتف.
+      var saved = 0;
+      for (final file in pack.files) {
+        final length = await store.partialLength(pack.id, file.name);
+        if (length <= file.sizeBytes) saved += length;
+      }
+      final remaining = pack.totalBytes - saved;
+
+      NetworkKind network;
+      try {
+        network = await _networkProbe();
+      } catch (_) {
+        // مسبار فاشل يعني «غير معروف» بحذر، لا تنزيلًا صامتًا على
+        // بيانات الهاتف ولا رفضًا كاذبًا.
+        network = NetworkKind.unknown;
+      }
+      if (network == NetworkKind.offline) {
+        throw const PackException(PackErrorCode.offline);
+      }
+      if (!confirmedMobileData &&
+          policy.needsWifiConfirmation(
+            network: network,
+            remainingBytes: remaining,
+          )) {
+        throw const PackException(PackErrorCode.needsWifiConfirmation);
+      }
+
+      // سقف المساحة على ذروة الاستخدام: المثبت القديم يبقى حتى
+      // يثبت الجديد، فالذروة = بقية الحزم + القديم + الجديد كاملًا
+      // (لا تعتمد على حالة downloadedBytes قد لا تكون محمّلة).
+      final othersBytes = usageBytes - storedBytesFor(packId);
+      final oldInstalledBytes = before.installedVersion != null
+          ? (_installedBytes[packId] ?? 0)
+          : 0;
+      if (othersBytes + oldInstalledBytes + pack.totalBytes >
+          policy.maxTotalBytes) {
+        throw const PackException(PackErrorCode.storageCapExceeded);
+      }
+
+      if (_cancelRequested.contains(packId)) return; // أُلغي قبل البدء.
+
+      // تسجيل إصدار الأجزاء في المانيفست قبل أول بايت: انقطاع
+      // التطبيق أثناء التنزيل لا يترك أجزاء مجهولة الإصدار.
+      _partialVersions[packId] = pack.version;
+      await _persistManifest();
+
+      started = true;
+      _setState(
+        packId,
+        before.copyWith(
+          status: PackStatus.downloading,
+          downloadedBytes: saved,
+          clearError: true,
+        ),
+      );
+
       for (final file in pack.files) {
         final done = await _downloadFile(pack, file);
         if (!done) {
-          // أُلغي: الجزء محفوظ، والحالة متوقفة قابلة للاستئناف.
-          final state = _states[packId]!;
-          _setState(
-            packId,
-            state.copyWith(
-              status: state.installedVersion != null
-                  ? (comparePackVersions(
-                              state.installedVersion!,
-                              pack.version,
-                            ) <
-                            0
-                        ? PackStatus.updateAvailable
-                        : PackStatus.installed)
-                  : PackStatus.paused,
-            ),
-          );
+          _setState(packId, _restingState(pack));
           return;
         }
       }
 
+      if (_cancelRequested.contains(packId)) {
+        _setState(packId, _restingState(pack));
+        return;
+      }
       _setState(
         packId,
         _states[packId]!.copyWith(status: PackStatus.verifying),
@@ -1161,11 +1388,18 @@ class ContentPackManager extends ChangeNotifier {
           await store.discardPartial(pack.id, file.name);
           throw PackException(PackErrorCode.checksumMismatch, file.name);
         }
+        if (_cancelRequested.contains(packId)) {
+          // إلغاء أثناء التحقق: الأجزاء مكتملة ومحفوظة، والاستئناف
+          // التالي يتحقق ويثبّت بلا شبكة.
+          _setState(packId, _restingState(pack));
+          return;
+        }
       }
       for (final file in pack.files) {
         await store.commitPartial(pack.id, file.name);
       }
       _installedBytes[packId] = pack.totalBytes;
+      _partialVersions.remove(packId);
       _setState(
         packId,
         _states[packId]!.copyWith(
@@ -1178,28 +1412,84 @@ class ContentPackManager extends ChangeNotifier {
       );
       await _persistManifest();
     } on PackException catch (e) {
-      final state = _states[packId]!;
-      var partial = 0;
-      for (final file in pack.files) {
-        partial += await store.partialLength(pack.id, file.name);
-      }
-      _setState(
-        packId,
-        state.copyWith(
-          status: state.installedVersion != null
-              ? (comparePackVersions(state.installedVersion!, pack.version) < 0
-                    ? PackStatus.updateAvailable
-                    : PackStatus.installed)
-              : PackStatus.failed,
-          downloadedBytes: partial,
-          errorCode: e.code,
-        ),
-      );
+      // رفض قبل البدء (Wi-Fi/سقف/غير متصل) لا يغيّر الحالة؛ فشل
+      // بعد البدء يعيد الحالة لمستقرّها مع سبب مهيكل.
+      if (started) await _failDownload(pack, e.code);
       rethrow;
+    } catch (e) {
+      // خطأ تخزين/نظام غير متوقع: يُهيكل ولا يترك الحالة معلّقة في
+      // «جارٍ التنزيل» للأبد (أخطاء التيار تُهيكل في _downloadFile).
+      final wrapped = PackException(PackErrorCode.storageError, '$e');
+      if (started) await _failDownload(pack, wrapped.code);
+      throw wrapped;
+    } finally {
+      _activeDownloads.remove(packId);
+      _cancelRequested.remove(packId);
     }
   }
 
+  /// كتالوج صالح للتنزيل: ملفات غير فارغة بأسماء آمنة فريدة
+  /// وأحجام موجبة وبصمات مقاسة. أي خلل رفض صريح قبل أي شبكة.
+  void _validateCatalogEntry(ContentPack pack) {
+    bool safe(String v) => _safeSegment.hasMatch(v) && !v.contains('..');
+    if (!safe(pack.id) || !safe(pack.version) || pack.files.isEmpty) {
+      throw PackException(PackErrorCode.downloadsDisabled, pack.id);
+    }
+    final names = <String>{};
+    for (final file in pack.files) {
+      if (!safe(file.name) || !names.add(file.name) || file.sizeBytes <= 0) {
+        throw PackException(PackErrorCode.downloadsDisabled, file.name);
+      }
+      if (!_isValidSha256(file.sha256)) {
+        // بصمة غير مقاسة: رفض صريح بدل تنزيل بلا تحقق.
+        throw PackException(PackErrorCode.missingChecksum, file.name);
+      }
+    }
+  }
+
+  /// حالة الحزمة عند التوقف دون تثبيت جديد: تحديث متاح إن وُجد
+  /// مثبت أقدم، أو مثبتة، أو متوقفة قابلة للاستئناف.
+  PackState _restingState(ContentPack pack) {
+    final state = _states[pack.id]!;
+    return state.copyWith(
+      status: state.installedVersion != null
+          ? (comparePackVersions(state.installedVersion!, pack.version) < 0
+                ? PackStatus.updateAvailable
+                : PackStatus.installed)
+          : PackStatus.paused,
+    );
+  }
+
+  Future<void> _failDownload(ContentPack pack, PackErrorCode code) async {
+    final state = _states[pack.id]!;
+    var partial = 0;
+    try {
+      for (final file in pack.files) {
+        final length = await store.partialLength(pack.id, file.name);
+        if (length <= file.sizeBytes) partial += length;
+      }
+    } catch (_) {
+      partial = state.downloadedBytes;
+    }
+    final resting = _restingState(pack);
+    _setState(
+      pack.id,
+      resting.copyWith(
+        status: state.installedVersion != null
+            ? resting.status
+            : PackStatus.failed,
+        downloadedBytes: partial,
+        errorCode: code,
+      ),
+    );
+  }
+
   /// ينزّل ملفًا واحدًا مستأنفًا. يعيد false عند الإلغاء.
+  ///
+  /// التيار يُستهلك باشتراك صريح مع إيقاف مؤقت أثناء الكتابة
+  /// (backpressure) واستطلاع قصير للإلغاء والخمول: إلغاء أثناء
+  /// صمت الخادم يعمل فورًا لا عند القطعة التالية، وخمول أطول من
+  /// [downloadIdleTimeout] خطأ شبكة والجزء محفوظ للاستئناف.
   Future<bool> _downloadFile(ContentPack pack, PackFile file) async {
     var length = await store.partialLength(pack.id, file.name);
     if (length > file.sizeBytes) {
@@ -1209,10 +1499,14 @@ class ContentPackManager extends ChangeNotifier {
     }
     if (length == file.sizeBytes) return true; // مكتمل من محاولة سابقة.
 
-    final response = await fetcher!.fetch(
-      _urlFor(pack, file),
-      rangeStart: length,
-    );
+    final FetchResponse response;
+    try {
+      response = await fetcher!.fetch(_urlFor(pack, file), rangeStart: length);
+    } on PackException {
+      rethrow;
+    } catch (e) {
+      throw PackException(PackErrorCode.networkError, '${file.name}: $e');
+    }
     if (!response.resumed && length > 0) {
       // الخادم تجاهل Range وأرسل من الصفر: رمي القديم حتى لا
       // يلتصق ببداية جديدة ويفسد البصمة.
@@ -1220,16 +1514,82 @@ class ContentPackManager extends ChangeNotifier {
       _adjustDownloaded(pack.id, -length);
       length = 0;
     }
-    await for (final chunk in response.body) {
-      if (_cancelRequested.contains(pack.id)) return false;
-      if (length + chunk.length > file.sizeBytes) {
-        // خادم يرسل أكثر من المعلن: لا نكتب الزائد ولا نثق به.
-        await store.discardPartial(pack.id, file.name);
-        throw PackException(PackErrorCode.sizeMismatch, file.name);
+
+    final queue = <List<int>>[];
+    Object? streamError;
+    var streamDone = false;
+    Completer<void>? waiter;
+    void wake() {
+      final w = waiter;
+      waiter = null;
+      w?.complete();
+    }
+
+    StreamSubscription<List<int>>? subscription;
+    subscription = response.body.listen(
+      (chunk) {
+        queue.add(chunk);
+        subscription?.pause();
+        wake();
+      },
+      onError: (Object e) {
+        streamError = e;
+        streamDone = true;
+        wake();
+      },
+      onDone: () {
+        streamDone = true;
+        wake();
+      },
+      cancelOnError: true,
+    );
+
+    final idleWatch = Stopwatch()..start();
+    try {
+      while (true) {
+        if (_cancelRequested.contains(pack.id)) return false;
+        if (queue.isEmpty) {
+          if (streamError != null) {
+            throw PackException(
+              PackErrorCode.networkError,
+              '${file.name}: $streamError',
+            );
+          }
+          if (streamDone) break;
+          if (idleWatch.elapsed > downloadIdleTimeout) {
+            throw PackException(
+              PackErrorCode.networkError,
+              '${file.name}: idle timeout',
+            );
+          }
+          waiter = Completer<void>();
+          await waiter!.future.timeout(
+            const Duration(milliseconds: 100),
+            onTimeout: () {},
+          );
+          continue;
+        }
+        final chunk = queue.removeAt(0);
+        idleWatch
+          ..reset()
+          ..start();
+        if (length + chunk.length > file.sizeBytes) {
+          // خادم يرسل أكثر من المعلن: لا نكتب الزائد ولا نثق به.
+          await store.discardPartial(pack.id, file.name);
+          _adjustDownloaded(pack.id, -length);
+          throw PackException(PackErrorCode.sizeMismatch, file.name);
+        }
+        try {
+          await store.appendPartial(pack.id, file.name, chunk);
+        } catch (e) {
+          throw PackException(PackErrorCode.storageError, '${file.name}: $e');
+        }
+        length += chunk.length;
+        _adjustDownloaded(pack.id, chunk.length);
+        if (!streamDone) subscription.resume();
       }
-      await store.appendPartial(pack.id, file.name, chunk);
-      length += chunk.length;
-      _adjustDownloaded(pack.id, chunk.length);
+    } finally {
+      await subscription.cancel().catchError((_) {});
     }
     if (length != file.sizeBytes) {
       // انقطع التيار قبل الاكتمال: الجزء محفوظ للاستئناف.
@@ -1253,12 +1613,16 @@ class ContentPackManager extends ChangeNotifier {
     _cancelRequested.add(packId);
   }
 
+  /// يطلب إيقاف أي تنزيل جارٍ (عند التخلص من مدير غير مشترك).
+  void cancelAll() => _cancelRequested.addAll(_activeDownloads);
+
   /// يحذف حزمة مثبتة وأجزاءها. المثبّتة قيد الاستخدام تُرفض إلا
   /// بـ[force] صريح من الواجهة بعد تحذير المستخدم.
   Future<void> delete(String packId, {bool force = false}) async {
     final pack = packById(packId);
     final state = _states[packId]!;
-    if (state.status == PackStatus.downloading ||
+    if (_activeDownloads.contains(packId) ||
+        state.status == PackStatus.downloading ||
         state.status == PackStatus.verifying) {
       throw const PackException(PackErrorCode.alreadyDownloading);
     }
@@ -1267,6 +1631,7 @@ class ContentPackManager extends ChangeNotifier {
     }
     await store.deletePack(pack.id);
     _installedBytes.remove(packId);
+    _partialVersions.remove(packId);
     _setState(packId, const PackState(status: PackStatus.notDownloaded));
     await _persistManifest();
   }
@@ -1291,6 +1656,9 @@ class ContentPackManager extends ChangeNotifier {
   Future<bool> verifyInstalled(String packId) async {
     final pack = packById(packId);
     final state = _states[packId]!;
+    if (_activeDownloads.contains(packId)) {
+      throw const PackException(PackErrorCode.alreadyDownloading);
+    }
     if (!state.isInstalled) return false;
     if (comparePackVersions(state.installedVersion!, pack.version) != 0) {
       // إصدار أقدم من الكتالوج: بصماته ليست بصمات الكتالوج الحالي،
@@ -1304,11 +1672,14 @@ class ContentPackManager extends ChangeNotifier {
           await _sha256(bytes) != file.sha256) {
         await store.deletePack(pack.id);
         _installedBytes.remove(packId);
+        _partialVersions.remove(packId);
         _setState(
           packId,
-          const PackState(
+          PackState(
             status: PackStatus.failed,
             errorCode: PackErrorCode.checksumMismatch,
+            pinned: state.pinned,
+            lastUsedAt: state.lastUsedAt,
           ),
         );
         await _persistManifest();
@@ -1328,6 +1699,7 @@ class ContentPackManager extends ChangeNotifier {
           final state = _states[pack.id]!;
           return state.isInstalled &&
               !state.pinned &&
+              !_activeDownloads.contains(pack.id) &&
               state.status != PackStatus.downloading;
         }).toList()..sort((a, b) {
           final ta = _states[a.id]!.lastUsedAt;
@@ -1352,9 +1724,20 @@ class ContentPackManager extends ChangeNotifier {
     var freed = 0;
     for (final packId in packIds) {
       final state = _states[packId];
-      if (state == null || state.pinned) continue;
-      freed += _installedBytes[packId] ?? 0;
-      await delete(packId);
+      if (state == null ||
+          state.pinned ||
+          _activeDownloads.contains(packId) ||
+          !state.isInstalled) {
+        continue;
+      }
+      final bytes = storedBytesFor(packId);
+      try {
+        await delete(packId);
+        freed += bytes;
+      } catch (_) {
+        // حزمة تعذّر حذفها لا توقف إخلاء البقية ولا تُحسب محرّرة.
+        continue;
+      }
     }
     return freed;
   }
@@ -1362,42 +1745,51 @@ class ContentPackManager extends ChangeNotifier {
 
 class _ManifestEntry {
   const _ManifestEntry({
-    required this.version,
+    required this.installedVersion,
     required this.bytes,
     required this.pinned,
     required this.lastUsedAt,
+    required this.partialVersion,
   });
 
-  final String version;
+  /// إصدار المثبت، أو null لقيد أجزاء فقط لم يثبت بعد.
+  final String? installedVersion;
   final int bytes;
   final bool pinned;
   final DateTime? lastUsedAt;
 
+  /// إصدار الكتالوج الذي تنتمي إليه أجزاء `.part` المحفوظة.
+  final String? partialVersion;
+
   Map<String, dynamic> toJson() => {
-    'version': version,
+    // مفتاح version القديم يبقى لإصدار المثبت (توافق قراءة أقدم)،
+    // وفارغ لقيد الأجزاء فقط فيتجاهله قارئ قديم بدل عدّه مثبتًا.
+    'version': installedVersion ?? '',
     'bytes': bytes,
     'pinned': pinned,
     if (lastUsedAt != null) 'lastUsedAt': lastUsedAt!.toIso8601String(),
+    if (partialVersion != null) 'partialVersion': partialVersion,
   };
+
+  static String? _versionOrNull(Object? value) =>
+      value is String && value.isNotEmpty && value.length <= 64 ? value : null;
 
   static _ManifestEntry? fromJson(Object? json) {
     if (json is! Map<String, dynamic>) return null;
-    final version = json['version'];
+    final installedVersion = _versionOrNull(json['version']);
+    final partialVersion = _versionOrNull(json['partialVersion']);
+    if (installedVersion == null && partialVersion == null) return null;
     final bytes = json['bytes'];
-    if (version is! String ||
-        version.isEmpty ||
-        version.length > 64 ||
-        bytes is! int ||
-        bytes < 0 ||
-        bytes > 512 * 1024 * 1024) {
+    if (bytes is! int || bytes < 0 || bytes > 512 * 1024 * 1024) {
       return null;
     }
     final lastUsedRaw = json['lastUsedAt'];
     return _ManifestEntry(
-      version: version,
-      bytes: bytes,
+      installedVersion: installedVersion,
+      bytes: installedVersion == null ? 0 : bytes,
       pinned: json['pinned'] == true,
       lastUsedAt: lastUsedRaw is String ? DateTime.tryParse(lastUsedRaw) : null,
+      partialVersion: partialVersion,
     );
   }
 }

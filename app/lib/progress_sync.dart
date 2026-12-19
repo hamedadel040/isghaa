@@ -9,7 +9,7 @@
 ///   المزامنة لا تبدأ إلا بطلب صريح ([ProgressSyncController.syncNow])
 ///   وجلسة صالحة من طبقة الحساب؛ لا شبكة في الخلفية هنا.
 /// - النطاق v1 هو تقدم صاحب الحساب نفسه فقط: الآيات المعلّمة
-///   محفوظة والعلامات المرجعية وآخر موضع قراءة (ما في
+///   محفوظة والإشارات المرجعية وآخر موضع قراءة (ما في
 ///   [LocalState]). تقدم أعضاء العائلة (`member_progress`) وخطة
 ///   الحفظ/التكرار والإحصاءات والإعدادات والأذكار خارج النطاق:
 ///   لا جداول لها في المخطط الحالي، ولا تُرفع ضمنيًا أبدًا.
@@ -21,6 +21,9 @@
 ///   محلي + خادم) بقواعد حتمية موثقة في [mergeProgress]. الحذف
 ///   الصريح ينتشر بشواهد (tombstones) ولا يُبعث المحذوف من جهاز
 ///   لم يرَ الحذف بعد؛ والإضافات من جهازين تتحد.
+/// - الواجهة (progress_sync_page.dart) زر صريح فقط داخل قسم
+///   الحساب: لا مزامنة عند الفتح ولا في الخلفية، وحالات غير
+///   مسجل/جاهز/جارٍ/نجاح بوقت/فشل مصنّف آمن مع إعادة محاولة.
 /// - فشل آمن وإعادة محاولة آمنة: أي فشل شبكة/مهلة/خادم قبل اكتمال
 ///   الدفع يترك المحلي وحالة المزامنة كما هما؛ الدفع نفسه
 ///   idempotent (upsert/delete بمفاتيح أساسية) فيُعاد كله بأمان.
@@ -775,11 +778,16 @@ ProgressMergeResult mergeProgress({
 /// نتيجة مزامنة ناجحة (عدّات وحالة فقط، بلا محتوى تقدم).
 class ProgressSyncOutcome {
   const ProgressSyncOutcome({
+    required this.ownerId,
     required this.merge,
     required this.syncedAt,
     required this.localEditPreserved,
     required this.firstSync,
   });
+
+  /// صاحب الحساب الذي تخصه النتيجة؛ لا يُعرض، ويستعمل فقط حتى
+  /// لا تظهر نتيجة/وقت حساب لحساب آخر سجّل على الجهاز نفسه.
+  final String ownerId;
 
   final ProgressMergeResult merge;
   final DateTime syncedAt;
@@ -944,6 +952,7 @@ class ProgressSyncEngine {
     }
 
     return ProgressSyncOutcome(
+      ownerId: credentials.userId,
       merge: merge,
       syncedAt: now,
       localEditPreserved: localEditPreserved,
@@ -1005,9 +1014,9 @@ class ProgressSyncEngine {
 
 enum ProgressSyncStatus { idle, syncing, succeeded, failed }
 
-/// متحكم واجهة مستقبلية: حالة وآخر نتيجة/خطأ مصنّف، بلا أي
-/// محتوى تقدم. لا ربط واجهة في هذه الطبقة بعد (قسم الحساب
-/// يتطور بالتوازي)؛ الربط لاحقًا زر صريح + هذه الحالة.
+/// متحكم الواجهة: حالة وآخر نتيجة/خطأ مصنّف، بلا أي محتوى
+/// تقدم. الربط في progress_sync_page.dart زر صريح فقط؛ لا شيء
+/// هنا يبدأ مزامنة من تلقاء نفسه.
 class ProgressSyncController extends ChangeNotifier {
   ProgressSyncController(this._engine);
 
@@ -1054,18 +1063,85 @@ class ProgressSyncController extends ChangeNotifier {
   bool get isSyncing => _status == ProgressSyncStatus.syncing;
 
   /// قراءة آخر وقت مزامنة محفوظ بلا شبكة (لعرض الحالة عند فتح
-  /// القسم مستقبلًا). تلف الحالة يظهر خطأً مصنّفًا لا انهيارًا.
-  Future<void> refreshStatus() async {
-    final loaded = await _engine.loadState();
+  /// القسم). تلف الحالة يظهر خطأً مصنّفًا لا انهيارًا.
+  ///
+  /// [expectedOwnerId] هو حساب الجلسة الحالية: بلا حساب لا
+  /// يُعرض وقت آخر مزامنة أصلًا، وحالة مربوطة بحساب آخر تظهر
+  /// اختلاف حساب دون كشف وقتها أو نتيجتها للحساب الحالي.
+  Future<void> refreshStatus({String? expectedOwnerId}) async {
+    if (isSyncing) return;
+    final ProgressSyncStateLoad loaded;
+    try {
+      loaded = await _engine.loadState();
+    } catch (_) {
+      _lastSyncAt = null;
+      _lastOutcome = null;
+      _lastError = ProgressSyncErrorKind.localStorage;
+      _status = ProgressSyncStatus.failed;
+      _notify();
+      return;
+    }
     switch (loaded) {
       case ProgressSyncStatePresent(:final state):
-        _lastSyncAt = state.lastSyncAt;
+        if (expectedOwnerId == null) {
+          _lastSyncAt = null;
+          _lastOutcome = null;
+          if (_status == ProgressSyncStatus.succeeded) {
+            _status = ProgressSyncStatus.idle;
+          }
+        } else if (state.ownerId != expectedOwnerId) {
+          _lastSyncAt = null;
+          _lastOutcome = null;
+          _lastError = ProgressSyncErrorKind.accountMismatch;
+          _status = ProgressSyncStatus.failed;
+        } else {
+          _lastSyncAt = state.lastSyncAt;
+          if (_lastOutcome?.ownerId != expectedOwnerId) {
+            _lastOutcome = null;
+            if (_status == ProgressSyncStatus.succeeded) {
+              _status = ProgressSyncStatus.idle;
+            }
+          }
+          if (_status == ProgressSyncStatus.failed &&
+              (_lastError == ProgressSyncErrorKind.accountMismatch ||
+                  _lastError == ProgressSyncErrorKind.localSyncStateInvalid)) {
+            _lastError = null;
+            _status = ProgressSyncStatus.idle;
+          }
+        }
       case ProgressSyncStateAbsent():
         _lastSyncAt = null;
+        if (_lastOutcome?.ownerId != expectedOwnerId) {
+          _lastOutcome = null;
+          if (_status == ProgressSyncStatus.succeeded) {
+            _status = ProgressSyncStatus.idle;
+          }
+        }
+        if (_status == ProgressSyncStatus.failed &&
+            (_lastError == ProgressSyncErrorKind.accountMismatch ||
+                _lastError == ProgressSyncErrorKind.localSyncStateInvalid)) {
+          _lastError = null;
+          _status = ProgressSyncStatus.idle;
+        }
       case ProgressSyncStateInvalid():
+        _lastSyncAt = null;
+        _lastOutcome = null;
         _lastError = ProgressSyncErrorKind.localSyncStateInvalid;
         _status = ProgressSyncStatus.failed;
     }
+    _notify();
+  }
+
+  /// مسح حالة العرض العابرة عند تبدّل الحساب على الجهاز نفسه،
+  /// حتى لا يرى حساب جديد نجاح/فشل/وقت حساب سابق. لا يمس حالة
+  /// المزامنة المحفوظة ولا التقدم المحلي، ولا يعمل أثناء مزامنة
+  /// جارية (الواجهة تمنع الخروج/التبديل أثناءها أصلًا).
+  void clearTransientStatus() {
+    if (isSyncing) return;
+    _lastOutcome = null;
+    _lastError = null;
+    _lastSyncAt = null;
+    _status = ProgressSyncStatus.idle;
     _notify();
   }
 
@@ -1086,6 +1162,14 @@ class ProgressSyncController extends ChangeNotifier {
       _status = ProgressSyncStatus.failed;
       _notify();
       return false;
+    } catch (_) {
+      // المحرك يصنّف كل فشل متوقع؛ أي استثناء آخر غير متوقع
+      // يظهر خطأ خادم عامًا آمنًا بدل بقاء الواجهة «جارٍ» للأبد
+      // أو تسريب تفاصيل داخلية.
+      _lastError = ProgressSyncErrorKind.server;
+      _status = ProgressSyncStatus.failed;
+      _notify();
+      return false;
     }
   }
 
@@ -1095,7 +1179,15 @@ class ProgressSyncController extends ChangeNotifier {
       _engine.observeLocalPosition(position);
 
   Future<void> resetSyncState() async {
-    await _engine.resetSyncState();
+    if (isSyncing) return;
+    try {
+      await _engine.resetSyncState();
+    } catch (_) {
+      _lastError = ProgressSyncErrorKind.localStorage;
+      _status = ProgressSyncStatus.failed;
+      _notify();
+      return;
+    }
     _lastSyncAt = null;
     _lastOutcome = null;
     _lastError = null;

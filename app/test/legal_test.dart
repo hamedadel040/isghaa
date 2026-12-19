@@ -31,14 +31,17 @@ void main() {
       // مسودة ولا إنتاج بعد.
       expect(ar, contains('مسودة قبل الإطلاق'));
       expect(en, contains('pre-launch draft'));
-      // حساب اختياري خامل والضيف كامل، بلا مزامنة بعد.
+      // حساب اختياري خامل والضيف كامل، ومزامنة تقدم بزر صريح فقط.
       expect(ar, contains('الاستخدام كامل كضيف على الجهاز دائمًا'));
       expect(ar, contains('خامل تمامًا ما لم'));
-      expect(ar, contains('لا مزامنة بعد'));
+      expect(ar, contains('مزامنة التقدم بزر صريح فقط'));
+      expect(ar, contains('لا مزامنة تلقائية أبدًا'));
+      expect(ar, contains('غير مطبق على المشروع الحي بعد'));
       expect(en, contains('Guest use on the device is always complete'));
       expect(en, contains('fully'));
       expect(en, contains('inactive unless the build is configured'));
-      expect(en, contains('no sync yet'));
+      expect(en, contains('Progress sync is by explicit button only'));
+      expect(en, contains('never automatic'));
       // التسجيل المحلي لا يُحذف تلقائيًا.
       expect(ar, contains('لا يُحذف تلقائيًا بعد التحليل'));
       expect(en, contains('not auto-deleted after analysis'));
@@ -67,6 +70,14 @@ void main() {
       expect(en, contains('imported-audio, local-lessons, and content-pack'));
       expect(ar, contains('حزم المحتوى الاختيارية'));
       expect(en, contains('content-pack downloads'));
+      // تنزيل الحزم مفعّل وموثّق المضيف والتحقق وكشف IP.
+      expect(ar, contains('isghaa.vercel.app/packs'));
+      expect(en, contains('isghaa.vercel.app/packs'));
+      expect(ar, contains('SHA-256'));
+      expect(ar, contains('يكشف للمضيف عنوان IP'));
+      expect(en, contains('reveals your IP address'));
+      expect(ar, isNot(contains('لا خادم حزم بعد')));
+      expect(en, isNot(contains('no pack server yet')));
       expect(ar, contains('Idempotency-Key'));
       expect(en, contains('Idempotency-Key'));
       expect(ar, contains('لحدّ معدل'));
@@ -118,12 +129,12 @@ void main() {
 
       await tester.tap(find.text('الشروط'));
       await tester.pumpAndSettle();
-      expect(find.text('مجاني ومفتوح المصدر'), findsOneWidget);
+      expect(find.text('مجاني بالكامل'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('legal-language-toggle')));
       await tester.pumpAndSettle();
       expect(find.text('Privacy & Terms (draft)'), findsOneWidget);
-      expect(find.text('Free and open source'), findsOneWidget);
+      expect(find.text('Fully free'), findsOneWidget);
 
       await tester.tap(find.text('Privacy'));
       await tester.pumpAndSettle();
@@ -138,7 +149,7 @@ void main() {
       expect(find.text('سياسة الخصوصية (مسودة)'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('legal-open-terms')));
       await tester.pumpAndSettle();
-      expect(find.text('مجاني ومفتوح المصدر'), findsOneWidget);
+      expect(find.text('مجاني بالكامل'), findsOneWidget);
     });
   });
 }

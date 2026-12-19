@@ -8,11 +8,14 @@
 /// - النموذج: بريد + كلمة مرور (إظهار/إخفاء)، تبديل دخول/إنشاء،
 ///   أخطاء مصنّفة بلغة الواجهة، وحالة انتظار تأكيد البريد.
 /// - استعادة كلمة المرور وحذف الحساب: تدفقان كاملان خلف منفذ
-///   account_recovery.dart، لكن المنفذ الإنتاجي غير مفعّل بعد،
-///   فالواجهة تعلن ذلك صراحةً ولا تدّعي إرسال بريد أو حذف حساب.
-///   الاختبارات تحقن منفذًا وهميًا عبر [AccountSection.recoveryPort].
-/// - حدود صريحة في الواجهة نفسها: لا مزامنة بعد، وتقدم/عائلة/
-///   أطفال على الجهاز فقط حتى مع تسجيل الدخول.
+///   account_recovery.dart بتنفيذ إنتاجي Supabase
+///   (account_recovery_client.dart) مشروط بإعداد وقت البناء؛
+///   بلا إعداد كامل تعلن الواجهة عدم التفعيل صراحةً ولا تدّعي
+///   إرسال بريد أو حذف حساب. الاختبارات تحقن منفذًا وهميًا عبر
+///   [AccountSection.recoveryPort].
+/// - مزامنة التقدم (progress_sync_page.dart) داخل هذا القسم
+///   بزر صريح فقط وحالات واضحة؛ لا مزامنة تلقائية، والعائلة/
+///   الأطفال على الجهاز فقط حتى مع تسجيل الدخول.
 /// - كلمة المرور تُمسح من الحقل بعد نجاح العملية، ولا تُعرض
 ///   التوكنات أبدًا (البريد وحده عند الدخول).
 ///
@@ -27,7 +30,10 @@ import 'package:material_ui/material_ui.dart';
 import 'accessibility.dart' show LiveRegionText;
 import 'account_auth.dart';
 import 'account_recovery.dart';
+import 'account_recovery_client.dart';
 import 'i18n.dart';
+import 'progress_sync.dart';
+import 'progress_sync_page.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم
 /// Material الحالي (نفس أسلوب صفحات الأقسام الفرعية).
@@ -54,6 +60,7 @@ class AccountPage extends StatelessWidget {
     super.key,
     this.palette,
     this.controller,
+    this.syncController,
     this.recoveryPort,
     this.onExportBackup,
   });
@@ -61,7 +68,11 @@ class AccountPage extends StatelessWidget {
   final AccountPalette? palette;
   final AccountController? controller;
 
-  /// منفذ الاستعادة/الحذف؛ الافتراضي غير مفعّل (لا بريد ولا حذف).
+  /// متحكم مزامنة التقدم؛ محقون للاختبارات، والافتراضي إنتاجي
+  /// مربوط بمتحكم الحساب الحي نفسه وإعداد البناء نفسه.
+  final ProgressSyncController? syncController;
+
+  /// منفذ الاستعادة/الحذف؛ الافتراضي إنتاجي مشروط بالإعداد.
   final AccountRecoveryPort? recoveryPort;
 
   /// فتح آلية النسخة الاحتياطية القائمة (الإعدادات) قبل الحذف،
@@ -80,6 +91,7 @@ class AccountPage extends StatelessWidget {
             AccountSection(
               palette: palette,
               controller: controller,
+              syncController: syncController,
               recoveryPort: recoveryPort,
               onExportBackup: onExportBackup,
             ),
@@ -96,6 +108,7 @@ class AccountSection extends StatefulWidget {
     super.key,
     this.palette,
     this.controller,
+    this.syncController,
     this.recoveryPort,
     this.onExportBackup,
   });
@@ -105,8 +118,13 @@ class AccountSection extends StatefulWidget {
   /// محقون للاختبارات؛ الافتراضي إنتاجي (dart-define + مخزن آمن).
   final AccountController? controller;
 
-  /// منفذ الاستعادة/الحذف محقون للاختبارات؛ الافتراضي
-  /// [UnavailableAccountRecoveryPort] (غير مفعّل صراحةً).
+  /// متحكم مزامنة التقدم محقون للاختبارات؛ الافتراضي إنتاجي
+  /// مربوط بمتحكم الحساب الحي نفسه (لا نسخة ثانية تتنازع توكن
+  /// التحديث الدوّار) وإعداد Supabase نفسه وقت البناء.
+  final ProgressSyncController? syncController;
+
+  /// منفذ الاستعادة/الحذف محقون للاختبارات؛ الافتراضي إنتاجي
+  /// Supabase مشروط بإعداد وقت البناء (يفشل مغلقًا بدونه).
   final AccountRecoveryPort? recoveryPort;
 
   /// فتح النسخة الاحتياطية القائمة قبل حذف الحساب إن رُبطت.
@@ -119,8 +137,10 @@ class AccountSection extends StatefulWidget {
 class _AccountSectionState extends State<AccountSection> {
   late final AccountController _controller;
   late final bool _ownsController;
+  late final ProgressSyncController _syncController;
+  late final bool _ownsSyncController;
   late final AccountRecoveryPort _recoveryPort =
-      widget.recoveryPort ?? const UnavailableAccountRecoveryPort();
+      widget.recoveryPort ?? SupabaseAccountRecoveryPort.fromEnvironment();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _creating = false;
@@ -131,6 +151,13 @@ class _AccountSectionState extends State<AccountSection> {
     super.initState();
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? AccountController.production();
+    _ownsSyncController = widget.syncController == null;
+    _syncController =
+        widget.syncController ??
+        ProgressSyncController.withAccount(
+          account: _controller,
+          config: SupabaseAuthConfig.fromEnvironment(),
+        );
     // استعادة كسولة عند فتح هذا القسم فقط؛ بلا إعداد لا تفعل
     // شيئًا (لا مخزن ولا شبكة)، فلا تكلفة على وضع الضيف.
     _controller.restore();
@@ -140,6 +167,7 @@ class _AccountSectionState extends State<AccountSection> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    if (_ownsSyncController) _syncController.dispose();
     if (_ownsController) _controller.dispose();
     super.dispose();
   }
@@ -199,7 +227,7 @@ class _AccountSectionState extends State<AccountSection> {
     final p = _palette(context);
     final lang = context.language;
     return ListenableBuilder(
-      listenable: _controller,
+      listenable: Listenable.merge([_controller, _syncController]),
       builder: (context, _) {
         final status = _controller.status;
         return Card(
@@ -237,7 +265,7 @@ class _AccountSectionState extends State<AccountSection> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'استخدامك كضيف كامل ومجاني دائمًا، وبياناتك على جهازك. الحساب اختياري فقط، وسيُستخدم لاحقًا لمزامنة تقدمك ومتابعة عائلتك بين أجهزتك؛ لا شيء في التطبيق محجوب خلفه.'
+                  'استخدامك كضيف كامل ومجاني دائمًا، وبياناتك على جهازك. الحساب اختياري فقط لمزامنة تقدمك عند ضغطك زر المزامنة بنفسك، ولا شيء في التطبيق محجوب خلفه.'
                       .tr(lang),
                   style: TextStyle(color: p.muted, height: 1.6),
                 ),
@@ -273,12 +301,27 @@ class _AccountSectionState extends State<AccountSection> {
                   _signedIn(p, lang)
                 else
                   _form(p, lang),
+                const SizedBox(height: 16),
+                ProgressSyncSection(
+                  accountController: _controller,
+                  syncController: _syncController,
+                  palette: ProgressSyncPalette(
+                    primary: p.primary,
+                    accent: p.accent,
+                    text: p.text,
+                    muted: p.muted,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 Text(
                   _recoveryPort.isAvailable
-                      ? 'حدود حالية صريحة: لا مزامنة بعد؛ تقدمك وعائلتك على هذا الجهاز فقط. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
+                      ? 'حدود حالية صريحة: مزامنة التقدم بزر صريح فقط ولا مزامنة تلقائية، وعائلتك على هذا الجهاز فقط. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
                             .tr(lang)
-                      : 'حدود حالية صريحة: لا مزامنة بعد، واستعادة كلمة المرور وحذف الحساب غير مفعّلين في هذا البناء بعد فلا يُرسل بريد ولا يُحذف حساب فعليًا. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
+                      : (_recoveryPort.isPasswordResetAvailable ||
+                            _recoveryPort.isAccountDeletionAvailable)
+                      ? 'حدود حالية صريحة: مزامنة التقدم بزر صريح فقط ولا مزامنة تلقائية، وعائلتك على هذا الجهاز فقط، وبعض خدمات الحساب (استعادة كلمة المرور أو حذف الحساب) غير مفعّلة في هذا البناء بعد. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
+                            .tr(lang)
+                      : 'حدود حالية صريحة: مزامنة التقدم بزر صريح فقط ولا مزامنة تلقائية، وعائلتك على هذا الجهاز فقط، واستعادة كلمة المرور وحذف الحساب غير مفعّلين في هذا البناء بعد فلا يُرسل بريد ولا يُحذف حساب فعليًا. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
                             .tr(lang),
                   style: TextStyle(color: p.muted, fontSize: 13, height: 1.6),
                 ),
@@ -320,7 +363,7 @@ class _AccountSectionState extends State<AccountSection> {
         ),
         const SizedBox(height: 8),
         Text(
-          'جلستك محفوظة في مخزن جهازك الآمن. المزامنة لم تُفعَّل بعد؛ تقدمك وعائلتك ما زالا على هذا الجهاز فقط.'
+          'جلستك محفوظة في مخزن جهازك الآمن. عائلتك ما زالت على هذا الجهاز فقط، وتقدمك لا يُزامَن إلا عند ضغطك زر المزامنة أدناه.'
               .tr(lang),
           style: TextStyle(color: p.muted, height: 1.6),
         ),
@@ -331,14 +374,20 @@ class _AccountSectionState extends State<AccountSection> {
         const SizedBox(height: 14),
         OutlinedButton.icon(
           key: const ValueKey('account-sign-out'),
-          onPressed: _controller.isBusy ? null : _controller.signOut,
+          // لا خروج أثناء مزامنة جارية حتى لا تكتمل مزامنة بدأها
+          // المستخدم بعد أن ظن أنه خرج.
+          onPressed: _controller.isBusy || _syncController.isSyncing
+              ? null
+              : _controller.signOut,
           icon: const Icon(Icons.logout_outlined),
           label: Text('تسجيل الخروج'.tr(lang)),
         ),
         const SizedBox(height: 10),
         OutlinedButton.icon(
           key: const ValueKey('account-delete-open'),
-          onPressed: _controller.isBusy ? null : _showDeleteAccount,
+          onPressed: _controller.isBusy || _syncController.isSyncing
+              ? null
+              : _showDeleteAccount,
           style: OutlinedButton.styleFrom(
             foregroundColor: Theme.of(context).colorScheme.error,
             side: BorderSide(color: Theme.of(context).colorScheme.error),
@@ -618,7 +667,7 @@ class _PasswordResetDialogState extends State<_PasswordResetDialog> {
                   if (sent) ...[
                     const SizedBox(height: 14),
                     LiveRegionText(
-                      'إن كان لهذا البريد حساب في «إصغاء»، فستصلك رسالة لإعادة تعيين كلمة المرور. تحقق من بريدك ومجلد الرسائل غير المرغوبة، ولا تشارك رابط الرسالة مع أحد؛ الرابط مؤقت، وإن انتهت صلاحيته اطلب رسالة جديدة.'
+                      'إن كان لهذا البريد حساب في «إصغاء»، فستصلك رسالة لإعادة تعيين كلمة المرور. تحقق من بريدك ومجلد الرسائل غير المرغوبة، وافتح رابط الرسالة على هذا الجهاز نفسه الذي طلبتها منه، ولا تشاركه مع أحد؛ الرابط مؤقت، وإن انتهت صلاحيته اطلب رسالة جديدة.'
                           .tr(lang),
                       key: const ValueKey('password-reset-sent'),
                       style: const TextStyle(height: 1.6),
@@ -710,6 +759,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
     port: widget.port,
     accountEmail: () => widget.accountController.user?.email,
     accessToken: () => widget.accountController.session?.accessToken,
+    accountUserId: () => widget.accountController.user?.id,
     onDeleted: widget.accountController.handleAccountDeleted,
   );
   final _emailController = TextEditingController();
@@ -790,7 +840,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       children: [
         _bullet(
           Icons.cloud_off_outlined,
-          'يُحذف خادميًا نهائيًا: حسابك وبريدك وجلستك وأي بيانات خادمية مرتبطة بالحساب. المزامنة لم تُفعَّل بعد، فلا تقدم ولا عائلة على الخادم حاليًا.'
+          'يُحذف خادميًا نهائيًا: حسابك وبريدك وجلستك وأي بيانات خادمية مرتبطة بالحساب، ومنها تقدمك المُزامَن إن كنت قد زامنته. عائلتك ليست على الخادم.'
               .tr(lang),
           scheme.error,
         ),

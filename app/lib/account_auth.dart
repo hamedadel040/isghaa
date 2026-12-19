@@ -23,13 +23,15 @@
 ///   وحده ([SecureAccountSessionStore])، لا في SharedPreferences
 ///   ولا النسخ الاحتياطي ولا أي تصدير، و[toString] محجوب.
 ///   «حذف كل البيانات» يمسحهما (settings.dart).
-/// - لا مزامنة بعد: هذه الطبقة هوية وجلسة فقط. لا تُرفع بيانات
-///   تقدم/عائلة ولا تُنزَّل؛ طبقة المزامنة لاحقة وتحتاج جداول
-///   وRLS خادمية لم تُبنَ بعد.
-/// - استعادة كلمة المرور وحذف الحساب مبنيّان واجهةً ومنطقًا خلف
-///   منفذ في account_recovery.dart، لكن منفذهما الإنتاجي غير
-///   مفعّل بعد: لا بريد يُرسل ولا حساب يُحذف فعليًا في هذا
-///   البناء، والواجهة والوثائق تقول ذلك صراحةً، لا وعود صامتة.
+/// - هذه الطبقة هوية وجلسة فقط؛ مزامنة التقدم طبقة منفصلة
+///   (progress_sync.dart) بزر صريح فقط داخل قسم الحساب،
+///   والعائلة لا تُزامَن. المخطط/RLS جاهزان في supabase/ لكن
+///   غير مطبقين حيًا ولم تُختبر المزامنة ضد خادم حي بعد.
+/// - استعادة كلمة المرور وحذف الحساب خلف منفذ في
+///   account_recovery.dart وتنفيذهما الإنتاجي في
+///   account_recovery_client.dart، مشروطين بإعداد وقت البناء
+///   (الحذف بالإعدادين هنا، والاستعادة فوقهما رابط عودة HTTPS)؛
+///   بلا إعداد كامل يبقيان غير مفعّلين صراحةً في الواجهة.
 ///
 /// عقد GoTrue المستعمل (REST مباشرة):
 ///   POST {url}/auth/v1/signup            {email,password}
@@ -714,6 +716,12 @@ int _accountSessionEpoch = 0;
 int get accountSessionEpoch => _accountSessionEpoch;
 void _bumpAccountSessionEpoch() => _accountSessionEpoch++;
 
+/// مفتاح مُتحقق PKCE لطلب استعادة كلمة مرور جارٍ في المخزن
+/// الآمن (account_recovery_client.dart). معرّف هنا لأن مسح
+/// جلسة الحساب (خروج/حذف شامل/حذف حساب) يلغيه معها: طلب
+/// استعادة معلّق لا ينجو من مسح بيانات الحساب على الجهاز.
+const String kPasswordResetPkceStorageKey = 'isghaa.password_reset_pkce.v1';
+
 /// جلسة الحساب في مخزن المنصة الآمن عبر flutter_secure_storage
 /// (Android KeyStore / iOS Keychain)، قيمة JSON واحدة تحت مفتاح
 /// مخصص فلا تختلط بحالة التطبيق ولا تدخل النسخ الاحتياطي.
@@ -737,6 +745,7 @@ class SecureAccountSessionStore implements AccountSessionStore {
   @override
   Future<void> clear() async {
     await _storage.delete(key: storageKey);
+    await _storage.delete(key: kPasswordResetPkceStorageKey);
     _bumpAccountSessionEpoch();
   }
 }

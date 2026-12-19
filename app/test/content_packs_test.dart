@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:muaalem_app/content_packs.dart';
 import 'package:muaalem_app/content_packs_page.dart';
 import 'package:muaalem_app/kids.dart' show sha256Hex;
@@ -35,6 +37,7 @@ class FakeFetcher implements PackFetcher {
   /// مفتاحه مسار النشر النسبي `packId/version/file`.
   final Map<String, List<int>> served;
   final List<int> rangeStarts = [];
+  final List<Uri> urls = [];
   bool ignoreRange = false;
   bool corrupt = false;
   int? truncateAfter;
@@ -42,6 +45,7 @@ class FakeFetcher implements PackFetcher {
   @override
   Future<FetchResponse> fetch(Uri url, {required int rangeStart}) async {
     rangeStarts.add(rangeStart);
+    urls.add(url);
     final key = url.pathSegments.skip(1).join('/');
     final full = served[key];
     if (full == null) {
@@ -71,12 +75,15 @@ ContentPackManager managerFor(
   NetworkKind network = NetworkKind.wifi,
   FakeFetcher? fetcher,
   DateTime Function()? clock,
+  Uri? baseUri,
+  Duration downloadIdleTimeout = const Duration(seconds: 60),
 }) => ContentPackManager(
   store: store ?? InMemoryPackStore(),
   catalog: catalog,
   fetcher: fetcher ?? FakeFetcher(served),
-  baseUri: Uri.parse('https://packs.example.test/root/'),
+  baseUri: baseUri ?? Uri.parse('https://packs.example.test/root/'),
   policy: policy,
+  downloadIdleTimeout: downloadIdleTimeout,
   networkProbe: () async => network,
   clock: clock,
 );
@@ -362,8 +369,36 @@ void main() {
   });
 
   group('السياسات: تعطيل وشبكة وسقف', () {
-    test('الإنتاجي الحالي معطّل صراحة ولا ينزّل', () async {
-      final manager = ContentPackManager.production(store: InMemoryPackStore());
+    test('الإنتاجي مفعّل على المصدر المنشور ويطلب رابطه حرفيًا', () async {
+      final fetcher = FakeFetcher(const {});
+      final manager = ContentPackManager.production(
+        store: InMemoryPackStore(),
+        fetcher: fetcher,
+        networkProbe: () async => NetworkKind.wifi,
+      );
+      expect(manager.downloadsEnabled, isTrue);
+      expect(manager.baseUri.toString(), 'https://isghaa.vercel.app/packs/');
+      expect(kContentPackBaseUri, 'https://isghaa.vercel.app/packs/');
+      await manager.load();
+      await expectLater(
+        manager.download('translation-tr'),
+        throwsA(
+          isA<PackException>().having(
+            (e) => e.code,
+            'code',
+            PackErrorCode.httpError,
+          ),
+        ),
+      );
+      expect(
+        fetcher.urls.single.toString(),
+        'https://isghaa.vercel.app/packs/translation-tr/1.0.4/turkish_rwwad.json',
+      );
+      expect(manager.stateOf('translation-tr').status, PackStatus.failed);
+    });
+
+    test('مدير بلا مصدر معطّل صراحة ولا ينزّل', () async {
+      final manager = ContentPackManager(store: InMemoryPackStore());
       expect(manager.downloadsEnabled, isFalse);
       await manager.load();
       await expectLater(
@@ -376,6 +411,25 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('baseUri بلا شرطة أخيرة يُطبَّع فلا يضيع جذر packs', () async {
+      final data = {'a.json': bytesOf('slash', 300)};
+      final pack = packFor('pack-slash', data);
+      final fetcher = FakeFetcher(servedFor(pack, data));
+      final manager = managerFor(
+        [pack],
+        const {},
+        fetcher: fetcher,
+        baseUri: Uri.parse('https://isghaa.vercel.app/packs'),
+      );
+      await manager.load();
+      await manager.download('pack-slash');
+      expect(
+        fetcher.urls.single.toString(),
+        'https://isghaa.vercel.app/packs/pack-slash/1.0.0/a.json',
+      );
+      expect(manager.stateOf('pack-slash').status, PackStatus.installed);
     });
 
     test('بيانات الهاتف لحزمة كبيرة تتطلب تأكيدًا قبل أي بايت', () async {
@@ -485,10 +539,17 @@ void main() {
         baseUri: Uri.parse('http://packs.example.test/'),
         networkProbe: () async => NetworkKind.wifi,
       );
+      expect(manager.downloadsEnabled, isFalse);
       await manager.load();
       await expectLater(
         manager.download('pack-h'),
-        throwsA(isA<PackException>()),
+        throwsA(
+          isA<PackException>().having(
+            (e) => e.code,
+            'code',
+            PackErrorCode.downloadsDisabled,
+          ),
+        ),
       );
     });
 
@@ -672,17 +733,375 @@ void main() {
     });
   });
 
+  group('عميل HTTP وهمي (MockClient، بلا شبكة حقيقية)', () {
+    ContentPackManager mockManager(
+      ContentPack pack,
+      http.Client client, {
+      PackStore? store,
+    }) => ContentPackManager(
+      store: store ?? InMemoryPackStore(),
+      catalog: [pack],
+      fetcher: HttpPackFetcher(client: client),
+      baseUri: Uri.parse(kContentPackBaseUri),
+      networkProbe: () async => NetworkKind.wifi,
+    );
+
+    test('استئناف 206 يرسل Range ولا يتبع إعادة توجيه ويثبّت', () async {
+      final data = {'a.json': bytesOf('mock', 1000)};
+      final pack = packFor('pack-mock', data);
+      final store = InMemoryPackStore();
+      await store.appendPartial(
+        'pack-mock',
+        'a.json',
+        data['a.json']!.sublist(0, 400),
+      );
+      late http.Request seen;
+      final client = MockClient((request) async {
+        seen = request;
+        return http.Response.bytes(
+          data['a.json']!.sublist(400),
+          206,
+          headers: {'content-range': 'bytes 400-999/1000'},
+        );
+      });
+      final manager = mockManager(pack, client, store: store);
+      await manager.load();
+      await manager.download('pack-mock');
+      expect(
+        seen.url.toString(),
+        'https://isghaa.vercel.app/packs/pack-mock/1.0.0/a.json',
+      );
+      expect(seen.headers['Range'], 'bytes=400-');
+      expect(seen.followRedirects, isFalse);
+      expect(manager.stateOf('pack-mock').status, PackStatus.installed);
+      expect(await store.readInstalled('pack-mock', 'a.json'), data['a.json']);
+    });
+
+    test('206 من موضع غير المطلوب يُرفض ويبقى الجزء', () async {
+      final data = {'a.json': bytesOf('range', 1000)};
+      final pack = packFor('pack-range', data);
+      final store = InMemoryPackStore();
+      await store.appendPartial(
+        'pack-range',
+        'a.json',
+        data['a.json']!.sublist(0, 400),
+      );
+      final client = MockClient(
+        (request) async => http.Response.bytes(
+          data['a.json']!.sublist(100),
+          206,
+          headers: {'content-range': 'bytes 100-999/1000'},
+        ),
+      );
+      final manager = mockManager(pack, client, store: store);
+      await manager.load();
+      await expectLater(
+        manager.download('pack-range'),
+        throwsA(
+          isA<PackException>().having(
+            (e) => e.code,
+            'code',
+            PackErrorCode.httpError,
+          ),
+        ),
+      );
+      expect(await store.partialLength('pack-range', 'a.json'), 400);
+      expect(manager.stateOf('pack-range').status, PackStatus.failed);
+    });
+
+    test('إعادة توجيه 302 لا تُتبع لمضيف آخر', () async {
+      final data = {'a.json': bytesOf('redir', 200)};
+      final pack = packFor('pack-redir', data);
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        return http.Response(
+          '',
+          302,
+          headers: {'location': 'https://evil.example.test/a.json'},
+        );
+      });
+      final manager = mockManager(pack, client);
+      await manager.load();
+      await expectLater(
+        manager.download('pack-redir'),
+        throwsA(
+          isA<PackException>().having(
+            (e) => e.code,
+            'code',
+            PackErrorCode.httpError,
+          ),
+        ),
+      );
+      expect(calls, 1);
+    });
+
+    test('200 متجاهلًا Range يستبدل الجزء ويثبّت الصحيح', () async {
+      final data = {'a.json': bytesOf('full', 800)};
+      final pack = packFor('pack-full', data);
+      final store = InMemoryPackStore();
+      await store.appendPartial('pack-full', 'a.json', bytesOf('junk', 300));
+      final client = MockClient(
+        (request) async => http.Response.bytes(data['a.json']!, 200),
+      );
+      final manager = mockManager(pack, client, store: store);
+      await manager.load();
+      await manager.download('pack-full');
+      expect(await store.readInstalled('pack-full', 'a.json'), data['a.json']);
+    });
+
+    test('بايتات بنفس الحجم وبصمة خاطئة تُرفض ولا تثبت', () async {
+      final data = {'a.json': bytesOf('good', 800)};
+      final pack = packFor('pack-hash', data);
+      final store = InMemoryPackStore();
+      final client = MockClient(
+        (request) async => http.Response.bytes(bytesOf('evil', 800), 200),
+      );
+      final manager = mockManager(pack, client, store: store);
+      await manager.load();
+      await expectLater(
+        manager.download('pack-hash'),
+        throwsA(
+          isA<PackException>().having(
+            (e) => e.code,
+            'code',
+            PackErrorCode.checksumMismatch,
+          ),
+        ),
+      );
+      expect(await store.readInstalled('pack-hash', 'a.json'), isNull);
+      expect(await store.partialLength('pack-hash', 'a.json'), 0);
+    });
+
+    test('خطأ تيار منتصف التنزيل لا يعلّق الحالة والاستئناف يكمل', () async {
+      final data = {'a.json': bytesOf('stream', 1000)};
+      final pack = packFor('pack-stream', data);
+      final store = InMemoryPackStore();
+      var fail = true;
+      final client = MockClient.streaming((request, body) async {
+        if (fail) {
+          return http.StreamedResponse(
+            Stream<List<int>>.multi((controller) {
+              controller.add(data['a.json']!.sublist(0, 300));
+              controller.addError(StateError('connection reset'));
+              controller.close();
+            }),
+            200,
+          );
+        }
+        final start = int.parse(
+          request.headers['Range']!.replaceAll(RegExp(r'[^0-9]'), ''),
+        );
+        return http.StreamedResponse(
+          Stream.value(data['a.json']!.sublist(start)),
+          206,
+          headers: {'content-range': 'bytes $start-999/1000'},
+        );
+      });
+      final manager = mockManager(pack, client, store: store);
+      await manager.load();
+      await expectLater(
+        manager.download('pack-stream'),
+        throwsA(
+          isA<PackException>().having(
+            (e) => e.code,
+            'code',
+            PackErrorCode.networkError,
+          ),
+        ),
+      );
+      expect(manager.stateOf('pack-stream').status, PackStatus.failed);
+      expect(await store.partialLength('pack-stream', 'a.json'), 300);
+      fail = false;
+      await manager.download('pack-stream');
+      expect(manager.stateOf('pack-stream').status, PackStatus.installed);
+      expect(
+        await store.readInstalled('pack-stream', 'a.json'),
+        data['a.json'],
+      );
+    });
+  });
+
+  group('سباقات وإلغاء وخمول وإصدار أجزاء', () {
+    test('ضغطة ثانية وتنزيل حزمة أخرى أثناء تنزيل يُرفضان', () async {
+      final dataA = {'a.json': bytesOf('aaa', 1000)};
+      final dataB = {'b.json': bytesOf('bbb', 1000)};
+      final packA = packFor('pack-a', dataA);
+      final packB = packFor('pack-b', dataB);
+      final controller = StreamController<List<int>>();
+      final manager = ContentPackManager(
+        store: InMemoryPackStore(),
+        catalog: [packA, packB],
+        fetcher: _ControllerFetcher(controller),
+        baseUri: Uri.parse(kContentPackBaseUri),
+        networkProbe: () async => NetworkKind.wifi,
+      );
+      await manager.load();
+      final future = manager.download('pack-a');
+      await Future<void>.delayed(Duration.zero);
+      await expectLater(
+        manager.download('pack-a'),
+        throwsA(
+          isA<PackException>().having(
+            (e) => e.code,
+            'code',
+            PackErrorCode.alreadyDownloading,
+          ),
+        ),
+      );
+      await expectLater(
+        manager.download('pack-b'),
+        throwsA(
+          isA<PackException>().having(
+            (e) => e.code,
+            'code',
+            PackErrorCode.alreadyDownloading,
+          ),
+        ),
+      );
+      manager.cancel('pack-a');
+      await future;
+      expect(manager.stateOf('pack-a').status, PackStatus.paused);
+      await controller.close();
+    });
+
+    test('الإلغاء أثناء صمت الخادم يعمل فورًا بلا قطعة جديدة', () async {
+      final data = {'a.json': bytesOf('stall', 1000)};
+      final pack = packFor('pack-stall', data);
+      final controller = StreamController<List<int>>();
+      final store = InMemoryPackStore();
+      final manager = ContentPackManager(
+        store: store,
+        catalog: [pack],
+        fetcher: _ControllerFetcher(controller),
+        baseUri: Uri.parse(kContentPackBaseUri),
+        networkProbe: () async => NetworkKind.wifi,
+      );
+      await manager.load();
+      final future = manager.download('pack-stall');
+      await Future<void>.delayed(Duration.zero);
+      controller.add(data['a.json']!.sublist(0, 200));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      manager.cancel('pack-stall');
+      await future.timeout(const Duration(seconds: 2));
+      expect(manager.stateOf('pack-stall').status, PackStatus.paused);
+      expect(await store.partialLength('pack-stall', 'a.json'), 200);
+      await controller.close();
+    });
+
+    test('خمول التيار خطأ شبكة والجزء محفوظ', () async {
+      final data = {'a.json': bytesOf('idle', 1000)};
+      final pack = packFor('pack-idle', data);
+      final controller = StreamController<List<int>>();
+      final store = InMemoryPackStore();
+      final manager = ContentPackManager(
+        store: store,
+        catalog: [pack],
+        fetcher: _ControllerFetcher(controller),
+        baseUri: Uri.parse(kContentPackBaseUri),
+        downloadIdleTimeout: const Duration(milliseconds: 300),
+        networkProbe: () async => NetworkKind.wifi,
+      );
+      await manager.load();
+      final future = manager.download('pack-idle');
+      await Future<void>.delayed(Duration.zero);
+      controller.add(data['a.json']!.sublist(0, 100));
+      await expectLater(
+        future,
+        throwsA(
+          isA<PackException>().having(
+            (e) => e.code,
+            'code',
+            PackErrorCode.networkError,
+          ),
+        ),
+      );
+      expect(manager.stateOf('pack-idle').status, PackStatus.failed);
+      expect(await store.partialLength('pack-idle', 'a.json'), 100);
+      await controller.close();
+    });
+
+    test('إصدار الأجزاء يُسجل، وأجزاء إصدار أقدم تُرمى عند التحميل', () async {
+      final data = {'a.json': bytesOf('ver', 1000)};
+      final packV1 = packFor('pack-ver', data, version: '1.0.0');
+      final store = InMemoryPackStore();
+      final fetcher = FakeFetcher(servedFor(packV1, data))..truncateAfter = 300;
+      final manager = managerFor(
+        [packV1],
+        const {},
+        store: store,
+        fetcher: fetcher,
+      );
+      await manager.load();
+      await expectLater(
+        manager.download('pack-ver'),
+        throwsA(isA<PackException>()),
+      );
+      final manifest = jsonDecode((await store.readManifest())!);
+      expect(manifest['pack-ver']['partialVersion'], '1.0.0');
+      expect(manifest['pack-ver']['version'], '');
+
+      // كتالوج أحدث: الجزء القديم لا يُستأنف عليه.
+      final packV2 = packFor('pack-ver', data, version: '1.0.1');
+      final upgraded = managerFor(
+        [packV2],
+        servedFor(packV2, data),
+        store: store,
+      );
+      await upgraded.load();
+      expect(upgraded.stateOf('pack-ver').status, PackStatus.notDownloaded);
+      expect(upgraded.stateOf('pack-ver').downloadedBytes, 0);
+      expect(await store.partialLength('pack-ver', 'a.json'), 0);
+      await upgraded.download('pack-ver');
+      expect(upgraded.stateOf('pack-ver').status, PackStatus.installed);
+    });
+
+    test('جزء أطول من ملفه يُرمى عند التحميل ولا يُحسب', () async {
+      final data = {'a.json': bytesOf('over', 500)};
+      final pack = packFor('pack-over', data);
+      final store = InMemoryPackStore();
+      await store.appendPartial('pack-over', 'a.json', bytesOf('x', 900));
+      final manager = managerFor([pack], servedFor(pack, data), store: store);
+      await manager.load();
+      expect(manager.stateOf('pack-over').downloadedBytes, 0);
+      expect(manager.usageBytes, 0);
+      expect(await store.partialLength('pack-over', 'a.json'), 0);
+    });
+  });
+
   group('الواجهة', () {
-    testWidgets('الإنتاجي المعطّل يعرض الرسالة الصريحة وأزرارًا معطلة', (
+    testWidgets('الإنتاجي المفعّل يعرض رسالة المصدر وأزرار تنزيل عاملة', (
       tester,
     ) async {
-      final manager = ContentPackManager.production(store: InMemoryPackStore());
+      final manager = ContentPackManager.production(
+        store: InMemoryPackStore(),
+        fetcher: FakeFetcher(const {}),
+        networkProbe: () async => NetworkKind.wifi,
+      );
       await manager.load();
       await tester.pumpWidget(
         MaterialApp(home: ContentPacksPage(manager: manager)),
       );
-      expect(find.textContaining('غير مفعّل بعد'), findsOneWidget);
+      expect(find.textContaining('isghaa.vercel.app/packs'), findsOneWidget);
+      expect(find.textContaining('SHA-256'), findsOneWidget);
+      expect(find.textContaining('غير مفعّل بعد'), findsNothing);
       expect(find.textContaining('حزم المحتوى'), findsOneWidget);
+      final buttons = tester.widgetList<FilledButton>(
+        find.byType(FilledButton),
+      );
+      expect(buttons, isNotEmpty);
+      expect(buttons.every((b) => b.onPressed != null), isTrue);
+    });
+
+    testWidgets('المعطّل صراحة يعرض رسالة عدم التوفر وأزرارًا معطلة', (
+      tester,
+    ) async {
+      final manager = ContentPackManager(store: InMemoryPackStore());
+      await manager.load();
+      await tester.pumpWidget(
+        MaterialApp(home: ContentPacksPage(manager: manager)),
+      );
+      expect(find.textContaining('غير متاح الآن'), findsOneWidget);
       final buttons = tester.widgetList<FilledButton>(
         find.byType(FilledButton),
       );
@@ -695,12 +1114,78 @@ void main() {
       final pack = packFor('pack-ui', data);
       final manager = managerFor([pack], servedFor(pack, data));
       await manager.load();
-      await manager.download('pack-ui');
+      // تنزيل حقيقي المؤقّتات (استطلاع إلغاء/خمول) خارج fake-async.
+      await tester.runAsync(() => manager.download('pack-ui'));
       await tester.pumpWidget(
         MaterialApp(home: ContentPacksPage(manager: manager)),
       );
       expect(find.textContaining('منزّلة'), findsWidgets);
       expect(find.text('حذف'), findsOneWidget);
+    });
+
+    testWidgets('جزء متوقف يعرض استئنافًا وحذفًا يحرّر مساحته', (tester) async {
+      final data = {'a.json': bytesOf('paused', 1000)};
+      final pack = packFor('pack-paused', data);
+      final store = InMemoryPackStore();
+      await store.appendPartial(
+        'pack-paused',
+        'a.json',
+        data['a.json']!.sublist(0, 400),
+      );
+      final manager = managerFor([pack], servedFor(pack, data), store: store);
+      await manager.load();
+      await tester.pumpWidget(
+        MaterialApp(home: ContentPacksPage(manager: manager)),
+      );
+      expect(find.text('استئناف'), findsOneWidget);
+      expect(find.text('حذف'), findsOneWidget);
+      await tester.tap(find.text('حذف'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('400 B'), findsWidgets);
+      await tester.tap(find.widgetWithText(FilledButton, 'حذف'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(manager.stateOf('pack-paused').status, PackStatus.notDownloaded);
+      expect(manager.usageBytes, 0);
+      expect(await store.partialLength('pack-paused', 'a.json'), 0);
+    });
+
+    testWidgets('صفحة المسار تصل الإنتاجي بالجالب الوهمي عند الضغط', (
+      tester,
+    ) async {
+      final dir = Directory.systemTemp.createTempSync('packs-route-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final fetcher = FakeFetcher(const {});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ContentPacksRoutePage(
+            documentsDirectory: () async => dir,
+            fetcher: fetcher,
+            networkProbe: () async => NetworkKind.wifi,
+          ),
+        ),
+      );
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        if (find.text('تنزيل').evaluate().isNotEmpty) break;
+      }
+      expect(find.textContaining('isghaa.vercel.app/packs'), findsOneWidget);
+      await tester.tap(find.text('تنزيل').first);
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        if (fetcher.urls.isNotEmpty) break;
+      }
+      expect(
+        fetcher.urls.single.toString(),
+        'https://isghaa.vercel.app/packs/translation-en/1.0.22/english_rwwad.json',
+      );
     });
   });
 }

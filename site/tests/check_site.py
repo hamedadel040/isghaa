@@ -22,11 +22,32 @@ from urllib.parse import unquote, urlsplit
 SITE = Path(__file__).resolve().parent.parent
 PAGES = {
     "index.html": ("ar", "rtl"),
+    "features.html": ("ar", "rtl"),
+    "mushaf.html": ("ar", "rtl"),
+    "tasmee.html": ("ar", "rtl"),
+    "hifz.html": ("ar", "rtl"),
+    "worship.html": ("ar", "rtl"),
+    "complex.html": ("ar", "rtl"),
+    "family.html": ("ar", "rtl"),
+    "faq.html": ("ar", "rtl"),
+    "download.html": ("ar", "rtl"),
+    "about.html": ("ar", "rtl"),
     "privacy.html": ("ar", "rtl"),
     "terms.html": ("ar", "rtl"),
     "en/index.html": ("en", "ltr"),
+    "en/features.html": ("en", "ltr"),
+    "en/mushaf.html": ("en", "ltr"),
+    "en/tasmee.html": ("en", "ltr"),
+    "en/hifz.html": ("en", "ltr"),
+    "en/worship.html": ("en", "ltr"),
+    "en/complex.html": ("en", "ltr"),
+    "en/family.html": ("en", "ltr"),
+    "en/faq.html": ("en", "ltr"),
+    "en/download.html": ("en", "ltr"),
+    "en/about.html": ("en", "ltr"),
     "en/privacy.html": ("en", "ltr"),
     "en/terms.html": ("en", "ltr"),
+    "developers.html": ("ar", "rtl"),
     "404.html": ("ar", "rtl"),
 }
 GITHUB = "https://github.com/hamedadel040/isghaa"
@@ -36,9 +57,29 @@ OG_IMAGE = f"{BASE}/logo-temp.webp"  # temporary logo, 640x640; replace before l
 # Arabic is the default language, so x-default must equal the ar alternate.
 SEO = {
     "index.html": ("/", "/", "/en"),
+    "features.html": ("/features", "/features", "/en/features"),
+    "mushaf.html": ("/mushaf", "/mushaf", "/en/mushaf"),
+    "tasmee.html": ("/tasmee", "/tasmee", "/en/tasmee"),
+    "hifz.html": ("/hifz", "/hifz", "/en/hifz"),
+    "worship.html": ("/worship", "/worship", "/en/worship"),
+    "complex.html": ("/complex", "/complex", "/en/complex"),
+    "family.html": ("/family", "/family", "/en/family"),
+    "faq.html": ("/faq", "/faq", "/en/faq"),
+    "download.html": ("/download", "/download", "/en/download"),
+    "about.html": ("/about", "/about", "/en/about"),
     "privacy.html": ("/privacy", "/privacy", "/en/privacy"),
     "terms.html": ("/terms", "/terms", "/en/terms"),
     "en/index.html": ("/en", "/", "/en"),
+    "en/features.html": ("/en/features", "/features", "/en/features"),
+    "en/mushaf.html": ("/en/mushaf", "/mushaf", "/en/mushaf"),
+    "en/tasmee.html": ("/en/tasmee", "/tasmee", "/en/tasmee"),
+    "en/hifz.html": ("/en/hifz", "/hifz", "/en/hifz"),
+    "en/worship.html": ("/en/worship", "/worship", "/en/worship"),
+    "en/complex.html": ("/en/complex", "/complex", "/en/complex"),
+    "en/family.html": ("/en/family", "/family", "/en/family"),
+    "en/faq.html": ("/en/faq", "/faq", "/en/faq"),
+    "en/download.html": ("/en/download", "/download", "/en/download"),
+    "en/about.html": ("/en/about", "/about", "/en/about"),
     "en/privacy.html": ("/en/privacy", "/privacy", "/en/privacy"),
     "en/terms.html": ("/en/terms", "/terms", "/en/terms"),
 }
@@ -46,14 +87,19 @@ SEO = {
 LD_FORBIDDEN_KEYS = {"aggregateRating", "ratingValue", "review", "offers",
                      "price", "priceCurrency"}
 REQUIRED = {
-    "index.html": ["حفص فقط", "مؤقت", "قريبًا", "AGPL-3.0-or-later", GITHUB,
+    "index.html": ["حفص فقط", "مؤقت", "قريبًا", "بلا إعلانات", "بلا اشتراكات",
                    "لا اعتماد", "غير مفعّل"],
-    "en/index.html": ["Hafs", "temporary", "coming soon", "AGPL-3.0-or-later",
-                      GITHUB, "No documented scholarly approval", "not enabled"],
+    "tasmee.html": ["حفص فقط", "ليس بديلًا"],
+    "download.html": ["قريبًا", "لا نسخة"],
+    "en/tasmee.html": ["Hafs only", "not a replacement"],
+    "en/download.html": ["coming soon", "No published"],
+    "en/index.html": ["Hafs", "temporary", "coming soon", "no ads", "no subscriptions",
+                      "No documented scholarly approval", "not enabled"],
     "privacy.html": ["مسودة قبل الإطلاق", "بلا ملفات تعريف ارتباط"],
     "en/privacy.html": ["Pre-launch draft", "no cookies"],
     "terms.html": ["مسودة قبل الإطلاق", "حفص فقط"],
     "en/terms.html": ["Pre-launch draft", "Hafs-only"],
+    "developers.html": ["مفتوح المصدر", "AGPL-3.0-or-later", GITHUB],
 }
 # Claims that must never appear (see docs/store-listing.md prohibited table).
 FORBIDDEN = ["95%", "٩٥٪", "الأفضل", "الأقوى", "ملايين المستخدمين",
@@ -216,6 +262,10 @@ def main() -> int:
             if phrase not in text:
                 errors.append(f"{rel}: required phrase missing: {phrase!r}")
         lowered = text.lower()
+        if rel != "developers.html":
+            for phrase in ("مفتوح المصدر", "open source", "open-source"):
+                if phrase in lowered:
+                    errors.append(f"{rel}: developer-only phrasing outside developers page: {phrase!r}")
         for phrase in FORBIDDEN:
             if phrase.lower() in lowered:
                 errors.append(f"{rel}: forbidden claim/tracker present: {phrase!r}")

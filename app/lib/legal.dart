@@ -5,8 +5,10 @@
 /// و`docs/terms-of-use.md`، ومبني على سلوك الكود الحالي فعلًا
 /// (تدقيق 2026-12-19) لا على وعود مستقبلية:
 ///
-/// - حساب اختياري (Supabase Auth) في الكود لكنه خامل بلا إعداد
-///   dart-define، ولا مزامنة ولا تحليلات/إعلانات/تتبّع؛ الضيف كامل.
+/// - حساب اختياري (Supabase Auth) ومزامنة تقدم بزر صريح في
+///   الكود لكنهما خاملان بلا إعداد dart-define، ولا مزامنة
+///   تلقائية ولا تحليلات/إعلانات/تتبّع؛ الضيف كامل، والمخطط
+///   غير مطبق حيًا ولم تُختبر المزامنة ضد خادم حي بعد.
 /// - التقدم والإعدادات والعائلة والأطفال والموقع المختار محلية على
 ///   الجهاز (SharedPreferences وملفات مستندات التطبيق).
 /// - التسجيل يبقى ملفًا محليًا حتى يحذفه المستخدم أو «حذف كل
@@ -102,8 +104,13 @@ const List<LegalSection> kPrivacySections = [
         'فقط، وبفعل صريح منك، يُرسل بريدك وكلمة مرورك إلى خادم '
         'الحساب المضبوط، وتُحفظ توكنات الجلسة وحدها في مخزن '
         'جهازك الآمن (لا كلمة المرور)، وتظهر في جرد الخصوصية '
-        'ويشملها «حذف كل البيانات». لا مزامنة بعد: تقدمك '
-        'وعائلتك لا يُرفعان ولا يُنزَّلان. ملفات العائلة '
+        'ويشملها «حذف كل البيانات». مزامنة التقدم بزر صريح فقط '
+        'داخل قسم الحساب ولا مزامنة تلقائية أبدًا: عند ضغطك '
+        'الزر وأنت مسجّل تُرفع وتُنزَّل آياتك المحفوظة '
+        'وعلاماتك المرجعية وآخر موضع قراءة لحسابك فقط، ولا '
+        'تُزامَن العائلة أو الخطة أو الإحصاءات أو الإعدادات '
+        'أو الأذكار أو التسجيلات. لم تُختبر المزامنة ضد خادم '
+        'حي والمخطط غير مطبق على المشروع الحي بعد. ملفات العائلة '
         'والأطفال والحلقات والمعلمين المتطوعين سجلات محلية على '
         'هذا الجهاز فقط ولا تُرسل لأي خادم. واجهة استعادة كلمة '
         'المرور وحذف الحساب ومنطقهما مبنيّان داخل التطبيق خلف '
@@ -126,8 +133,15 @@ const List<LegalSection> kPrivacySections = [
         'only the session tokens are kept in your device '
         'secure storage (never the password), shown in the '
         'privacy inventory and covered by "Delete all data". '
-        'There is no sync yet: your progress and family are '
-        'neither uploaded nor downloaded. Family, kids, '
+        'Progress sync is by explicit button only inside the '
+        'account section, never automatic: when you tap it '
+        'while signed in, only your memorized ayahs, bookmarks, '
+        'and last reading position for your account are '
+        'uploaded and downloaded; family, plan, statistics, '
+        'settings, adhkar, and recordings are not synced. '
+        'Sync has not been tested against a live server and '
+        'the schema is not applied to the live project yet. '
+        'Family, kids, '
         'circles, and volunteer-teacher records are local '
         'records on this device only and are not sent to any '
         'server. The in-app password-recovery and '
@@ -141,7 +155,7 @@ const List<LegalSection> kPrivacySections = [
         'policy will be updated with the actual host and '
         'deletion rights.',
     titleId: 'Akun opsional, tamu lengkap',
-    bodyId: 'Penggunaan tamu di perangkat selalu lengkap, dan tidak ada yang terkunci di balik akun. Kode berisi klien akun opsional (Supabase Auth) untuk sinkronisasi dan keluarga nanti, tetapi sepenuhnya tidak aktif kecuali build dikonfigurasi dengan URL proyek dan kunci publik saat build; hanya saat itu, dan hanya atas tindakan eksplisit Anda, email dan kata sandi Anda dikirim ke server akun yang dikonfigurasi, dan hanya token sesi yang disimpan di penyimpanan aman perangkat Anda (tidak pernah kata sandi), ditampilkan dalam inventaris privasi dan tercakup "Hapus semua data". Belum ada sinkronisasi: kemajuan dan keluarga Anda tidak diunggah maupun diunduh. Catatan keluarga, anak, halaqah, dan guru sukarelawan adalah catatan lokal hanya di perangkat ini dan tidak dikirim ke server mana pun. Antarmuka dan logika pemulihan kata sandi serta penghapusan akun di aplikasi dibangun di balik port yang tidak diaktifkan dalam build ini: tidak ada email pemulihan yang dikirim dan tidak ada akun yang benar-benar dihapus, dan antarmuka menyatakannya; setelah diaktifkan di sisi server, penghapusan akun hanya akan menghapus akun dan data servernya, sedangkan data lokal Anda tetap di perangkat Anda. Sebelum akun diaktifkan untuk pengguna, kebijakan ini akan diperbarui dengan host sebenarnya dan hak penghapusan.',
+    bodyId: 'Penggunaan tamu di perangkat selalu lengkap, dan tidak ada yang terkunci di balik akun. Kode berisi klien akun opsional (Supabase Auth) untuk sinkronisasi dan keluarga nanti, tetapi sepenuhnya tidak aktif kecuali build dikonfigurasi dengan URL proyek dan kunci publik saat build; hanya saat itu, dan hanya atas tindakan eksplisit Anda, email dan kata sandi Anda dikirim ke server akun yang dikonfigurasi, dan hanya token sesi yang disimpan di penyimpanan aman perangkat Anda (tidak pernah kata sandi), ditampilkan dalam inventaris privasi dan tercakup "Hapus semua data". Sinkronisasi kemajuan hanya melalui tombol eksplisit di bagian akun, tidak pernah otomatis: saat Anda mengetuknya dalam keadaan masuk, hanya ayat yang dihafal, penanda, dan posisi bacaan terakhir akun Anda yang diunggah dan diunduh; keluarga, rencana, statistik, pengaturan, zikir, dan rekaman tidak disinkronkan. Sinkronisasi belum diuji terhadap server langsung dan skemanya belum diterapkan ke proyek langsung. Catatan keluarga, anak, halaqah, dan guru sukarelawan adalah catatan lokal hanya di perangkat ini dan tidak dikirim ke server mana pun. Antarmuka dan logika pemulihan kata sandi serta penghapusan akun di aplikasi dibangun di balik port yang tidak diaktifkan dalam build ini: tidak ada email pemulihan yang dikirim dan tidak ada akun yang benar-benar dihapus, dan antarmuka menyatakannya; setelah diaktifkan di sisi server, penghapusan akun hanya akan menghapus akun dan data servernya, sedangkan data lokal Anda tetap di perangkat Anda. Sebelum akun diaktifkan untuk pengguna, kebijakan ini akan diperbarui dengan host sebenarnya dan hak penghapusan.',
   ),
   LegalSection(
     titleAr: 'ما يُخزَّن على جهازك',
@@ -400,10 +414,15 @@ const List<LegalSection> kPrivacySections = [
         'مدمج في التطبيق ويعمل دون شبكة. بث/تنزيل تسجيلات '
         'القراء غير مفعّل بعد لعدم اكتمال تحقق التراخيص، فلا '
         'يتصل التطبيق الحالي بمصدر صوت خارجي للقراء. وتنزيل '
-        'حزم المحتوى الاختيارية (ترجمات/روايات) غير مفعّل '
-        'أيضًا: لا خادم حزم بعد وصفحة الحزم تعرض الكتالوج '
-        'فقط؛ قبل تفعيله تُوثَّق الاستضافة هنا لأن التنزيل '
-        'سيكشف للمضيف عنوان IP والحزمة المطلوبة.',
+        'حزم المحتوى الاختيارية (ترجمات/روايات) مفعّل من '
+        'صفحة الحزم فقط وبضغطتك: تُجلب الملفات عبر HTTPS من '
+        'isghaa.vercel.app/packs (استضافة Vercel لموقع '
+        'المشروع) وتُتحقق بصمة SHA-256 لكل ملف قبل تثبيته '
+        'محليًا، دون حساب أو معرّف تتبّع؛ لكن التنزيل نفسه '
+        'يكشف للمضيف عنوان IP والحزمة المطلوبة وبيانات طلب '
+        'الشبكة المعتادة. المحتوى مضمّن في التطبيق حاليًا '
+        'أيضًا، فالتنزيل اختياري، والحزم المنزلة تُحذف من '
+        'صفحة الحزم أو بحذف كل البيانات المحلية.',
     titleEn: 'No ads, tracking, or data sale',
     bodyEn:
         'The current code contains no advertising, analytics, '
@@ -414,14 +433,20 @@ const List<LegalSection> kPrivacySections = [
         'are not enabled yet pending license verification, so '
         'the current app does not contact an external reciter-'
         'audio source. Optional content-pack downloads '
-        '(translations/riwayat) are likewise not enabled: '
-        'there is no pack server yet and the packs page shows '
-        'the catalog only; before enabling it, the hosting '
-        'will be documented here because downloading would '
-        'reveal your IP address and the requested pack to the '
-        'host.',
+        '(translations/riwayat) are enabled from the packs '
+        'page only, at your tap: files are fetched over '
+        'HTTPS from isghaa.vercel.app/packs (the project '
+        'site hosting on Vercel) and every file is verified '
+        'by its SHA-256 fingerprint before local install, '
+        'with no account or tracking identifier; but the '
+        'download itself reveals your IP address, the '
+        'requested pack, and ordinary network request data '
+        'to the host. The content is currently bundled in '
+        'the app too, so downloading is optional, and '
+        'downloaded packs can be deleted from the packs page '
+        'or by deleting all local data.',
     titleId: 'Tanpa iklan, pelacakan, atau penjualan data',
-    bodyId: 'Kode saat ini tidak mengandung paket iklan, analitik, pelacakan, atau pelaporan kerusakan eksternal, dan tidak menjual data. Konten keagamaan (mushaf, zikir, hadis, tafsir, pelajaran) dibundel dalam aplikasi dan bekerja luring. Streaming/unduhan qari belum diaktifkan menunggu verifikasi lisensi, jadi aplikasi saat ini tidak menghubungi sumber audio qari eksternal. Unduhan paket konten opsional (terjemahan/riwayat) juga belum diaktifkan: belum ada server paket dan halaman paket hanya menampilkan katalog; sebelum mengaktifkannya, hosting akan didokumentasikan di sini karena pengunduhan akan mengungkapkan alamat IP Anda dan paket yang diminta kepada host.',
+    bodyId: 'Kode saat ini tidak mengandung paket iklan, analitik, pelacakan, atau pelaporan kerusakan eksternal, dan tidak menjual data. Konten keagamaan (mushaf, zikir, hadis, tafsir, pelajaran) dibundel dalam aplikasi dan bekerja luring. Streaming/unduhan qari belum diaktifkan menunggu verifikasi lisensi, jadi aplikasi saat ini tidak menghubungi sumber audio qari eksternal. Unduhan paket konten opsional (terjemahan/riwayat) diaktifkan hanya dari halaman paket, atas ketukan Anda: berkas diambil melalui HTTPS dari isghaa.vercel.app/packs (hosting situs proyek di Vercel) dan setiap berkas diverifikasi dengan sidik jari SHA-256 sebelum dipasang secara lokal, tanpa akun atau pengenal pelacakan; tetapi unduhan itu sendiri mengungkapkan alamat IP Anda, paket yang diminta, dan data permintaan jaringan biasa kepada host. Konten saat ini juga terpasang di aplikasi, jadi mengunduh bersifat pilihan, dan paket terunduh dapat dihapus dari halaman paket atau dengan menghapus semua data lokal.',
   ),
   LegalSection(
     titleAr: 'النسخ الاحتياطي والتصدير بيدك',
@@ -561,7 +586,7 @@ const List<LegalSection> kTermsSections = [
         'Ini draf ketentuan prapeluncuran (kode terakhir diaudit: $kLegalDraftDate). Belum ada layanan produksi atau operator yang diterbitkan; sebelum rilis publik apa pun, identitas operator, kontak, dan hukum yang berlaku harus dilengkapi setelah peninjauan hukum. Menggunakan build pengembangan berarti menerima bahwa ia percobaan.',
   ),
   LegalSection(
-    titleAr: 'مجاني ومفتوح المصدر',
+    titleAr: 'مجاني بالكامل',
     bodyAr:
         'إصغاء مجاني للمستخدم بلا إعلانات وبلا اشتراكات في '
         'الكود الحالي، وكود التطبيق والباك إند برخصة '
@@ -570,7 +595,7 @@ const List<LegalSection> kTermsSections = [
         'التحليل ليست تحت AGPL؛ لكلٍّ منها شروط مصدره الموثقة '
         'في صفحة «حول / المصادر»، ولا يجوز تجاوزها بحجة رخصة '
         'الكود.',
-    titleEn: 'Free and open source',
+    titleEn: 'Fully free',
     bodyEn:
         'Isghaa is free for users, with no ads and no '
         'subscriptions in the current code, and the app and '
@@ -580,7 +605,7 @@ const List<LegalSection> kTermsSections = [
         'are not under AGPL; each keeps its source terms as '
         'documented on the About / Sources page, and the code '
         'license does not override them.',
-    titleId: 'Gratis dan sumber terbuka',
+    titleId: 'Sepenuhnya gratis',
     bodyId: 'Isghaa gratis bagi pengguna, tanpa iklan dan tanpa langganan dalam kode saat ini, dan kode aplikasi serta backend berada di bawah AGPL-3.0-or-later (teks resmi dalam berkas LICENSE). Konten keagamaan, huruf mushaf, rekaman qari, dan model analisis tidak berada di bawah AGPL; masing-masing mempertahankan ketentuan sumbernya sebagaimana didokumentasikan di halaman Tentang / Sumber, dan lisensi kode tidak mengesampingkannya.',
   ),
   LegalSection(
@@ -932,11 +957,10 @@ class LegalLinksCard extends StatelessWidget {
               AppLanguage.id => 'Ketentuan penggunaan (draf)',
             }),
             subtitle: Text(switch (language) {
-              AppLanguage.ar =>
-                'المجانية والمصدر المفتوح وحدود تصحيح الذكاء الاصطناعي',
+              AppLanguage.ar => 'المجانية وحدود تصحيح الذكاء الاصطناعي',
               AppLanguage.en =>
-                'Free, open source, and the limits of AI correction',
-              AppLanguage.id => 'Gratis, sumber terbuka, dan batas koreksi AI',
+                'Free for everyone, and the limits of AI correction',
+              AppLanguage.id => 'Gratis untuk semua, dan batas koreksi AI',
             }),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => open(LegalTab.terms),

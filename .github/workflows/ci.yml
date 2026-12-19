@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Isghaa CI — runs on GitHub (hamedadel040/isghaa).
 # Nothing here deploys, publishes, or uploads artifacts; jobs only run
-# the same tools/ci/*.sh scripts used locally (19 checks: static 9 incl.
-# static-packs manifest verify + pack/supabase/site suites, backend 5 incl. eval/kaggle
+# the same tools/ci/*.sh scripts used locally (20 checks: static 10 incl.
+# static-packs manifest verify, pack/supabase/site suites, and the
+# workflow-structure validator, backend 5 incl. eval/kaggle
 # pytest, app 5) and print the summary.
 # Integration runs ONLY on manual dispatch with the input enabled,
 # against targets configured as repository secrets (ISGHAA_IT_*);

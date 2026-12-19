@@ -928,6 +928,17 @@ const List<LocalDataItem> kLocalDataRegistry = [
     sensitivity: LocalDataSensitivity.secret,
     valueKind: LocalDataValueKind.secretString,
   ),
+  LocalDataItem(
+    key: 'isghaa.password_reset_pkce.v1',
+    titleArabic: 'مُتحقق استعادة كلمة المرور',
+    descriptionArabic: 'مُتحقق PKCE مؤقت في مخزن المنصة الآمن لاستعادة كلمة المرور. سرّي: لا يدخل النسخة الاحتياطية أبدًا ويُمسح بعد الاستخدام أو الانتهاء.',
+    titleEnglish: 'Password-reset verifier',
+    descriptionEnglish: 'Temporary PKCE verifier in platform secure storage for password recovery. Secret: never in backups, cleared after use or expiry.',
+    titleIndonesian: 'Verifikator pemulihan kata sandi',
+    descriptionIndonesian: 'Verifikator PKCE sementara di penyimpanan aman platform untuk pemulihan kata sandi. Rahasia: tidak pernah dalam cadangan, dihapus setelah dipakai atau kedaluwarsa.',
+    sensitivity: LocalDataSensitivity.secret,
+    valueKind: LocalDataValueKind.secretString,
+  ),
 ];
 
 LocalDataItem? localDataItemForKey(String key) {
@@ -2106,7 +2117,8 @@ class WipeReport {
 
   /// هل مُسحت جلسة الحساب الاختياري (توكنا الدخول) من المخزن
   /// الآمن؟ المسح محلي فقط؛ الحساب نفسه على الخادم لا يُحذف
-  /// بهذا (تدفق حذف الحساب غير مفعّل في هذا البناء بعد).
+  /// بهذا (حذف الحساب خادميًا تدفق مستقل في قسم الحساب)،
+  /// ويُمسح معها مُتحقق PKCE لطلب استعادة معلّق إن وُجد.
   final bool accountSessionCleared;
 
   /// أخطاء عربية لكل خطوة فشلت؛ فارغة = لا فشل.
@@ -2257,7 +2269,7 @@ Future<WipeReport> wipeAllLocalData({
   // جلسة الحساب الاختياري بالمثل: توكناها في المخزن الآمن لا في
   // SharedPreferences. المسح يرفع عدّاد إبطال الجلسة فيبطل نسخة
   // متحكم الحساب في الذاكرة أيضًا (account_auth.dart). هذا مسح
-  // محلي فقط؛ الحساب على الخادم يبقى (حذف الحساب غير مفعّل بعد).
+  // محلي فقط؛ الحساب على الخادم يبقى (حذفه خادميًا تدفق مستقل في قسم الحساب).
   if (accountSessionStore != null) {
     try {
       await accountSessionStore.clear();

@@ -20,6 +20,7 @@ import 'account_auth.dart';
 import 'account_page.dart';
 import 'family.dart';
 import 'i18n.dart';
+import 'progress_sync.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم Material
 /// الحالي (نفس أسلوب صفحتَي «الأطفال» و«حول»).
@@ -48,6 +49,7 @@ class FamilyPage extends StatefulWidget {
     this.store,
     this.exportWriter,
     this.accountController,
+    this.progressSyncController,
   });
 
   final FamilyPalette? palette;
@@ -55,6 +57,10 @@ class FamilyPage extends StatefulWidget {
   /// متحكم الحساب الاختياري؛ محقون للاختبارات، والافتراضي
   /// إنتاجي خامل بلا إعداد dart-define (ضيف كامل، لا شبكة).
   final AccountController? accountController;
+
+  /// متحكم مزامنة التقدم؛ محقون للاختبارات، والافتراضي إنتاجي
+  /// داخل قسم الحساب مربوط بمتحكم الحساب الحي نفسه.
+  final ProgressSyncController? progressSyncController;
 
   /// Injectable for tests; defaults to local SharedPreferences JSON.
   final FamilyStore? store;
@@ -191,6 +197,7 @@ class _FamilyPageState extends State<FamilyPage> {
                       muted: palette.muted,
                     ),
                     controller: widget.accountController,
+                    syncController: widget.progressSyncController,
                   ),
                   const SizedBox(height: 20),
                   if (_noticeTemplate != null) ...[
@@ -239,7 +246,7 @@ class _FamilyPageState extends State<FamilyPage> {
                     _memberTile(palette, m),
                   const SizedBox(height: 24),
                   Text(
-                    'بيانات العائلة محفوظة على هذا الجهاز فقط حتى الآن، حتى مع تسجيل الدخول؛ المزامنة لم تُفعَّل بعد. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.'
+                    'بيانات العائلة محفوظة على هذا الجهاز فقط حتى الآن، حتى مع تسجيل الدخول؛ مزامنة العائلة لم تُفعَّل بعد. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.'
                         .tr(context.language),
                     style: TextStyle(color: palette.muted, fontSize: 13),
                   ),

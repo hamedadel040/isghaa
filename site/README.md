@@ -31,11 +31,17 @@ site/
   sitemap.xml       الصفحات الست القابلة للفهرسة فقط + hreflang
   robots.txt        سماح كامل + مؤشر إلى sitemap.xml
   tests/check_site.py  فحص محلي بلا شبكة (انظر أدناه)
+  tests/check_live.py  فحص قراءة فقط للمنشور: روابط/ترويسات/حزم/Range
 ```
 
 روابط الصفحات بلا امتداد (`privacy`، `en/terms`) اعتمادًا على
 `cleanUrls` في `vercel.json`؛ عند الاستضافة في مكان آخر بلا هذه
 الخاصية يجب تفعيل ما يعادلها أو إعادة الامتدادات `.html`.
+تنبيه: `trailingSlash:false` يخدم `/en` بلا شرطة أخيرة، فالروابط
+النسبية داخل `en/index.html` تُحلّ إلى الجذر (الصفحات العربية)؛
+لذلك روابطها مطلقة من الجذر (`/en/privacy` إلخ)، وأي رابط بشرطة
+أخيرة (`en/`) يكلّف إعادة توجيه 308. `check_live.py --offline`
+يتحقق من الروابط بمنطق عنوان الخدمة الفعلي لا بمسار الملف.
 
 ## النشر على Vercel / Deploying to Vercel
 
@@ -63,6 +69,8 @@ site/
 
 ```bash
 python3 site/tests/check_site.py   # من جذر المشروع
+python3 site/tests/check_live.py --offline  # روابط المصدر + بصمات الحزم محليًا
+python3 site/tests/check_live.py   # المنشور فعليًا (قراءة فقط، عينات Range صغيرة)
 python3 -m http.server 8765 --directory site   # معاينة محلية
 # ملحوظة: خادم بايثون لا يطبّق cleanUrls، فافتح /privacy.html عنده؛
 # على Vercel يعمل /privacy. الفحص أعلاه يتحقق من الروابط بمنطق cleanUrls.
@@ -89,4 +97,4 @@ python3 -m http.server 8765 --directory site   # معاينة محلية
   صوت قرّاء أو فتاوى أو جلسات مباشرة كمزايا — كلها غير مفعّلة.
 - التصحيح الآلي حفص فقط، والشعار مؤقت وموسوم، والخصوصية والشروط
   مسودتان موسومتان حتى المشغّل/المضيف/المراجعة القانونية.
-- أي تعديل محتوى يمرّ على `check_site.py` قبل النشر.
+- أي تعديل محتوى يمرّ على `check_site.py` و`check_live.py --offline` قبل النشر، ثم `check_live.py` على المنشور بعده.

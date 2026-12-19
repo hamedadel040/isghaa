@@ -12,7 +12,9 @@ void main() {
     // العنوان والمجانية والترخيص والشعار المؤقت.
     expect(find.text('حول / المصادر'), findsOneWidget);
     expect(find.textContaining('مجاني بالكامل'), findsWidgets);
-    expect(find.textContaining('AGPLv3'), findsWidgets);
+    expect(find.textContaining('بلا اشتراكات'), findsWidgets);
+    // «مفتوح المصدر» للمطورين فقط، لا تظهر للمستخدم العادي.
+    expect(find.textContaining('مفتوح المصدر'), findsNothing);
     expect(find.textContaining('الشعار الحالي مؤقت'), findsOneWidget);
 
     // تنبيه الذكاء الاصطناعي وسياسة حذف الصوت.

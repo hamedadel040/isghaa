@@ -10,7 +10,7 @@
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d1712">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <link rel="icon" href="../logo-temp.webp" type="image/webp">
-<link rel="stylesheet" href="../styles.css?v=1">
+<link rel="stylesheet" href="../styles.css?v=2">
 <link rel="canonical" href="https://isghaa.vercel.app/en/privacy">
 <link rel="alternate" hreflang="ar" href="https://isghaa.vercel.app/privacy">
 <link rel="alternate" hreflang="en" href="https://isghaa.vercel.app/en/privacy">
@@ -52,14 +52,15 @@
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="site">
   <div class="wrap nav">
-    <a class="brand" href="./" aria-label="Isghaa — home">
+    <a class="brand" href="/en" aria-label="Isghaa — home">
       <img src="../logo-temp.webp" alt="" width="44" height="44">
       <span>Isghaa<small>Quran memorization &amp; recitation correction</small></span>
     </a>
     <nav aria-label="Main navigation">
       <ul>
-        <li><a href="./#features">Features</a></li>
+        <li><a href="/en#features">Features</a></li>
         <li><a href="terms">Terms</a></li>
+        <li><a href="../developers">For developers</a></li>
         <li><a href="https://github.com/hamedadel040/isghaa" rel="noopener">GitHub</a></li>
         <li><a href="../privacy" hreflang="ar" lang="ar">العربية</a></li>
       </ul>
@@ -129,9 +130,15 @@
   <h2>No ads, tracking, or data sale</h2>
   <p>The current code contains no advertising, analytics, tracking, or
   external crash-reporting packages and does not sell data. Religious content
-  is bundled and works offline. Reciter streaming/downloads and optional
-  content-pack downloads are not enabled today; before either is enabled, its
-  source and what it sees will be documented here.</p>
+  is bundled and works offline. Reciter streaming/downloads are not enabled
+  today; before they are enabled, their source and what it sees will be
+  documented here. Optional content-pack downloads (translations/riwayat)
+  are enabled from the packs page in the app, at your tap only: files are
+  fetched over HTTPS from isghaa.vercel.app/packs and every file is verified
+  by its SHA-256 fingerprint before installing, with no account or tracking
+  identifier; but downloading reveals your IP address and the requested pack
+  to the host. The content is currently bundled in the app too, so
+  downloading is optional.</p>
 
   <h2>Backups, deletion, and control</h2>
   <p>The local backup is a file encrypted with a password you choose (standard
@@ -157,12 +164,13 @@
 
 <footer class="site">
   <div class="wrap">
-    <p>Isghaa — We listen to your recitation · Free &amp; open source
-    (AGPL-3.0-or-later) · Temporary logo</p>
+    <p>Isghaa — We listen to your recitation · Fully free · No ads · No subscriptions
+    · Temporary logo</p>
     <nav aria-label="Footer links">
       <ul>
-        <li><a href="./">Home</a></li>
+        <li><a href="/en">Home</a></li>
         <li><a href="terms">Terms</a></li>
+        <li><a href="../developers">For developers</a></li>
         <li><a href="https://github.com/hamedadel040/isghaa" rel="noopener">GitHub</a></li>
         <li><a href="../privacy" hreflang="ar" lang="ar">العربية</a></li>
       </ul>

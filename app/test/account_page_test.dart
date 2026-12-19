@@ -84,7 +84,7 @@ void main() {
   testWidgets('غير مهيأ: رسالة صريحة بلا نموذج، والضيف كامل', (tester) async {
     await pumpSection(tester, auth: FakeAuthPort(configured: false));
     expect(find.textContaining('غير مهيأ في هذا البناء'), findsWidgets);
-    expect(find.textContaining('استخدامك كضيف كامل'), findsOneWidget);
+    expect(find.textContaining('استخدامك كضيف كامل'), findsWidgets);
     expect(find.byKey(const ValueKey('account-email')), findsNothing);
     expect(find.byKey(const ValueKey('account-submit')), findsNothing);
   });
@@ -95,7 +95,18 @@ void main() {
     expect(find.byKey(const ValueKey('account-password')), findsOneWidget);
     expect(find.text('تسجيل الدخول'), findsWidgets);
     expect(find.text('إنشاء حساب'), findsOneWidget);
-    expect(find.textContaining('لا مزامنة بعد'), findsOneWidget);
+    expect(find.textContaining('مزامنة التقدم بزر صريح فقط'), findsOneWidget);
+    // قسم المزامنة حاضر للضيف بحالة غير مسجّل وزر معطّل، بلا شبكة.
+    expect(find.byKey(const ValueKey('progress-sync-section')), findsOneWidget);
+    expect(find.textContaining('غير مسجّل الدخول'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('progress-sync-button')),
+          )
+          .onPressed,
+      isNull,
+    );
     // الاستعادة والحذف مبنيّان لكن غير مفعّلين في هذا البناء:
     // إعلان صريح، لا ادعاء إرسال بريد أو حذف حساب.
     expect(find.textContaining('غير مفعّلين في هذا البناء'), findsOneWidget);
@@ -225,7 +236,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('account-section')), findsOneWidget);
     expect(find.textContaining('غير مهيأ في هذا البناء'), findsWidgets);
-    // لوحة العائلة المحلية ظاهرة وتعمل بلا حساب.
+    // لوحة العائلة المحلية ظاهرة وتعمل بلا حساب (تحت بطاقة
+    // الحساب والمزامنة، فيُمرَّر إليها في القائمة الكسولة).
+    await tester.scrollUntilVisible(find.textContaining('لوحة ولي الأمر'), 300);
     expect(find.textContaining('لوحة ولي الأمر'), findsOneWidget);
   });
 }

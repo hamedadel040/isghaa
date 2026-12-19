@@ -27,7 +27,7 @@ tools/ci/check.sh --help
 
 | Suite | Steps |
 |---|---|
-| `check-static.sh` | مسح أسرار/روابط أنفاق تطوير (المواقع فقط، القيم لا تُطبع)، لا ملفات `.env` حقيقية، كل asset/font في `app/pubspec.yaml` موجود، `SOURCE.md` في كل `app/assets/*/`، JSON الأصول سليم، `bash -n` لسكربتات CI، YAML الـ workflow سليم |
+| `check-static.sh` | مسح أسرار/روابط أنفاق تطوير (المواقع فقط، القيم لا تُطبع)، لا ملفات `.env` حقيقية، كل asset/font في `app/pubspec.yaml` موجود، `SOURCE.md` في كل `app/assets/*/`، JSON الأصول سليم، `bash -n` لسكربتات CI، YAML الـ workflow سليم، وبنية الـ workflow نفسها (`check_workflow.py` + اختباراته: actions مثبّتة بـSHA، صلاحيات قراءة فقط، أسرار في integration اليدوية فقط، المسارات المشار إليها موجودة، إصدارات runner/Flutter/Python مثبّتة ومتسقة مع المستودع) |
 | `check-backend.sh` | إصدارات python/pytest، `compileall`، استيراد `fastapi/httpx/app.main`، `pytest backend/tests`، و`pytest eval/tests kaggle/tests` |
 | `check-app.sh` | إصدارات flutter/dart، `flutter pub get --offline`، `dart format` check، `flutter analyze`، `flutter test` |
 | `integration.sh` | **لا يعمل افتراضيًا أبدًا** — انظر تحت |
@@ -122,5 +122,7 @@ push إلى `main` وعلى PR — فروع العمل يغطيها الـPR ح�
 وintegration يدوية فقط (`workflow_dispatch` + تفعيل
 الخيار + أسرار `ISGHAA_IT_*` في إعدادات المستودع).
 كل الـactions مثبّتة بـcommit SHA كامل، و`.github/dependabot.yml`
-يقترح تحديثاتها أسبوعيًا بـPR للمراجعة.
+يقترح تحديثاتها أسبوعيًا بـPR للمراجعة. وفحص
+`tools/ci/check_workflow.py` (ضمن static) يمنع انحراف البنية:
+triggers وصلاحيات وأسرار وإصدارات مثبّتة كما هي موثقة في الـworkflow.
 لا نشر، لا deploy، لا رفع artifacts؛ الملخص يُكتب في صفحة التشغيل فقط.

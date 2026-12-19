@@ -32,7 +32,13 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 الحساب المضبوط، وتُحفظ توكنات الجلسة وحدها في مخزن المنصة الآمن
 (`isghaa.account_session.v1`؛ لا كلمة المرور أبدًا)، وتظهر في جرد
 الخصوصية ويشملها «حذف كل البيانات»، ولا تدخل النسخة الاحتياطية.
-لا مزامنة بعد: التقدم والعائلة لا يُرفعان ولا يُنزَّلان، وملفات
+مزامنة التقدم بزر صريح فقط داخل قسم الحساب ولا مزامنة تلقائية
+أبدًا (`lib/progress_sync.dart` + `lib/progress_sync_page.dart`):
+عند ضغط المستخدم الزر وهو مسجّل تُرفع وتُنزَّل آياته المحفوظة
+وعلاماته المرجعية وآخر موضع قراءة لحسابه فقط؛ العائلة والخطة
+والإحصاءات والإعدادات والأذكار والتسجيلات لا تُزامَن. لم
+تُختبر المزامنة ضد خادم حي والمخطط غير مطبق على المشروع الحي
+بعد. وملفات
 العائلة والأطفال والحلقات والمعلمين المتطوعين سجلات محلية على هذا
 الجهاز فقط ولا تُرسل لأي خادم. واجهة استعادة كلمة المرور وحذف
 الحساب ومنطقهما مبنيّان داخل التطبيق خلف منفذ غير مفعّل في هذا
@@ -214,12 +220,14 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 الديني مدمج في التطبيق ويعمل دون شبكة. بث/تنزيل تسجيلات القراء
 غير مفعّل (كل القراء `LicenseStatus.unverified` ومنفذ التنزيل
 يرفض) فلا اتصال بمصدر صوت خارجي للقراء حاليًا؛ قبل تفعيله يجب
-توثيق المصدر وما يراه (مثل IP وطلبات الملفات) هنا. وكذلك تنزيل
-حزم المحتوى الاختيارية (ترجمات/روايات) غير مفعّل: لا خادم حزم
-ولا عنوان مضبوط في الإنتاج، وصفحة الحزم تعرض الكتالوج فقط؛ قبل
-تفعيله يجب توثيق المضيف هنا، لأن طلب التنزيل حينها سيكشف له
-عنوان IP والحزمة المطلوبة (لغة/رواية) وتوقيتها، وستُحفظ الملفات
-والمانيفست على جهازك (القسم 2). لا روابط
+توثيق المصدر وما يراه (مثل IP وطلبات الملفات) هنا. وتنزيل حزم
+المحتوى الاختيارية (ترجمات/روايات) مفعّل من صفحة الحزم فقط
+وبضغطتك: تُجلب الملفات عبر HTTPS من `isghaa.vercel.app/packs`
+(استضافة Vercel لموقع المشروع) وتُتحقق بصمة SHA-256 لكل ملف قبل
+تثبيته، دون حساب أو معرّف تتبّع؛ لكن طلب التنزيل يكشف للمضيف
+عنوان IP والحزمة المطلوبة (لغة/رواية) وتوقيتها وبيانات طلب
+الشبكة المعتادة، وتُحفظ الملفات والمانيفست على جهازك (القسم 2).
+المحتوى مضمّن في التطبيق حاليًا أيضًا، فالتنزيل اختياري. لا روابط
 خارجية تُفتح من التطبيق الحالي سوى ما يختاره المستخدم خارجيًا؛
 روابط المصادر في «حول» نصوص معروضة.
 
@@ -290,7 +298,7 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 
 | الادعاء | مصدره في الكود |
 |---|---|
-| حساب اختياري خامل بلا إعداد، لا مزامنة/تحليلات/إعلانات | `lib/account_auth.dart` (dart-define فقط، بلا حزمة جديدة)؛ `local_store.dart`/`family.dart`/`kids.dart`/`circles.dart`/`volunteers.dart` محلية |
+| حساب اختياري ومزامنة تقدم بزر صريح خاملان بلا إعداد، لا مزامنة تلقائية/تحليلات/إعلانات | `lib/account_auth.dart` (dart-define فقط، بلا حزمة جديدة)؛ `local_store.dart`/`family.dart`/`kids.dart`/`circles.dart`/`volunteers.dart` محلية |
 | التخزين المحلي وجرده | `kLocalDataRegistry` في `lib/settings.dart` |
 | التسجيل محلي ولا يُحذف تلقائيًا | `lib/recording.dart` (`recordings/`، حذف يدوي)؛ لا حذف بعد `analyzeRecording` |
 | رفع التحليل وحقوله | `lib/analysis_client.dart` (`/v1/analyze`، `X-Client-Id` اختياري) |
@@ -301,7 +309,7 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 | القراء غير مفعّلين | `lib/reciters.dart` (`unverified`، منفذ رافض) |
 | نسخة مشفرة/تصدير عائلة مشفر | `lib/settings.dart` (Argon2id+XChaCha20-Poly1305 v2، v1 صريحة للترحيل فقط) / `lib/family.dart` (Argon2id+ChaCha20-Poly1305 v2) |
 | حذف شامل وحدوده | `wipeAllLocalData`/`kWipedDocumentDirs` في `lib/settings.dart` (recordings/audio/lessons/content_packs) |
-| حزم المحتوى معطلة ومانيفستها محلي | `lib/content_packs.dart` (`production` بلا fetcher/baseUri، `content_packs/manifest.json`) |
+| حزم المحتوى مفعّلة من المصدر المنشور ومانيفستها محلي | `lib/content_packs.dart` (`production` على `kContentPackBaseUri`، بصمة SHA-256، `content_packs/manifest.json`) |
 | مفتاح منع التكرار ذاكرة عميل، والخادم يحتفظ بهاشاته فقط | `lib/analysis_client.dart` (`Idempotency-Key`)؛ `backend/app/idempotency.py` (هاش مفتاح/بصمة/هوية، احتفاظ افتراضي 24h)؛ نفق التطوير يتجاهله |
 | IP لحد المعدل ذاكرة فقط، مقاييس مجمعة | `_RateLimiter` و`_count_http` في `backend/app/main.py`؛ `backend/app/metrics.py` |
 | احتفاظ الحصة ~48 ساعة بكل المخازن | `backend/app/quota.py` (مسح يومي)، `redis_store.py` (TTL 48h)، `postgres_store.py` (`prune_old`) |
@@ -309,7 +317,7 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 
 **فجوات قبل الإطلاق:** مضيف/مشغّل/اتصال/قانون وسجلات المضيف
 (ومنها سجل وصول uvicorn بحسب إعداد التشغيل)؛ استثناءات نسخ iOS
-الاحتياطي؛ مضيف حزم المحتوى قبل تفعيل تنزيلها؛ آلية حذف/طلبات
+الاحتياطي؛ سجلات مضيف حزم المحتوى (Vercel) ومدد احتفاظها؛ آلية حذف/طلبات
 بيانات خادمية؛ مراجعة قانونية وشرعية. (نفق التطوير debug فقط ويُمسح
 خارجها؛ HTTPS مفروض خارج debug؛ احتفاظ النتائج قصير ومجدول.)
 
@@ -330,8 +338,15 @@ password sent over HTTPS to the configured account server, and
 only the session tokens are kept in platform secure storage
 (`isghaa.account_session.v1`; never the password), shown in the
 privacy inventory, covered by "Delete all data", and never
-included in the backup. There is no sync yet: progress and family
-are neither uploaded nor downloaded, and family, kids, circles,
+included in the backup. Progress sync is by explicit button only
+inside the account section, never automatic
+(`lib/progress_sync.dart` + `lib/progress_sync_page.dart`): when
+the signed-in user taps it, only their memorized ayahs, bookmarks,
+and last reading position for their account are uploaded and
+downloaded; family, plan, statistics, settings, adhkar, and
+recordings are not synced. Sync has not been tested against a
+live server and the schema is not applied to the live project
+yet. Family, kids, circles,
 and volunteer-teacher records are local records on this device
 only and are not sent to any server. The in-app password-recovery
 and account-deletion interface and logic are built behind a port
@@ -546,13 +561,16 @@ Reciter streaming/downloads are not enabled (all reciters
 currently no connection to an external reciter-audio source;
 before enabling it, the source and what it sees (such as IP and
 file requests) must be documented here. Optional content-pack
-downloads (translations/riwayat) are likewise not enabled: no
-pack server or production address is configured, and the packs
-page shows the catalog only; before enabling it, the host must
-be documented here, because a download request would then reveal
-to it your IP address, the requested pack (language/riwaya), and
-its timing, and the files and manifest would be stored on your
-device (section 2). Source links on the
+downloads (translations/riwayat) are enabled from the packs page
+only, at your tap: files are fetched over HTTPS from
+`isghaa.vercel.app/packs` (the project site hosting on Vercel)
+and every file is verified by its SHA-256 fingerprint before
+install, with no account or tracking identifier; but a download
+request reveals to the host your IP address, the requested pack
+(language/riwaya), its timing, and ordinary network request
+data, and the files and manifest are stored on your device
+(section 2). The content is currently bundled in the app too, so
+downloading is optional. Source links on the
 About page are displayed text; the current app opens no external
 links on its own.
 
@@ -636,8 +654,8 @@ review.
 See the Arabic appendix table above; it maps each claim to its
 code source. Pre-launch gaps: host/operator/contact/law and host
 logs (including the uvicorn access log per run configuration);
-iOS backup exclusions; a content-pack host before enabling pack
-downloads; a server data-deletion/request mechanism; legal and
+iOS backup exclusions; content-pack host (Vercel) logs and their
+retention; a server data-deletion/request mechanism; legal and
 scholarly review.
 (The dev tunnel is debug-only and wiped outside it; HTTPS is
 enforced outside debug; result retention is short and scheduled.)

@@ -289,7 +289,7 @@ void main() {
       final secrets = kLocalDataRegistry.where(
         (e) => e.sensitivity == LocalDataSensitivity.secret,
       );
-      expect(secrets, hasLength(2));
+      expect(secrets, hasLength(3));
       expect(secrets.every((e) => !e.inBackup), isTrue);
     });
 

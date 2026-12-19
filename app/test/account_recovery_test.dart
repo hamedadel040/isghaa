@@ -28,6 +28,27 @@ class FakeRecoveryPort implements AccountRecoveryPort {
   bool get isAvailable => available;
 
   @override
+  bool get isPasswordResetAvailable => available;
+
+  @override
+  bool get isAccountDeletionAvailable => available;
+
+  @override
+  Future<AccountSession> exchangePasswordResetLink(Uri link) async =>
+      AccountSession(
+        user: const AccountUser(id: 'u1', email: 'user@example.com'),
+        accessToken: 'recovery-access',
+        refreshToken: 'recovery-refresh',
+        expiresAt: DateTime.now().add(const Duration(hours: 1)),
+      );
+
+  @override
+  Future<bool> completePasswordReset({
+    required AccountSession recoverySession,
+    required String newPassword,
+  }) async => true;
+
+  @override
   Future<void> requestPasswordReset({required String email}) async {
     resetEmails.add(email);
     if (resetThrow != null) throw resetThrow!;
@@ -37,6 +58,8 @@ class FakeRecoveryPort implements AccountRecoveryPort {
   @override
   Future<void> deleteAccount({
     required String accessToken,
+    required String email,
+    required String expectedUserId,
     required String password,
   }) async {
     deletePasswords.add(password);
@@ -102,7 +125,12 @@ void main() {
         ),
       );
       await expectLater(
-        prod.deleteAccount(accessToken: 't', password: 'p'),
+        prod.deleteAccount(
+          accessToken: 't',
+          email: 'user@example.com',
+          expectedUserId: 'u1',
+          password: 'p',
+        ),
         throwsA(isA<AccountRecoveryException>()),
       );
     });
@@ -197,12 +225,14 @@ void main() {
       FakeRecoveryPort port, {
       String? email = 'user@example.com',
       String? token = 'access-1',
+      String? userId = 'u1',
       Future<void> Function()? onDeleted,
     }) {
       final c = AccountDeletionController(
         port: port,
         accountEmail: () => email,
         accessToken: () => token,
+        accountUserId: () => userId,
         onDeleted: onDeleted ?? () async {},
       );
       addTearDown(c.dispose);
@@ -525,7 +555,7 @@ void main() {
         find.byKey(const ValueKey('account-delete-failed')),
         findsOneWidget,
       );
-      expect(find.textContaining('لم يُحذف حسابك'), findsOneWidget);
+      expect(find.textContaining('فلم نكمل الحذف'), findsOneWidget);
       expect(store.current, isNotNull);
 
       // إعادة محاولة صحيحة: حذف ومسح جلسة وإشعار في القسم.
