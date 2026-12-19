@@ -45,7 +45,7 @@
 ## خطوات التشغيل
 ### محليًا (اختبار السكربت بالبيانات الاصطناعية)
 ```bash
-cd ~/workspace/goals/muaalem/eval
+cd eval   # من جذر المشروع
 python3 score.py --metadata examples/synthetic_metadata.csv \
                  --predictions examples/synthetic_predictions.jsonl
 python3 -m pytest tests -q   # أو: python3 -m unittest discover -s tests

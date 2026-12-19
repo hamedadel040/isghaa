@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Isghaa CI — LOCAL FILE ONLY until the project is pushed to GitHub.
+# Isghaa CI — runs on GitHub (hamedadel040/isghaa) on push and PRs.
 # Nothing here deploys, publishes, or uploads artifacts; jobs only run
 # the same tools/ci/*.sh scripts used locally and print the summary.
 # Integration runs ONLY on manual dispatch with the input enabled,

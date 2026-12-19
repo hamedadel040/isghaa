@@ -5,10 +5,13 @@
 // قفل التصحيح الذكي لغير حفص. نص الآيات من بيانات Tanzil المحلية
 // عبر QuranData فقط، كما في الإنتاج.
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/i18n.dart';
 import 'package:muaalem_app/quran_data.dart';
+import 'package:muaalem_app/riwayat.dart';
 import 'package:muaalem_app/settings.dart';
 import 'package:muaalem_app/tasmee_hiding.dart';
 import 'package:muaalem_app/tasmee_session.dart';
@@ -18,9 +21,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late QuranData data;
+  late Map<Riwaya, RiwayaData> riwayat;
 
   setUpAll(() async {
     data = await QuranData.load();
+    riwayat = {for (final r in Riwaya.values) r: await RiwayaData.load(r)};
   });
 
   group('إخفاء كلمات متزايد: حتمي ومتداخل', () {
@@ -205,6 +210,38 @@ void main() {
     });
   });
 
+  group('كاش التقنيع والكلمة التالية', () {
+    test('التقنيع المتكرر يعيد النتيجة نفسها ويُبطَل عند الكشف', () {
+      final ayah = data.surah(2).verses[254];
+      final controller = TasmeeHidingController(
+        const TasmeeHidingSettings(mode: TasmeeHideMode.words, wordLevel: 2),
+      );
+      final first = controller.maskedAyah(0, ayah);
+      // نبضات مؤقت الجلسة تعيد البناء: لا إعادة تقنيع كل مرة.
+      expect(identical(controller.maskedAyah(0, ayah), first), isTrue);
+      final next = controller.nextRevealableWord(0, ayah);
+      expect(next, isNotNull);
+      expect(controller.revealNextWord(0, ayah), isTrue);
+      final after = controller.maskedAyah(0, ayah);
+      expect(identical(after, first), isFalse);
+      expect(after.revealableWords, first.revealableWords - 1);
+      expect(after.displayText, contains(next!));
+      // تغيير الإعدادات يُبطل الكاش أيضًا.
+      controller.updateSettings(
+        const TasmeeHidingSettings(mode: TasmeeHideMode.firstLetters),
+      );
+      expect(controller.maskedAyah(0, ayah).hintedWords, greaterThan(0));
+      expect(
+        tasmeeNextRevealableWord(
+          ayah,
+          const TasmeeHidingSettings(mode: TasmeeHideMode.ayahs),
+          extraRevealedWords: 999,
+        ),
+        isNull,
+      );
+    });
+  });
+
   group('إعدادات محفوظة محليًا ومسجلة', () {
     test('ترميز وفك، وتلف يعود للافتراضي الآمن', () {
       const settings = TasmeeHidingSettings(
@@ -270,12 +307,20 @@ void main() {
       int surahNumber = 1,
       int fromAyah = 1,
       int? toAyah,
+      Future<RiwayaData> Function(Riwaya riwaya)? riwayaDataLoader,
+      Size size = const Size(1200, 3000),
+      double textScale = 1,
     }) async {
-      tester.view.physicalSize = const Size(1200, 3000);
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
           home: AppLanguageScope(
             language: language,
             child: Scaffold(
@@ -283,6 +328,8 @@ void main() {
                 child: TasmeeSessionView(
                   data: data,
                   hidingStore: store,
+                  riwayaDataLoader:
+                      riwayaDataLoader ?? (r) async => riwayat[r]!,
                   initialRiwaya: riwaya,
                   initialSurahNumber: surahNumber,
                   initialFromAyah: fromAyah,
@@ -377,6 +424,17 @@ void main() {
       expect(find.textContaining(kTasmeeWordMask), findsWidgets);
       expect(find.byKey(const ValueKey('tasmeeAnalyze')), findsNothing);
       expect(TasmeeRiwaya.warsh.aiCorrectionAvailable, isFalse);
+      // النص نص ورش نفسه: أول كلمة من فاتحة ورش ظاهرة تلميحًا،
+      // وبسملة حفص (فاتحة حفص ١) غير موجودة أصلًا، والإسناد ظاهر.
+      final warshFirstWord = riwayat[Riwaya.warsh]!
+          .surah(1)!
+          .verses
+          .first
+          .split(' ')
+          .first;
+      expect(find.textContaining(warshFirstWord), findsWidgets);
+      expect(find.textContaining(data.surah(1).verses.first), findsNothing);
+      expect(find.textContaining('مجمع الملك فهد'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
     });
@@ -440,6 +498,172 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('ورش: عدّ البقرة ٢٨٥ لا ٢٨٦ والنطاق يُحصر به', (tester) async {
+      await pumpView(
+        tester,
+        store: MemoryTasmeeHidingStore(),
+        riwaya: TasmeeRiwaya.warsh,
+        surahNumber: 2,
+        fromAyah: 1,
+        toAyah: 286,
+      );
+      // ملخص النطاق بعدّ ورش، وزر البدء مفعّل بعد وصول النص.
+      expect(find.textContaining('٢٨٥'), findsWidgets);
+      final start = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('tasmeeStartSession')),
+      );
+      expect(start.onPressed, isNotNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('فشل تحميل نص الرواية: لا بدء بحفص وإعادة محاولة تنجح', (
+      tester,
+    ) async {
+      var attempts = 0;
+      await pumpView(
+        tester,
+        store: MemoryTasmeeHidingStore(),
+        riwaya: TasmeeRiwaya.qalun,
+        riwayaDataLoader: (r) async {
+          attempts++;
+          if (attempts == 1) throw StateError('asset missing');
+          return riwayat[r]!;
+        },
+      );
+      expect(find.textContaining('تعذّر تحميل نص هذه الرواية'), findsOneWidget);
+      final start = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('tasmeeStartSession')),
+      );
+      expect(start.onPressed, isNull);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tasmeeRiwayaRetry')),
+      );
+      await tester.tap(find.byKey(const ValueKey('tasmeeRiwayaRetry')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('تعذّر تحميل نص هذه الرواية'), findsNothing);
+      final startAfter = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('tasmeeStartSession')),
+      );
+      expect(startAfter.onPressed, isNotNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('تغيير طريقة الإخفاء وسط الجلسة يعيد إخفاء المكشوف', (
+      tester,
+    ) async {
+      final store = MemoryTasmeeHidingStore();
+      await pumpView(tester, store: store);
+      await tester.tap(find.byKey(const ValueKey('tasmeeStartSession')));
+      await tester.pump();
+      await tester.ensureVisible(find.text('اكشف هذه الآية'));
+      await tester.tap(find.text('اكشف هذه الآية'));
+      await tester.pump();
+      expect(find.text(data.surah(1).verses.first), findsWidgets);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tasmeeHideMode-firstLetters')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('tasmeeHideMode-firstLetters')),
+      );
+      await tester.pump();
+      // الطريقة الجديدة تنطبق فعلًا: لا آية كاملة ظاهرة تحتها.
+      expect(find.text(data.surah(1).verses.first), findsNothing);
+      expect(find.textContaining(kTasmeeHintMask), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('الكلمة المكشوفة تُعلن فورًا بصريًا ودلاليًا', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final store = MemoryTasmeeHidingStore(
+        const TasmeeHidingSettings(mode: TasmeeHideMode.words, wordLevel: 2),
+      );
+      await pumpView(tester, store: store);
+      await tester.tap(find.byKey(const ValueKey('tasmeeStartSession')));
+      await tester.pump();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tasmeeRevealNextWord')),
+      );
+      await tester.tap(find.byKey(const ValueKey('tasmeeRevealNextWord')));
+      await tester.pump();
+      expect(find.textContaining('كُشفت كلمة:'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('كُشفت كلمة:')), findsWidgets);
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('فشل حفظ طريقة الإخفاء يُعلن ولا يُدّعى حفظه', (tester) async {
+      await pumpView(tester, store: _FailingSaveStore());
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tasmeeHideMode-words')),
+      );
+      await tester.tap(find.byKey(const ValueKey('tasmeeHideMode-words')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('تعذّر حفظ طريقة الإخفاء'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('إعداد محفوظ يصل وسط الجلسة لا يقلب الإخفاء', (tester) async {
+      final completer = Completer<TasmeeHidingSettings>();
+      await pumpView(tester, store: _CompleterLoadStore(completer));
+      await tester.tap(find.byKey(const ValueKey('tasmeeStartSession')));
+      await tester.pump();
+      expect(find.textContaining('الآية مخفية'), findsOneWidget);
+      completer.complete(
+        const TasmeeHidingSettings(mode: TasmeeHideMode.firstLetters),
+      );
+      await tester.pump();
+      await tester.pump();
+      // ما زلنا على إخفاء الآيات داخل الجلسة الجارية.
+      expect(find.textContaining('الآية مخفية'), findsOneWidget);
+      expect(find.textContaining(kTasmeeHintMask), findsNothing);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tasmeeFinishSession')),
+      );
+      await tester.tap(find.byKey(const ValueKey('tasmeeFinishSession')));
+      await tester.pump();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tasmeeNewSession')),
+      );
+      await tester.tap(find.byKey(const ValueKey('tasmeeNewSession')));
+      await tester.pump();
+      // عند العودة للاختيار يُعتمد الإعداد الواصل.
+      final chip = tester.widget<ChoiceChip>(
+        find.byKey(const ValueKey('tasmeeHideMode-firstLetters')),
+      );
+      expect(chip.selected, isTrue);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('عرض ضيق وخط كبير: لا overflow في الإخفاء والجلسة', (
+      tester,
+    ) async {
+      final store = MemoryTasmeeHidingStore(
+        const TasmeeHidingSettings(mode: TasmeeHideMode.words, wordLevel: 3),
+      );
+      await pumpView(
+        tester,
+        store: store,
+        size: const Size(360, 2400),
+        textScale: 2,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tasmeeStartSession')),
+      );
+      await tester.tap(find.byKey(const ValueKey('tasmeeStartSession')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('tasmeeRevealNextWord')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('إنجليزي: أسماء الأوضاع وزر الكشف مترجمة', (tester) async {
       final store = MemoryTasmeeHidingStore(
         const TasmeeHidingSettings(mode: TasmeeHideMode.words, wordLevel: 1),
@@ -457,4 +681,27 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   });
+}
+
+/// مخزن يفشل حفظه دائمًا لاختبار إعلان الفشل.
+class _FailingSaveStore implements TasmeeHidingStore {
+  @override
+  Future<TasmeeHidingSettings> load() async => const TasmeeHidingSettings();
+
+  @override
+  Future<void> save(TasmeeHidingSettings settings) async =>
+      throw StateError('disk full');
+}
+
+/// مخزن قراءته معلقة حتى يكملها الاختبار (وصول متأخر).
+class _CompleterLoadStore implements TasmeeHidingStore {
+  _CompleterLoadStore(this.completer);
+
+  final Completer<TasmeeHidingSettings> completer;
+
+  @override
+  Future<TasmeeHidingSettings> load() => completer.future;
+
+  @override
+  Future<void> save(TasmeeHidingSettings settings) async {}
 }

@@ -401,6 +401,12 @@ void main() {
     testWidgets('add member through the UI persists to the store', (
       tester,
     ) async {
+      // Tall surface: the optional-account section sits above the
+      // family list, so the new member tile is below the fold at
+      // the default test size.
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final store = MemoryFamilyStore();
       await tester.pumpWidget(MaterialApp(home: FamilyPage(store: store)));
       await tester.pumpAndSettle();

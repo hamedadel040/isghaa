@@ -2565,7 +2565,7 @@ enum AnalysisPhase {
 /// );
 /// await analysis.analyzeRecording(
 ///   filePath: recording.recordingPath!,
-///   surah: session.surah.number,
+///   surah: session.surahNumber,
 ///   ayahStart: session.fromAyah,
 ///   ayahEnd: session.toAyah,
 /// );

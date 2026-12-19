@@ -31,9 +31,14 @@ void main() {
       // مسودة ولا إنتاج بعد.
       expect(ar, contains('مسودة قبل الإطلاق'));
       expect(en, contains('pre-launch draft'));
-      // لا حسابات حاليًا.
-      expect(ar, contains('لا يوجد تسجيل دخول ولا حسابات'));
-      expect(en, contains('no sign-in, account, or cloud sync'));
+      // حساب اختياري خامل والضيف كامل، بلا مزامنة بعد.
+      expect(ar, contains('الاستخدام كامل كضيف على الجهاز دائمًا'));
+      expect(ar, contains('خامل تمامًا ما لم'));
+      expect(ar, contains('لا مزامنة بعد'));
+      expect(en, contains('Guest use on the device is always complete'));
+      expect(en, contains('fully'));
+      expect(en, contains('inactive unless the build is configured'));
+      expect(en, contains('no sync yet'));
       // التسجيل المحلي لا يُحذف تلقائيًا.
       expect(ar, contains('لا يُحذف تلقائيًا بعد التحليل'));
       expect(en, contains('not auto-deleted after analysis'));
@@ -109,7 +114,7 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: LegalPage()));
 
       expect(find.text('الخصوصية والشروط (مسودة)'), findsOneWidget);
-      expect(find.text('لا حسابات حاليًا'), findsOneWidget);
+      expect(find.text('الحساب اختياري والضيف كامل'), findsOneWidget);
 
       await tester.tap(find.text('الشروط'));
       await tester.pumpAndSettle();
@@ -122,7 +127,7 @@ void main() {
 
       await tester.tap(find.text('Privacy'));
       await tester.pumpAndSettle();
-      expect(find.text('No accounts today'), findsOneWidget);
+      expect(find.text('Optional account, complete guest use'), findsOneWidget);
     });
 
     testWidgets('بطاقة الروابط تفتح التبويب المطلوب', (tester) async {

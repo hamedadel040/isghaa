@@ -1,0 +1,434 @@
+"""Static verification of the Isghaa Supabase schema — no live server.
+
+These tests parse the migration SQL and assert the security contract:
+RLS on every table, exact policy/grant matrix, no anon access, no
+permissive policies, cascade deletion, CHECK ranges mirroring the
+Flutter validators, hardened definer functions, and no secrets.
+
+They do NOT prove the SQL runs on Postgres or that RLS behaves as
+intended against a real project; that still needs a staging apply
+with two test users (see supabase/README.md). Run with either:
+
+    python3 -m unittest discover -s supabase/tests -v
+    python3 -m pytest supabase/tests -q
+"""
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SUPABASE = ROOT / "supabase"
+MIGRATIONS = sorted((SUPABASE / "migrations").glob("*.sql"))
+
+
+def strip_comments(sql: str) -> str:
+    return re.sub(r"--[^\n]*", "", sql)
+
+
+SQL = "\n".join(
+    strip_comments(p.read_text(encoding="utf-8")) for p in MIGRATIONS
+)
+SQL_LOWER = SQL.lower()
+
+EXPECTED_TABLES = {
+    "profiles",
+    "families",
+    "family_members",
+    "member_progress",
+    "ayah_marks",
+    "reading_state",
+    "sync_tombstones",
+    "family_invites",
+}
+
+# Exact policy matrix: table -> set of commands with a policy.
+# Deliberate absences: no families INSERT (create_family RPC only),
+# no profiles DELETE (delete_my_account RPC only).
+EXPECTED_POLICIES = {
+    "profiles": {"select", "insert", "update"},
+    "families": {"select", "update", "delete"},
+    "family_members": {"select", "insert", "update", "delete"},
+    "member_progress": {"select", "insert", "update", "delete"},
+    "ayah_marks": {"all"},
+    "reading_state": {"all"},
+    "sync_tombstones": {"all"},
+    "family_invites": {"select", "insert", "update", "delete"},
+}
+
+# Exact table grants to authenticated (RLS is the second gate).
+EXPECTED_GRANTS = {
+    "profiles": {"select", "insert", "update"},
+    "families": {"select", "update", "delete"},
+    "family_members": {"select", "insert", "update", "delete"},
+    "member_progress": {"select", "insert", "update", "delete"},
+    "ayah_marks": {"select", "insert", "update", "delete"},
+    "reading_state": {"select", "insert", "update", "delete"},
+    "sync_tombstones": {"select", "insert", "update", "delete"},
+    "family_invites": {"select", "insert", "update", "delete"},
+}
+
+
+def parse_policies():
+    pattern = re.compile(
+        r"create\s+policy\s+(\w+)\s+on\s+public\.(\w+)\s+"
+        r"for\s+(\w+)\s+to\s+([\w,\s]+?)\s*(using|with\s+check)\b(.*?);",
+        re.IGNORECASE | re.DOTALL,
+    )
+    return [
+        {
+            "name": m.group(1),
+            "table": m.group(2),
+            "command": m.group(3).lower(),
+            "roles": {r.strip() for r in m.group(4).split(",")},
+            "body": m.group(5) + m.group(6),
+        }
+        for m in pattern.finditer(SQL)
+    ]
+
+
+class MigrationShapeTest(unittest.TestCase):
+    def test_migrations_exist_and_are_ordered(self):
+        self.assertGreaterEqual(len(MIGRATIONS), 3)
+        names = [p.name for p in MIGRATIONS]
+        for name in names:
+            self.assertRegex(name, r"^\d{14}_[a-z0-9_]+\.sql$")
+        stamps = [n[:14] for n in names]
+        self.assertEqual(stamps, sorted(stamps))
+        self.assertEqual(len(set(stamps)), len(stamps))
+
+    def test_expected_tables_created(self):
+        created = set(
+            re.findall(r"create\s+table\s+public\.(\w+)", SQL_LOWER)
+        )
+        self.assertEqual(created, EXPECTED_TABLES)
+
+    def test_no_destructive_or_secret_statements(self):
+        for banned in (
+            "drop table",
+            "drop schema",
+            "truncate",
+            "alter table public.profiles disable",
+            "disable row level security",
+        ):
+            self.assertNotIn(banned, SQL_LOWER)
+        # Secret shapes must never appear in migrations.
+        self.assertIsNone(re.search(r"sbp_[a-z0-9]{10,}", SQL_LOWER))
+        self.assertIsNone(re.search(r"eyj[a-z0-9_-]{20,}", SQL_LOWER))
+        self.assertIsNone(
+            re.search(r"postgres(ql)?://[^/\s]+:[^@\s]+@", SQL_LOWER)
+        )
+
+
+class RlsContractTest(unittest.TestCase):
+    def test_rls_enabled_on_every_table(self):
+        enabled = set(
+            re.findall(
+                r"alter\s+table\s+public\.(\w+)\s+"
+                r"enable\s+row\s+level\s+security",
+                SQL_LOWER,
+            )
+        )
+        self.assertEqual(enabled, EXPECTED_TABLES)
+
+    def test_policy_matrix_exact(self):
+        matrix = {}
+        for policy in parse_policies():
+            matrix.setdefault(policy["table"], set()).add(
+                policy["command"]
+            )
+        self.assertEqual(matrix, EXPECTED_POLICIES)
+
+    def test_no_anon_or_public_policies(self):
+        for policy in parse_policies():
+            self.assertEqual(
+                policy["roles"],
+                {"authenticated"},
+                f"policy {policy['name']} roles {policy['roles']}",
+            )
+
+    def test_no_permissive_policy_bodies(self):
+        for policy in parse_policies():
+            body = policy["body"].lower()
+            self.assertIsNone(
+                re.search(r"(using|with\s+check)\s*\(\s*true\s*\)", body),
+                policy["name"],
+            )
+            # Every policy must scope to the caller, directly or via a
+            # private helper that itself keys off auth.uid().
+            self.assertTrue(
+                "auth.uid()" in body
+                or "private.is_family_guardian" in body
+                or "private.is_family_member" in body
+                or "private.can_view_member" in body,
+                policy["name"],
+            )
+
+    def test_grant_matrix_exact_and_no_anon_grants(self):
+        grants = {}
+        for m in re.finditer(
+            r"grant\s+([\w,\s]+?)\s+on\s+public\.(\w+)\s+to\s+(\w+)\s*;",
+            SQL_LOWER,
+        ):
+            privileges = {p.strip() for p in m.group(1).split(",")}
+            table, role = m.group(2), m.group(3)
+            self.assertEqual(role, "authenticated", m.group(0))
+            grants.setdefault(table, set()).update(privileges)
+        self.assertEqual(grants, EXPECTED_GRANTS)
+
+    def test_anon_revoked_everywhere(self):
+        for table in EXPECTED_TABLES:
+            self.assertRegex(
+                SQL_LOWER,
+                rf"revoke\s+all\s+on\s+public\.{table}\s+"
+                rf"from\s+public,\s*anon,\s*authenticated",
+            )
+        self.assertIn(
+            "revoke all on schema private from anon", SQL_LOWER
+        )
+
+    def test_guardian_managed_insert_requires_null_profile(self):
+        # Consent: a guardian cannot attach someone else's account;
+        # linking happens only by redeeming an invite.
+        insert_policy = next(
+            p
+            for p in parse_policies()
+            if p["name"] == "family_members_insert_guardian"
+        )
+        body = insert_policy["body"].lower()
+        self.assertIn("profile_id is null", body)
+        self.assertIn("role = 'child'", body)
+
+    def test_invite_insert_attributable_to_caller(self):
+        policy = next(
+            p
+            for p in parse_policies()
+            if p["name"] == "family_invites_insert_guardian"
+        )
+        self.assertIn("created_by = (select auth.uid())",
+                      policy["body"].lower())
+
+
+class DeletionCascadeTest(unittest.TestCase):
+    def test_every_fk_cascades_except_two_documented_set_nulls(self):
+        references = re.findall(
+            r"references\s+(?:public|auth)\.(\w+)\s*\(id\)\s+"
+            r"on\s+delete\s+(cascade|set\s+null)",
+            SQL_LOWER,
+        )
+        all_refs = re.findall(
+            r"references\s+(?:public|auth)\.\w+\s*\(id\)", SQL_LOWER
+        )
+        # No FK may omit its ON DELETE action.
+        self.assertEqual(len(references), len(all_refs))
+        set_nulls = [r for r in references if r[1] != "cascade"]
+        # families.created_by + member_progress.updated_by only:
+        # deleting one guardian must not destroy the shared family or
+        # the child's progress, but the identity link is erased.
+        self.assertEqual(len(set_nulls), 2)
+        self.assertEqual(
+            {target for target, _ in set_nulls}, {"profiles"}
+        )
+
+    def test_delete_my_account_removes_auth_user(self):
+        self.assertRegex(
+            SQL_LOWER, r"delete\s+from\s+auth\.users\s+u\s+where\s+"
+            r"u\.id\s*=\s*v_uid"
+        )
+
+    def test_last_guardian_logic_present(self):
+        # Direct removal blocked while profile exists; account-deletion
+        # cascade removes the orphaned family instead.
+        self.assertIn("cannot remove the last guardian", SQL_LOWER)
+        self.assertIn("cannot demote the last guardian", SQL_LOWER)
+        self.assertRegex(
+            SQL_LOWER,
+            r"delete\s+from\s+public\.families\s+f\s+where\s+"
+            r"f\.id\s*=\s*old\.family_id",
+        )
+
+
+class FunctionHardeningTest(unittest.TestCase):
+    def functions(self):
+        pattern = re.compile(
+            r"create\s+or\s+replace\s+function\s+"
+            r"(private|public)\.(\w+)\s*\((.*?)\)\s*returns\s+"
+            r"([\w%]+(?:\s+\w+)?)\s*(.*?)\bas\s+\$\$",
+            re.IGNORECASE | re.DOTALL,
+        )
+        return [
+            {
+                "schema": m.group(1).lower(),
+                "name": m.group(2).lower(),
+                "attrs": m.group(5).lower(),
+            }
+            for m in pattern.finditer(SQL)
+        ]
+
+    def test_all_functions_hardened(self):
+        funcs = self.functions()
+        self.assertGreaterEqual(len(funcs), 12)
+        for fn in funcs:
+            self.assertIn(
+                "set search_path = ''", fn["attrs"], fn["name"]
+            )
+            if fn["name"] != "is_valid_ayah":  # pure math, invoker ok
+                self.assertIn(
+                    "security definer", fn["attrs"], fn["name"]
+                )
+            # EXECUTE revoked from public and anon for every function.
+            self.assertRegex(
+                SQL_LOWER,
+                rf"revoke\s+all\s+on\s+function\s+"
+                rf"{fn['schema']}\.{fn['name']}\([^)]*\)\s+from\s+public",
+            )
+            self.assertRegex(
+                SQL_LOWER,
+                rf"revoke\s+all\s+on\s+function\s+"
+                rf"{fn['schema']}\.{fn['name']}\([^)]*\)\s+from\s+anon",
+            )
+
+    def test_public_rpcs_exist_and_grant_authenticated_only(self):
+        for rpc in (
+            "create_family",
+            "accept_family_invite",
+            "delete_my_account",
+        ):
+            self.assertIn(f"function public.{rpc}(", SQL_LOWER)
+            self.assertRegex(
+                SQL_LOWER,
+                rf"grant\s+execute\s+on\s+function\s+public\.{rpc}"
+                rf"\([^)]*\)\s+to\s+authenticated",
+            )
+        # No other public functions: helpers stay in private schema.
+        public_funcs = {
+            f["name"] for f in self.functions() if f["schema"] == "public"
+        }
+        self.assertEqual(
+            public_funcs,
+            {"create_family", "accept_family_invite",
+             "delete_my_account"},
+        )
+
+    def test_invite_redemption_is_not_an_oracle(self):
+        # Unknown, expired, exhausted, and malformed codes all raise
+        # the same generic error; only the hash is compared.
+        self.assertGreaterEqual(
+            SQL_LOWER.count("invalid or expired invite"), 2
+        )
+        self.assertIn(
+            "encode(sha256(convert_to(p_code, 'utf8')), 'hex')",
+            SQL_LOWER,
+        )
+        self.assertIn("for update", SQL_LOWER)
+        # A removed guardian's pre-made invites must not redeem:
+        # redemption requires the creator to still be a guardian.
+        self.assertRegex(
+            SQL_LOWER,
+            r"m\.profile_id\s*=\s*i\.created_by\s+and\s+"
+            r"m\.role\s*=\s*'guardian'",
+        )
+
+    def test_caps_present(self):
+        self.assertRegex(SQL_LOWER, r">=\s*50\s+then")   # members/family
+        self.assertRegex(SQL_LOWER, r">=\s*10\s+then")   # families/guardian
+        self.assertIn("pg_advisory_xact_lock", SQL_LOWER)
+
+    def test_guard_triggers_present(self):
+        for trigger in (
+            "on_auth_user_created",
+            "family_members_guard_insert",
+            "family_members_guard_update",
+            "family_members_guard_last_guardian",
+            "member_progress_guard",
+            "families_guard_update",
+            "family_invites_guard_update",
+        ):
+            self.assertIn(f"create trigger {trigger}", SQL_LOWER)
+        # Points/target are guardian-controlled.
+        self.assertIn(
+            "points and wird target are set by a guardian", SQL_LOWER
+        )
+        # Linking an arbitrary profile via UPDATE is blocked.
+        self.assertIn("linking an account requires an invite", SQL_LOWER)
+
+
+class CheckConstraintParityTest(unittest.TestCase):
+    def test_progress_ranges_mirror_flutter(self):
+        family_dart = (ROOT / "app/lib/family.dart").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("totalAyahs = 6236", family_dart)
+        self.assertIn("maxPoints = 10000000", family_dart)
+        self.assertGreaterEqual(
+            SQL_LOWER.count("between 0 and 6236"), 3
+        )
+        self.assertIn("between 0 and 10000000", SQL_LOWER)
+        self.assertIn("between 1 and 120", SQL_LOWER)       # age
+        self.assertIn("between 1 and 40", SQL_LOWER)        # names
+        self.assertIn("between 1 and 60", SQL_LOWER)        # family name
+
+    def test_ayah_counts_match_flutter_exactly(self):
+        dart = (ROOT / "app/lib/local_store.dart").read_text(
+            encoding="utf-8"
+        )
+        dart_list = re.search(
+            r"ayahCounts\s*=\s*\[(.*?)\];", dart, re.DOTALL
+        ).group(1)
+        dart_counts = [int(n) for n in re.findall(r"\d+", dart_list)]
+        sql_array = re.search(
+            r"array\[(.*?)\]\)\[p_surah\]", SQL_LOWER, re.DOTALL
+        ).group(1)
+        sql_counts = [int(n) for n in re.findall(r"\d+", sql_array)]
+        self.assertEqual(sql_counts, dart_counts)
+        self.assertEqual(len(sql_counts), 114)
+        self.assertEqual(sum(sql_counts), 6236)
+
+    def test_invite_constraints(self):
+        self.assertIn("code_hash ~ '^[0-9a-f]{64}$'", SQL_LOWER)
+        self.assertIn("max_uses between 1 and 10", SQL_LOWER)
+        self.assertIn("uses between 0 and max_uses", SQL_LOWER)
+        self.assertIn("interval '7 days'", SQL_LOWER)
+
+    def test_reading_state_half_null_pair_rejected(self):
+        self.assertIn(
+            "(last_surah is null) = (last_ayah is null)", SQL_LOWER
+        )
+
+    def test_guardian_must_have_account(self):
+        self.assertIn(
+            "check (role = 'child' or profile_id is not null)",
+            SQL_LOWER,
+        )
+
+    def test_one_seat_per_profile_per_family(self):
+        self.assertRegex(
+            SQL_LOWER,
+            r"create\s+unique\s+index\s+"
+            r"family_members_one_seat_per_profile",
+        )
+
+
+class DocsTest(unittest.TestCase):
+    def test_readme_documents_manual_apply_and_limits(self):
+        readme = (SUPABASE / "README.md").read_text(encoding="utf-8")
+        for needle in (
+            "isghaa",
+            "service_role",
+            "delete_my_account",
+            "لم تُطبَّق",
+        ):
+            self.assertIn(needle, readme)
+
+    def test_verify_sql_is_read_only(self):
+        verify = (SUPABASE / "verify.sql").read_text(
+            encoding="utf-8"
+        ).lower()
+        body = strip_comments(verify)
+        for banned in ("insert ", "update ", "delete ", "drop ",
+                       "alter ", "create ", "grant ", "revoke "):
+            self.assertNotIn(banned, body)
+
+
+if __name__ == "__main__":
+    unittest.main()

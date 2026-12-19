@@ -1,0 +1,7 @@
+# Isghaa — Supabase CLI local configuration.
+# No secrets, no project ref, no keys belong in this file, ever.
+# It exists only so `supabase start` / `supabase db push` recognise
+# the project layout; linking to the live "isghaa" project is a
+# manual, per-machine step (see README.md) and its state lives in
+# supabase/.temp/ (gitignored), not here.
+project_id = "isghaa"

@@ -35,3 +35,6 @@ models/
 .vscode/
 *.iml
 .tmp-ci/
+
+# حالة ربط Supabase المحلية (لا تُنشر)
+supabase/.temp/

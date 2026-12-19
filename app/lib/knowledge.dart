@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'text_preview.dart';
+
 // طبقة بيانات «المعرفة» المحلية: السيرة النبوية (ابن حبان)، قصص الأنبياء
 // (ابن كثير)، أسماء الله الحسنى، وأدعية حصن المسلم — كلها من مصادر مفتوحة
 // موثقة الترخيص، انظر assets/knowledge/SOURCE.md. كل شيء يعمل من الـasset
@@ -46,7 +48,11 @@ class KnowledgeItem {
 
   /// معاينة قصيرة للقوائم: أول جزء من النص دون قطع كلمة إن أمكن.
   String get preview {
-    final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    // أول 141 حرفًا مفلطحًا فقط: أبواب الكتب هنا بعشرات آلاف
+    // الحروف، وفلطحتها كاملة في كل إعادة بناء قائمة إهدار.
+    // إن عاد أكثر من 140 فالنص أطول من المعاينة حتمًا، وأول
+    // 141 حرفًا هي كل ما يقرأه منطق القطع أدناه.
+    final flat = flattenedPreviewPrefix(text, 140);
     if (flat.length <= 140) return flat;
     var cut = flat.lastIndexOf(' ', 140);
     if (cut <= 60) cut = 140;
@@ -234,8 +240,20 @@ class KnowledgeData {
 /// تطبيع للبحث: حذف التشكيل والتطويل، توحيد صور الألف والياء والتاء
 /// المربوطة والهمزات، وخفض حروف اللاتينية، وطيّ المسافات.
 String normalizeKnowledgeText(String input) {
+  // طيّ المسافات داخل الحلقة نفسها (مسافة معلّقة تُكتب فقط إن
+  // تبعها حرف) بدل نسخة ثانية كاملة بـRegExp ثم trim: نصوص
+  // المعرفة مجتمعة فوق مليون حرف وتُطبَّع لبناء نصوص البحث.
+  // التكافؤ مع الصورة القديمة
+  // `buffer.toString().toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim()`
+  // مثبّت في الاختبارات على البيانات الحقيقية وحالات حدّية:
+  // لا حرف يتحول بالخفض إلى مسافة أو العكس، وطيّ المسافات قبل
+  // الخفض لا يغيّر سياق سيغما الأخيرة (تبقى مسافة واحدة فاصلة).
+  // الحلقة على وحدات الترميز لا runes: كل الحذف والتوحيد في
+  // BMP، وأزواج السوروجيت تمر كما هي فيخرج النص نفسه.
   final buffer = StringBuffer();
-  for (final rune in input.runes) {
+  var pendingSpace = false;
+  for (var i = 0; i < input.length; i++) {
+    final rune = input.codeUnitAt(i);
     // التشكيل (فتحة..سكون، شدة) والألف الخنجرية والتطويل وعلامات
     // الوقف القرآنية الصغيرة، حتى يطابق البحث النص المشكول.
     if ((rune >= 0x064B && rune <= 0x065F) ||
@@ -248,6 +266,14 @@ String normalizeKnowledgeText(String input) {
         rune == 0x06E8 ||
         (rune >= 0x06EA && rune <= 0x06ED)) {
       continue;
+    }
+    if (isWhitespaceCodeUnit(rune)) {
+      if (buffer.isNotEmpty) pendingSpace = true;
+      continue;
+    }
+    if (pendingSpace) {
+      buffer.writeCharCode(0x20);
+      pendingSpace = false;
     }
     // الأرقام العربية المشرقية والفارسية إلى غربية، فيطابق بحث
     // «١٢» نصًا فيه «12» والعكس.
@@ -267,5 +293,5 @@ String normalizeKnowledgeText(String input) {
       _ => rune,
     });
   }
-  return buffer.toString().toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+  return buffer.toString().toLowerCase();
 }

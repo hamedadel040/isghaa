@@ -1,6 +1,8 @@
-/// صفحة العائلة في «إصغاء» — ملفات محلية لولي الأمر والأبناء.
+/// صفحة «الحساب والعائلة» في «إصغاء» — ملفات محلية لولي الأمر
+/// والأبناء، وفوقها قسم الحساب الاختياري (account_page.dart).
 ///
-/// - كل البيانات على الجهاز فقط (JSON محلي)، بلا حساب وبلا خادم.
+/// - بيانات العائلة على الجهاز فقط (JSON محلي) حتى الآن؛ الحساب
+///   اختياري للمزامنة لاحقًا ولا يحجب شيئًا، والضيف كامل دائمًا.
 /// - لوحة ولي أمر تلخّص الأبناء: آيات محفوظة، ورد، نقاط.
 /// - تصدير/استيراد ملف محمي بكلمة مرور بتشفير قياسي AEAD
 ///   (Argon2id + ChaCha20-Poly1305، انظر family.dart).
@@ -14,6 +16,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'account_auth.dart';
+import 'account_page.dart';
 import 'family.dart';
 import 'i18n.dart';
 
@@ -38,9 +42,19 @@ class FamilyPalette {
 }
 
 class FamilyPage extends StatefulWidget {
-  const FamilyPage({super.key, this.palette, this.store, this.exportWriter});
+  const FamilyPage({
+    super.key,
+    this.palette,
+    this.store,
+    this.exportWriter,
+    this.accountController,
+  });
 
   final FamilyPalette? palette;
+
+  /// متحكم الحساب الاختياري؛ محقون للاختبارات، والافتراضي
+  /// إنتاجي خامل بلا إعداد dart-define (ضيف كامل، لا شبكة).
+  final AccountController? accountController;
 
   /// Injectable for tests; defaults to local SharedPreferences JSON.
   final FamilyStore? store;
@@ -166,6 +180,19 @@ class _FamilyPageState extends State<FamilyPage> {
             : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                 children: [
+                  // الحساب الاختياري أولًا: ضيف كامل دائمًا،
+                  // والقسم خامل صراحةً في بناء غير مهيأ.
+                  AccountSection(
+                    palette: AccountPalette(
+                      surface: palette.surface,
+                      primary: palette.primary,
+                      accent: palette.accent,
+                      text: palette.text,
+                      muted: palette.muted,
+                    ),
+                    controller: widget.accountController,
+                  ),
+                  const SizedBox(height: 20),
                   if (_noticeTemplate != null) ...[
                     Card(
                       color: palette.surface,
@@ -212,7 +239,7 @@ class _FamilyPageState extends State<FamilyPage> {
                     _memberTile(palette, m),
                   const SizedBox(height: 24),
                   Text(
-                    'البيانات محفوظة على هذا الجهاز فقط، بلا حساب وبلا خادم. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.'
+                    'بيانات العائلة محفوظة على هذا الجهاز فقط حتى الآن، حتى مع تسجيل الدخول؛ المزامنة لم تُفعَّل بعد. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.'
                         .tr(context.language),
                     style: TextStyle(color: palette.muted, fontSize: 13),
                   ),

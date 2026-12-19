@@ -324,6 +324,33 @@ TasmeeMaskedAyah maskTasmeeAyah(
   );
 }
 
+/// الكلمة التي سيكشفها [TasmeeHidingController.revealNextWord]
+/// تاليًا (أول مخفية/مُلمَّحة بترتيب القراءة)، أو null إن ظهرت
+/// الآية كاملة. تُستخدم لإعلان الكلمة المكشوفة لقارئ الشاشة فور
+/// كشفها بدل إجباره على إعادة قراءة الآية كلها للعثور عليها.
+String? tasmeeNextRevealableWord(
+  String ayahText,
+  TasmeeHidingSettings settings, {
+  int extraRevealedWords = 0,
+}) {
+  final masked = maskTasmeeAyah(
+    ayahText,
+    settings,
+    extraRevealedWords: extraRevealedWords,
+  );
+  final words = ayahText
+      .split(RegExp(r'\s+'))
+      .where(isTasmeeWordToken)
+      .toList();
+  var wordIndex = 0;
+  for (final token in masked.tokens) {
+    if (!token.isWord) continue;
+    if (token.hidden || token.hint) return words[wordIndex];
+    wordIndex++;
+  }
+  return null;
+}
+
 /// حالة الإخفاء داخل جلسة واحدة: الإعدادات + كلمات كُشفت عند
 /// الطلب لكل آية (بفهرسها داخل النطاق). لا يُحفظ شيء من هذا في
 /// ملخص أو إحصاء؛ يموت مع الجلسة.
@@ -333,6 +360,13 @@ class TasmeeHidingController {
   TasmeeHidingSettings _settings;
   final Map<int, int> _extraByAyah = {};
 
+  /// كاش تقنيع لكل آية: قائمة النطاق قد تحمل مئات الآيات، ومؤقت
+  /// الجلسة يعيد بناء الواجهة كل نصف ثانية؛ بلا كاش يُعاد تقنيع
+  /// النطاق كله (فرز أولويات لكل آية) مع كل نبضة مؤقت. يُبطَل
+  /// عند تغيير الإعدادات أو كشف كلمة أو إعادة ضبط آية.
+  final Map<int, ({String text, bool fullyRevealed, TasmeeMaskedAyah masked})>
+  _maskedCache = {};
+
   TasmeeHidingSettings get settings => _settings;
 
   /// تغيير الوضع/المستوى يبدأ الكشف الإضافي من الصفر، حتى يكون
@@ -341,6 +375,7 @@ class TasmeeHidingController {
     if (settings == _settings) return;
     _settings = settings;
     _extraByAyah.clear();
+    _maskedCache.clear();
   }
 
   int extraRevealedFor(int ayahIndex) => _extraByAyah[ayahIndex] ?? 0;
@@ -350,13 +385,33 @@ class TasmeeHidingController {
     String ayahText, {
     bool fullyRevealed = false,
   }) {
-    return maskTasmeeAyah(
+    final cached = _maskedCache[ayahIndex];
+    if (cached != null &&
+        cached.text == ayahText &&
+        cached.fullyRevealed == fullyRevealed) {
+      return cached.masked;
+    }
+    final masked = maskTasmeeAyah(
       ayahText,
       _settings,
       extraRevealedWords: extraRevealedFor(ayahIndex),
       fullyRevealed: fullyRevealed,
     );
+    _maskedCache[ayahIndex] = (
+      text: ayahText,
+      fullyRevealed: fullyRevealed,
+      masked: masked,
+    );
+    return masked;
   }
+
+  /// الكلمة التي سيكشفها [revealNextWord] تاليًا في هذه الآية.
+  String? nextRevealableWord(int ayahIndex, String ayahText) =>
+      tasmeeNextRevealableWord(
+        ayahText,
+        _settings,
+        extraRevealedWords: extraRevealedFor(ayahIndex),
+      );
 
   bool canRevealMore(int ayahIndex, String ayahText) =>
       maskedAyah(ayahIndex, ayahText).revealableWords > 0;
@@ -367,13 +422,20 @@ class TasmeeHidingController {
   bool revealNextWord(int ayahIndex, String ayahText) {
     if (!canRevealMore(ayahIndex, ayahText)) return false;
     _extraByAyah[ayahIndex] = extraRevealedFor(ayahIndex) + 1;
+    _maskedCache.remove(ayahIndex);
     return true;
   }
 
   /// إعادة آية لحالتها المخفية بحسب الوضع (عند إخفائها من جديد).
-  void resetAyah(int ayahIndex) => _extraByAyah.remove(ayahIndex);
+  void resetAyah(int ayahIndex) {
+    _extraByAyah.remove(ayahIndex);
+    _maskedCache.remove(ayahIndex);
+  }
 
-  void resetAll() => _extraByAyah.clear();
+  void resetAll() {
+    _extraByAyah.clear();
+    _maskedCache.clear();
+  }
 }
 
 // --- حفظ الإعدادات محليًا ---

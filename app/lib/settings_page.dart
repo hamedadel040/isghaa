@@ -32,6 +32,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'account_auth.dart';
 import 'audio_library.dart';
 import 'device_identity.dart';
 import 'focus_mode.dart' show FocusReadingSettings;
@@ -102,6 +103,7 @@ class SettingsPage extends StatefulWidget {
     this.wipeDocumentsDirectory,
     this.wipeTemporaryDirectory,
     this.deviceTokenStore,
+    this.accountSessionStore,
     this.themeModeName,
     this.onThemeModeNameChanged,
   });
@@ -157,6 +159,11 @@ class SettingsPage extends StatefulWidget {
   /// التحليل، فلا يبقى التوكن حيًا بعد «حذف كل البيانات».
   final DeviceTokenStore? deviceTokenStore;
 
+  /// مخزن جلسة الحساب الاختياري لجرد الخصوصية والحذف الشامل؛
+  /// الافتراضي مخزن المنصة الآمن نفسه الذي يستعمله قسم الحساب،
+  /// فلا تبقى الجلسة حية بعد «حذف كل البيانات».
+  final AccountSessionStore? accountSessionStore;
+
   /// اسم الثيم الحالي (dawn/night/paper/contrast/contrastDark) و
   /// callback تغييره من المنسّق في main.dart، الذي يحفظ الاختيار
   /// ويعيد بناء التطبيق به. غيابهما يخفي قسم الثيم (اختبارات/معاينة).
@@ -186,6 +193,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// هل توجد هوية جهاز محفوظة؟ null = تعذّر الفحص (لا ندّعي غيابها).
   bool? _deviceIdentityPresent;
+
+  /// هل توجد جلسة حساب اختياري محفوظة؟ null = تعذّر الفحص.
+  bool? _accountSessionPresent;
   String? _importError;
 
   bool get _notifControlled => widget.notificationSettings != null;
@@ -273,6 +283,9 @@ class _SettingsPageState extends State<SettingsPage> {
   DeviceTokenStore get _deviceTokenStore =>
       widget.deviceTokenStore ?? const SecureDeviceTokenStore();
 
+  AccountSessionStore get _accountSessionStore =>
+      widget.accountSessionStore ?? const SecureAccountSessionStore();
+
   Future<void> _refreshInventory() async {
     final prefs =
         await (widget.prefsProvider ?? SharedPreferences.getInstance)();
@@ -288,6 +301,18 @@ class _SettingsPageState extends State<SettingsPage> {
       onError: (_) {
         // تعذّر الفحص: لا ندّعي الحضور ولا الغياب.
         if (mounted) setState(() => _deviceIdentityPresent = null);
+      },
+    );
+    // جلسة الحساب الاختياري بالمثل: فحص لا يحجب الصفحة، ولا
+    // يُعرض منها إلا وجودها (لا بريد ولا توكنات في الجرد).
+    _accountSessionStore.load().then(
+      (session) {
+        if (mounted) {
+          setState(() => _accountSessionPresent = session != null);
+        }
+      },
+      onError: (_) {
+        if (mounted) setState(() => _accountSessionPresent = null);
       },
     );
   }
@@ -1043,6 +1068,7 @@ class _SettingsPageState extends State<SettingsPage> {
         documentsDirectory: widget.wipeDocumentsDirectory,
         temporaryDirectory: widget.wipeTemporaryDirectory,
         deviceTokenStore: _deviceTokenStore,
+        accountSessionStore: _accountSessionStore,
       );
       await _controller.reload();
       if (!_notifControlled) _notifSettings = NotificationSettings();
@@ -1183,6 +1209,33 @@ class _SettingsPageState extends State<SettingsPage> {
                   _deviceIdentityPresent == true
                       ? _s.settingsPrivacyDeviceIdentitySaved
                       : _s.settingsPrivacyDeviceIdentityNotSaved,
+                ),
+                const SizedBox(height: 6),
+                _notInBackupBadge(p),
+              ],
+            ),
+          ),
+          ListTile(
+            key: const ValueKey('settings-privacy-account-session'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            leading: Icon(
+              _accountSessionPresent == true
+                  ? Icons.check_circle_outline
+                  : Icons.circle_outlined,
+              color: _accountSessionPresent == true ? p.primary : p.muted,
+              size: 20,
+            ),
+            title: Text('جلسة الحساب الاختياري'.tr(_lang)),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _accountSessionPresent == true
+                      ? 'محفوظة في مخزن جهازك الآمن (توكنا دخول فقط، بلا كلمة مرور)؛ تُمسح بتسجيل الخروج أو «حذف كل البيانات»، ولا تدخل النسخة الاحتياطية.'
+                            .tr(_lang)
+                      : 'لا جلسة حساب محفوظة على هذا الجهاز؛ الاستخدام كضيف كامل.'
+                            .tr(_lang),
                 ),
                 const SizedBox(height: 6),
                 _notInBackupBadge(p),

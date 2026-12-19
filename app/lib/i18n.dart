@@ -649,6 +649,11 @@ class AppStrings {
     required this.tasmeeHintedWordTemplate,
     required this.tasmeePartialHideHint,
     required this.tasmeeRevealNextWord,
+    required this.tasmeeRevealedWordTemplate,
+    required this.tasmeeRiwayaLoading,
+    required this.tasmeeRiwayaLoadError,
+    required this.tasmeeHidingSaveFailed,
+    required this.tasmeeHidingLoadFailed,
     required this.tasmeeHideThis,
     required this.tasmeeHideTooltip,
     required this.tasmeeLastRecordingTemplate,
@@ -1183,6 +1188,11 @@ class AppStrings {
   final String tasmeeHintedWordTemplate;
   final String tasmeePartialHideHint;
   final String tasmeeRevealNextWord;
+  final String tasmeeRevealedWordTemplate;
+  final String tasmeeRiwayaLoading;
+  final String tasmeeRiwayaLoadError;
+  final String tasmeeHidingSaveFailed;
+  final String tasmeeHidingLoadFailed;
   final String tasmeeHideThis;
   final String tasmeeHideTooltip;
   final String tasmeeLastRecordingTemplate;
@@ -1710,6 +1720,11 @@ class AppStrings {
     'tasmeeHintedWordTemplate': tasmeeHintedWordTemplate,
     'tasmeePartialHideHint': tasmeePartialHideHint,
     'tasmeeRevealNextWord': tasmeeRevealNextWord,
+    'tasmeeRevealedWordTemplate': tasmeeRevealedWordTemplate,
+    'tasmeeRiwayaLoading': tasmeeRiwayaLoading,
+    'tasmeeRiwayaLoadError': tasmeeRiwayaLoadError,
+    'tasmeeHidingSaveFailed': tasmeeHidingSaveFailed,
+    'tasmeeHidingLoadFailed': tasmeeHidingLoadFailed,
     'tasmeeHideThis': tasmeeHideThis,
     'tasmeeHideTooltip': tasmeeHideTooltip,
     'tasmeeLastRecordingTemplate': tasmeeLastRecordingTemplate,
@@ -1839,7 +1854,7 @@ class AppStrings {
     'drawerContentPacksSubtitle': drawerContentPacksSubtitle,
   };
 
-  static const int keyCount = 521;
+  static const int keyCount = 526;
 
   static AppStrings of(AppLanguage language) => switch (language) {
     AppLanguage.ar => AppStrings.ar,
@@ -2430,6 +2445,12 @@ class AppStrings {
     tasmeeHintedWordTemplate: 'تبدأ بـ{letter}',
     tasmeePartialHideHint: 'سمّع من حفظك، واكشف الكلمة التالية عند الحاجة.',
     tasmeeRevealNextWord: 'اكشف الكلمة التالية',
+    tasmeeRevealedWordTemplate: 'كُشفت كلمة: {word}',
+    tasmeeRiwayaLoading: 'جارٍ تحميل نص الرواية من الجهاز…',
+    tasmeeRiwayaLoadError: 'تعذّر تحميل نص هذه الرواية من الجهاز، فلا يبدأ التسميع بنص رواية أخرى. حاول مرة أخرى.',
+    tasmeeHidingSaveFailed:
+        'تعذّر حفظ طريقة الإخفاء على الجهاز؛ اختيارك يعمل في هذه الجلسة.',
+    tasmeeHidingLoadFailed: 'تعذّر قراءة طريقة الإخفاء المحفوظة؛ نبدأ بإخفاء الآيات، ويمكنك تغييرها.',
     tasmeeHideThis: 'أخفِ هذه الآية',
     tasmeeHideTooltip: 'إخفاء',
     tasmeeLastRecordingTemplate: 'آخر تسجيل: {path}',
@@ -2458,7 +2479,7 @@ class AppStrings {
     tasmeeRecordingNow: 'جارٍ التسجيل…',
     tasmeeRecordingSavedTemplate: 'حُفظ التسجيل في: {path}',
     tasmeeResumeTimer: 'استئناف',
-    tasmeeRevealNext: 'اكشف الآية التالية',
+    tasmeeRevealNext: 'اكشف أول آية مخفية',
     tasmeeRevealThis: 'اكشف هذه الآية',
     tasmeeRevealTooltip: 'كشف',
     tasmeeRiwayaLineTemplate: 'رواية {riwaya}{suffix}',
@@ -2991,6 +3012,11 @@ class AppStrings {
     tasmeePartialHideHint:
         'Recite from memory, and reveal the next word whenever you need it.',
     tasmeeRevealNextWord: 'Reveal the next word',
+    tasmeeRevealedWordTemplate: 'Revealed word: {word}',
+    tasmeeRiwayaLoading: 'Loading the riwaya text from this device…',
+    tasmeeRiwayaLoadError: 'Could not load this riwaya text from the device, so tasmee will not start with another riwaya text. Try again.',
+    tasmeeHidingSaveFailed: 'Could not save the hiding method on this device; your choice works for this session.',
+    tasmeeHidingLoadFailed: 'Could not read the saved hiding method; starting with hidden ayahs, and you can change it.',
     tasmeeHideThis: 'Hide this ayah',
     tasmeeHideTooltip: 'Hide',
     tasmeeLastRecordingTemplate: 'Last recording: {path}',
@@ -3019,7 +3045,7 @@ class AppStrings {
     tasmeeRecordingNow: 'Recording…',
     tasmeeRecordingSavedTemplate: 'Recording saved to: {path}',
     tasmeeResumeTimer: 'Resume',
-    tasmeeRevealNext: 'Reveal the next ayah',
+    tasmeeRevealNext: 'Reveal the first hidden ayah',
     tasmeeRevealThis: 'Reveal this ayah',
     tasmeeRevealTooltip: 'Reveal',
     tasmeeRiwayaLineTemplate: '{riwaya} riwaya{suffix}',
@@ -3576,6 +3602,11 @@ class AppStrings {
     tasmeeHintedWordTemplate: 'diawali {letter}',
     tasmeePartialHideHint: 'Bacalah dari hafalan, dan tampilkan kata berikutnya kapan pun Anda memerlukannya.',
     tasmeeRevealNextWord: 'Tampilkan kata berikutnya',
+    tasmeeRevealedWordTemplate: 'Kata ditampilkan: {word}',
+    tasmeeRiwayaLoading: 'Memuat teks riwayat dari perangkat ini…',
+    tasmeeRiwayaLoadError: 'Tidak dapat memuat teks riwayat ini dari perangkat, jadi tasmee tidak akan dimulai dengan teks riwayat lain. Coba lagi.',
+    tasmeeHidingSaveFailed: 'Tidak dapat menyimpan metode penyembunyian di perangkat ini; pilihan Anda berlaku untuk sesi ini.',
+    tasmeeHidingLoadFailed: 'Tidak dapat membaca metode penyembunyian tersimpan; mulai dengan ayat tersembunyi, dan Anda dapat mengubahnya.',
     tasmeeHideThis: 'Sembunyikan ayat ini',
     tasmeeHideTooltip: 'Sembunyikan',
     tasmeeLastRecordingTemplate: 'Rekaman terakhir: {path}',
@@ -3604,7 +3635,7 @@ class AppStrings {
     tasmeeRecordingNow: 'Merekam…',
     tasmeeRecordingSavedTemplate: 'Rekaman tersimpan di: {path}',
     tasmeeResumeTimer: 'Lanjutkan',
-    tasmeeRevealNext: 'Tampilkan ayat berikutnya',
+    tasmeeRevealNext: 'Tampilkan ayat tersembunyi pertama',
     tasmeeRevealThis: 'Tampilkan ayat ini',
     tasmeeRevealTooltip: 'Tampilkan',
     tasmeeRiwayaLineTemplate: 'Riwayat {riwaya}{suffix}',
@@ -4243,7 +4274,6 @@ const Map<String, String> kEnglishUi = {
   'البلاغ غير موجود.': 'Report not found.',
   'البلاغ يُحفظ على هذا الجهاز فقط ولا يصل أي جهة بعد.': 'The report is stored on this device only and does not reach any party yet.',
   'البلاغات محفوظة على هذا الجهاز فقط ولا تصل أي جهة بعد؛ حالات المراجعة هنا لتنظيمها حتى يصل الخادم.': 'Reports are stored on this device only and do not reach any party yet; the review states here organize them until the server arrives.',
-  'البيانات محفوظة على هذا الجهاز فقط، بلا حساب وبلا خادم. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.': 'Data is stored on this device only, with no account and no server. Use the password-protected export to move it or keep a backup.',
   'التالي': 'Next',
   'التالي: جدول الورد': 'Next: wird schedule',
   'التجويد': 'Tajweed',
@@ -5254,6 +5284,43 @@ const Map<String, String> kEnglishUi = {
       'Your recitation note statistics and the lesson for each kind',
   'حُفظت ملحوظات هذا التحليل في إحصاءاتك المحلية على جهازك.': 'Notes from this analysis were saved to your local statistics on this device.',
   'عرض إحصاءات ملحوظاتي': 'View my note statistics',
+  'الحساب غير مهيأ في هذا البناء بعد؛ الاستخدام كضيف كامل وكل بياناتك على جهازك.': 'The account is not set up in this build yet; guest use is complete and all your data stays on your device.',
+  'أدخل بريدًا إلكترونيًا صحيحًا.': 'Enter a valid email address.',
+  'كلمة المرور قصيرة أو مرفوضة؛ اختر كلمة أطول (٨ أحرف على الأقل).': 'That password is too short or was rejected; choose a longer one (at least 8 characters).',
+  'البريد أو كلمة المرور غير صحيحة.': 'The email or password is incorrect.',
+  'بريدك غير مؤكد بعد؛ افتح رسالة التأكيد في بريدك ثم سجّل الدخول.': 'Your email is not confirmed yet; open the confirmation message in your inbox, then sign in.',
+  'هذا البريد مسجل أصلًا؛ سجّل الدخول بدل إنشاء حساب جديد.': 'This email is already registered; sign in instead of creating a new account.',
+  'محاولات كثيرة في وقت قصير؛ انتظر قليلًا ثم حاول مجددًا.':
+      'Too many attempts in a short time; wait a little, then try again.',
+  'تعذّر الوصول إلى خادم الحساب؛ تحقق من الاتصال وحاول مجددًا. استخدامك كضيف لا يتأثر.': 'Could not reach the account server; check your connection and try again. Your guest use is unaffected.',
+  'انتهت جلستك؛ سجّل الدخول مجددًا متى شئت. بياناتك المحلية كما هي.': 'Your session has ended; sign in again whenever you like. Your local data is unchanged.',
+  'حدث خطأ في خادم الحساب؛ حاول مجددًا بعد قليل.': 'Something went wrong on the account server; try again in a little while.',
+  'الحساب الاختياري': 'Optional account',
+  'استخدامك كضيف كامل ومجاني دائمًا، وبياناتك على جهازك. الحساب اختياري فقط، وسيُستخدم لاحقًا لمزامنة تقدمك ومتابعة عائلتك بين أجهزتك؛ لا شيء في التطبيق محجوب خلفه.': 'Your guest use is always complete and free, and your data stays on your device. The account is optional only, and will later be used to sync your progress and follow your family across your devices; nothing in the app is locked behind it.',
+  'جارٍ التحقق من جلسة محفوظة على هذا الجهاز…':
+      'Checking for a saved session on this device…',
+  'حدود حالية صريحة: لا مزامنة بعد، ولا استعادة كلمة مرور داخل التطبيق بعد، ولا حذف حساب داخل التطبيق بعد. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.': 'Current limits, plainly: no sync yet, no in-app password recovery yet, and no in-app account deletion yet. Signing out clears the session from this device and does not touch your local data.',
+  'أنت مسجّل الدخول.': 'You are signed in.',
+  'أنت مسجّل الدخول بـ{0}.': 'You are signed in as {0}.',
+  'جلستك محفوظة في مخزن جهازك الآمن. المزامنة لم تُفعَّل بعد؛ تقدمك وعائلتك ما زالا على هذا الجهاز فقط.': 'Your session is kept in your device\'s secure storage. Sync is not enabled yet; your progress and family are still on this device only.',
+  'تسجيل الخروج': 'Sign out',
+  'أُنشئ حسابك. أكّد بريدك من رسالة التأكيد المرسلة إلى {0}، ثم سجّل الدخول هنا.': 'Your account was created. Confirm your email from the confirmation message sent to {0}, then sign in here.',
+  'تسجيل الدخول': 'Sign in',
+  'إنشاء حساب': 'Create account',
+  'البريد الإلكتروني': 'Email',
+  'كلمة المرور': 'Password',
+  '٨ أحرف على الأقل؛ لا تُحفظ كلمة المرور على الجهاز.':
+      'At least 8 characters; the password is not stored on the device.',
+  'إخفاء كلمة المرور': 'Hide password',
+  'إظهار كلمة المرور': 'Show password',
+  'جارٍ التنفيذ…': 'Working…',
+  'إنشاء الحساب': 'Create the account',
+  'بريدك وكلمة مرورك يُرسلان فقط عند ضغط الزر، إلى خادم الحساب المضبوط لهذا البناء، ولا يُحفظان على الجهاز. لا نبيع بياناتك ولا نعرض إعلانات.': 'Your email and password are sent only when you tap the button, to the account server configured for this build, and are not stored on the device. We do not sell your data and show no ads.',
+  'بيانات العائلة محفوظة على هذا الجهاز فقط حتى الآن، حتى مع تسجيل الدخول؛ المزامنة لم تُفعَّل بعد. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.': 'Family data is stored on this device only for now, even when signed in; sync is not enabled yet. Use the password-protected export to move it or keep a backup.',
+  'جلسة الحساب الاختياري': 'Optional account session',
+  'محفوظة في مخزن جهازك الآمن (توكنا دخول فقط، بلا كلمة مرور)؛ تُمسح بتسجيل الخروج أو «حذف كل البيانات»، ولا تدخل النسخة الاحتياطية.': 'Kept in your device\'s secure storage (sign-in tokens only, no password); cleared by signing out or by "Delete all data", and never included in the backup.',
+  'لا جلسة حساب محفوظة على هذا الجهاز؛ الاستخدام كضيف كامل.':
+      'No account session is saved on this device; guest use is complete.',
 };
 
 /// Indonesian renderings keyed by the same exact Arabic source text
@@ -5558,7 +5625,6 @@ const Map<String, String> kIndonesianUi = {
   'البلاغ غير موجود.': 'Laporan tidak ditemukan.',
   'البلاغ يُحفظ على هذا الجهاز فقط ولا يصل أي جهة بعد.': 'Laporan tersimpan hanya di perangkat ini dan belum sampai ke pihak mana pun.',
   'البلاغات محفوظة على هذا الجهاز فقط ولا تصل أي جهة بعد؛ حالات المراجعة هنا لتنظيمها حتى يصل الخادم.': 'Laporan tersimpan hanya di perangkat ini dan belum sampai ke pihak mana pun; status peninjauan di sini mengaturnya sampai server tiba.',
-  'البيانات محفوظة على هذا الجهاز فقط، بلا حساب وبلا خادم. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.': 'Data tersimpan hanya di perangkat ini, tanpa akun dan tanpa server. Gunakan ekspor terlindungi kata sandi untuk memindahkannya atau menyimpan cadangan.',
   'التالي': 'Berikutnya',
   'التالي: جدول الورد': 'Berikutnya: jadwal wirid',
   'التجويد': 'Tajwid',
@@ -6569,6 +6635,43 @@ const Map<String, String> kIndonesianUi = {
       'Statistik catatan bacaan Anda dan pelajaran untuk setiap jenis',
   'حُفظت ملحوظات هذا التحليل في إحصاءاتك المحلية على جهازك.': 'Catatan dari analisis ini tersimpan ke statistik lokal Anda di perangkat ini.',
   'عرض إحصاءات ملحوظاتي': 'Lihat statistik catatan saya',
+  'الحساب غير مهيأ في هذا البناء بعد؛ الاستخدام كضيف كامل وكل بياناتك على جهازك.': 'Akun belum disiapkan dalam build ini; penggunaan tamu lengkap dan semua data Anda tetap di perangkat Anda.',
+  'أدخل بريدًا إلكترونيًا صحيحًا.': 'Masukkan alamat email yang valid.',
+  'كلمة المرور قصيرة أو مرفوضة؛ اختر كلمة أطول (٨ أحرف على الأقل).': 'Kata sandi itu terlalu pendek atau ditolak; pilih yang lebih panjang (minimal 8 karakter).',
+  'البريد أو كلمة المرور غير صحيحة.': 'Email atau kata sandi salah.',
+  'بريدك غير مؤكد بعد؛ افتح رسالة التأكيد في بريدك ثم سجّل الدخول.': 'Email Anda belum dikonfirmasi; buka pesan konfirmasi di kotak masuk Anda, lalu masuk.',
+  'هذا البريد مسجل أصلًا؛ سجّل الدخول بدل إنشاء حساب جديد.':
+      'Email ini sudah terdaftar; masuklah alih-alih membuat akun baru.',
+  'محاولات كثيرة في وقت قصير؛ انتظر قليلًا ثم حاول مجددًا.': 'Terlalu banyak percobaan dalam waktu singkat; tunggu sebentar, lalu coba lagi.',
+  'تعذّر الوصول إلى خادم الحساب؛ تحقق من الاتصال وحاول مجددًا. استخدامك كضيف لا يتأثر.': 'Tidak dapat menjangkau server akun; periksa koneksi Anda dan coba lagi. Penggunaan tamu Anda tidak terpengaruh.',
+  'انتهت جلستك؛ سجّل الدخول مجددًا متى شئت. بياناتك المحلية كما هي.': 'Sesi Anda telah berakhir; masuk lagi kapan pun Anda mau. Data lokal Anda tidak berubah.',
+  'حدث خطأ في خادم الحساب؛ حاول مجددًا بعد قليل.':
+      'Terjadi kesalahan di server akun; coba lagi sebentar lagi.',
+  'الحساب الاختياري': 'Akun opsional',
+  'استخدامك كضيف كامل ومجاني دائمًا، وبياناتك على جهازك. الحساب اختياري فقط، وسيُستخدم لاحقًا لمزامنة تقدمك ومتابعة عائلتك بين أجهزتك؛ لا شيء في التطبيق محجوب خلفه.': 'Penggunaan tamu Anda selalu lengkap dan gratis, dan data Anda tetap di perangkat Anda. Akun hanya opsional, dan nanti akan digunakan untuk menyinkronkan kemajuan Anda dan mengikuti keluarga Anda di berbagai perangkat; tidak ada apa pun di aplikasi yang terkunci di baliknya.',
+  'جارٍ التحقق من جلسة محفوظة على هذا الجهاز…':
+      'Memeriksa sesi tersimpan di perangkat ini…',
+  'حدود حالية صريحة: لا مزامنة بعد، ولا استعادة كلمة مرور داخل التطبيق بعد، ولا حذف حساب داخل التطبيق بعد. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.': 'Batas saat ini, secara jelas: belum ada sinkronisasi, belum ada pemulihan kata sandi di aplikasi, dan belum ada penghapusan akun di aplikasi. Keluar akan menghapus sesi dari perangkat ini dan tidak menyentuh data lokal Anda.',
+  'أنت مسجّل الدخول.': 'Anda sudah masuk.',
+  'أنت مسجّل الدخول بـ{0}.': 'Anda masuk sebagai {0}.',
+  'جلستك محفوظة في مخزن جهازك الآمن. المزامنة لم تُفعَّل بعد؛ تقدمك وعائلتك ما زالا على هذا الجهاز فقط.': 'Sesi Anda disimpan di penyimpanan aman perangkat Anda. Sinkronisasi belum diaktifkan; kemajuan dan keluarga Anda masih hanya di perangkat ini.',
+  'تسجيل الخروج': 'Keluar',
+  'أُنشئ حسابك. أكّد بريدك من رسالة التأكيد المرسلة إلى {0}، ثم سجّل الدخول هنا.': 'Akun Anda telah dibuat. Konfirmasikan email Anda dari pesan konfirmasi yang dikirim ke {0}, lalu masuk di sini.',
+  'تسجيل الدخول': 'Masuk',
+  'إنشاء حساب': 'Buat akun',
+  'البريد الإلكتروني': 'Email',
+  'كلمة المرور': 'Kata sandi',
+  '٨ أحرف على الأقل؛ لا تُحفظ كلمة المرور على الجهاز.':
+      'Minimal 8 karakter; kata sandi tidak disimpan di perangkat.',
+  'إخفاء كلمة المرور': 'Sembunyikan kata sandi',
+  'إظهار كلمة المرور': 'Tampilkan kata sandi',
+  'جارٍ التنفيذ…': 'Memproses…',
+  'إنشاء الحساب': 'Buat akun',
+  'بريدك وكلمة مرورك يُرسلان فقط عند ضغط الزر، إلى خادم الحساب المضبوط لهذا البناء، ولا يُحفظان على الجهاز. لا نبيع بياناتك ولا نعرض إعلانات.': 'Email dan kata sandi Anda hanya dikirim saat Anda menekan tombol, ke server akun yang dikonfigurasi untuk build ini, dan tidak disimpan di perangkat. Kami tidak menjual data Anda dan tidak menampilkan iklan.',
+  'بيانات العائلة محفوظة على هذا الجهاز فقط حتى الآن، حتى مع تسجيل الدخول؛ المزامنة لم تُفعَّل بعد. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.': 'Data keluarga tersimpan hanya di perangkat ini untuk saat ini, bahkan saat masuk; sinkronisasi belum diaktifkan. Gunakan ekspor terlindungi kata sandi untuk memindahkannya atau menyimpan cadangan.',
+  'جلسة الحساب الاختياري': 'Sesi akun opsional',
+  'محفوظة في مخزن جهازك الآمن (توكنا دخول فقط، بلا كلمة مرور)؛ تُمسح بتسجيل الخروج أو «حذف كل البيانات»، ولا تدخل النسخة الاحتياطية.': 'Disimpan di penyimpanan aman perangkat Anda (hanya token masuk, tanpa kata sandi); dihapus dengan keluar atau "Hapus semua data", dan tidak pernah masuk cadangan.',
+  'لا جلسة حساب محفوظة على هذا الجهاز؛ الاستخدام كضيف كامل.': 'Tidak ada sesi akun tersimpan di perangkat ini; penggunaan tamu lengkap.',
 };
 
 extension LocalizedSourceText on String {

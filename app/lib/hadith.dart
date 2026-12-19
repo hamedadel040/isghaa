@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'text_preview.dart';
+
 // طبقة بيانات الأحاديث المحلية: الأربعون النووية والأربعون القدسية
 // من fawazahmed0/hadith-api (The Unlicense) — انظر assets/hadith/SOURCE.md.
 // كل شيء يعمل من الـasset المدمج، بلا شبكة. النصوص كما وردت في المصدر
@@ -26,7 +28,7 @@ class HadithGrade {
 }
 
 class Hadith {
-  const Hadith({
+  Hadith({
     required this.id,
     required this.number,
     required this.text,
@@ -62,11 +64,31 @@ class Hadith {
   final int? referenceHadith;
 
   /// معاينة قصيرة للقوائم: أول جزء من النص دون قطع كلمة إن أمكن.
+  /// تُفلطح أول 141 حرفًا فقط لا النص كله في كل إعادة بناء قائمة.
   String get preview {
-    final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final flat = flattenedPreviewPrefix(text, 140);
     if (flat.length <= 140) return flat;
     final cut = flat.lastIndexOf(' ', 140);
     return '${flat.substring(0, cut > 60 ? cut : 140)}…';
+  }
+
+  String? _normalizedText;
+  String? _normalizedTitle;
+
+  /// النص مطبّعًا للبحث، يُبنى مرة واحدة: قبل ذلك كان كل بحث
+  /// (كل ضغطة في حقل البحث) يعيد تطبيع نص كل حديث وعنوان
+  /// مجموعته من الصفر.
+  String get normalizedText => _normalizedText ??= normalizeArabic(text);
+
+  /// عنوان المجموعة مطبّعًا، بنفس كاش [normalizedText].
+  String get normalizedTitle =>
+      _normalizedTitle ??= normalizeArabic(categoryTitle);
+
+  /// إسقاط النسخ المطبّعة عند ضغط الذاكرة؛ تُعاد كسولًا عند
+  /// البحث التالي.
+  void releaseNormalizedCache() {
+    _normalizedText = null;
+    _normalizedTitle = null;
   }
 }
 
@@ -136,8 +158,8 @@ class HadithData {
   }
 
   bool _matches(Hadith hadith, List<String> terms) {
-    final text = normalizeArabic(hadith.text);
-    final title = normalizeArabic(hadith.categoryTitle);
+    final text = hadith.normalizedText;
+    final title = hadith.normalizedTitle;
     return terms.every(
       (term) =>
           text.contains(term) ||
@@ -213,21 +235,46 @@ class HadithData {
     }
   }
 
-  /// إخلاء عند ضغط الذاكرة: البيانات قابلة لإعادة التحليل من
-  /// الـasset، والصفحة المفتوحة تحتفظ بمرجعها فلا تتأثر.
-  static void releaseCache() => _cached = null;
+  /// إخلاء عند ضغط الذاكرة: يُسقط المرجع الثابت والنسخ
+  /// المطبّعة لكل حديث (حتى لو صفحة مفتوحة تحتفظ بالبيانات)؛
+  /// إعادة الفتح تعيد التحليل من الـasset.
+  static void releaseCache() {
+    final cached = _cached;
+    if (cached != null) {
+      for (final category in cached.categories) {
+        for (final item in category.items) {
+          item.releaseNormalizedCache();
+        }
+      }
+    }
+    _cached = null;
+  }
 }
 
 /// تطبيع عربي للبحث: حذف التشكيل والتطويل، وتوحيد صور الألف والياء
 /// والتاء المربوطة والهمزات، وطيّ المسافات.
 String normalizeArabic(String input) {
+  // طيّ المسافات داخل الحلقة (مسافة معلّقة) بدل نسخة ثانية
+  // بـRegExp ثم trim، والحلقة على وحدات الترميز: الحذف
+  // والتوحيد كلها في BMP وأزواج السوروجيت تمر كما هي.
+  // التكافؤ مع الصورة القديمة مثبّت في الاختبارات.
   final buffer = StringBuffer();
-  for (final rune in input.runes) {
+  var pendingSpace = false;
+  for (var i = 0; i < input.length; i++) {
+    final rune = input.codeUnitAt(i);
     // التشكيل (فتحة..سكون، شدة) والألف الخنجرية والتطويل.
     if ((rune >= 0x064B && rune <= 0x065F) ||
         rune == 0x0670 ||
         rune == 0x0640) {
       continue;
+    }
+    if (isWhitespaceCodeUnit(rune)) {
+      if (buffer.isNotEmpty) pendingSpace = true;
+      continue;
+    }
+    if (pendingSpace) {
+      buffer.writeCharCode(0x20);
+      pendingSpace = false;
     }
     buffer.writeCharCode(switch (rune) {
       0x0622 || 0x0623 || 0x0625 || 0x0671 => 0x0627, // آ أ إ ٱ ← ا
@@ -237,5 +284,5 @@ String normalizeArabic(String input) {
       _ => rune,
     });
   }
-  return buffer.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+  return buffer.toString();
 }

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy (pre-launch draft) — Isghaa</title>
+<meta name="description" content="Isghaa privacy policy: a pre-launch draft based on the actual code. Your data stays on your device; audio is uploaded only when you request analysis.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../logo-temp.webp" type="image/webp">
+<link rel="stylesheet" href="../styles.css?v=1">
+<link rel="alternate" hreflang="ar" href="../privacy">
+<link rel="alternate" hreflang="en" href="privacy">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site">
+  <div class="wrap nav">
+    <a class="brand" href="./" aria-label="Isghaa — home">
+      <img src="../logo-temp.webp" alt="" width="44" height="44">
+      <span>Isghaa<small>Quran memorization &amp; recitation correction</small></span>
+    </a>
+    <nav aria-label="Main navigation">
+      <ul>
+        <li><a href="./#features">Features</a></li>
+        <li><a href="terms">Terms</a></li>
+        <li><a href="https://github.com/hamedadel040/isghaa" rel="noopener">GitHub</a></li>
+        <li><a href="../privacy" hreflang="ar" lang="ar">العربية</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="wrap prose">
+  <h1>Privacy Policy</h1>
+  <div class="notice">
+    <p><strong>Pre-launch draft.</strong> This page summarizes an audit of the
+    actual code dated 2026-12-19 and is not a policy in force for a public
+    service: there is no production analysis service, final host, or published
+    contact yet. Before any public launch, the operator, contact, host and its
+    logs, and retention periods will be completed here and reviewed legally.
+    The full audited text lives in the project repository
+    (<span dir="ltr">app/docs/privacy-policy.md</span>).</p>
+  </div>
+
+  <h2>This website</h2>
+  <p>This website is static: no cookies, no analytics or tracking tools, no
+  forms, and no external libraries or fonts. We collect no data through it.
+  When hosted on a publishing platform (such as Vercel), the platform may keep
+  ordinary operational access logs (such as IP address and request time) under
+  its own policy; that is outside this site's code and will be documented here
+  before the official launch.</p>
+
+  <h2>The app: no accounts today</h2>
+  <p>No sign-in, accounts, or cloud sync exist in the current code; guest use
+  on the device is complete. Family, kids, and circle records are local to
+  your device and are not sent to any server. If optional accounts are added
+  in the future, this policy will be updated before they are enabled.</p>
+
+  <h2>What is stored on your device</h2>
+  <p>Last reading position, bookmarks, and memorized ayahs; memorization and
+  review plans and progress; quiz and tajweed-lesson results; your personal
+  recitation-note log; app and notification settings; your chosen location;
+  local family, kids, and circle data; and your audio recordings in the app's
+  recordings folder. All of it is local, listed in the privacy inventory in
+  the app's Settings, and covered by "Delete all local data".</p>
+
+  <h2>Recording and analysis</h2>
+  <p>The microphone is used only when you press record yourself and grant
+  permission, and the recording stays on your device until you delete it; it
+  is not auto-deleted after analysis. No audio is uploaded unless you request
+  analysis yourself; then the app sends the recording file, surah, ayah range,
+  and riwaya (Hafs only for AI correction; others are rejected locally before
+  any upload). Your location, progress, and family data are not sent with an
+  analysis request.</p>
+  <p>The current backend writes uploaded audio to a temporary file during
+  analysis and deletes it when the job finishes, success or failure; it does
+  not put audio in a database, log it, or call any external analytics or
+  tracking service. The job result is deleted automatically after a short
+  retention (one hour by default) and daily quota counters after about 48
+  hours. Only at your first analysis is an anonymous, random device identity
+  registered for the daily quota, with no personal data. Any future host's
+  logs are outside this code and must be documented here before launch; we do
+  not claim they are absent.</p>
+
+  <h2>Location and notifications</h2>
+  <p>Location is fully optional: one reading, triggered by you, for prayer
+  times and qibla, with coordinates rounded and saved on your device and sent
+  to no server; a chosen city or manual coordinates always work instead.
+  Adhan, wird, and reminder notifications are local and scheduled on your
+  device, with no push server and no push identifier.</p>
+
+  <h2>No ads, tracking, or data sale</h2>
+  <p>The current code contains no advertising, analytics, tracking, or
+  external crash-reporting packages and does not sell data. Religious content
+  is bundled and works offline. Reciter streaming/downloads and optional
+  content-pack downloads are not enabled today; before either is enabled, its
+  source and what it sees will be documented here.</p>
+
+  <h2>Backups, deletion, and control</h2>
+  <p>The local backup is a file encrypted with a password you choose (standard
+  encryption); forgetting the password makes restore impossible. Settings
+  shows an inventory of what is actually stored, and "Delete all local data"
+  (double confirmation) removes it. Deletion does not cover copies you made
+  outside the app or your OS backup. There is no account, so no "delete
+  account"; analysis-server data expires per the periods above.</p>
+
+  <h2>Children</h2>
+  <p>Kids mode is fully local: an optional nickname, optional approximate age,
+  progress, and stars on the device, with no child account, chat, ads, or
+  comparison/ranking. Family data is entered by the guardian on the same
+  device and is not sent to a server in the current code.</p>
+
+  <h2>Future changes</h2>
+  <p>Optional accounts, sync, reciter streaming, live teacher sessions, and a
+  production analysis service are not enabled today. Before any of them is
+  enabled, this policy will be updated with what is actually collected, where
+  it is stored, retention, and deletion rights, with in-app notice and legal
+  review.</p>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <p>Isghaa — We listen to your recitation · Free &amp; open source
+    (AGPL-3.0-or-later) · Temporary logo</p>
+    <nav aria-label="Footer links">
+      <ul>
+        <li><a href="./">Home</a></li>
+        <li><a href="terms">Terms</a></li>
+        <li><a href="https://github.com/hamedadel040/isghaa" rel="noopener">GitHub</a></li>
+        <li><a href="../privacy" hreflang="ar" lang="ar">العربية</a></li>
+      </ul>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

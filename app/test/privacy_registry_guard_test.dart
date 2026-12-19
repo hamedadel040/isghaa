@@ -11,8 +11,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muaalem_app/settings.dart';
 
-/// ليست مفاتيح SharedPreferences: قنوات إشعارات أندرويد، ومفتاح
-/// المخزن الآمن لهوية الجهاز (مسجل في الجرد/الحذف بمساره الخاص)،
+/// ليست مفاتيح SharedPreferences: قنوات إشعارات أندرويد، ومفتاحا
+/// المخزن الآمن لهوية الجهاز وجلسة الحساب الاختياري (مسجلان في
+/// الجرد/الحذف بمسارهما الخاص)،
 /// وبادئة فحص في settings.dart نفسها.
 const _notPrefsKeys = {
   'isghaa_prayer',
@@ -20,6 +21,7 @@ const _notPrefsKeys = {
   'isghaa_smart',
   'isghaa_local',
   'isghaa.device_identity.v1',
+  'isghaa.account_session.v1',
   'isghaa.dev_endpoint.',
 };
 

@@ -72,8 +72,9 @@
 
 **المصحف والمحتوى**
 مصحف برواية حفص، وروايات أخرى للقراءة والحفظ اليدوي دون
-تصحيح آلي، وتفسير ميسّر وترجمات لمعاني القرآن بالإنجليزية والإندونيسية
-والتركية والأردية والبنغالية والفرنسية والإسبانية، وأذكار،
+تصحيح آلي، وتفسير ميسّر وترجمات لمعاني القرآن بإحدى عشرة لغة (الإنجليزية
+والإندونيسية والتركية والأردية والبنغالية والفرنسية والإسبانية
+والصينية واليابانية والروسية والبرتغالية)، وأذكار،
 وأحاديث من الأربعين النووية والأحاديث القدسية، ودروس تجويد
 تعليمية مختصرة، وسيرة وأسماء الله الحسنى وأدعية. المحتوى
 الديني مدمج في التطبيق ويعمل دون شبكة، ومصادره وتراخيصه
@@ -171,8 +172,9 @@ quizzes drawn from the app's local data.
 **Mushaf and content**
 A Hafs mushaf, with other riwayat available for reading and
 manual memorization without AI correction; Tafsir Muyassar and
-translations of the meanings in English, Indonesian, Turkish,
-Urdu, Bengali, French, and Spanish; adhkar; hadith from the
+translations of the meanings in eleven languages (English,
+Indonesian, Turkish, Urdu, Bengali, French, Spanish, Chinese,
+Japanese, Russian, and Portuguese); adhkar; hadith from the
 Forty Nawawi and the Qudsi hadith; brief educational tajweed
 lessons; seerah, the Names of Allah, and duas. Religious
 content is bundled in the app and works offline; its sources

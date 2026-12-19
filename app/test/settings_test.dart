@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muaalem_app/audio_library.dart';
+import 'package:muaalem_app/account_auth.dart';
 import 'package:muaalem_app/device_identity.dart';
 import 'package:muaalem_app/location.dart';
 import 'package:muaalem_app/mushaf_pages.dart' show quranFontFamily;
@@ -741,6 +742,14 @@ void main() {
         ),
       );
 
+      final accountStore = MemoryAccountSessionStore(
+        AccountSession(
+          user: const AccountUser(id: 'u1', email: 'user@example.com'),
+          accessToken: 'access-1',
+          refreshToken: 'refresh-1',
+          expiresAt: DateTime.utc(2027),
+        ),
+      );
       final report = await wipeAllLocalData(
         manager: manager,
         notificationPort: port,
@@ -748,12 +757,17 @@ void main() {
         temporaryDirectory: () async => tempDir,
         clock: () => DateTime(2026, 12, 18),
         deviceTokenStore: identityStore,
+        accountSessionStore: accountStore,
       );
       expect(report.complete, isTrue, reason: report.summaryArabic);
       // توكن هوية الجهاز يُمسح من المخزن الآمن مع حذف الكل، لا يبقى حيًا.
       expect(report.deviceIdentityCleared, isTrue);
       expect(identityStore.current, isNull);
       expect(report.summaryArabic, contains('هوية الجهاز'));
+      // جلسة الحساب الاختياري تُمسح من المخزن الآمن مع حذف الكل أيضًا.
+      expect(report.accountSessionCleared, isTrue);
+      expect(accountStore.current, isNull);
+      expect(report.summaryArabic, contains('جلسة الحساب الاختياري'));
       expect(report.prefsKeysRemoved, 3);
       expect(report.downloadsDeleted, isTrue);
       expect(report.filesDeleted, 9);
@@ -792,7 +806,8 @@ void main() {
         temporaryDirectory: () async => dir,
       );
       expect(report.errorsArabic, isEmpty);
-      expect(report.warningsArabic, hasLength(3));
+      // إشعارات + تنزيلات + هوية جهاز + جلسة حساب: أربع تحذيرات.
+      expect(report.warningsArabic, hasLength(4));
       expect(report.deviceIdentityCleared, isFalse);
       expect(report.complete, isFalse);
       expect(report.summaryArabic, contains('غير مربوط'));

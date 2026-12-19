@@ -1,0 +1,78 @@
+# موقع «إصغاء» التعريفي — Isghaa website
+
+موقع ثابت عربي (RTL، الافتراضي) / إنجليزي (LTR) للتعريف بالمشروع،
+جاهز للنشر على Vercel. بلا JavaScript وبلا مكتبات أو خطوط خارجية
+وبلا ملفات تعريف ارتباط أو تحليلات أو تتبّع من أي نوع؛ الرابط
+الخارجي الوحيد هو مستودع المشروع
+<https://github.com/hamedadel040/isghaa>.
+
+A static Arabic (RTL, default) / English (LTR) site introducing the
+project, ready to deploy on Vercel. No JavaScript, no external
+libraries or fonts, no cookies, analytics, or tracking; the only
+external link is the project repository above.
+
+## البنية / Layout
+
+```
+site/
+  index.html        العربية — الرئيسية (تعريف، مزايا، حالة، تنزيل قريبًا)
+  privacy.html      سياسة الخصوصية (مسودة قبل الإطلاق، موسومة)
+  terms.html        شروط الاستخدام (مسودة قبل الإطلاق، موسومة)
+  en/index.html     English home
+  en/privacy.html   Privacy policy (pre-launch draft, labelled)
+  en/terms.html     Terms of use (pre-launch draft, labelled)
+  404.html          صفحة غير موجودة عربي/إنجليزي
+  styles.css        كل التنسيق (وضع فاتح/داكن، تباين AA، reduced-motion)
+  logo-temp.webp    الشعار المؤقت (موسوم في الصفحات؛ نسخة مصغّرة 640px)
+  vercel.json       cleanUrls + ترويسات أمان (CSP بلا سكربتات إطلاقًا)
+  robots.txt
+  tests/check_site.py  فحص محلي بلا شبكة (انظر أدناه)
+```
+
+روابط الصفحات بلا امتداد (`privacy`، `en/terms`) اعتمادًا على
+`cleanUrls` في `vercel.json`؛ عند الاستضافة في مكان آخر بلا هذه
+الخاصية يجب تفعيل ما يعادلها أو إعادة الامتدادات `.html`.
+
+## النشر على Vercel / Deploying to Vercel
+
+لم يُنشر الموقع بعد في هذه الطبقة؛ الخطوات عند قرار النشر:
+
+1. في مشروع Vercel المخصص للمشروع (`isghaa`): **Root Directory =
+   `site`**، وFramework Preset = **Other**، وبلا Build Command وبلا
+   Output Directory (الملفات ثابتة كما هي).
+2. أو من الطرفية بعد تسجيل الدخول: `vercel --cwd site` للمعاينة،
+   و`vercel --cwd site --prod` للإنتاج. لا أسرار ولا متغيرات بيئة
+   يحتاجها الموقع.
+3. بعد ربط نطاق نهائي: أضف `canonical` وروابط `hreflang` مطلقة
+   و`og:url`/`og:image` مطلقة و`sitemap.xml` بالنطاق الحقيقي —
+   غير موجودة الآن عمدًا حتى لا ننشر عناوين مخترعة.
+4. حدّث قسم «هذا الموقع» في صفحتي الخصوصية بتوثيق سجلات مضيف
+   النشر الفعلي قبل الإعلان الرسمي.
+
+## الاختبار المحلي / Local checks
+
+```bash
+python3 site/tests/check_site.py   # من جذر المشروع
+python3 -m http.server 8765 --directory site   # معاينة محلية
+# ملحوظة: خادم بايثون لا يطبّق cleanUrls، فافتح /privacy.html عنده؛
+# على Vercel يعمل /privacy. الفحص أعلاه يتحقق من الروابط بمنطق cleanUrls.
+```
+
+الفحص يتحقق من: doctype و`lang`/`dir` والعناوين والميتا، `h1`
+واحد وترتيب العناوين، `alt` وأبعاد الصور، سلامة الروابط الداخلية
+والأجزاء (`#features` إلخ)، أن الرابط الخارجي الوحيد هو GitHub
+المشروع، غياب أي `<script>`/نموذج/موارد خارجية/متعقّبات، وجود
+عبارات الصدق الإلزامية (حفص فقط، شعار مؤقت، تنزيل قريبًا، لا
+اعتماد شرعي، أقسام غير مفعّلة)، غياب الادعاءات المحظورة في
+`docs/store-listing.md`، وتباين ألوان WCAG AA (≥4.5:1) في الوضعين
+الفاتح والداكن.
+
+## حدود صدق لا تُكسر عند التحرير / Honesty limits
+
+- التنزيل «قريبًا» بزر معطّل، بلا روابط متاجر، حتى توجد نسخة
+  حقيقية مختبَرة وخدمة تحليل إنتاجية (بوابة `docs/store-listing.md`).
+- لا نسبة دقة للذكاء الاصطناعي، ولا ادعاء اعتماد شرعي، ولا ذكر
+  صوت قرّاء أو فتاوى أو جلسات مباشرة كمزايا — كلها غير مفعّلة.
+- التصحيح الآلي حفص فقط، والشعار مؤقت وموسوم، والخصوصية والشروط
+  مسودتان موسومتان حتى المشغّل/المضيف/المراجعة القانونية.
+- أي تعديل محتوى يمرّ على `check_site.py` قبل النشر.

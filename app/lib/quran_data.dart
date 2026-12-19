@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'text_preview.dart';
+
 // Local Quran data layer. Text: Tanzil Uthmani v1.1 (CC BY 3.0),
 // see assets/quran/SOURCE.md. Everything loads from the bundled asset;
 // no network is needed.
@@ -355,14 +357,22 @@ class QuranData {
     if (joinedNeedle.length < 3) return const [];
     if (!needle.contains(' ') && foldedNeedle == needle) return const [];
     final folded = _dictationFolded;
+    // جدول فشل KMP يُبنى مرة للبحث كله؛ بدونه كان كل آية تُنسخ
+    // بلا مسافات (`replaceAll`) في كل بحث تقريبي: 6236 تخصيصًا
+    // لمسح واحد. الفحص أدناه يبحث في الآية متخطيًا مسافاتها،
+    // وهو حرفيًا `verse.replaceAll(' ', '').contains(joinedNeedle)`
+    // بلا نسخ، وبزمن خطي حتى مع التداخلات.
+    final failure = _kmpFailureTable(joinedNeedle);
     final results = <AyahRef>[];
     for (var s = 0; s < surahs.length; s++) {
       final surah = surahs[s];
       final offset = _offsets[s];
       for (var i = 0; i < surah.verses.length; i++) {
         final verse = folded[offset + i];
-        if (verse.contains(foldedNeedle) ||
-            verse.replaceAll(' ', '').contains(joinedNeedle)) {
+        // فحص الاحتواء الحرفي للعبارة المطوية زائد: إن احتوتها
+        // الآية بمسافاتها احتوت صورتها الملتصقة حتمًا، ففحص
+        // الملتصقة وحده يكافئ الفحصين معًا بمسح واحد.
+        if (_containsIgnoringSpaces(verse, joinedNeedle, failure)) {
           results.add(
             AyahRef(surah: surah, ayah: i + 1, text: surah.verses[i]),
           );
@@ -371,6 +381,43 @@ class QuranData {
       }
     }
     return results;
+  }
+
+  /// جدول فشل KMP لنمط [pattern] (وحدات ترميز).
+  static List<int> _kmpFailureTable(String pattern) {
+    final failure = List<int>.filled(pattern.length, 0);
+    var matched = 0;
+    for (var i = 1; i < pattern.length; i++) {
+      while (matched > 0 &&
+          pattern.codeUnitAt(i) != pattern.codeUnitAt(matched)) {
+        matched = failure[matched - 1];
+      }
+      if (pattern.codeUnitAt(i) == pattern.codeUnitAt(matched)) matched++;
+      failure[i] = matched;
+    }
+    return failure;
+  }
+
+  /// هل يحوي [verse] بعد حذف مسافاته (U+0020 فقط) النمط
+  /// [joinedNeedle]؟ مسح KMP متخطيًا المسافات، بلا تخصيص نسخة
+  /// من الآية. يكافئ `verse.replaceAll(' ', '').contains(...)`
+  /// تمامًا بما فيه التداخلات الجزئية.
+  static bool _containsIgnoringSpaces(
+    String verse,
+    String joinedNeedle,
+    List<int> failure,
+  ) {
+    var matched = 0;
+    for (var i = 0; i < verse.length; i++) {
+      final unit = verse.codeUnitAt(i);
+      if (unit == 0x20) continue;
+      while (matched > 0 && unit != joinedNeedle.codeUnitAt(matched)) {
+        matched = failure[matched - 1];
+      }
+      if (unit == joinedNeedle.codeUnitAt(matched)) matched++;
+      if (matched == joinedNeedle.length) return true;
+    }
+    return false;
   }
 
   /// Surahs whose Arabic or transliterated name matches [query].
@@ -394,8 +441,16 @@ class QuranData {
 /// Strips tashkeel/Quranic marks and unifies letter forms so a plain
 /// query like "الحمد لله" matches the Uthmani text.
 String normalizeArabic(String input) {
+  // طيّ المسافات داخل الحلقة (مسافة معلّقة تُكتب فقط إن تبعها
+  // حرف) بدل نسخة ثانية كاملة بـRegExp ثم trim: تُطبَّع 6236
+  // آية لبناء فهرس البحث. والحلقة على وحدات الترميز لا runes:
+  // الحذف والتوحيد والمسافات كلها في BMP، وأزواج السوروجيت
+  // تمر كما هي فيخرج النص نفسه. التكافؤ مع الصورة القديمة
+  // مثبّت في الاختبارات على المصحف كله وحالات حدّية.
   final buffer = StringBuffer();
-  for (final rune in input.runes) {
+  var pendingSpace = false;
+  for (var i = 0; i < input.length; i++) {
+    final rune = input.codeUnitAt(i);
     // Tanween, harakat, shadda, sukun, dagger alef, tatweel,
     // and Quranic annotation marks.
     if ((rune >= 0x064B && rune <= 0x0652) ||
@@ -403,6 +458,14 @@ String normalizeArabic(String input) {
         rune == 0x0640 ||
         (rune >= 0x06D6 && rune <= 0x06ED)) {
       continue;
+    }
+    if (isWhitespaceCodeUnit(rune)) {
+      if (buffer.isNotEmpty) pendingSpace = true;
+      continue;
+    }
+    if (pendingSpace) {
+      buffer.writeCharCode(0x20);
+      pendingSpace = false;
     }
     buffer.writeCharCode(switch (rune) {
       0x0671 || 0x0622 || 0x0623 || 0x0625 => 0x0627, // ٱ آ أ إ -> ا
@@ -412,7 +475,7 @@ String normalizeArabic(String input) {
       _ => rune,
     });
   }
-  return buffer.toString().replaceAll(_whitespaceRun, ' ').trim();
+  return buffer.toString();
 }
 
 final _whitespaceRun = RegExp(r'\s+');

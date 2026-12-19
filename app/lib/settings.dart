@@ -46,6 +46,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'safe_prefs.dart';
 
 import 'audio_library.dart';
+import 'account_auth.dart' show AccountSessionStore;
 import 'device_identity.dart';
 import 'wird.dart' show WirdPlan;
 import 'hifz_plan.dart' show HifzPlan;
@@ -2073,6 +2074,7 @@ class WipeReport {
     required this.notificationsCancelled,
     required this.filesDeleted,
     this.deviceIdentityCleared = false,
+    this.accountSessionCleared = false,
     required this.errorsArabic,
     required this.warningsArabic,
     this.errorsEnglish = const [],
@@ -2090,6 +2092,11 @@ class WipeReport {
 
   /// هل مُسحت هوية الجهاز (رمز التحليل) من المخزن الآمن؟
   final bool deviceIdentityCleared;
+
+  /// هل مُسحت جلسة الحساب الاختياري (توكنا الدخول) من المخزن
+  /// الآمن؟ المسح محلي فقط؛ الحساب نفسه على الخادم لا يُحذف
+  /// بهذا (لا حذف حساب داخل التطبيق بعد).
+  final bool accountSessionCleared;
 
   /// أخطاء عربية لكل خطوة فشلت؛ فارغة = لا فشل.
   final List<String> errorsArabic;
@@ -2117,7 +2124,8 @@ class WipeReport {
           '$filesDeleted berkas/folder'
           '${canceledCount > 0 ? ', dan membatalkan notifikasi terjadwal' : ''}'
           '${downloadsDeleted ? ', dan menghapus unduhan qari' : ''}'
-          '${deviceIdentityCleared ? ', dan menghapus token identitas perangkat anonim dari penyimpanan aman' : ''}.';
+          '${deviceIdentityCleared ? ', dan menghapus token identitas perangkat anonim dari penyimpanan aman' : ''}'
+          '${accountSessionCleared ? ', dan menghapus sesi akun opsional dari penyimpanan aman' : ''}.';
       final problems = [
         if (errorsIndonesian.isNotEmpty)
           'Langkah yang gagal: ${errorsIndonesian.join('; ')}',
@@ -2131,7 +2139,8 @@ class WipeReport {
           '$filesDeleted files/folders'
           '${canceledCount > 0 ? ', and canceled scheduled notifications' : ''}'
           '${downloadsDeleted ? ', and deleted reciter downloads' : ''}'
-          '${deviceIdentityCleared ? ', and cleared the anonymous device identity token from secure storage' : ''}.';
+          '${deviceIdentityCleared ? ', and cleared the anonymous device identity token from secure storage' : ''}'
+          '${accountSessionCleared ? ', and cleared the optional account session from secure storage' : ''}.';
       final problems = [
         if (errorsEnglish.isNotEmpty)
           'Failed steps: ${errorsEnglish.join('; ')}',
@@ -2144,7 +2153,8 @@ class WipeReport {
         'ملفًا/مجلدًا'
         '${canceledCount > 0 ? ' وأُلغيت الإشعارات المجدولة' : ''}'
         '${downloadsDeleted ? ' وحُذفت تنزيلات القراء' : ''}'
-        '${deviceIdentityCleared ? ' ومُسح توكن هوية الجهاز المجهولة من المخزن الآمن' : ''}.';
+        '${deviceIdentityCleared ? ' ومُسح توكن هوية الجهاز المجهولة من المخزن الآمن' : ''}'
+        '${accountSessionCleared ? ' ومُسحت جلسة الحساب الاختياري من المخزن الآمن' : ''}.';
     final problems = [
       if (errorsArabic.isNotEmpty) 'فشلت خطوات: ${errorsArabic.join('؛ ')}',
       ...warningsArabic,
@@ -2165,7 +2175,8 @@ const List<String> kWipedDocumentDirs = [
   'content_packs',
 ];
 
-/// حذف كل البيانات المحلية: هوية الجهاز من المخزن الآمن، إشعارات
+/// حذف كل البيانات المحلية: هوية الجهاز وجلسة الحساب الاختياري
+/// من المخزن الآمن، إشعارات
 /// مجدولة، تنزيلات قراء، مجلدات [kWipedDocumentDirs] وملفا
 /// التصدير/النسخة في مستندات التطبيق، ونسخة تقرير PDF المؤقتة
 /// لمشاركة النظام في ذاكرة التطبيق المؤقتة
@@ -2183,6 +2194,7 @@ Future<WipeReport> wipeAllLocalData({
   Future<Directory> Function()? temporaryDirectory,
   DateTime Function()? clock,
   DeviceTokenStore? deviceTokenStore,
+  AccountSessionStore? accountSessionStore,
 }) async {
   final errors = <String>[];
   final errorsEn = <String>[];
@@ -2193,22 +2205,26 @@ Future<WipeReport> wipeAllLocalData({
     if (manager == null)
       'تنزيلات القراء لم تُحذف لأن مديرها غير مربوط بهذه الشاشة.',
     if (deviceTokenStore == null) 'هوية الجهاز (رمز التحليل في المخزن الآمن) لم تُمسح لأن مخزنها غير مربوط بهذه الشاشة.',
+    if (accountSessionStore == null) 'جلسة الحساب الاختياري (في المخزن الآمن) لم تُمسح لأن مخزنها غير مربوط بهذه الشاشة.',
   ];
   final warningsEn = <String>[
     if (notificationPort == null) 'Scheduled notifications were not canceled because their port is not connected to this screen.',
     if (manager == null) 'Reciter downloads were not deleted because their manager is not connected to this screen.',
     if (deviceTokenStore == null) 'The device identity (analysis token in secure storage) was not cleared because its store is not connected to this screen.',
+    if (accountSessionStore == null) 'The optional account session (in secure storage) was not cleared because its store is not connected to this screen.',
   ];
   final warningsId = <String>[
     if (notificationPort == null) 'Notifikasi terjadwal tidak dibatalkan karena portnya tidak terhubung ke layar ini.',
     if (manager == null) 'Unduhan qari tidak dihapus karena pengelolanya tidak terhubung ke layar ini.',
     if (deviceTokenStore == null) 'Identitas perangkat (token analisis di penyimpanan aman) tidak dihapus karena penyimpanannya tidak terhubung ke layar ini.',
+    if (accountSessionStore == null) 'Sesi akun opsional (di penyimpanan aman) tidak dihapus karena penyimpanannya tidak terhubung ke layar ini.',
   ];
   var notificationsCancelled = 0;
   var downloadsDeleted = false;
   var filesDeleted = 0;
   var prefsKeysRemoved = 0;
   var deviceIdentityCleared = false;
+  var accountSessionCleared = false;
 
   // هوية الجهاز أولًا: توكنها سر في مخزن المنصة الآمن لا في
   // SharedPreferences، فمسح مفاتيح prefs وحده كان يتركه حيًا بعد
@@ -2223,6 +2239,25 @@ Future<WipeReport> wipeAllLocalData({
       errorsEn.add('Could not clear the device identity from secure storage');
       errorsId.add(
         'Tidak dapat menghapus identitas perangkat dari penyimpanan aman',
+      );
+    }
+  }
+
+  // جلسة الحساب الاختياري بالمثل: توكناها في المخزن الآمن لا في
+  // SharedPreferences. المسح يرفع عدّاد إبطال الجلسة فيبطل نسخة
+  // متحكم الحساب في الذاكرة أيضًا (account_auth.dart). هذا مسح
+  // محلي فقط؛ الحساب على الخادم يبقى (لا حذف حساب بعد).
+  if (accountSessionStore != null) {
+    try {
+      await accountSessionStore.clear();
+      accountSessionCleared = true;
+    } catch (_) {
+      errors.add('تعذّر مسح جلسة الحساب الاختياري من المخزن الآمن');
+      errorsEn.add(
+        'Could not clear the optional account session from secure storage',
+      );
+      errorsId.add(
+        'Tidak dapat menghapus sesi akun opsional dari penyimpanan aman',
       );
     }
   }
@@ -2342,6 +2377,7 @@ Future<WipeReport> wipeAllLocalData({
     notificationsCancelled: notificationsCancelled,
     filesDeleted: filesDeleted,
     deviceIdentityCleared: deviceIdentityCleared,
+    accountSessionCleared: accountSessionCleared,
     errorsArabic: errors,
     warningsArabic: warnings,
     errorsEnglish: errorsEn,

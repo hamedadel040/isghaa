@@ -10,7 +10,9 @@ FastAPI backend for AI recitation correction (**Hafs only** for now).
 The real Quran Muaalem model (~606M) is wired behind `ModelPort` in
 `app/muaalem_model.py` and enabled with `ISGHAA_MODEL_BACKEND=muaalem`;
 the default is a deterministic fake model whose results are explicitly
-labelled fake (`is_fake=true`). Free and open source under
+labelled fake (`is_fake=true`). Pre-release: there is no hosted
+production service yet, and no reciter recordings are bundled or
+streamed. Free and open source under
 **AGPL-3.0-or-later**. Model weights are under the Quran Muaalem
 License (QML) v1.0 and are downloaded separately, never redistributed
 in this repo.
@@ -453,6 +455,8 @@ AGPL-3.0-or-later — مجاني ومفتوح المصدر، ولا يجوز أ�
 اشتراكات عليه. النص الرسمي الكامل لترخيص AGPLv3 في ملف `LICENSE`
 بجذر الباك إند (من gnu.org).
 
-محتوى المصحف والأذكار والتسجيلات والنموذج ليست تحت AGPL؛ لكل منها
+محتوى المصحف والأذكار والنموذج ليست تحت AGPL؛ لكل منها
 ترخيصها المنفصل الموثق في ملفات `SOURCE.md` بجوارها في المشروع.
+لا تسجيلات قراء مضمّنة أو مبثوثة حاليًا (مؤجلة حتى تحقق موثق من
+التراخيص).
 بيانات عدد الآيات من Tanzil (CC BY 3.0).

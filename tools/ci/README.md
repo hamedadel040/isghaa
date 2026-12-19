@@ -110,10 +110,12 @@ ISGHAA_IT_MODEL_PATH=models/muaalem-model-v3_2 \
 `CI_INTEGRATION=1` بلا أي هدف مضبوط = خطأ إعداد (exit 2) حتى لا
 يمرّ تشغيل فارغ على أنه نجاح.
 
-## GitHub Actions (ملف محلي فقط)
+## GitHub Actions
 
-`.github/workflows/ci.yml` موجود في المشروع لكنه **غير منشور**:
-لا يعمل إلا إذا رُفع المشروع إلى GitHub لاحقًا بقرار صريح.
+`.github/workflows/ci.yml` منشور مع المشروع على GitHub
+(hamedadel040/isghaa) ويعمل على push وطلبات السحب؛ حالة كل
+تشغيل في تبويب Actions بالمستودع، ولا يُدّعى نجاحه دون النظر
+إليه. الفحص المحلي أعلاه هو نفسه ما تشغّله الوظائف.
 الوظائف تشغّل نفس سكربتات `tools/ci/` (static / backend / app على
 push وPR)، وintegration يدوية فقط (`workflow_dispatch` + تفعيل
 الخيار + أسرار `ISGHAA_IT_*` في إعدادات المستودع).

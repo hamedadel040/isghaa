@@ -21,14 +21,23 @@
 
 ## العربية
 
-### 1. لا حسابات حاليًا
+### 1. الحساب اختياري والضيف كامل
 
-لا تسجيل دخول ولا حسابات ولا مزامنة سحابية في الكود الحالي؛
-الاستخدام كامل كضيف على الجهاز. ملفات العائلة والأطفال والحلقات
-والمعلمين المتطوعين سجلات محلية على هذا الجهاز فقط، ليست حسابات،
-ولا تُرسل لأي خادم. الحسابات الاختيارية فكرة مستقبلية غير منفذة؛
-إن أُضيفت تُحدَّث هذه السياسة قبل تفعيلها بما يُجمع وأين يُحفظ
-وحقوق الحذف.
+الاستخدام كامل كضيف على الجهاز دائمًا، ولا شيء محجوب خلف حساب.
+يوجد في الكود عميل حساب اختياري (`lib/account_auth.dart`، Supabase
+Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خامل تمامًا ما لم
+يُهيَّأ البناء بعنوان مشروع ومفتاح عام عبر `--dart-define` وقت
+البناء (لا مفاتيح في المصدر). عندها فقط، وبفعل صريح من المستخدم
+(إنشاء حساب/تسجيل دخول)، يُرسل البريد وكلمة المرور HTTPS إلى خادم
+الحساب المضبوط، وتُحفظ توكنات الجلسة وحدها في مخزن المنصة الآمن
+(`isghaa.account_session.v1`؛ لا كلمة المرور أبدًا)، وتظهر في جرد
+الخصوصية ويشملها «حذف كل البيانات»، ولا تدخل النسخة الاحتياطية.
+لا مزامنة بعد: التقدم والعائلة لا يُرفعان ولا يُنزَّلان، وملفات
+العائلة والأطفال والحلقات والمعلمين المتطوعين سجلات محلية على هذا
+الجهاز فقط ولا تُرسل لأي خادم. لا حذف حساب ولا استعادة كلمة مرور
+داخل التطبيق بعد، ولم يُختبر العميل ضد خادم حي بعد؛ قبل تفعيل
+الحساب لمستخدمين تُحدَّث هذه السياسة بالمضيف الفعلي وبلد
+الاستضافة وما يُجمع وحقوق الحذف، وتُراجع قانونيًا.
 
 ### 2. ما يُخزَّن على جهازك
 
@@ -251,7 +260,7 @@
   مربوطًا بهذه الشاشة، مع تقرير صادق بما نجح وفشل وما لم يُربط.
 - **حدود الحذف الحالية:** لا يشمل نسخًا صنعتها خارج التطبيق،
   ولا نسخة نظام التشغيل الاحتياطية. حذف التطبيق يخضع لسلوك نظام
-  التشغيل. لا يوجد حساب فلا يوجد «حذف حساب»؛ بيانات خادم التحليل
+  التشغيل. «حذف كل البيانات» يمسح جلسة الحساب محليًا لكنه لا يحذف الحساب نفسه على الخادم (لا حذف حساب داخل التطبيق بعد)؛ بيانات خادم التحليل
   تنتهي بمدد القسم 5، ولا توجد آلية طلب حذف خادمية بعد — تُبنى
   قبل الإطلاق إن بقي أي احتفاظ خادمي أطول.
 
@@ -267,7 +276,7 @@
 
 ### 11. تغيّرات مستقبلية
 
-الحسابات الاختيارية والمزامنة وبث القراء وجلسات المعلمين
+تفعيل الحساب الاختياري لمستخدمين والمزامنة وبث القراء وجلسات المعلمين
 المباشرة وخدمة التحليل الإنتاجية غير مفعّلة حاليًا. قبل تفعيل
 أيٍّ منها: تحديث هذه السياسة بما يُجمع فعلًا وأين يُحفظ ومدة
 حفظه وحقوق الحذف والجهات المعالجة، وإعلام المستخدم داخل
@@ -277,7 +286,7 @@
 
 | الادعاء | مصدره في الكود |
 |---|---|
-| لا حسابات/مزامنة/تحليلات/إعلانات | لا حزم في `pubspec.yaml`؛ `local_store.dart`/`family.dart`/`kids.dart`/`circles.dart`/`volunteers.dart` محلية |
+| حساب اختياري خامل بلا إعداد، لا مزامنة/تحليلات/إعلانات | `lib/account_auth.dart` (dart-define فقط، بلا حزمة جديدة)؛ `local_store.dart`/`family.dart`/`kids.dart`/`circles.dart`/`volunteers.dart` محلية |
 | التخزين المحلي وجرده | `kLocalDataRegistry` في `lib/settings.dart` |
 | التسجيل محلي ولا يُحذف تلقائيًا | `lib/recording.dart` (`recordings/`، حذف يدوي)؛ لا حذف بعد `analyzeRecording` |
 | رفع التحليل وحقوله | `lib/analysis_client.dart` (`/v1/analyze`، `X-Client-Id` اختياري) |
@@ -304,15 +313,28 @@
 
 ## English
 
-### 1. No accounts today
+### 1. Optional account, complete guest use
 
-No sign-in, accounts, or cloud sync exist in the current code;
-guest use on the device is complete. Family, kids, circles, and
-volunteer-teacher records are local records on this device only,
-not accounts, and are not sent to any server. Optional accounts
-are an unimplemented future idea; if added, this policy will be
-updated before activation with what is collected, where it is
-stored, and deletion rights.
+Guest use on the device is always complete, and nothing is locked
+behind an account. The code contains an optional account client
+(`lib/account_auth.dart`, Supabase Auth over REST) for later sync
+and family features, but it is fully inactive unless the build is
+configured with a project URL and public key via `--dart-define`
+at build time (no keys in source). Only then, and only by the
+user's explicit action (create account / sign in), are email and
+password sent over HTTPS to the configured account server, and
+only the session tokens are kept in platform secure storage
+(`isghaa.account_session.v1`; never the password), shown in the
+privacy inventory, covered by "Delete all data", and never
+included in the backup. There is no sync yet: progress and family
+are neither uploaded nor downloaded, and family, kids, circles,
+and volunteer-teacher records are local records on this device
+only and are not sent to any server. There is no in-app account
+deletion or password recovery yet, and the client has not been
+tested against a live server yet; before the account is enabled
+for users, this policy will be updated with the actual host,
+hosting country, what is collected, and deletion rights, and
+reviewed legally.
 
 ### 2. What is stored on your device
 
@@ -575,7 +597,7 @@ links on its own.
   connected.
 - **Current deletion limits:** it does not cover copies you made
   outside the app, or your OS backup. Deleting the app follows OS behavior.
-  There is no account, so no "delete account"; analysis-server
+  "Delete all data" clears the account session locally but does not delete the account itself on the server (no in-app account deletion yet); analysis-server
   data expires per section 5, and there is no server deletion-
   request mechanism yet — to be built before launch if any longer
   server retention remains.
@@ -593,7 +615,7 @@ update before activation.
 
 ### 11. Future changes
 
-Optional accounts, sync, reciter streaming, live teacher
+Enabling the optional account for users, sync, reciter streaming, live teacher
 sessions, and a production analysis service are not enabled
 today. Before enabling any of them: update this policy with what
 is actually collected, where it is stored, retention, deletion

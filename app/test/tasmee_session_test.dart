@@ -1,15 +1,18 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/quran_data.dart';
+import 'package:muaalem_app/riwayat.dart';
 import 'package:muaalem_app/tasmee_session.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late QuranData data;
+  late RiwayaData warsh;
 
   setUpAll(() async {
     data = await QuranData.load();
+    warsh = await RiwayaData.load(Riwaya.warsh);
   });
 
   group('بناء النطاق من سورة حقيقية وحدوده', () {
@@ -20,11 +23,43 @@ void main() {
         fromAyah: 1,
         toAyah: 4,
       );
-      expect(session.surah.name, 'الإخلاص');
+      expect(session.surahName, 'الإخلاص');
+      expect(session.riwaya, TasmeeRiwaya.hafs);
       expect(session.totalAyahs, 4);
       expect(session.ayahs.map((a) => a.ayah), [1, 2, 3, 4]);
       expect(session.ayahs.map((a) => a.text), data.surah(112).verses);
       expect(session.currentAyah.text, contains('قُلْ هُوَ'));
+    });
+
+    test('جلسة ورش بنص ورش وعدّه لا نص حفص', () {
+      // الفاتحة ١ عند ورش ليست البسملة، والبقرة ٢٨٥ آية بعدّ ورش.
+      final session = TasmeeSession.fromRiwayaData(
+        warsh,
+        surahNumber: 1,
+        fromAyah: 1,
+        toAyah: 1,
+      );
+      expect(session.riwaya, TasmeeRiwaya.warsh);
+      expect(session.currentAyah.text, warsh.surah(1)!.verses.first);
+      expect(session.currentAyah.text, isNot(data.surah(1).verses.first));
+      expect(session.sourceAttribution, contains('مجمع الملك فهد'));
+      expect(session.summary.riwaya, TasmeeRiwaya.warsh);
+      expect(
+        () => TasmeeSession.fromRiwayaData(
+          warsh,
+          surahNumber: 2,
+          fromAyah: 1,
+          toAyah: 286,
+        ),
+        throwsArgumentError,
+      );
+      final baqarah = TasmeeSession.fromRiwayaData(
+        warsh,
+        surahNumber: 2,
+        fromAyah: 285,
+        toAyah: 285,
+      );
+      expect(baqarah.currentAyah.text, warsh.surah(2)!.verses[284]);
     });
 
     test('نطاق جزئي وآية واحدة وسورة كاملة', () {

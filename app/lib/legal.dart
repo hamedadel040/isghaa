@@ -5,7 +5,8 @@
 /// و`docs/terms-of-use.md`، ومبني على سلوك الكود الحالي فعلًا
 /// (تدقيق 2026-12-19) لا على وعود مستقبلية:
 ///
-/// - لا حسابات ولا مزامنة ولا تحليلات/إعلانات/تتبّع في الكود الحالي.
+/// - حساب اختياري (Supabase Auth) في الكود لكنه خامل بلا إعداد
+///   dart-define، ولا مزامنة ولا تحليلات/إعلانات/تتبّع؛ الضيف كامل.
 /// - التقدم والإعدادات والعائلة والأطفال والموقع المختار محلية على
 ///   الجهاز (SharedPreferences وملفات مستندات التطبيق).
 /// - التسجيل يبقى ملفًا محليًا حتى يحذفه المستخدم أو «حذف كل
@@ -92,25 +93,45 @@ const List<LegalSection> kPrivacySections = [
         'Ini draf prapeluncuran (kode terakhir diaudit: $kLegalDraftDate), bukan janji final. Belum ada layanan analisis produksi, host final, atau kontak yang diterbitkan; sebelum rilis publik apa pun, kebijakan ini harus diperbarui dengan host sebenarnya, negara hosting, log server, dan kontak, serta ditinjau secara hukum.',
   ),
   LegalSection(
-    titleAr: 'لا حسابات حاليًا',
+    titleAr: 'الحساب اختياري والضيف كامل',
     bodyAr:
-        'لا يوجد تسجيل دخول ولا حسابات ولا مزامنة سحابية في '
-        'التطبيق الحالي؛ الاستخدام كامل كضيف على الجهاز. ملفات '
-        'العائلة والأطفال والحلقات والمعلمين المتطوعين سجلات '
-        'محلية على هذا الجهاز فقط، وليست حسابات، ولا تُرسل لأي '
-        'خادم. إن أُضيفت حسابات اختيارية مستقبلًا تُحدَّث هذه '
-        'السياسة قبل تفعيلها.',
-    titleEn: 'No accounts today',
+        'الاستخدام كامل كضيف على الجهاز دائمًا، ولا شيء محجوب '
+        'خلف حساب. يوجد في الكود عميل حساب اختياري (Supabase '
+        'Auth) للمزامنة والعائلة لاحقًا، لكنه خامل تمامًا ما لم '
+        'يُهيَّأ البناء بعنوان مشروع ومفتاح عام وقت البناء؛ عندها '
+        'فقط، وبفعل صريح منك، يُرسل بريدك وكلمة مرورك إلى خادم '
+        'الحساب المضبوط، وتُحفظ توكنات الجلسة وحدها في مخزن '
+        'جهازك الآمن (لا كلمة المرور)، وتظهر في جرد الخصوصية '
+        'ويشملها «حذف كل البيانات». لا مزامنة بعد: تقدمك '
+        'وعائلتك لا يُرفعان ولا يُنزَّلان. ملفات العائلة '
+        'والأطفال والحلقات والمعلمين المتطوعين سجلات محلية على '
+        'هذا الجهاز فقط ولا تُرسل لأي خادم. لا حذف حساب ولا '
+        'استعادة كلمة مرور داخل التطبيق بعد؛ قبل تفعيل الحساب '
+        'لمستخدمين تُحدَّث هذه السياسة بالمضيف الفعلي وحقوق '
+        'الحذف.',
+    titleEn: 'Optional account, complete guest use',
     bodyEn:
-        'There is no sign-in, account, or cloud sync in the '
-        'current app; guest use on the device is complete. '
-        'Family, kids, circles, and volunteer-teacher records '
-        'are local records on this device only, not accounts, '
-        'and are not sent to any server. If optional accounts '
-        'are added later, this policy will be updated before '
-        'they are enabled.',
-    titleId: 'Belum ada akun saat ini',
-    bodyId: 'Tidak ada masuk, akun, atau sinkronisasi awan dalam aplikasi saat ini; penggunaan tamu di perangkat lengkap. Catatan keluarga, anak, halaqah, dan guru sukarelawan adalah catatan lokal hanya di perangkat ini, bukan akun, dan tidak dikirim ke server mana pun. Jika akun opsional ditambahkan nanti, kebijakan ini akan diperbarui sebelum diaktifkan.',
+        'Guest use on the device is always complete, and '
+        'nothing is locked behind an account. The code '
+        'contains an optional account client (Supabase Auth) '
+        'for later sync and family features, but it is fully '
+        'inactive unless the build is configured with a '
+        'project URL and public key at build time; only then, '
+        'and only by your explicit action, are your email and '
+        'password sent to the configured account server, and '
+        'only the session tokens are kept in your device '
+        'secure storage (never the password), shown in the '
+        'privacy inventory and covered by "Delete all data". '
+        'There is no sync yet: your progress and family are '
+        'neither uploaded nor downloaded. Family, kids, '
+        'circles, and volunteer-teacher records are local '
+        'records on this device only and are not sent to any '
+        'server. There is no in-app account deletion or '
+        'password recovery yet; before the account is enabled '
+        'for users, this policy will be updated with the '
+        'actual host and deletion rights.',
+    titleId: 'Akun opsional, tamu lengkap',
+    bodyId: 'Penggunaan tamu di perangkat selalu lengkap, dan tidak ada yang terkunci di balik akun. Kode berisi klien akun opsional (Supabase Auth) untuk sinkronisasi dan keluarga nanti, tetapi sepenuhnya tidak aktif kecuali build dikonfigurasi dengan URL proyek dan kunci publik saat build; hanya saat itu, dan hanya atas tindakan eksplisit Anda, email dan kata sandi Anda dikirim ke server akun yang dikonfigurasi, dan hanya token sesi yang disimpan di penyimpanan aman perangkat Anda (tidak pernah kata sandi), ditampilkan dalam inventaris privasi dan tercakup "Hapus semua data". Belum ada sinkronisasi: kemajuan dan keluarga Anda tidak diunggah maupun diunduh. Catatan keluarga, anak, halaqah, dan guru sukarelawan adalah catatan lokal hanya di perangkat ini dan tidak dikirim ke server mana pun. Belum ada penghapusan akun atau pemulihan kata sandi di aplikasi; sebelum akun diaktifkan untuk pengguna, kebijakan ini akan diperbarui dengan host sebenarnya dan hak penghapusan.',
   ),
   LegalSection(
     titleAr: 'ما يُخزَّن على جهازك',
@@ -488,21 +509,22 @@ const List<LegalSection> kPrivacySections = [
   LegalSection(
     titleAr: 'تغيّرات مستقبلية',
     bodyAr:
-        'الحسابات الاختيارية والمزامنة وبث القراء وجلسات '
-        'المعلمين المباشرة وخدمة التحليل الإنتاجية ليست '
-        'مفعّلة في الكود الحالي. قبل تفعيل أيٍّ منها يجب '
+        'تفعيل الحساب الاختياري لمستخدمين والمزامنة وبث '
+        'القراء وجلسات المعلمين المباشرة وخدمة التحليل '
+        'الإنتاجية ليست مفعّلة في الكود الحالي. قبل تفعيل أيٍّ منها يجب '
         'تحديث هذه السياسة بما يُجمع فعلًا وأين يُحفظ ومدة '
         'حفظه وحقوق الحذف، وإعلام المستخدم داخل التطبيق.',
     titleEn: 'Future changes',
     bodyEn:
-        'Optional accounts, sync, reciter streaming, live '
-        'teacher sessions, and a production analysis service '
-        'are not enabled in the current code. Before enabling '
+        'Enabling the optional account for users, sync, '
+        'reciter streaming, live teacher sessions, and a '
+        'production analysis service are not enabled in the '
+        'current code. Before enabling '
         'any of them, this policy must be updated with what '
         'is actually collected, where it is stored, retention, '
         'and deletion rights, and users informed in the app.',
     titleId: 'Perubahan masa depan',
-    bodyId: 'Akun opsional, sinkronisasi, streaming qari, sesi guru langsung, dan layanan analisis produksi belum diaktifkan dalam kode saat ini. Sebelum mengaktifkan salah satunya, kebijakan ini harus diperbarui dengan apa yang sebenarnya dikumpulkan, di mana disimpan, retensi, dan hak penghapusan, dan pengguna diberi tahu dalam aplikasi.',
+    bodyId: 'Mengaktifkan akun opsional untuk pengguna, sinkronisasi, streaming qari, sesi guru langsung, dan layanan analisis produksi belum diaktifkan dalam kode saat ini. Sebelum mengaktifkan salah satunya, kebijakan ini harus diperbarui dengan apa yang sebenarnya dikumpulkan, di mana disimpan, retensi, dan hak penghapusan, dan pengguna diberi tahu dalam aplikasi.',
   ),
 ];
 

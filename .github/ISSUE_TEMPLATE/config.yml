@@ -1,4 +1,8 @@
-# ثغرة أمنية أو سر مسرّب: لا تُفتح قضية عامة بالتفاصيل؛ تواصل خاصًا
-# مع مشرفي المشروع أولًا ودوّر السر فورًا. يُستبدل هذا التعليق برابط
-# إبلاغ خاص حقيقي عند إنشاء المستودع على GitHub.
+# ثغرة أمنية أو سر مسرّب: لا تُفتح قضية عامة بالتفاصيل؛ استخدم
+# الإبلاغ الخاص أدناه (يتطلب تفعيل Private vulnerability reporting
+# في إعدادات المستودع) ودوّر السر فورًا. انظر SECURITY.md.
 blank_issues_enabled: false
+contact_links:
+  - name: إبلاغ خاص عن ثغرة / Private security report
+    url: https://github.com/hamedadel040/isghaa/security/advisories/new
+    about: للثغرات والأسرار المسرّبة فقط — لا تنشر تفاصيلها في قضية عامة (انظر SECURITY.md).
