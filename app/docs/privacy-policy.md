@@ -100,7 +100,7 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
   إن وُجدت (القسم 3).
 - حزم محتوى اختيارية (ترجمات معاني/روايات) في `content_packs/` مع
   ملف مانيفست يسجل الحزمة المثبتة وإصدارها وتثبيتها وآخر استخدام
-  لها؛ التنزيل اختياري بضغطتك من صفحة الحزم فقط (القسم 8)، ولا تدخل الحزم ولا
+  لها؛ التنزيل بضغطتك فقط من صفحة الحزم أو بوابة تنزيل المحتوى (القسم 8)، ولا تدخل الحزم ولا
   المانيفست النسخة الاحتياطية، ويشملها «حذف كل البيانات».
 
 قد تشمل نسخةُ جهازك الاحتياطية (Android/iOS) بعض هذه البيانات
@@ -235,13 +235,17 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 غير مفعّل (كل القراء `LicenseStatus.unverified` ومنفذ التنزيل
 يرفض) فلا اتصال بمصدر صوت خارجي للقراء حاليًا؛ قبل تفعيله يجب
 توثيق المصدر وما يراه (مثل IP وطلبات الملفات) هنا. وتنزيل حزم
-المحتوى الاختيارية (ترجمات/روايات) مفعّل من صفحة الحزم فقط
+المحتوى الاختيارية (ترجمات/روايات) مفعّل من صفحة الحزم أو بوابة تنزيل المحتوى
 وبضغطتك: تُجلب الملفات عبر HTTPS من `isghaa.vercel.app/packs`
 (استضافة Vercel لموقع المشروع) وتُتحقق بصمة SHA-256 لكل ملف قبل
 تثبيته، دون حساب أو معرّف تتبّع؛ لكن طلب التنزيل يكشف للمضيف
 عنوان IP والحزمة المطلوبة (لغة/رواية) وتوقيتها وبيانات طلب
 الشبكة المعتادة، وتُحفظ الملفات والمانيفست على جهازك (القسم 2).
-المحتوى مضمّن في التطبيق حاليًا أيضًا، فالتنزيل اختياري. لا روابط
+المصحف (حفص) والأذكار والصلاة وترجمتا الإنجليزية والإندونيسية
+مضمّنة في التطبيق وتعمل دون اتصال؛ بقية الترجمات والروايات
+تُنزَّل مرة واحدة بضغطتك ثم تعمل دون اتصال، وإن حُذفت حزمتها أو
+تلفت طُلب تنزيلها من جديد، ولا يُعرض بديل من لغة أو رواية أخرى
+مكانها. لا روابط
 خارجية تُفتح من التطبيق الحالي سوى ما يختاره المستخدم خارجيًا؛
 روابط المصادر في «حول» نصوص معروضة.
 
@@ -431,7 +435,7 @@ app documents, listed in the privacy inventory in Settings
   lessons in `lessons/` if present (section 3).
 - Optional content packs (meaning translations / riwayat) in
   `content_packs/` with a manifest recording the installed pack,
-  its version, pin state, and last use; downloading is optional, at your tap from the packs page only (section 8), packs and manifest never enter
+  its version, pin state, and last use; downloading happens at your tap only, from the packs page or a content download gate (section 8), packs and manifest never enter
   backups, and "Delete all data" covers them.
 
 On Android the OS automatic backup is disabled for this app
@@ -593,15 +597,19 @@ currently no connection to an external reciter-audio source;
 before enabling it, the source and what it sees (such as IP and
 file requests) must be documented here. Optional content-pack
 downloads (translations/riwayat) are enabled from the packs page
-only, at your tap: files are fetched over HTTPS from
+or a content download gate, at your tap only: files are fetched over HTTPS from
 `isghaa.vercel.app/packs` (the project site hosting on Vercel)
 and every file is verified by its SHA-256 fingerprint before
 install, with no account or tracking identifier; but a download
 request reveals to the host your IP address, the requested pack
 (language/riwaya), its timing, and ordinary network request
 data, and the files and manifest are stored on your device
-(section 2). The content is currently bundled in the app too, so
-downloading is optional. Source links on the
+(section 2). The mushaf (Hafs), adhkar, prayer times and the
+English and Indonesian translations are bundled in the app and
+work offline; the other translations and riwayat download once
+at your tap and then work offline, and if a pack is deleted or
+corrupt you will be asked to download it again — no other
+language or riwaya is shown in its place. Source links on the
 About page are displayed text; the current app opens no external
 links on its own.
 

@@ -221,7 +221,7 @@ void main() {
       await pumpUntilFound(tester, find.textContaining('التجويد'));
       await backAndPump(tester);
 
-      final teacher = find.text('المعلم المباشر');
+      final teacher = find.text('المعلم والمتطوعون');
       await tester.scrollUntilVisible(
         teacher,
         300,

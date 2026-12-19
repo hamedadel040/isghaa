@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Isghaa (إصغاء) recitation-analysis backend — API layer.
 
-Contract (see README for the full version):
+Contract (canonical version: docs/api-contract.md, pinned by
+tests/test_api_contract.py; README summarises it):
   GET  /health                 liveness + queue/model status (no auth)
   GET  /ready                  readiness: model warmup + store (no auth)
   GET  /metrics                Prometheus-text aggregate metrics
@@ -59,10 +60,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.exception_handlers import (
-    http_exception_handler,
-    request_validation_exception_handler,
-)
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.datastructures import Headers
@@ -301,8 +299,18 @@ class _GuardMiddleware:
                 too_big = True
             if too_big:
                 self._metrics.record_error("audio")
+                # AUDIO_TOO_LARGE names the audio file itself; an
+                # oversized body on any other route (register,
+                # health, ...) is a plain request-size refusal, so
+                # clients never branch on an audio code for a
+                # request that carried no audio.
+                code = (
+                    "AUDIO_TOO_LARGE"
+                    if method == "POST" and path == "/v1/analyze"
+                    else "REQUEST_TOO_LARGE"
+                )
                 await self._send_json(send, 413, {"detail": {
-                    "code": "AUDIO_TOO_LARGE",
+                    "code": code,
                     "message_ar": "حجم الطلب يتجاوز الحد المسموح.",
                     "message_en": "Request body exceeds the size limit."}})
                 return
@@ -1082,8 +1090,12 @@ def create_app(
         return response
 
     # Error-type counting for raised HTTP errors, keyed by the
-    # fixed error code -> type map (never client input). Responses
-    # are delegated to FastAPI's default handlers unchanged.
+    # fixed error code -> type map (never client input). Domain
+    # errors already carry the uniform envelope
+    # {detail:{code,message_ar,message_en}}; framework errors
+    # (unknown route, wrong method, field validation) are wrapped
+    # into the same envelope here so clients have exactly one
+    # error shape to parse (docs/api-contract.md).
     _ERROR_TYPE_BY_CODE = {
         "UNAUTHORIZED": "auth",
         "DEVICE_TOKEN_INVALID": "auth",
@@ -1108,6 +1120,25 @@ def create_app(
         "INVALID_IDEMPOTENCY_KEY": "validation",
         "IDEMPOTENCY_KEY_CONFLICT": "idempotency_conflict",
         "IDEMPOTENCY_IN_PROGRESS": "idempotency_in_progress",
+        "VALIDATION_ERROR": "validation",
+        "NOT_FOUND": "not_found",
+        "METHOD_NOT_ALLOWED": "method_not_allowed",
+        "REQUEST_TOO_LARGE": "audio",
+    }
+
+    # Framework-raised HTTP errors (routing/method) carry a plain
+    # string detail; map them onto stable codes + bilingual
+    # messages. Any status not listed gets a generic code, never
+    # the framework's English-only text.
+    _FRAMEWORK_ERRORS = {
+        400: ("BAD_REQUEST", "طلب غير صالح.", "Bad request."),
+        403: ("FORBIDDEN", "غير مسموح بهذا الطلب.",
+              "This request is not allowed."),
+        404: ("NOT_FOUND", "المسار غير موجود.", "Route not found."),
+        405: ("METHOD_NOT_ALLOWED", "طريقة الطلب غير مدعومة لهذا المسار.",
+              "Method not allowed for this route."),
+        413: ("REQUEST_TOO_LARGE", "حجم الطلب يتجاوز الحد المسموح.",
+              "Request body exceeds the size limit."),
     }
 
     async def _count_http_error(request: Request, exc):
@@ -1126,11 +1157,50 @@ def create_app(
             }.get(exc.status_code,
                   "server" if exc.status_code >= 500 else "validation")
         metrics.record_error(error_type)
-        return await http_exception_handler(request, exc)
+        if isinstance(exc.detail, dict):
+            return await http_exception_handler(request, exc)
+        # Wrap framework errors in the uniform envelope, preserving
+        # status and headers (e.g. Allow on 405).
+        if exc.status_code >= 500:
+            code, message_ar, message_en = (
+                "INTERNAL_ERROR", "حدث خطأ داخلي؛ حاول بعد قليل.",
+                "Internal error; retry shortly.")
+        else:
+            code, message_ar, message_en = _FRAMEWORK_ERRORS.get(
+                exc.status_code,
+                ("HTTP_ERROR", "تعذّر تنفيذ الطلب.",
+                 "The request could not be completed."))
+        return JSONResponse(
+            status_code=exc.status_code,
+            headers=getattr(exc, "headers", None) or {},
+            content={"detail": {"code": code, "message_ar": message_ar,
+                                "message_en": message_en}},
+        )
 
     async def _count_validation_error(request: Request, exc):
         metrics.record_error("validation")
-        return await request_validation_exception_handler(request, exc)
+        # Same uniform envelope as every other error, plus a
+        # machine-readable fields list. The submitted `input`
+        # values are deliberately NOT echoed back (they can carry
+        # filenames/oversized junk); loc/type/msg is enough for a
+        # client to point at the offending field.
+        fields = [
+            {
+                "loc": [str(part) for part in error.get("loc", ())],
+                "type": str(error.get("type", "")),
+                "msg": str(error.get("msg", "")),
+            }
+            for error in exc.errors()
+        ]
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {
+                "code": "VALIDATION_ERROR",
+                "message_ar": "بعض حقول الطلب ناقصة أو غير صالحة.",
+                "message_en": "Some request fields are missing or invalid.",
+                "fields": fields,
+            }},
+        )
 
     app.add_exception_handler(StarletteHTTPException, _count_http_error)
     app.add_exception_handler(

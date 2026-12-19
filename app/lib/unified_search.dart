@@ -67,7 +67,9 @@ String normalizeSearchText(String input) {
   // حلقة على وحدات UTF-16 مباشرة وطيّ المسافات أثناءها: التطبيع
   // يعمل على ملايين الحروف عند بناء الفهرس، فلا regex ولا مرور ثانٍ.
   // كل الحروف المعنية في BMP، وأزواج السوروجيت تمر كما هي.
-  final buffer = StringBuffer();
+  // التجميع في قائمة وحدات ثم fromCharCodes مرة واحدة أرخص من
+  // writeCharCode لكل حرف (قياس طبقة الأداء 2026-12-19).
+  final buffer = <int>[];
   var pendingSpace = false;
 
   for (final rune in input.codeUnits) {
@@ -84,20 +86,20 @@ String normalizeSearchText(String input) {
       pendingSpace = true;
       continue;
     }
-    if (pendingSpace && buffer.isNotEmpty) buffer.writeCharCode(0x20);
+    if (pendingSpace && buffer.isNotEmpty) buffer.add(0x20);
     pendingSpace = false;
     // رمزا الجلالة والصلاة على النبي كما يردان في بعض المصادر.
     if (rune == 0xFDF2) {
-      buffer.write('الله');
+      buffer.addAll('الله'.codeUnits);
     } else if (rune == 0xFDFA) {
-      buffer.write('صلي الله عليه وسلم');
+      buffer.addAll('صلي الله عليه وسلم'.codeUnits);
     } else if (rune >= 0x0660 && rune <= 0x0669) {
       // الأرقام العربية المشرقية والفارسية إلى غربية.
-      buffer.writeCharCode(0x30 + rune - 0x0660);
+      buffer.add(0x30 + rune - 0x0660);
     } else if (rune >= 0x06F0 && rune <= 0x06F9) {
-      buffer.writeCharCode(0x30 + rune - 0x06F0);
+      buffer.add(0x30 + rune - 0x06F0);
     } else {
-      buffer.writeCharCode(switch (rune) {
+      buffer.add(switch (rune) {
         0x0622 || 0x0623 || 0x0625 || 0x0671 => 0x0627, // آ أ إ ٱ ← ا
         0x0649 || 0x0626 => 0x064A, // ى ئ ← ي
         0x0629 => 0x0647, // ة ← ه
@@ -107,7 +109,7 @@ String normalizeSearchText(String input) {
       });
     }
   }
-  return buffer.toString();
+  return String.fromCharCodes(buffer);
 }
 
 bool _isWhitespace(int rune) =>
@@ -462,6 +464,7 @@ class UnifiedSearchIndex {
     _bodyPostings = _postingsOf((e) => e.normalizedBody);
     _titlePostings = _postingsOf((e) => e.normalizedTitle);
     _bodyWordBigrams = _bigramsOf(_bodyPostings.keys);
+    _titleWordBigrams = _bigramsOf(_titlePostings.keys);
     _bodyStemWords = _stemWordsOf(_bodyPostings.keys);
     _titleStemWords = _stemWordsOf(_titlePostings.keys);
     entryCountsBySource = {
@@ -497,8 +500,15 @@ class UnifiedSearchIndex {
 
   /// زوج حروف ← كلمات القاموس التي تحويه، لتضييق كلمات المرشحين
   /// بدل مسح القاموس كله لكل كلمة بحث (القاموس نحو 59 ألف كلمة).
-  /// يخدم المطابقة الحرفية والتصحيح الإملائي معًا.
-  late final Map<String, List<String>> _bodyWordBigrams;
+  /// يخدم المطابقة الحرفية والتصحيح الإملائي معًا. المفتاح عدد
+  /// (وحدتا UTF-16 مركّبتان) لا نص: بناء الفهرس كان يخصّص نصًا
+  /// لكل زوج في كل كلمة قاموس، والبحث يخصّص نصًا لكل زوج في
+  /// كلمة الاستعلام؛ العدد يكافئهما حرفيًا بلا تخصيص.
+  late final Map<int, List<String>> _bodyWordBigrams;
+  late final Map<int, List<String>> _titleWordBigrams;
+
+  static int _bigramKey(String text, int at) =>
+      (text.codeUnitAt(at) << 16) | text.codeUnitAt(at + 1);
 
   /// جذع خفيف ← كلمات القاموس ذات الجذع نفسه، لمطابقة صيغة
   /// الكلمة (المسلمون/مسلمين/المسلم) بلا مسح القاموس.
@@ -527,14 +537,66 @@ class UnifiedSearchIndex {
   final _fuzzyCache = <String, Map<int, (int, String, bool)>>{};
   static const _fuzzyCacheLimit = 8;
 
-  static Map<String, List<String>> _bigramsOf(Iterable<String> words) {
-    final bigrams = <String, List<String>>{};
+  /// كاش كلمات المقتطفات: كلمة أصلية ← مطبّعتها، وكلمة مطبّعة
+  /// ← جذعها/طيّها الصوتي. توليد المقتطف يمسح كلمات نصوص طويلة
+  /// (معرفة) ويطبّع كل كلمة حتى موضع المطابقة، والكلمات تتكرر
+  /// بين النتائج الخمسين وبين إعادة البحث (فلتر/حد عرض) —
+  /// قياس 2026-12-19: مقتطفات المعرفة وحدها كانت أغلب زمن
+  /// البحث الدافئ. دوال نقية فالكاش لا يغيّر أي نتيجة؛ محدود
+  /// بسقف يُخلى كله عند تجاوزه بدل إدارة LRU، ويُخلى عند ضغط
+  /// الذاكرة مع بقية الكاشات.
+  final _snippetNormalizedCache = <String, String>{};
+  final _snippetStemCache = <String, String>{};
+  final _snippetFoldedCache = <String, String>{};
+  static const _snippetCacheLimit = 8192;
+
+  String _cachedNormalized(String word) {
+    final cached = _snippetNormalizedCache[word];
+    if (cached != null) return cached;
+    if (_snippetNormalizedCache.length >= _snippetCacheLimit) {
+      _snippetNormalizedCache.clear();
+    }
+    return _snippetNormalizedCache[word] = normalizeSearchText(word);
+  }
+
+  String _cachedStem(String normalized) {
+    final cached = _snippetStemCache[normalized];
+    if (cached != null) return cached;
+    if (_snippetStemCache.length >= _snippetCacheLimit) {
+      _snippetStemCache.clear();
+    }
+    return _snippetStemCache[normalized] = lightArabicStem(normalized);
+  }
+
+  String _cachedFolded(String normalized) {
+    final cached = _snippetFoldedCache[normalized];
+    if (cached != null) return cached;
+    if (_snippetFoldedCache.length >= _snippetCacheLimit) {
+      _snippetFoldedCache.clear();
+    }
+    return _snippetFoldedCache[normalized] = quran
+        .foldNormalizedArabicForDictation(normalized);
+  }
+
+  void _clearQueryCaches() {
+    _termCache.clear();
+    _stemCache.clear();
+    _fuzzyCache.clear();
+    _snippetNormalizedCache.clear();
+    _snippetStemCache.clear();
+    _snippetFoldedCache.clear();
+  }
+
+  static Map<int, List<String>> _bigramsOf(Iterable<String> words) {
+    final bigrams = <int, List<String>>{};
     for (final word in words) {
       if (word.length < 2) continue;
-      final seen = <String>{};
       for (var i = 0; i + 2 <= word.length; i++) {
-        final bigram = word.substring(i, i + 2);
-        if (seen.add(bigram)) (bigrams[bigram] ??= []).add(word);
+        final list = bigrams[_bigramKey(word, i)] ??= [];
+        // الكلمات تُمرَّر مرة واحدة، فتكرار الزوج داخل الكلمة
+        // نفسها يُكشف بأن آخر عنصر في القائمة هو الكلمة ذاتها —
+        // بلا مجموعة «شوهد» لكل كلمة.
+        if (list.isEmpty || list.last != word) list.add(word);
       }
     }
     return bigrams;
@@ -570,10 +632,20 @@ class UnifiedSearchIndex {
     for (var i = 0; i < _entries.length; i++) {
       final text = textOf(_entries[i]);
       if (text.isEmpty) continue;
-      // كلمات فريدة لكل مدخل: التكرار داخل المدخل لا يغيّر المطابقة.
-      for (final word in text.split(' ').toSet()) {
-        if (word.isEmpty) continue;
-        (postings[word] ??= []).add(i);
+      // مسح يدوي على المسافات بدل split().toSet() لكل مدخل:
+      // النص المطبّع مسافاته مفردة بلا أطراف، والمداخل تُعالج
+      // بالترتيب فتكرار الكلمة داخل المدخل يُكشف بأن آخر رقم
+      // في قائمتها هو المدخل نفسه — كلمات فريدة لكل مدخل كما
+      // كان، بلا قائمة كلمات ولا مجموعة مؤقتة.
+      var start = 0;
+      while (start < text.length) {
+        var end = text.indexOf(' ', start);
+        if (end < 0) end = text.length;
+        if (end > start) {
+          final list = postings[text.substring(start, end)] ??= [];
+          if (list.isEmpty || list.last != i) list.add(i);
+        }
+        start = end + 1;
       }
     }
     return postings;
@@ -622,8 +694,7 @@ class UnifiedSearchIndex {
   /// جاريًا يُترك ليكتمل لمنتظريه ثم يُخلى بدل تخزينه، حتى
   /// لا يبدأ بناء مكرر بالتوازي.
   static void releaseCache() {
-    _cachedInstance?._termCache.clear();
-    _cachedInstance?._stemCache.clear();
+    _cachedInstance?._clearQueryCaches();
     _cachedInstance = null;
     if (_loading == null) return;
     if (_loadCompleted) {
@@ -653,8 +724,7 @@ class UnifiedSearchIndex {
             _loading = null;
             _releasePending = false;
             _loadCompleted = false;
-            index._termCache.clear();
-            index._stemCache.clear();
+            index._clearQueryCaches();
           } else if (index.failedSources.isNotEmpty) {
             _loading = null;
             _loadCompleted = false;
@@ -771,33 +841,41 @@ class UnifiedSearchIndex {
         smallestTerm = t;
       }
     }
-    final candidateIds =
-        <int>{
-          ...perTerm[smallestTerm].$1.keys,
-          ...perTerm[smallestTerm].$2.keys,
-          ...perTermStem[smallestTerm].$1,
-          ...perTermStem[smallestTerm].$2,
-        }.where(
-          (id) =>
-              [for (var t = 0; t < terms.length; t++) t]
-                  .every((t) => literalHit(t, id) || stemHit(t, id)),
-        );
+    // حلقات صريحة بلا قوائم مؤقتة لكل مرشح: كلمة شائعة مرشحوها
+    // آلاف، وقائمة أرقام الكلمات لكل مرشح كانت تخصيصًا عبثيًا
+    // في أحرّ حلقة في البحث.
+    final candidateIds = <int>{
+      ...perTerm[smallestTerm].$1.keys,
+      ...perTerm[smallestTerm].$2.keys,
+      ...perTermStem[smallestTerm].$1,
+      ...perTermStem[smallestTerm].$2,
+    };
 
     for (final order in candidateIds) {
+      var allTermsHit = true;
+      var literalTerms = 0;
+      for (var t = 0; t < terms.length; t++) {
+        if (literalHit(t, order)) {
+          literalTerms++;
+        } else if (!stemHit(t, order)) {
+          allTermsHit = false;
+          break;
+        }
+      }
+      if (!allTermsHit) continue;
       final entry = _entries[order];
       final (MatchKind, int)? match;
-      final literalTerms = [
-        for (var t = 0; t < terms.length; t++)
-          if (literalHit(t, order)) t,
-      ].length;
       if (literalTerms < terms.length) {
         // كلمة على الأقل لم تطابق إلا بصيغتها: طبقة الجذع كلها
         // دون أي حرفي مهما كانت بقية الكلمات تامة.
-        final inTitle = [for (var t = 0; t < terms.length; t++) t].any(
-          (t) =>
-              perTerm[t].$2.containsKey(order) ||
-              perTermStem[t].$2.contains(order),
-        );
+        var inTitle = false;
+        for (var t = 0; t < terms.length; t++) {
+          if (perTerm[t].$2.containsKey(order) ||
+              perTermStem[t].$2.contains(order)) {
+            inTitle = true;
+            break;
+          }
+        }
         match = (MatchKind.stem, 300 + 30 * literalTerms + (inTitle ? 100 : 0));
       } else if (terms.length == 1) {
         // نوع مطابقة الكلمة الواحدة يأتي من علاقتها بكلمات الفهرس
@@ -1058,28 +1136,27 @@ class UnifiedSearchIndex {
       return result;
     }
 
-    // كلمات النص المرشحة: أندر زوج حروف في كلمة البحث يضيّق القاموس
+    // كلمات مرشحة: أندر زوج حروف في كلمة البحث يضيّق القاموس
     // (كلمة تحوي البحث تحوي كل أزواجه حتمًا). زوج غائب = لا مرشحين.
-    Iterable<String> bodyWords;
-    if (term.length < 2) {
-      bodyWords = _bodyPostings.keys;
-    } else {
+    // العناوين أيضًا بفهرس أزواج: مسح قاموسها كاملًا لكل كلمة
+    // بحث باردة كان يدفع ثمن آلاف الكلمات بلا داعٍ.
+    Iterable<String> narrowed(
+      Map<int, List<String>> bigrams,
+      Iterable<String> allWords,
+    ) {
+      if (term.length < 2) return allWords;
       List<String>? rarest;
       for (var i = 0; i + 2 <= term.length; i++) {
-        final words = _bodyWordBigrams[term.substring(i, i + 2)];
-        if (words == null) {
-          rarest = const [];
-          break;
-        }
+        final words = bigrams[_bigramKey(term, i)];
+        if (words == null) return const [];
         if (rarest == null || words.length < rarest.length) rarest = words;
       }
-      bodyWords = rarest ?? const [];
+      return rarest ?? const [];
     }
 
     return (
-      collect(bodyWords, _bodyPostings),
-      // قاموس العناوين صغير، مسحه كاملًا أرخص من فهرس أزواج له.
-      collect(_titlePostings.keys, _titlePostings),
+      collect(narrowed(_bodyWordBigrams, _bodyPostings.keys), _bodyPostings),
+      collect(narrowed(_titleWordBigrams, _titlePostings.keys), _titlePostings),
     );
   }
 
@@ -1252,7 +1329,7 @@ class UnifiedSearchIndex {
 
       final candidateWords = <String>{};
       for (var i = 0; i + 2 <= term.length; i++) {
-        final words = _bodyWordBigrams[term.substring(i, i + 2)];
+        final words = _bodyWordBigrams[_bigramKey(term, i)];
         if (words != null) candidateWords.addAll(words);
       }
       // تبديل حرفين أو حرف زائد قد لا يشارك أي زوج حروف مع
@@ -1428,7 +1505,25 @@ class UnifiedSearchIndex {
   /// بنافذة كلمات قبلها وبعدها. التطبيع يحذف حروفًا فلا يصح قصّ
   /// الأصلي بمواضع المطبّع؛ لذلك نمسح كلمات الأصلي ونطبّع كل كلمة.
   /// المسح مقيّد بسقف كلمات حتى لا يكلّف باب كتاب طويل كل نتيجة.
-  static final _whitespaceRun = RegExp(r'\s+');
+  ///
+  /// تنفيذ متدفق مكافئ حرفيًا للقديم (`replaceAll(\\s+,' ')`
+  /// ثم `split(' ')` على النص كله): الكلمات تُقرأ من الأصلي
+  /// تباعًا ولا يُقرأ ما بعد نافذة المقتطف، وتطبيع/جذع/طيّ كل
+  /// كلمة من كاش محدود ([_cachedNormalized] وأخواتها). قياس
+  /// 2026-12-19: النصوص الطويلة (معرفة) كانت تجعل المقتطفات
+  /// أغلب زمن البحث الدافئ رغم كاش المرشحين.
+  static bool _isRegexSpace(int unit) =>
+      unit == 0x20 ||
+      (unit >= 0x09 && unit <= 0x0D) ||
+      unit == 0x00A0 ||
+      unit == 0x1680 ||
+      (unit >= 0x2000 && unit <= 0x200A) ||
+      unit == 0x2028 ||
+      unit == 0x2029 ||
+      unit == 0x202F ||
+      unit == 0x205F ||
+      unit == 0x3000 ||
+      unit == 0xFEFF;
 
   String _snippet(
     String original,
@@ -1436,11 +1531,43 @@ class UnifiedSearchIndex {
     MatchKind kind = MatchKind.exact,
     List<String>? needles,
   }) {
-    final flat = original.replaceAll(_whitespaceRun, ' ').trim();
-    if (flat.length <= 220) return flat;
-    final words = flat.split(' ');
+    // قارئ كلمات متدفق: كلمات الأصلي مفصولة بمسافات regex، وهي
+    // حرفيًا كلمات النص المطويّ المسافات بعد قصّ أطرافه.
+    final words = <String>[];
+    var cursor = 0;
+    var exhausted = false;
+    String? wordAt(int index) {
+      while (words.length <= index && !exhausted) {
+        while (cursor < original.length &&
+            _isRegexSpace(original.codeUnitAt(cursor))) {
+          cursor++;
+        }
+        if (cursor >= original.length) {
+          exhausted = true;
+          break;
+        }
+        final start = cursor;
+        while (cursor < original.length &&
+            !_isRegexSpace(original.codeUnitAt(cursor))) {
+          cursor++;
+        }
+        words.add(original.substring(start, cursor));
+      }
+      return index < words.length ? words[index] : null;
+    }
+
+    // نص مطويّ قصير يعود كله: يُحسم بجمع الكلمات حتى يتجاوز
+    // الطول المطويّ السقف أو تنفد الكلمات، بلا قراءة الباقي.
+    var flatLength = 0;
+    for (var i = 0; ; i++) {
+      final word = wordAt(i);
+      if (word == null) return words.join(' ');
+      flatLength += word.length + (i > 0 ? 1 : 0);
+      if (flatLength > 220) break;
+    }
+
     var matchWord = -1;
-    final scanLimit = words.length < 4000 ? words.length : 4000;
+    const scanLimit = 4000;
     // موضع المطابقة بحسب طبقتها: حرفي بالاحتواء، وبصيغة الكلمة
     // بتساوي الجذع، وتقريبي بالطيّ الصوتي أو مسافة التحرير —
     // وإلا لم يُعثر على الموضع أصلًا وقُصّ من أول النص.
@@ -1448,29 +1575,57 @@ class UnifiedSearchIndex {
     // إبر جاهزة (الكلمات المصححة في التصحيح الإملائي) تُغني عن
     // إعادة حساب الطيّ/المسافة لكل كلمة في نص طويل.
     if (needles != null) {
-      bool needleMatches(String normalized) => needles.any(normalized.contains);
       for (var i = 0; i < scanLimit; i++) {
-        final normalized = normalizeSearchText(words[i]);
-        if (normalized.isNotEmpty && needleMatches(normalized)) {
+        final word = wordAt(i);
+        if (word == null) break;
+        final normalized = _cachedNormalized(word);
+        if (normalized.isNotEmpty && needles.any(normalized.contains)) {
           matchWord = i;
           break;
         }
       }
     }
+    // طيّ كلمات البحث وحدود مسافتها مرة واحدة للمقتطف كله، لا
+    // لكل كلمة ممسوحة (مكافئ isApproximateWordMatch حرفيًا).
+    final foldedTerms = kind == MatchKind.approximate
+        ? [
+            for (final term in terms)
+              quran.foldNormalizedArabicForDictation(term),
+          ]
+        : const <String>[];
+    bool approximateMatches(String normalized) {
+      for (var t = 0; t < terms.length; t++) {
+        final term = terms[t];
+        if (normalized.contains(term)) return true;
+        final foldedTerm = foldedTerms[t];
+        if (foldedTerm.isNotEmpty &&
+            _cachedFolded(normalized).contains(foldedTerm)) {
+          return true;
+        }
+        final max = _maxFuzzyDistance(term);
+        if (max > 0 &&
+            (normalized.length - term.length).abs() <= max &&
+            _boundedEditDistance(term, normalized, max) <= max) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     bool matches(String normalized) => switch (kind) {
       MatchKind.exact ||
       MatchKind.prefix ||
       MatchKind.partial => terms.any(normalized.contains),
       MatchKind.stem =>
         terms.any(normalized.contains) ||
-            termStems.contains(lightArabicStem(normalized)),
-      MatchKind.approximate => terms.any(
-        (term) => isApproximateWordMatch(normalized, term),
-      ),
+            termStems.contains(_cachedStem(normalized)),
+      MatchKind.approximate => approximateMatches(normalized),
     };
     if (matchWord < 0) {
       for (var i = 0; i < scanLimit; i++) {
-        final normalized = normalizeSearchText(words[i]);
+        final word = wordAt(i);
+        if (word == null) break;
+        final normalized = _cachedNormalized(word);
         if (normalized.isEmpty) continue;
         if (matches(normalized)) {
           matchWord = i;
@@ -1479,14 +1634,26 @@ class UnifiedSearchIndex {
       }
     }
     if (matchWord < 0) {
-      final cut = flat.lastIndexOf(' ', 220);
-      return '${flat.substring(0, cut > 80 ? cut : 220)}…';
+      // بادئة النص المطويّ حتى تجاوز 220 حرفًا تكفي لقصّ البداية
+      // كما كان يفعل القصّ من النص المطويّ الكامل.
+      var prefixLength = 0;
+      var count = 0;
+      while (prefixLength <= 220) {
+        final word = wordAt(count);
+        if (word == null) break;
+        prefixLength += word.length + (count > 0 ? 1 : 0);
+        count++;
+      }
+      final prefix = words.sublist(0, count).join(' ');
+      final cut = prefix.lastIndexOf(' ', 220);
+      return '${prefix.substring(0, cut > 80 ? cut : 220)}…';
     }
     final start = matchWord - 8 < 0 ? 0 : matchWord - 8;
     var end = matchWord + 22;
-    if (end > words.length) end = words.length;
+    final hasMore = wordAt(end) != null;
+    if (!hasMore) end = words.length;
     final window = words.sublist(start, end).join(' ');
-    return '${start > 0 ? '…' : ''}$window${end < words.length ? '…' : ''}';
+    return '${start > 0 ? '…' : ''}$window${hasMore ? '…' : ''}';
   }
 
   // ---- بناء المداخل من كل مصدر ----

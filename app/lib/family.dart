@@ -234,12 +234,26 @@ class FamilyState {
     return null;
   }
 
+  /// A guardian whose age is stated must be an adult. Enforced on
+  /// add/edit (the guardian's own acts), not in [FamilyMember] or
+  /// import parsing, so a legacy/imported record with a younger
+  /// "guardian" still loads instead of failing the whole import —
+  /// it just cannot be re-saved until the age or role is fixed.
+  /// A child's age has no upper bound here: an adult son/daughter
+  /// whose progress the family follows is legitimate.
+  static void _validateRoleAge(FamilyRole role, int? age) {
+    if (role == FamilyRole.guardian && age != null && age < 18) {
+      throw ArgumentError.value(age, 'age', 'guardian must be an adult');
+    }
+  }
+
   FamilyMember addMember({
     required String name,
     required FamilyRole role,
     int? age,
     Random? random,
   }) {
+    _validateRoleAge(role, age);
     final member = FamilyMember(
       id: _newId(random ?? Random.secure()),
       name: name.trim(),
@@ -260,6 +274,10 @@ class FamilyState {
   }) {
     final member = byId(id);
     if (member == null) return false;
+    _validateRoleAge(
+      role ?? member.role,
+      clearAge ? null : (age ?? member.age),
+    );
     // Validate on a copy first so a bad edit never corrupts the member.
     final probe = FamilyMember(
       id: member.id,

@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'content_packs.dart';
+import 'content_packs_page.dart';
 import 'onboarding.dart';
+import 'pack_content.dart';
 import 'riwayat.dart';
 import 'i18n.dart';
 
@@ -9,13 +12,16 @@ import 'i18n.dart';
 ///
 /// قراءة يدوية فقط: لا تصحيح ذكي هنا (التصحيح لحفص فقط)، وتنبيه
 /// صريح بذلك في الصفحة حتى لا يظن القارئ أن قراءته ستُصحَّح.
-/// مرّر [dataLoader] للاختبار؛ الافتراضي يحمّل من الـasset.
+/// النصوص غير مضمّنة: غياب حزمة الرواية بوابة «نزّلها أولًا»
+/// بحجمها وزر تنزيلها، ورقائق الروايات ظاهرة للتبديل، وحفص
+/// المضمّن يعمل دون اتصال دائمًا. مرّر [dataLoader] للاختبار.
 class RiwayatPage extends StatefulWidget {
   const RiwayatPage({
     super.key,
     this.initialRiwaya,
     this.initialSurah = 1,
     this.dataLoader,
+    this.packManager,
   });
 
   /// رواية البداية الصريحة؛ عند غيابها تُستخدم رواية الإعداد
@@ -24,6 +30,10 @@ class RiwayatPage extends StatefulWidget {
   final Riwaya? initialRiwaya;
   final int initialSurah;
   final Future<RiwayaData> Function(Riwaya riwaya)? dataLoader;
+
+  /// مدير حزم لبوابة «نزّلها أولًا» (اختبارات)؛ الافتراضي
+  /// المدير الإنتاجي المشترك.
+  final ContentPackManager? packManager;
 
   @override
   State<RiwayatPage> createState() => _RiwayatPageState();
@@ -96,6 +106,14 @@ class _RiwayatPageState extends State<RiwayatPage> {
               future: _future,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
+                  final error = snapshot.error;
+                  if (error is PackRequiredException) {
+                    return PackRequiredView(
+                      packId: error.packId,
+                      manager: widget.packManager,
+                      onRetry: () => setState(() => _future = _load()),
+                    );
+                  }
                   return Center(
                     child: Text(
                       'تعذّر تحميل نص الرواية من الجهاز.'.tr(context.language),

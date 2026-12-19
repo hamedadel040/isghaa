@@ -29,9 +29,12 @@ import 'pack_content.dart';
 //   - البرتغالية: ترجمة Dr. Helmi Nasr بإشراف مركز روّاد،
 //     الإصدار 1.4.1.
 // الترقيم ترقيم حفص نفسه (6236 آية) فيرتبط كل مدخل بآيته في
-// assets/quran/quran.json سورةً وآية. كل شيء من الـassets، بلا
-// شبكة وقت التشغيل؛ الجلب والتحديث بأداة
-// tools/fetch_quranenc_translation.py.
+// assets/quran/quran.json سورةً وآية. الإنجليزية والإندونيسية
+// (لغتا الواجهة غير العربية) مضمّنتان فيعملان دون اتصال من أول
+// تثبيت؛ بقية الطبعات حزم تُنزَّل عند الطلب (pack_content.dart)
+// وغياب حزمتها حالة «نزّلها أولًا» لا بديل من لغة أخرى. ملفات
+// assets/ في المستودع مصدر بناء الحزم ولو لم تُضمَّن. الجلب
+// والتحديث بأداة tools/fetch_quranenc_translation.py.
 
 /// طبعة ترجمة مدمجة من QuranEnc.com.
 enum TranslationEdition {
@@ -41,6 +44,7 @@ enum TranslationEdition {
     label: 'English',
     assetPath: 'assets/translation/english_rwwad.json',
     isRtl: false,
+    isBundled: true,
   ),
   indonesian(
     key: 'indonesian_affairs',
@@ -48,6 +52,7 @@ enum TranslationEdition {
     label: 'Bahasa Indonesia',
     assetPath: 'assets/translation/indonesian_affairs.json',
     isRtl: false,
+    isBundled: true,
   ),
   turkish(
     key: 'turkish_rwwad',
@@ -168,6 +173,7 @@ enum TranslationEdition {
     required this.label,
     required this.assetPath,
     required this.isRtl,
+    this.isBundled = false,
     this.fontFamily,
     this.fontFamilyFallback,
     this.textSizeBump = 0,
@@ -180,7 +186,15 @@ enum TranslationEdition {
 
   /// اسم اللغة بلغتها، لعرضه في مبدّل اللغة.
   final String label;
+
+  /// مسار ملف المصدر في المستودع؛ للمضمّنة هو الـasset نفسه،
+  /// ولغيرها مصدر بناء حزمتها واسم ملفها داخلها فقط.
   final String assetPath;
+
+  /// مضمّنة في التطبيق (en/id لغتا الواجهة) فتعمل دون اتصال
+  /// من أول تثبيت ويرجع إليها عند غياب/تلف الحزمة؛ غيرها
+  /// تُقرأ من حزمتها المنزلة فقط وغيابها «نزّلها أولًا».
+  final bool isBundled;
 
   /// حزمة المحتوى المنزلة المقابلة لهذه الطبعة في الكتالوج
   /// (translation-<رمز اللغة>)، واسم ملفها داخل الحزمة هو اسم
@@ -297,8 +311,10 @@ class TranslationData {
   /// تحميل كسول لطبعة واحدة عند فتحها فقط: من حزمتها المنزلة
   /// إن وُجدت مثبتة سليمة بإصدار الكتالوج (بصمة متحقق منها وخط
   /// محمّل، انظر [PackContentSource.readPackText])، وإلا رجوع
-  /// آمن للـasset المضمّن عند غياب الحزمة أو تلفها أو فشل
-  /// تحليل نصها. الكاش يحتفظ بأحدث طبعة محللة فقط (كل طبعة
+  /// آمن للـasset المضمّن للمضمّنة (en/id) عند غياب الحزمة أو
+  /// تلفها أو فشل تحليل نصها، و[PackRequiredException] لغير
+  /// المضمّنة حتى تعرض الواجهة تنزيل حزمتها بحجمها. الكاش
+  /// يحتفظ بأحدث طبعة محللة فقط (كل طبعة
   /// نحو 1MB خامًا) بدل تراكم كل الطبعات في الذاكرة؛ الصفحة
   /// المفتوحة تحتفظ بمرجعها، وإعادة فتح طبعة مُخلاة تعيد
   /// قراءتها. [bundle] محقون يعني بيئة اختبار/معاينة فلا تُقرأ
@@ -330,9 +346,16 @@ class TranslationData {
           return data;
         } catch (_) {
           // نص حزمة لا يصلح للعرض رغم بصمته (خلل نشر مثلًا):
-          // رجوع للمضمّن بدل صفحة خطأ، ولا يُعرض الناقص.
+          // رجوع للمضمّن إن وُجد بدل صفحة خطأ، ولا يُعرض
+          // الناقص؛ وغير المضمّنة «نزّلها أولًا» أدناه.
         }
       }
+    }
+    if (bundle == null && !edition.isBundled) {
+      // غير مضمّنة ولا حزمة سليمة: حالة مهيكلة لا محاولة قراءة
+      // asset غير موجود ولا بديل من طبعة أخرى. [bundle] محقون
+      // seam اختبار يزوّد الملفات صراحة فيُقرأ منه كما كان.
+      throw PackRequiredException(edition.packId);
     }
     final assets = bundle ?? rootBundle;
     final raw = await assets.loadString(edition.assetPath);

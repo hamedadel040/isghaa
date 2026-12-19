@@ -47,7 +47,7 @@ class RecitersPalette {
 
 /// رسالة صريحة تظهر ما دام مصدر التسجيلات غير مفعّل.
 const String kRecitersPendingMessage =
-    'البث هو الافتراضي والتنزيل اختياري، لكن روابط البث والتنزيل غير مفعّلة بعد: تُفعَّل بعد التحقق من مصادر تسجيلات القراء وتراخيص البث والتنزيل قبل الإطلاق. الأحجام المعروضة تقديرية (Opus ‏24kbps).';
+    'روابط البث والتنزيل غير مفعّلة بعد: تُفعَّل فقط بعد التحقق من مصادر تسجيلات القراء وتراخيص البث والتنزيل. الأحجام المعروضة تقديرية لما بعد التفعيل (Opus ‏24kbps).';
 
 /// صفحة مكتبة القراء: الثلاثة الأوائل بحجم الحزمة وحالة التنزيل.
 class RecitersPage extends StatelessWidget {
@@ -221,7 +221,7 @@ class ReciterDetailPage extends StatelessWidget {
                             icon: const Icon(Icons.delete_outline),
                             label: Text('حذف الكل'.tr(context.language)),
                           ),
-                          // البث هو الافتراضي لكنه غير مفعّل قبل التحقق
+                          // البث والتنزيل غير مفعّلين قبل التحقق من التراخيص
                           // من التراخيص: زر معطّل صريح لا رابط وهمي.
                           OutlinedButton.icon(
                             onPressed: null,
@@ -432,7 +432,7 @@ class _ReciterCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              '{0} • {1} • حزمة مصحف كامل تقديرية، والبث هو الافتراضي'.trf(
+              '{0} • {1} • حجم حزمة مصحف كامل تقديري عند التفعيل'.trf(
                 context.language,
                 [
                   profile.styleFor(context.language),
@@ -454,7 +454,7 @@ class _ReciterCard extends StatelessWidget {
                       [context.language.digits(downloaded)],
                     )
                   : downloaded == 0
-                  ? 'غير منزّلة — التنزيل اختياري للاستخدام دون اتصال'.tr(
+                  ? 'غير متاحة بعد — لا بث ولا تنزيل قبل اكتمال التراخيص'.tr(
                       context.language,
                     )
                   : 'منزّلة {0} من ١١٤ سورة • {1} على الجهاز'.trf(
@@ -472,7 +472,7 @@ class _ReciterCard extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: onOpen,
                 icon: const Icon(Icons.list_alt),
-                label: Text('السور والتنزيل'.tr(context.language)),
+                label: Text('السور (غير مفعّلة بعد)'.tr(context.language)),
               ),
             ),
           ],

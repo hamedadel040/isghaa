@@ -1,4 +1,8 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/services.dart' show ByteData, CachingAssetBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muaalem_app/adhkar.dart';
 import 'package:muaalem_app/hadith.dart';
@@ -17,6 +21,14 @@ import 'package:muaalem_app/unified_search.dart';
 /// حقيقي). الإخلاء يجب أن يسقطها كلها دون كسر أي وظيفة:
 /// مرجع مفتوح يبقى صالحًا، وإعادة التحميل تعيد بناء نسخة
 /// جديدة بنتائج مطابقة.
+/// Bundle يقرأ ملفات مصدر الحزم في المستودع: الروايات والأردية
+/// غير مضمّنة في التطبيق، وكاش تحميلها يُختبر عبر seam الحقن.
+class _FileBundle extends CachingAssetBundle {
+  @override
+  Future<ByteData> load(String key) async =>
+      ByteData.view(Uint8List.fromList(await File(key).readAsBytes()).buffer);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -33,8 +45,12 @@ void main() {
       final adhkar = await AdhkarData.load();
       final hadith = await HadithData.load();
       final tajweed = await TajweedData.load();
-      final riwaya = await RiwayaData.load(Riwaya.warsh);
-      final translation = await TranslationData.load(TranslationEdition.urdu);
+      final bundle = _FileBundle();
+      final riwaya = await RiwayaData.load(Riwaya.warsh, bundle: bundle);
+      final translation = await TranslationData.load(
+        TranslationEdition.urdu,
+        bundle: bundle,
+      );
       final mutashabihat = await MutashabihatIndex.load();
       final unified = await UnifiedSearchIndex.load();
       final unifiedHits = unified.search('الحي القيوم').totalMatches;
@@ -84,11 +100,20 @@ void main() {
       expect(identical(await AdhkarData.load(), adhkar), isFalse);
       expect(identical(await HadithData.load(), hadith), isFalse);
       expect(identical(await TajweedData.load(), tajweed), isFalse);
-      expect(identical(await RiwayaData.load(Riwaya.warsh), riwaya), isFalse);
+      expect(
+        identical(
+          await RiwayaData.load(Riwaya.warsh, bundle: _FileBundle()),
+          riwaya,
+        ),
+        isFalse,
+      );
       expect(RiwayaData.cachedCountForTesting, 1);
       expect(
         identical(
-          await TranslationData.load(TranslationEdition.urdu),
+          await TranslationData.load(
+            TranslationEdition.urdu,
+            bundle: _FileBundle(),
+          ),
           translation,
         ),
         isFalse,

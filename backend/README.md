@@ -44,6 +44,12 @@ python3 -m venv .venv
 
 ## عقد الـAPI / API contract
 
+> **المرجع المعياري الكامل** (مسارات، طلب/استجابة، كل رموز الأخطاء،
+> حدود الحجم/المدة/الحصة/المعدل، إصدار `/v1` وسياسة التوافق
+> الإضافية، وترتيب الفحوص) في
+> [`docs/api-contract.md`](docs/api-contract.md)، ومثبَّت باختبارات
+> عقد تمنع الانحراف في `tests/test_api_contract.py`. هذا القسم ملخص.
+
 ### `GET /health` — بدون توكن / no auth
 حياة العملية فقط (liveness): يبقى أخضر أثناء تحميل الموديل وحتى لو
 فشل الـwarmup، فلا يدخل المشغّل في حلقة إعادة تشغيل. بوابة الحركة هي
@@ -53,7 +59,9 @@ python3 -m venv .venv
  "model_name":"fake-deterministic-v1","is_fake_model":true,
  "store_backend":"memory","store_ok":true,
  "max_concurrency":2,"queue_depth":0,"running_jobs":0,
- "daily_quota_minutes":30.0,"model_ready":true,"warmup_state":"ready"}
+ "daily_quota_minutes":30.0,"device_auth_enabled":true,
+ "shared_token_enabled":false,"idempotency_supported":true,
+ "model_ready":true,"warmup_state":"ready"}
 ```
 
 ### `GET /ready` — جاهزية / readiness، بدون توكن
@@ -190,20 +198,24 @@ curl -X POST localhost:8000/v1/analyze \
 {"job_id":"…","status":"queued","priority":"normal","over_quota":false,
  "queue_position":1,"poll_url":"/v1/jobs/…","idempotent_replay":false,
  "quota":{"daily_limit_minutes":30.0,"used_minutes":0.5,
-          "remaining_minutes":29.5,"over_quota":false},
+          "remaining_minutes":29.5,"over_quota":false,
+          "quota_day":"2026-12-19"},
  "message_ar":"…","message_en":"…"}
 ```
 
 ### `GET /v1/jobs/{job_id}`
 `status`: `queued → running → succeeded | failed`، ومعه `priority`,
 `over_quota`, `request`, `result` (عند النجاح: `model_name`, `is_fake`,
-`contract_version`, `warnings`, `errors[]` بكل خطأ: `ayah`, `type`,
-`severity`, `message_ar/en`, `word_index`, `is_fake`، و`position`
-الاختياري)، `error`، `audio_deleted`، والطوابع الزمنية.
+`contract_version`, `summary`, `warnings`, `errors[]` بكل خطأ: `ayah`,
+`type`, `severity`, `message_ar/en`, `word_index`, `is_fake`،
+و`position` الاختياري وحقول المحاذاة)، `error` (عند الفشل فقط:
+`ANALYSIS_FAILED | ANALYSIS_TIMEOUT | ANALYSIS_CANCELLED |
+SERVICE_SHUTDOWN`، مع رد الحصة وحذف الصوت دائمًا)، `audio_deleted`،
+والطوابع الزمنية.
 
-عقد مواضع الكلمات (v2، إضافي ومتوافق خلفيًا): كل حقول v1 المسطحة
-تبقى كما هي اسمًا ونوعًا ومعنى، والعملاء القدامى يتجاهلون الحقول
-الجديدة. `result.contract_version=2`، وكل خطأ قد يحمل
+عقد مواضع الكلمات (أُضيف في v2، إضافي ومتوافق خلفيًا؛ الحالي v3
+أدناه): كل حقول v1 المسطحة تبقى كما هي اسمًا ونوعًا ومعنى،
+والعملاء القدامى يتجاهلون الحقول الجديدة. كل خطأ قد يحمل
 `position: {surah, ayah, word_index, word_index_in_range}` أو `null`:
 `word_index` فهرس الكلمة (0-based) داخل الآية، و`word_index_in_range`
 فهرسها عبر كلمات النطاق المطلوب كله، وأيٌّ منهما قد يكون `null` إن
@@ -234,17 +246,25 @@ curl -X POST localhost:8000/v1/analyze \
 الملخص حتى لا تؤثر نتيجة غير مؤكدة أو جزئية أو تجريبية في خطة
 الحفظ المتكيفة.
 
-أخطاء موحدة / uniform errors:
-`{"detail":{"code":"…","message_ar":"…","message_en":"…"}}` —
-`401 UNAUTHORIZED | DEVICE_TOKEN_INVALID | DEVICE_TOKEN_EXPIRED | DEVICE_TOKEN_REVOKED`،
-`404 JOB_NOT_FOUND`، `413 AUDIO_TOO_LARGE`،
-`503 DEVICE_REGISTRATION_DISABLED`،
-`422 RIWAYA_NOT_SUPPORTED_FOR_AI | INVALID_SURAH | INVALID_AYAH_RANGE |
-AYAH_OUT_OF_RANGE | UNSUPPORTED_AUDIO_FORMAT | EMPTY_AUDIO |
-DURATION_REQUIRED | AUDIO_TOO_LONG`،
-`503 QUEUE_FULL` (مع `Retry-After`؛ امتلاء سعة مؤقت، ليس رفض حصة)،
+أخطاء موحدة / uniform errors — **كل** خطأ HTTP بالمغلف نفسه، بما
+فيه أخطاء الإطار (مسار مجهول/طريقة خاطئة/تحقق حقول):
+`{"detail":{"code":"…","message_ar":"…","message_en":"…"}}`
+(`VALIDATION_ERROR` يضيف `detail.fields` بلا قيم مُدخلة مُعادة) —
+`401 UNAUTHORIZED | DEVICE_TOKEN_INVALID | DEVICE_TOKEN_EXPIRED |
+DEVICE_TOKEN_REVOKED | METRICS_UNAUTHORIZED`،
+`404 JOB_NOT_FOUND | NOT_FOUND | METRICS_DISABLED`،
+`405 METHOD_NOT_ALLOWED`، `413 AUDIO_TOO_LARGE | REQUEST_TOO_LARGE`،
+`422 VALIDATION_ERROR | RIWAYA_NOT_SUPPORTED_FOR_AI | INVALID_SURAH |
+INVALID_AYAH_RANGE | AYAH_OUT_OF_RANGE | UNSUPPORTED_AUDIO_FORMAT |
+EMPTY_AUDIO | DURATION_REQUIRED | AUDIO_TOO_LONG |
+INVALID_IDEMPOTENCY_KEY | INVALID_CLIENT_ID`،
+`429 RATE_LIMITED` (مع `Retry-After`)،
 `409 IDEMPOTENCY_KEY_CONFLICT | IDEMPOTENCY_IN_PROGRESS` (الثاني مع
-`Retry-After`)، `422 INVALID_IDEMPOTENCY_KEY`.
+`Retry-After`)،
+`503 DEVICE_REGISTRATION_DISABLED | MODEL_NOT_READY | QUEUE_FULL |
+SERVICE_UNAVAILABLE` (الأوسطان مع `Retry-After`؛ امتلاء سعة مؤقت،
+ليس رفض حصة). الجدول الكامل بمعنى كل رمز وترتيب الفحوص في
+[`docs/api-contract.md`](docs/api-contract.md) §6–§7.
 
 ## الحصة والطابور / Quota & queue
 
@@ -450,6 +470,7 @@ backend/
     store_backends.py  # ISGHAA_STORE_BACKEND selection (memory default)
     quran.py           # ayah counts (Tanzil) + Hafs-only check
     audio.py           # format allowlist + WAV duration
+  docs/api-contract.md       # canonical API contract (routes/errors/limits/versioning)
   docs/production-runbook.md  # written-only ops guide; nothing deployed from it yet
   docs/scaling-redis-postgres.md  # durable store design + operation + limits
   docs/device-revocation-and-proxy.md  # revoke one device + trusted-proxy IP

@@ -379,7 +379,7 @@ void main() {
       expect(loadedFonts, hasLength(1));
     });
 
-    test('غياب الحزمة رجوع لمضمّن الرواية نفسها', () async {
+    test('غياب الحزمة حالة نزّلها أولًا لا بديل من رواية أخرى', () async {
       final riwaya = Riwaya.qaloon;
       final pack = riwayaPack(
         riwaya,
@@ -387,16 +387,22 @@ void main() {
         utf8.encode('font'),
       );
       final manager = await seededManager([pack], {});
-      final data = await RiwayaData.load(
-        riwaya,
-        packSource: PackContentSource.forManager(manager),
+      await expectLater(
+        RiwayaData.load(
+          riwaya,
+          packSource: PackContentSource.forManager(manager),
+        ),
+        throwsA(
+          isA<PackRequiredException>().having(
+            (e) => e.packId,
+            'packId',
+            riwaya.packId,
+          ),
+        ),
       );
-      expect(data.origin, ContentOrigin.bundled);
-      expect(data.ayahText(1, 1), isNot(_marker));
-      expect(data.totalAyahs, riwaya.expectedAyahs);
     });
 
-    test('تلف خط الحزمة وحده يمنع عرض نصها ويرجع للمضمّن', () async {
+    test('تلف خط الحزمة وحده يمنع عرض نصها ونزّلها أولًا', () async {
       final riwaya = Riwaya.doori;
       final textBytes = markedRiwayaBytes(riwaya);
       final fontBytes = utf8.encode('fake-font-bytes');
@@ -411,20 +417,21 @@ void main() {
         },
       );
       var fontLoads = 0;
-      final data = await RiwayaData.load(
-        riwaya,
-        packSource: PackContentSource.forManager(
-          manager,
-          fontLoader: (family, bytes) async => fontLoads++,
+      await expectLater(
+        RiwayaData.load(
+          riwaya,
+          packSource: PackContentSource.forManager(
+            manager,
+            fontLoader: (family, bytes) async => fontLoads++,
+          ),
         ),
+        throwsA(isA<PackRequiredException>()),
       );
-      expect(data.origin, ContentOrigin.bundled);
-      expect(data.ayahText(1, 1), isNot(_marker));
       expect(fontLoads, 0);
       expect(manager.stateOf(pack.id).status, PackStatus.failed);
     });
 
-    test('فشل تحميل خط الحزمة رجوع كامل للمضمّن', () async {
+    test('فشل تحميل خط الحزمة نزّلها أولًا لا نص بخط غيره', () async {
       final riwaya = Riwaya.warsh;
       final textBytes = markedRiwayaBytes(riwaya);
       final fontBytes = utf8.encode('fake-font-bytes');
@@ -435,15 +442,17 @@ void main() {
           pack.id: {riwaya.packFileName: textBytes, 'font.ttf': fontBytes},
         },
       );
-      final data = await RiwayaData.load(
-        riwaya,
-        packSource: PackContentSource.forManager(
-          manager,
-          fontLoader: (family, bytes) async => throw StateError('font failed'),
+      await expectLater(
+        RiwayaData.load(
+          riwaya,
+          packSource: PackContentSource.forManager(
+            manager,
+            fontLoader: (family, bytes) async =>
+                throw StateError('font failed'),
+          ),
         ),
+        throwsA(isA<PackRequiredException>()),
       );
-      expect(data.origin, ContentOrigin.bundled);
-      expect(data.ayahText(1, 1), isNot(_marker));
       // الحزمة سليمة فلا تُحذف لفشل تحميل خط عابر.
       expect(manager.stateOf(pack.id).status, PackStatus.installed);
     });

@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import 'accessibility.dart';
+import 'content_packs.dart';
+import 'content_packs_page.dart';
+import 'pack_content.dart';
 import 'analysis_client.dart';
 import 'dev_endpoint.dart';
 import 'error_report.dart';
@@ -612,6 +615,7 @@ class TasmeeSessionView extends StatefulWidget {
     this.devTunnelEnabled = kDevTunnelEnabled,
     this.hidingStore,
     this.riwayaDataLoader,
+    this.packManager,
     this.initialHidingSettings,
     this.initialRiwaya = TasmeeRiwaya.hafs,
     this.initialSurahNumber = 1,
@@ -646,8 +650,12 @@ class TasmeeSessionView extends StatefulWidget {
   final TasmeeHidingStore? hidingStore;
 
   /// محمّل نص رواية يدوية (ورش/قالون/الدوري)؛ قابل للحقن
-  /// للاختبارات، والافتراضي يحمّل من الـasset المحلي.
+  /// للاختبارات، والافتراضي يحمّل من حزمتها المنزلة.
   final Future<RiwayaData> Function(Riwaya riwaya)? riwayaDataLoader;
+
+  /// مدير حزم لبوابة «نزّلها أولًا» عند غياب حزمة الرواية
+  /// اليدوية (اختبارات)؛ الافتراضي المدير الإنتاجي المشترك.
+  final ContentPackManager? packManager;
 
   /// إعدادات إخفاء ابتدائية (معاينة/اختبار)؛ إن غابت تُقرأ المحفوظة
   /// محليًا، والافتراضي إخفاء الآيات.
@@ -715,6 +723,11 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView> {
   RiwayaData? _riwayaData;
   bool _riwayaLoading = false;
   bool _riwayaLoadFailed = false;
+
+  /// حزمة الرواية اليدوية المطلوب تنزيلها أولًا إن غابت/تلفت؛
+  /// بوابتها تظهر مكان رسالة الخطأ العامة، والتسميع لا يبدأ
+  /// بنص حفص أو رواية أخرى أثناء غيابها.
+  String? _riwayaPackRequiredId;
   int _riwayaLoadSeq = 0;
 
   /// آخر كلمة كُشفت عند الطلب في الآية الحالية، لإعلانها فورًا
@@ -828,6 +841,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView> {
     if (touched) _riwayaTouched = true;
     _riwaya = riwaya;
     _riwayaLoadFailed = false;
+    _riwayaPackRequiredId = null;
     // كل اختيار يُبطل أي تحميل سابق معلّق، حتى لو عاد المستخدم
     // لرواية مخزنة أو لحفص: وصول تحميل قديم متأخرًا كان يستبدل
     // _riwayaData برواية لم تعد مختارة فيعطّل البدء بلا سبب ظاهر.
@@ -855,15 +869,24 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView> {
           _riwayaData = data;
           _riwayaLoading = false;
           _riwayaLoadFailed = false;
+          _riwayaPackRequiredId = null;
           if (_riwaya.manualRiwaya == manual) {
             _clampRangeToCount(data.surah(_surahNumber)!.ayahCount);
           }
+        });
+      } on PackRequiredException catch (e) {
+        if (!mounted || seq != _riwayaLoadSeq) return;
+        setState(() {
+          _riwayaLoading = false;
+          _riwayaLoadFailed = false;
+          _riwayaPackRequiredId = e.packId;
         });
       } catch (_) {
         if (!mounted || seq != _riwayaLoadSeq) return;
         setState(() {
           _riwayaLoading = false;
           _riwayaLoadFailed = true;
+          _riwayaPackRequiredId = null;
         });
       }
     }());
@@ -1345,6 +1368,14 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView> {
             LiveRegionText(
               s.tasmeeRiwayaLoading,
               style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ] else if (_riwayaPackRequiredId != null) ...[
+            const SizedBox(height: 8),
+            PackRequiredView(
+              packId: _riwayaPackRequiredId!,
+              compact: true,
+              manager: widget.packManager,
+              onRetry: () => setState(() => _selectRiwaya(_riwaya)),
             ),
           ] else if (_riwayaLoadFailed) ...[
             const SizedBox(height: 8),

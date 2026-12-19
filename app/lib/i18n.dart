@@ -19,6 +19,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'safe_prefs.dart';
 
+/// Arabic-Indic (٠-٩) and Eastern Arabic (۰-۹) digits in [input]
+/// converted to Western digits (0-9); every other character is kept.
+/// Numeric fields (parent PIN, ages, progress counts) run user input
+/// through this first, so a parent typing on an Arabic keyboard is
+/// never rejected for using the digits the UI itself displays.
+String westernDigits(String input) =>
+    input.replaceAllMapped(RegExp(r'[٠-٩۰-۹]'), (m) {
+      final rune = m.group(0)!.runes.single;
+      return '${rune >= 0x6F0 ? rune - 0x6F0 : rune - 0x660}';
+    });
+
+/// [int.tryParse] that also accepts Arabic-Indic/Eastern digits.
+int? parseLocalizedInt(String? input) =>
+    input == null ? null : int.tryParse(westernDigits(input.trim()));
+
 /// Supported UI languages. Arabic is the default.
 enum AppLanguage {
   ar,
@@ -2152,7 +2167,7 @@ class AppStrings {
     worshipPrayerTimes: 'مواقيت الصلاة',
     worshipQibla: 'القبلة',
     worshipSunan: 'السنن',
-    worshipLiveTeacher: 'المعلم المباشر',
+    worshipLiveTeacher: 'المعلم والمتطوعون',
     worshipTajweedLessons: 'دروس التجويد',
     worshipWird: 'الورد والختمة',
     worshipHijri: 'التقويم الهجري',
@@ -2510,12 +2525,12 @@ class AppStrings {
     drawerFatwaSubtitle: 'مؤجل حتى اكتمال التطبيق واتفاق وإذن رسمي',
     drawerTajweedTitle: 'دروس التجويد',
     drawerTajweedSubtitle: 'دروس قصيرة مرتبطة بأخطائك',
-    drawerLiveTeacherTitle: 'المعلم المباشر',
-    drawerLiveTeacherSubtitle: 'جلسات مع شيوخ متطوعين',
+    drawerLiveTeacherTitle: 'المعلم والمتطوعون',
+    drawerLiveTeacherSubtitle: 'قيد البناء: جلسات محلية فقط، لا بث مباشر بعد',
     drawerVolunteersTitle: 'جلسات المتطوعين',
     drawerVolunteersSubtitle: 'جدولة وحجز وغرفة انتظار محليًا',
     drawerRecitersTitle: 'مكتبة القراء',
-    drawerRecitersSubtitle: 'العفاسي والحصري والمنشاوي، تنزيل اختياري',
+    drawerRecitersSubtitle: 'أصوات القراء غير مفعّلة بعد لعدم اكتمال التراخيص',
     drawerLocalPlayerTitle: 'المشغل المحلي',
     drawerLocalPlayerSubtitle: 'تسجيلاتك ودروسك وملفات صوت من جهازك',
     drawerCompetitionsTitle: 'المسابقات',
@@ -2714,7 +2729,7 @@ class AppStrings {
     worshipPrayerTimes: 'Prayer times',
     worshipQibla: 'Qibla',
     worshipSunan: 'Sunan',
-    worshipLiveTeacher: 'Live teacher',
+    worshipLiveTeacher: 'Teacher and volunteers',
     worshipTajweedLessons: 'Tajweed lessons',
     worshipWird: 'Wird & khatma',
     worshipHijri: 'Hijri calendar',
@@ -3076,13 +3091,14 @@ class AppStrings {
     drawerFatwaSubtitle: 'Deferred until the app is complete and an official agreement and permission are in place',
     drawerTajweedTitle: 'Tajweed lessons',
     drawerTajweedSubtitle: 'Short lessons linked to your mistakes',
-    drawerLiveTeacherTitle: 'Live teacher',
-    drawerLiveTeacherSubtitle: 'Sessions with volunteer sheikhs',
+    drawerLiveTeacherTitle: 'Teacher and volunteers',
+    drawerLiveTeacherSubtitle:
+        'In development: local sessions only, no live broadcast yet',
     drawerVolunteersTitle: 'Volunteer sessions',
     drawerVolunteersSubtitle: 'Scheduling, booking, and a local waiting room',
     drawerRecitersTitle: 'Reciters library',
     drawerRecitersSubtitle:
-        'Alafasy, Al-Husary, and Al-Minshawi; optional downloads',
+        'Reciter audio not enabled yet; licenses incomplete',
     drawerLocalPlayerTitle: 'Local player',
     drawerLocalPlayerSubtitle: 'Your recordings, lessons, and device audio',
     drawerCompetitionsTitle: 'Competitions',
@@ -3298,7 +3314,7 @@ class AppStrings {
     worshipPrayerTimes: 'Waktu salat',
     worshipQibla: 'Kiblat',
     worshipSunan: 'Sunah',
-    worshipLiveTeacher: 'Guru langsung',
+    worshipLiveTeacher: 'Guru dan sukarelawan',
     worshipTajweedLessons: 'Pelajaran tajwid',
     worshipWird: 'Wirid & khataman',
     worshipHijri: 'Kalender Hijriah',
@@ -3668,13 +3684,14 @@ class AppStrings {
     drawerTajweedTitle: 'Pelajaran tajwid',
     drawerTajweedSubtitle:
         'Pelajaran singkat yang terhubung dengan kesalahan Anda',
-    drawerLiveTeacherTitle: 'Guru langsung',
-    drawerLiveTeacherSubtitle: 'Sesi dengan para syaikh sukarelawan',
+    drawerLiveTeacherTitle: 'Guru dan sukarelawan',
+    drawerLiveTeacherSubtitle:
+        'Dalam pengembangan: sesi lokal saja, belum ada siaran langsung',
     drawerVolunteersTitle: 'Sesi sukarelawan',
     drawerVolunteersSubtitle: 'Penjadwalan, pemesanan, dan ruang tunggu lokal',
     drawerRecitersTitle: 'Pustaka qari',
     drawerRecitersSubtitle:
-        'Alafasy, Al-Husary, dan Al-Minshawi; unduhan opsional',
+        'Audio qari belum diaktifkan; lisensi belum lengkap',
     drawerLocalPlayerTitle: 'Pemutar lokal',
     drawerLocalPlayerSubtitle: 'Rekaman, pelajaran, dan audio perangkat Anda',
     drawerCompetitionsTitle: 'Kompetisi',
@@ -4031,8 +4048,8 @@ const Map<String, String> kEnglishUi = {
   '{0} • {1} دقائق تقريبًا{2}': '{0} • about {1} minutes{2}',
   '{0} • {1} • حزمة المصحف ~{2} تقديريًا (Opus ‏24kbps)':
       '{0} • {1} • mushaf package ~{2} estimated (Opus ‏24kbps)',
-  '{0} • {1} • حزمة مصحف كامل تقديرية، والبث هو الافتراضي':
-      '{0} • {1} • estimated full mushaf package, and streaming is the default',
+  '{0} • {1} • حجم حزمة مصحف كامل تقديري عند التفعيل':
+      '{0} • {1} • Estimated full-mushaf pack size when enabled',
   '{0} • ~{1} تقديريًا{2}': '{0} • ~{1} estimated{2}',
   '{0}. {1} ({2} آية)': '{0}. {1} ({2} ayahs)',
   '{0}/{1}: {2} حفظ ومراجعة، {3} ورد':
@@ -4087,9 +4104,8 @@ const Map<String, String> kEnglishUi = {
   'أدر الهاتف {0} بمقدار {1}° حتى تتجه نحو القبلة (حسب {2}).':
       'Turn the phone {0} by {1}° until you face the qibla (per {2}).',
   'أدوات الكتم والإخراج والحظر هنا إشراف محلي للتجربة؛ الخادم لاحقًا هو من يفرض الصلاحيات فعليًا. لا مراسلة خاصة بين الشيخ والمشاركين.': 'The mute, remove, and block tools here are local supervision for the experience; the server will enforce permissions for real later. No private messaging between the sheikh and participants.',
-  'أرسل الطلب للمراجعة': 'Send application for review',
-  'أسئلة مراجعة من بنك موثق، وترتيب متجدد كل مرة.':
-      'Review questions from a verified bank, reshuffled every time.',
+  'إرسال الطلب غير مفعّل بعد': 'Sending applications is not enabled yet',
+  'سؤال تجريبي واحد محليًا: لا بنك أسئلة معتمد بعد، والاختبارات الفعلية من المصحف والأذكار المحلية.': 'One local demo question: no accredited question bank yet, and the actual quizzes come from the local mushaf and adhkar.',
   'أسبوعي': 'Weekly',
   'أصبح {0} {1}ًا في الحلقة.': '{0} is now a {1} in the circle.',
   'أظهر الكلمات': 'Show the words',
@@ -4129,13 +4145,13 @@ const Map<String, String> kEnglishUi = {
   'أُنشئت حلقة «{0}» على هذا الجهاز.': 'Circle “{0}” created on this device.',
   'أُوقف التشغيل.': 'Playback stopped.',
   'إبدال': 'Substitution',
-  'إثبات هوية وإجازة واختبار تلاوة حي':
-      'Identity and ijaza proof and a live recitation test',
+  'خطة الاعتماد: هوية وإجازة واختبار حي — التقديم غير مفعّل بعد': 'Planned accreditation: identity, ijaza, and a live test — applications not enabled yet',
   'إجابة صحيحة. ': 'Correct answer. ',
   'إجابة صحيحة، أحسنت! +{0} نقطة': 'Correct answer, well done! +{0} points',
   'إجابة غير صحيحة. ': 'Incorrect answer. ',
   'إجازة موثقة': 'Verified ijaza',
-  'إجازة موثقة واختبار حي ناجح': 'Verified ijaza and a passed live test',
+  'يشترط إجازة موثقة واختبارًا حيًا ناجحًا':
+      'Requires a verified ijaza and a passed live test',
   'إجازة موثقة — بلا اختبار حي': 'Verified ijaza — no live test',
   'إجراءات المشارك': 'Participant actions',
   'إخراج': 'Remove',
@@ -4173,7 +4189,8 @@ const Map<String, String> kEnglishUi = {
   'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-1»، وإن بدأ قبله بيوم اختر «+1»، فينضبط العرض والعدّ معًا.': 'If the month began in your country a day after this calculation, choose “-1”; if it began a day before, choose “+1”, and both the display and countdown adjust together.',
   'إنجاز {0} اليوم': '{0}\'s progress today',
   'إنجاز الورد': 'Wird completion',
-  'إنشاء حساب عائلة': 'Create family account',
+  'إنشاء الحساب غير مفعّل في هذه الشاشة التجريبية بعد':
+      'Account creation is not enabled on this trial screen yet',
   'إيقاف': 'Stop',
   'إيقاف مؤقت': 'Pause',
   'ابحث في {0}…': 'Search in {0}…',
@@ -4202,8 +4219,7 @@ const Map<String, String> kEnglishUi = {
   'اختر ملفات صوت من جهازك': 'Choose audio files from your device',
   'اختر ملفًا للتشغيل': 'Choose a file to play',
   'اختيار الوقت': 'Choose time',
-  'اختياري بالكامل، بلا إحراج وبلا مقارنة مؤذية.':
-      'Completely optional, with no embarrassment and no harmful comparison.',
+  'قيد البناء: لا مسابقات جماعية بعد، واختباراتك الحالية محلية فقط.': 'In development: no group competitions yet, and your current quizzes are local only.',
   'ارفع يدك': 'Raise your hand',
   'استئناف': 'Resume',
   'استماع بالبث — بعد التحقق': 'Streaming — after verification',
@@ -4242,7 +4258,7 @@ const Map<String, String> kEnglishUi = {
   'الأربعون النووية والأربعون القدسية من مشروع fawazahmed0/hadith-api بترخيص The Unlicense (ملكية عامة)، منقولتان حرفيًا بإسنادهما كما نشرهما المصدر، والإسناد محفوظ أمانة علمية. يلزم مراجعة شرعية قبل الإطلاق.': 'The Forty Nawawi and Forty Qudsi hadiths from the fawazahmed0/hadith-api project under The Unlicense (public domain), reproduced verbatim with their chains of narration as published by the source; the isnad is preserved as a scholarly trust. A scholarly review is required before launch.',
   'الأرقام المدخلة خارج النطاق القابل للحساب؛ راجعها.':
       'The entered numbers are outside the computable range; check them.',
-  'الأطفال والنساء للموثقين كاملًا فقط. أي تزوير أو مخالفة يعني سحب الاعتماد والتحقيق.': 'Children and women only for the fully verified. Any forgery or violation means withdrawal of accreditation and investigation.',
+  'عند التفعيل: الأطفال والنساء للموثقين كاملًا فقط، وأي تزوير أو مخالفة يعني سحب الاعتماد والتحقيق.': 'When enabled: children and women only for the fully verified, and any forgery or violation means withdrawal of accreditation and investigation.',
   'الأعضاء وإنجاز اليوم': 'Members and today\'s progress',
   'الإجازة والسند': 'Ijaza and sanad',
   'الإحصاءات والتقارير': 'Statistics and reports',
@@ -4267,7 +4283,7 @@ const Map<String, String> kEnglishUi = {
   'الافتراضي الرفض، ورفض واحد يمنع التسجيل كله.':
       'The default is refusal, and one refusal prevents all recording.',
   'الانتظار {0}': 'Waitlist {0}',
-  'البث هو الافتراضي والتنزيل اختياري، لكن روابط البث والتنزيل غير مفعّلة بعد: تُفعَّل بعد التحقق من مصادر تسجيلات القراء وتراخيص البث والتنزيل قبل الإطلاق. الأحجام المعروضة تقديرية (Opus ‏24kbps).': 'Streaming is the default and downloading is optional, but streaming and download links are not enabled yet: they will be enabled after verifying the reciter recording sources and streaming/download licenses before launch. The sizes shown are estimates (Opus ‏24kbps).',
+  'روابط البث والتنزيل غير مفعّلة بعد: تُفعَّل فقط بعد التحقق من مصادر تسجيلات القراء وتراخيص البث والتنزيل. الأحجام المعروضة تقديرية لما بعد التفعيل (Opus ‏24kbps).': 'Streaming and download links are not enabled yet: they will be enabled only after verifying the reciter recording sources and streaming/download licenses. The sizes shown are estimates for after activation (Opus 24kbps).',
   'البحث الموحّد': 'Unified search',
   'البدء: {0}': 'Start: {0}',
   'البلاغ الآن قيد المراجعة محليًا.': 'The report is now under review locally.',
@@ -4277,7 +4293,7 @@ const Map<String, String> kEnglishUi = {
   'التالي': 'Next',
   'التالي: جدول الورد': 'Next: wird schedule',
   'التجويد': 'Tajweed',
-  'الترتيب باسم مستعار وباختيارك، والأطفال والنساء في مجموعات منفصلة آمنة. النقاط على الدقة والثبات لا السرعة وحدها، مع تحقق ضد الغش وجوائز متبرع بها.': 'Ranking is by nickname and your choice, and children and women are in separate safe groups. Points are for accuracy and consistency, not speed alone, with anti-cheating verification and donated prizes.',
+  'مخطط مستقبلًا وغير مفعّل بعد: لا ترتيب ولا جوائز ولا مجموعات تنافس حاليًا؛ الاختبارات الحالية محلية على جهازك فقط.': 'Planned for the future and not enabled yet: no ranking, prizes, or competition groups currently; current quizzes are local on your device only.',
   'التسجيل غير مؤهل: {0} مشارك مؤكد لم يوافق بعد{1}.': 'Recording is not eligible: {0} confirmed participants have not consented yet{1}.',
   'التسجيل غير مطلوب لهذه الجلسة.':
       'Recording was not requested for this session.',
@@ -4318,7 +4334,7 @@ const Map<String, String> kEnglishUi = {
   'الدرجة ({0})': 'Grade ({0})',
   'الدرس المناسب: {0}': 'Suitable lesson: {0}',
   'الدور': 'Role',
-  'الذكاء الاصطناعي ينظم ترتيب الأسئلة ويشرح الإجابة من مصادر موثقة، ولا يخترع فتوى أو حكمًا. كل سؤال له مصدر ومراجعة شرعية.': 'AI organizes the question order and explains answers from verified sources; it does not invent a fatwa or ruling. Every question has a source and scholarly review.',
+  'لا ذكاء اصطناعي هنا ولا مراجعة شرعية موثقة بعد: الاختبارات الفعلية مولّدة محليًا من المصحف والأذكار، بلا فتوى ولا حكم.': 'No AI here and no documented scholarly review yet: the actual quizzes are generated locally from the mushaf and adhkar, with no fatwa or ruling.',
   'الرقم السري لولي الأمر': 'Parent PIN',
   'الرقم السري من ٤ إلى ٨ أرقام.': 'The PIN is 4 to 8 digits.',
   'الرقم غير صحيح، حاول مجددًا.': 'Wrong PIN, try again.',
@@ -4332,13 +4348,13 @@ const Map<String, String> kEnglishUi = {
   'السبت': 'Saturday',
   'السرعة': 'Speed',
   'السعة القصوى للمقاعد': 'Maximum seat capacity',
-  'السور والتنزيل': 'Surahs and downloading',
+  'السور (غير مفعّلة بعد)': 'Surahs (not enabled yet)',
   'السورة التالية': 'Next surah',
   'السورة السابقة': 'Previous surah',
   'الشيخ': 'Sheikh',
-  'الشيخ المقرئ': 'The reciting sheikh',
+  'مكان الشيخ (قيد البناء)': 'Sheikh\'s place (in development)',
   'الشيخ غير موجود.': 'Sheikh not found.',
-  'الشيخ موثق، والمشاركة بإذن وإشراف.': 'The sheikh is verified, and participation is by permission and supervision.',
+  'غرفة تجريبية محلية: لا بث مباشر ولا شيخ متصل بعد؛ وعند التفعيل تكون المشاركة بإذن وإشراف.': 'Local trial room: no live broadcast and no sheikh connected yet; when enabled, participation will be by permission and supervision.',
   'الشيوخ وشارات الاعتماد': 'Sheikhs and accreditation badges',
   'الصق نص ملف التصدير وأدخل كلمة مروره. يُتحقق من سلامة الملف أولًا؛ كلمة خاطئة أو ملف معدَّل يُرفض كليًا.': 'Paste the export file text and enter its password. The file\'s integrity is checked first; a wrong password or a modified file is rejected entirely.',
   'الصوت والخصوصية': 'Audio and privacy',
@@ -4437,7 +4453,7 @@ const Map<String, String> kEnglishUi = {
   'انتهى تشغيل «{0}».': 'Finished playing “{0}”.',
   'ب': 'B',
   'بالغون': 'Adults',
-  'بث مباشر': 'Live broadcast',
+  'غرفة البث (قيد البناء)': 'Broadcast room (in development)',
   'بث وتنزيل تلاوات القراء غير مفعّلين بعد: يُفعَّلان بعد التحقق من مصادر التسجيلات وتراخيصها قبل الإطلاق.': 'Streaming and downloading reciter recitations are not enabled yet: they will be enabled after verifying the recording sources and licenses before launch.',
   'بحث': 'Search',
   'بحث واحد محلي في {0} مدخلًا، بلا شبكة. التشكيل وصور الألف والياء والتاء المربوطة لا تهم، ويفهم صيغ الكلمة (تعريف وجمع وضمائر)، وإن أخطأت حرفًا اقترح الأقرب موسومًا تقريبيًا.': 'One local search across {0} entries, with no network. Diacritics and the forms of alif, ya, and ta marbuta do not matter; it understands word forms (definite article, plurals, pronouns), and if you mistype a letter it suggests the closest match, marked approximate.',
@@ -4464,8 +4480,9 @@ const Map<String, String> kEnglishUi = {
   'تثبيت ضد الحذف التلقائي': 'Pin against automatic deletion',
   'تجاوزت حصتك اليومية، فدخل طلبك طابورًا متدرجًا بأولوية أقل بدل رفضه؛ سيُحلَّل عند توفر سعة.': 'You exceeded your daily quota, so your request entered a graduated queue at lower priority instead of being rejected; it will be analyzed when capacity is available.',
   'تجريبي': 'Experimental',
-  'تجويد · ٢٤ دقيقة': 'Tajweed · 24 minutes',
-  'تجويد · ٣١ دقيقة': 'Tajweed · 31 minutes',
+  'تجويد · مثال مخطط غير متاح بعد':
+      'Tajweed · planned example, not available yet',
+
   'تحتاج انتباهًا': 'Needs attention',
   'تحدي المراجعة': 'Review challenge',
   'تحديث': 'Refresh',
@@ -4698,12 +4715,13 @@ const Map<String, String> kEnglishUi = {
   'حفظ جديد في الفترة': 'New memorization in period',
   'حفظ جماعي وتشجيع متبادل': 'Group memorization and mutual encouragement',
   'حفظ على هذا الجهاز': 'Save on this device',
-  'حفظ ومراجعة · ١٨ دقيقة': 'Memorization and review · 18 minutes',
-  'حفظ ١٢٪ · مراجعة اليوم': 'Memorization 12% · today\'s review',
-  'حفظ ٨٪ · ورد مكتمل': 'Memorization 8% · wird complete',
+  'حفظ ومراجعة · مثال مخطط غير متاح بعد':
+      'Memorization and review · planned example, not available yet',
+  'مثال مخطط — لا بيانات حقيقية بعد': 'Planned example — no real data yet',
+
   'حكم تجويد': 'Tajweed rule',
   'حلقات الحفظ': 'Memorization circles',
-  'حلقة تسميع مباشرة': 'Live tasmee circle',
+  'غرفة تسميع (قيد البناء)': 'Tasmee room (in development)',
   'حلقة جديدة': 'New circle',
   'حلقة حفظ جديدة': 'New memorization circle',
   'حول / المصادر': 'About / Sources',
@@ -4730,8 +4748,7 @@ const Map<String, String> kEnglishUi = {
   'درس محلي': 'Local lesson',
   'درس: {0}': 'Lesson: {0}',
   'دروس التجويد': 'Tajweed lessons',
-  'دروس شيوخ مراجعة ومصنفة وقابلة للتنزيل':
-      'Reviewed, categorized, downloadable sheikh lessons',
+  'قيد البناء: لا دروس منشورة بعد': 'In development: no lessons published yet',
   'دروس مسجلة': 'Recorded lessons',
   'دمج مع الحالي (بدل الاستبدال)': 'Merge with current (instead of replacing)',
   'دوري المستوى': 'Level league',
@@ -4774,7 +4791,8 @@ const Map<String, String> kEnglishUi = {
   'ستنزّل نحو {0} لتلاوة {1}. يُفضّل الاتصال بـWi-Fi حتى لا تُستهلك باقة البيانات. يمكنك الإيقاف والاستئناف في أي وقت، والسور المنزّلة تبقى محفوظة.': 'You will download about {0} for {1}\'s recitation. Wi-Fi is preferred so your data plan is not consumed. You can pause and resume anytime, and downloaded surahs stay saved.',
   'ستُحذف «{0}» وأعضاؤها وتسجيلاتها من هذا الجهاز.':
       '“{0}”, its members, and its records will be deleted from this device.',
-  'سجل درسًا جديدًا كشيخ معتمد': 'Record a new lesson as an accredited sheikh',
+  'تسجيل الدروس للشيوخ المعتمدين — غير مفعّل بعد':
+      'Lesson recording for accredited sheikhs — not enabled yet',
   'سعر الجرام أو الجرامات خارج النطاق القابل للحساب؛ راجعهما.':
       'The gram price or grams are outside the computable range; check them.',
   'سعر الذهب والنصاب تدخلهما أنت محليًا؛ التطبيق لا يجلب أسعارًا ولا يخزّن مدخلاتك.': 'You enter the gold price and nisab locally yourself; the app does not fetch prices and does not store your inputs.',
@@ -4782,7 +4800,8 @@ const Map<String, String> kEnglishUi = {
   'سعر جرام الذهب بعملتك (تدخله أنت)':
       'Gold gram price in your currency (you enter it)',
   'سلامة قاصر': 'Minor safety',
-  'سند موثق وخبرة إقراء مثبتة': 'Verified sanad and proven iqra experience',
+  'يشترط سندًا موثقًا وخبرة إقراء مثبتة':
+      'Requires a verified sanad and proven iqra experience',
   'سهل': 'Easy',
   'سور': 'Surahs',
   'سورة {0}': 'Surah {0}',
@@ -4799,7 +4818,7 @@ const Map<String, String> kEnglishUi = {
   'سُجّل إنجاز {0}: {1} آية اليوم.':
       'Recorded {0}\'s progress: {1} ayahs today.',
   'سُحب الاعتماد{0}': 'Accreditation withdrawn{0}',
-  'شارات صادقة، وإعادة تحقق دورية، وسحب فوري عند التزوير.': 'Honest badges, periodic re-verification, and immediate withdrawal upon forgery.',
+  'مستويات مخططة وشروطها: لا اعتماد فعلي ولا شارات ممنوحة بعد.': 'Planned levels and their conditions: no actual accreditation and no badges granted yet.',
   'شرح تعليمي مختصر من إعداد التطبيق مستند إلى المقدمة الجزرية لابن الجزري وتحفة الأطفال للجمزوري، وهما متنان من الملك العام، وأمثلة الآيات من نص المصحف المحلي. لا يغني عن التلقي على معلم.': 'A concise educational explanation prepared by the app, based on Ibn al-Jazari\'s Muqaddimah al-Jazariyyah and al-Jamzuri\'s Tuhfat al-Atfal, both public-domain poems, with ayah examples from the local mushaf text. It does not replace learning from a teacher.',
   'شرح قابل للتتبع لكل سهم: لماذا أخذ هذا الوارث هذا النصيب، وبأي قاعدة.': 'A traceable explanation for every share: why this heir took this portion, and by which rule.',
   'شرق': 'East',
@@ -4810,8 +4829,8 @@ const Map<String, String> kEnglishUi = {
   'شيخ غير معروف': 'Unknown sheikh',
   'شيخ مقرئ': 'Reciting sheikh',
   'شيخ موثق بالكامل': 'Fully verified sheikh',
-  'شيخ يبدأ لايف والمستخدمون يشاركون بمايك وكاميرا':
-      'A sheikh starts a live session and users join with mic and camera',
+  'قيد البناء: لا بث مباشر ولا شيخ متصل بعد':
+      'In development: no live broadcast and no sheikh connected yet',
   'صحّح العنوان أولًا ثم اختبر الاتصال.':
       'Fix the URL first, then test the connection.',
   'صعب': 'Hard',
@@ -4844,12 +4863,11 @@ const Map<String, String> kEnglishUi = {
   'غرفة الانتظار مفتوحة': 'Waiting room open',
   'غرفة الانتظار والحجز': 'Waiting room and booking',
   'غير منزّلة': 'Not downloaded',
-  'غير منزّلة — التنزيل اختياري للاستخدام دون اتصال':
-      'Not downloaded — downloading is optional for offline use',
+  'غير متاحة بعد — لا بث ولا تنزيل قبل اكتمال التراخيص': 'Not available yet — no streaming or downloading before licenses are complete',
   'غير موثق بعد': 'Not verified yet',
   'غير مُتحقق بعد: لا بث ولا تنزيل قبل التحقق من مصدر التسجيل وإذن البث والتنزيل': 'Not verified yet: no streaming or downloading before verifying the recording source and streaming/download permission',
   'فئة أذكار — {0} ذكرًا': 'Adhkar category — {0} adhkar',
-  'فتاوى موثقة': 'Verified fatwas',
+  'أذكار': 'Adhkar',
   'فتح في موضعه': 'Open in place',
   'فترة تجربة': 'Trial period',
   'فترة تجربة مشرفة مكتملة': 'Completed supervised trial period',
@@ -4886,7 +4904,7 @@ const Map<String, String> kEnglishUi = {
   'كل الحلقات': 'All circles',
   'كل القيم يجب أن تكون أرقامًا.': 'All values must be numbers.',
   'كل المدخلات محلية على جهازك: لا تُحفظ ولا تُرسل، ولا يوجد سعر ذهب جاهز في التطبيق.': 'All inputs are local on your device: not saved and not sent, and there is no ready gold price in the app.',
-  'كل درس مراجع قبل النشر، ومصنف وقابل للتنزيل.': 'Every lesson is reviewed before publishing, categorized, and downloadable.',
+  'قيد البناء: لا دروس منشورة بعد؛ العناوين أدناه أمثلة مخططة، وأي درس مستقبلي يُراجع قبل النشر.': 'In development: no lessons published yet; the titles below are planned examples, and any future lesson will be reviewed before publishing.',
   'كل محاولة خطوة في الحفظ. راجع الآيات والأذكار ثم حاول مرة أخرى.': 'Every attempt is a step in memorization. Review the ayahs and adhkar, then try again.',
   'كل يوم': 'Every day',
   'كلمات': 'words',
@@ -4924,8 +4942,7 @@ const Map<String, String> kEnglishUi = {
   'لا سعر جاهز ولا اتصال بالإنترنت؛ الرقم منك محليًا.': 'No ready price and no internet connection; the number comes from you, locally.',
   'لا شيخ مؤهل للجدولة بعد: يلزم توثيق هوية على الأقل من اللجنة.': 'No sheikh eligible for scheduling yet: at least identity verification by the committee is required.',
   'لا شيخ مؤهل للجدولة بعد: يلزم توثيق هوية على الأقل، وجلسات القاصرين والنساء للموثقين بالكامل فقط.': 'No sheikh eligible for scheduling yet: at least identity verification is required, and sessions for minors and women are for the fully verified only.',
-  'لا لقب بلا إثبات. أكمل كل خطوة بصدق.':
-      'No title without proof. Complete every step honestly.',
+  'قائمة تحضيرية محلية فقط: لا يُرسل طلب ولا اعتماد فعلي بعد. لا لقب بلا إثبات.': 'Local preparation checklist only: no application is sent and there is no actual accreditation yet. No title without proof.',
   'لا لقب بلا إثبات، ولا جلسة بلا إشراف.':
       'No title without proof, and no session without supervision.',
   'لا مدخلات بعد': 'No entries yet',
@@ -4964,8 +4981,7 @@ const Map<String, String> kEnglishUi = {
   'لا يوجد تقرير تحليل بعد. سمّع وسجّل، وسيظهر تقرير الملحوظات هنا بعد اكتمال التحليل.': 'No analysis report yet. Recite and record, and the notes report will appear here after analysis completes.',
   'لا يوجد ولي أمر بعد — أضف فردًا بدور «ولي أمر».':
       'No parent/guardian yet — add a person with the “Parent/guardian” role.',
-  'لجنة تحقق وفترة تجربة مشرفة وشارات مستوى':
-      'Verification committee, supervised trial period, and level badges',
+  'مستويات الاعتماد المخططة وشروطها — لا اعتماد فعلي بعد': 'Planned accreditation levels and their conditions — no actual accreditation yet',
   'لديك حجز نشط في هذه الجلسة.': 'You have an active booking in this session.',
   'للشيخ جلسة أخرى في وقت متداخل.':
       'The sheikh has another session at an overlapping time.',
@@ -5005,7 +5021,7 @@ const Map<String, String> kEnglishUi = {
   'مثل الفترة السابقة تمامًا': 'Exactly like the previous period',
   'مجاز باختبار حي — اعتماد غير مكتمل':
       'Certified with live test — accreditation incomplete',
-  'مجاز وموثق الهوية': 'Certified and identity-verified',
+  'لا شيخ معتمد متصل بعد': 'No accredited sheikh connected yet',
   'مجاني للجميع': 'Free for everyone',
   'مجموعات متقاربة في الحفظ والعمر': 'Groups close in memorization and age',
   'مجموعة حالات اختبار ذهبية معتمدة شرعيًا تغطي كل فرع، تُشغَّل مع كل تغيير.': 'A set of scholarly-approved golden test cases covering every branch, run with every change.',
@@ -5162,7 +5178,8 @@ const Map<String, String> kEnglishUi = {
   'يحسب فقط: مالًا نقديًا مدّخرًا بلغ النصاب الذي ضبطته، بنسبة ٢٫٥٪.': 'It calculates only: saved cash money that reached the nisab you set, at 2.5%.',
   'يدك مرفوعة': 'Your hand is raised',
   'يسارًا': 'left',
-  'يساعد في المراجعة تحت إشراف': 'Helps with review under supervision',
+  'مخطط أن يساعد في المراجعة تحت إشراف':
+      'Planned to help with review under supervision',
   'يمينًا': 'right',
   'يوم واحد': 'one day',
   'يومان': 'two days',
@@ -5407,6 +5424,24 @@ const Map<String, String> kEnglishUi = {
   'يُحذف خادميًا نهائيًا: حسابك وبريدك وجلستك وأي بيانات خادمية مرتبطة بالحساب، ومنها تقدمك المُزامَن إن كنت قد زامنته. عائلتك ليست على الخادم.': 'Deleted permanently on the server: your account, email, session, and any server data linked to the account, including your synced progress if you synced it. Your family is not on the server.',
   'بيانات العائلة محفوظة على هذا الجهاز فقط حتى الآن، حتى مع تسجيل الدخول؛ مزامنة العائلة لم تُفعَّل بعد. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.': 'Family data is stored on this device only for now, even when signed in; family sync is not enabled yet. Use the password-protected export to move it or keep a backup.',
   'حذف الحساب نهائيًا': 'Delete account permanently',
+  'أنا ولي أمر الطفل، وأوافق على إنشاء هذا الملف المحلي على هذا الجهاز.': 'I am the child\'s guardian, and I agree to creating this local profile on this device.',
+  'يلزم تأكيد موافقة ولي الأمر للمتابعة.':
+      'Guardian consent confirmation is required to continue.',
+  'احتفظ بالرقم السري: إن نسيته، أغلق التطبيق وافتحه من جديد ثم احذف بيانات «وضع الأطفال» وحدها من الإعدادات ← الخصوصية، وأعد الإعداد. بقية بياناتك لا تُمس.': 'Keep the PIN safe: if you forget it, close and reopen the app, then delete only the "Kids mode" data from Settings → Privacy and set it up again. Your other data is untouched.',
+  'اختر رقمًا أقل توقّعًا: لا أرقام متطابقة ولا متسلسلة مثل ١٢٣٤.': 'Choose a less predictable PIN: no repeated or sequential digits like 1234.',
+  'الاسم المستعار حتى ٣٠ حرفًا.': 'The nickname can be up to 30 characters.',
+  'حذف ملف الطفل؟': 'Delete the child\'s profile?',
+  'سيُحذف ملف الطفل ونجومه وتقدمه ورقم ولي الأمر من هذا الجهاز نهائيًا، ولا يمكن التراجع.': 'The child\'s profile, stars, progress, and the parent PIN will be permanently deleted from this device. This cannot be undone.',
+  'أنا ولي أمر هذا الابن/الابنة أو أضيفه بموافقة ولي أمره.': 'I am this child\'s guardian, or I am adding them with their guardian\'s consent.',
+  'يلزم تأكيد موافقة ولي الأمر قبل إضافة ابن/ابنة.':
+      'Guardian consent confirmation is required before adding a child.',
+  'ولي الأمر يجب أن يكون بالغًا (١٨ سنة فأكثر) إن ذُكر عمره.':
+      'A guardian must be an adult (18 or older) if their age is given.',
+  'يوجد أبناء بلا ولي أمر مسجَّل: أضف فردًا بدور «ولي أمر» لمتابعتهم والإشراف عليهم.': 'There are children with no registered guardian: add a member with the "Guardian" role to follow and supervise them.',
+  'حذف بيانات {0}؟': 'Delete {0} data?',
+  'ستُحذف هذه البيانات من هذا الجهاز نهائيًا وحدها، ولا تُمس بقية بياناتك. لا يمكن التراجع.': 'Only this data will be permanently deleted from this device; your other data is untouched. This cannot be undone.',
+  'حذف هذه البيانات وحدها': 'Delete only this data',
+  'حُذفت بيانات {0}.': '{0} data deleted.',
 };
 
 /// Indonesian renderings keyed by the same exact Arabic source text
@@ -5471,7 +5506,8 @@ const Map<String, String> kIndonesianUi = {
   '{0} • {1} دقائق تقريبًا{2}': '{0} • sekitar {1} menit{2}',
   '{0} • {1} • حزمة المصحف ~{2} تقديريًا (Opus ‏24kbps)':
       '{0} • {1} • paket mushaf ~{2} perkiraan (Opus 24kbps)',
-  '{0} • {1} • حزمة مصحف كامل تقديرية، والبث هو الافتراضي': '{0} • {1} • perkiraan paket mushaf penuh, dan streaming adalah pilihan bawaan',
+  '{0} • {1} • حجم حزمة مصحف كامل تقديري عند التفعيل':
+      '{0} • {1} • Perkiraan ukuran paket mushaf lengkap saat diaktifkan',
   '{0} • ~{1} تقديريًا{2}': '{0} • ~{1} perkiraan{2}',
   '{0}. {1} ({2} آية)': '{0}. {1} ({2} ayat)',
   '{0}/{1}: {2} حفظ ومراجعة، {3} ورد':
@@ -5524,9 +5560,8 @@ const Map<String, String> kIndonesianUi = {
   'أدخل مقدار آيات صحيحًا (١–٦٢٣٦) واختر يومًا واحدًا على الأقل.': 'Masukkan jumlah ayat yang valid (1–6236) dan pilih setidaknya satu hari.',
   'أدر الهاتف {0} بمقدار {1}° حتى تتجه نحو القبلة (حسب {2}).': 'Putar ponsel {0} sebesar {1}° sampai Anda menghadap kiblat (menurut {2}).',
   'أدوات الكتم والإخراج والحظر هنا إشراف محلي للتجربة؛ الخادم لاحقًا هو من يفرض الصلاحيات فعليًا. لا مراسلة خاصة بين الشيخ والمشاركين.': 'Alat untuk membisukan, mengeluarkan, dan memblokir di sini adalah pengawasan lokal untuk pengalaman; server akan menegakkan izin secara nyata nanti. Tidak ada pesan pribadi antara syaikh dan peserta.',
-  'أرسل الطلب للمراجعة': 'Kirim permohonan untuk ditinjau',
-  'أسئلة مراجعة من بنك موثق، وترتيب متجدد كل مرة.':
-      'Soal ulangan dari bank terverifikasi, diacak ulang setiap kali.',
+  'إرسال الطلب غير مفعّل بعد': 'Pengiriman permohonan belum diaktifkan',
+  'سؤال تجريبي واحد محليًا: لا بنك أسئلة معتمد بعد، والاختبارات الفعلية من المصحف والأذكار المحلية.': 'Satu soal contoh lokal: belum ada bank soal terakreditasi, dan kuis sebenarnya berasal dari mushaf dan zikir lokal.',
   'أسبوعي': 'Mingguan',
   'أصبح {0} {1}ًا في الحلقة.': '{0} sekarang menjadi {1} dalam halaqah.',
   'أظهر الكلمات': 'Tampilkan kata-katanya',
@@ -5566,14 +5601,13 @@ const Map<String, String> kIndonesianUi = {
   'أُنشئت حلقة «{0}» على هذا الجهاز.': 'Halaqah “{0}” dibuat di perangkat ini.',
   'أُوقف التشغيل.': 'Pemutaran berhenti.',
   'إبدال': 'Penggantian (ibdal)',
-  'إثبات هوية وإجازة واختبار تلاوة حي':
-      'Bukti identitas dan ijazah serta tes bacaan langsung',
+  'خطة الاعتماد: هوية وإجازة واختبار حي — التقديم غير مفعّل بعد': 'Akreditasi yang direncanakan: identitas, ijazah, dan tes langsung — pendaftaran belum diaktifkan',
   'إجابة صحيحة. ': 'Jawaban benar. ',
   'إجابة صحيحة، أحسنت! +{0} نقطة': 'Jawaban benar, bagus sekali! +{0} poin',
   'إجابة غير صحيحة. ': 'Jawaban salah. ',
   'إجازة موثقة': 'Ijazah terverifikasi',
-  'إجازة موثقة واختبار حي ناجح':
-      'Ijazah terverifikasi dan tes langsung yang lulus',
+  'يشترط إجازة موثقة واختبارًا حيًا ناجحًا':
+      'Mensyaratkan ijazah terverifikasi dan tes langsung yang lulus',
   'إجازة موثقة — بلا اختبار حي': 'Ijazah terverifikasi — tanpa tes langsung',
   'إجراءات المشارك': 'Tindakan peserta',
   'إخراج': 'Keluarkan',
@@ -5612,7 +5646,8 @@ const Map<String, String> kIndonesianUi = {
   'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-1»، وإن بدأ قبله بيوم اختر «+1»، فينضبط العرض والعدّ معًا.': 'Jika bulan dimulai di negara Anda sehari setelah perhitungan ini, pilih “-1”; jika dimulai sehari sebelumnya, pilih “+1”, dan tampilan serta hitung mundur menyesuaikan bersama.',
   'إنجاز {0} اليوم': 'Kemajuan {0} hari ini',
   'إنجاز الورد': 'Penyelesaian wirid',
-  'إنشاء حساب عائلة': 'Buat akun keluarga',
+  'إنشاء الحساب غير مفعّل في هذه الشاشة التجريبية بعد':
+      'Pembuatan akun belum diaktifkan di layar uji ini',
   'إيقاف': 'Berhenti',
   'إيقاف مؤقت': 'Jeda',
   'ابحث في {0}…': 'Cari di {0}…',
@@ -5641,7 +5676,7 @@ const Map<String, String> kIndonesianUi = {
   'اختر ملفات صوت من جهازك': 'Pilih berkas audio dari perangkat Anda',
   'اختر ملفًا للتشغيل': 'Pilih berkas untuk diputar',
   'اختيار الوقت': 'Pilih waktu',
-  'اختياري بالكامل، بلا إحراج وبلا مقارنة مؤذية.': 'Sepenuhnya opsional, tanpa rasa malu dan tanpa perbandingan yang merugikan.',
+  'قيد البناء: لا مسابقات جماعية بعد، واختباراتك الحالية محلية فقط.': 'Dalam pengembangan: belum ada kompetisi kelompok, dan kuis Anda saat ini hanya lokal.',
   'ارفع يدك': 'Angkat tangan Anda',
   'استئناف': 'Lanjutkan',
   'استماع بالبث — بعد التحقق': 'Streaming — setelah verifikasi',
@@ -5679,7 +5714,7 @@ const Map<String, String> kIndonesianUi = {
   'الأربعاء': 'Rabu',
   'الأربعون النووية والأربعون القدسية من مشروع fawazahmed0/hadith-api بترخيص The Unlicense (ملكية عامة)، منقولتان حرفيًا بإسنادهما كما نشرهما المصدر، والإسناد محفوظ أمانة علمية. يلزم مراجعة شرعية قبل الإطلاق.': 'Hadis Arbain Nawawi dan Arbain Qudsi dari proyek fawazahmed0/hadith-api di bawah The Unlicense (domain publik), direproduksi apa adanya dengan sanadnya sebagaimana diterbitkan sumber; sanad dipertahankan sebagai amanah ilmiah. Peninjauan syariah diperlukan sebelum peluncuran.',
   'الأرقام المدخلة خارج النطاق القابل للحساب؛ راجعها.': 'Angka yang dimasukkan di luar rentang yang dapat dihitung; periksa kembali.',
-  'الأطفال والنساء للموثقين كاملًا فقط. أي تزوير أو مخالفة يعني سحب الاعتماد والتحقيق.': 'Anak-anak dan perempuan hanya untuk yang terverifikasi penuh. Pemalsuan atau pelanggaran apa pun berarti pencabutan akreditasi dan penyelidikan.',
+  'عند التفعيل: الأطفال والنساء للموثقين كاملًا فقط، وأي تزوير أو مخالفة يعني سحب الاعتماد والتحقيق.': 'Saat diaktifkan: anak-anak dan perempuan hanya untuk yang terverifikasi penuh, dan pemalsuan atau pelanggaran apa pun berarti pencabutan akreditasi dan penyelidikan.',
   'الأعضاء وإنجاز اليوم': 'Anggota dan kemajuan hari ini',
   'الإجازة والسند': 'Ijazah dan sanad',
   'الإحصاءات والتقارير': 'Statistik dan laporan',
@@ -5703,7 +5738,7 @@ const Map<String, String> kIndonesianUi = {
   'الافتراضي {0} جرامًا وهو الشائع، ولك تغييره أو مراجعة عالم.': 'Nilai bawaannya {0} gram, yaitu pendapat yang umum, dan Anda boleh mengubahnya atau berkonsultasi dengan ulama.',
   'الافتراضي الرفض، ورفض واحد يمنع التسجيل كله.': 'Pilihan bawaannya adalah menolak, dan satu penolakan mencegah semua perekaman.',
   'الانتظار {0}': 'Daftar tunggu {0}',
-  'البث هو الافتراضي والتنزيل اختياري، لكن روابط البث والتنزيل غير مفعّلة بعد: تُفعَّل بعد التحقق من مصادر تسجيلات القراء وتراخيص البث والتنزيل قبل الإطلاق. الأحجام المعروضة تقديرية (Opus ‏24kbps).': 'Streaming adalah pilihan bawaan dan pengunduhan opsional, tetapi tautan streaming dan unduhan belum diaktifkan: keduanya akan diaktifkan setelah memverifikasi sumber rekaman qari dan lisensi streaming/unduhan sebelum peluncuran. Ukuran yang ditampilkan adalah perkiraan (Opus 24kbps).',
+  'روابط البث والتنزيل غير مفعّلة بعد: تُفعَّل فقط بعد التحقق من مصادر تسجيلات القراء وتراخيص البث والتنزيل. الأحجام المعروضة تقديرية لما بعد التفعيل (Opus ‏24kbps).': 'Tautan streaming dan unduhan belum diaktifkan: keduanya hanya akan diaktifkan setelah memverifikasi sumber rekaman qari dan lisensi streaming/unduhan. Ukuran yang ditampilkan adalah perkiraan untuk setelah pengaktifan (Opus 24kbps).',
   'البحث الموحّد': 'Pencarian terpadu',
   'البدء: {0}': 'Mulai: {0}',
   'البلاغ الآن قيد المراجعة محليًا.':
@@ -5714,7 +5749,7 @@ const Map<String, String> kIndonesianUi = {
   'التالي': 'Berikutnya',
   'التالي: جدول الورد': 'Berikutnya: jadwal wirid',
   'التجويد': 'Tajwid',
-  'الترتيب باسم مستعار وباختيارك، والأطفال والنساء في مجموعات منفصلة آمنة. النقاط على الدقة والثبات لا السرعة وحدها، مع تحقق ضد الغش وجوائز متبرع بها.': 'Peringkat berdasarkan nama panggilan dan pilihan Anda, dan anak-anak serta perempuan berada dalam kelompok aman yang terpisah. Poin untuk ketepatan dan konsistensi, bukan kecepatan semata, dengan verifikasi anticheat dan hadiah donasi.',
+  'مخطط مستقبلًا وغير مفعّل بعد: لا ترتيب ولا جوائز ولا مجموعات تنافس حاليًا؛ الاختبارات الحالية محلية على جهازك فقط.': 'Direncanakan untuk masa depan dan belum diaktifkan: saat ini tidak ada peringkat, hadiah, atau grup kompetisi; kuis saat ini hanya lokal di perangkat Anda.',
   'التسجيل غير مؤهل: {0} مشارك مؤكد لم يوافق بعد{1}.': 'Perekaman belum dapat dilakukan: {0} peserta terkonfirmasi belum menyetujui{1}.',
   'التسجيل غير مطلوب لهذه الجلسة.': 'Perekaman tidak diminta untuk sesi ini.',
   'التسجيل لا يبدأ إلا بموافقة واضحة. للمشرف كتم أو إخراج أو حظر أي مسيء، والقاصرون بحضور ولي الأمر فقط.': 'Perekaman hanya dimulai dengan persetujuan yang jelas. Pembimbing dapat membisukan, mengeluarkan, atau memblokir pelanggar, dan anak di bawah umur hanya hadir dengan orang tua yang mendampingi.',
@@ -5753,7 +5788,7 @@ const Map<String, String> kIndonesianUi = {
   'الدرجة ({0})': 'Nilai ({0})',
   'الدرس المناسب: {0}': 'Pelajaran yang cocok: {0}',
   'الدور': 'Peran',
-  'الذكاء الاصطناعي ينظم ترتيب الأسئلة ويشرح الإجابة من مصادر موثقة، ولا يخترع فتوى أو حكمًا. كل سؤال له مصدر ومراجعة شرعية.': 'AI mengatur urutan soal dan menjelaskan jawaban dari sumber terverifikasi; ia tidak mengarang fatwa atau hukum. Setiap soal memiliki sumber dan peninjauan syariah.',
+  'لا ذكاء اصطناعي هنا ولا مراجعة شرعية موثقة بعد: الاختبارات الفعلية مولّدة محليًا من المصحف والأذكار، بلا فتوى ولا حكم.': 'Tidak ada AI di sini dan belum ada peninjauan syariah terdokumentasi: kuis sebenarnya dibuat secara lokal dari mushaf dan zikir, tanpa fatwa atau hukum.',
   'الرقم السري لولي الأمر': 'PIN orang tua',
   'الرقم السري من ٤ إلى ٨ أرقام.': 'PIN terdiri dari 4 sampai 8 digit.',
   'الرقم غير صحيح، حاول مجددًا.': 'PIN salah, coba lagi.',
@@ -5767,14 +5802,13 @@ const Map<String, String> kIndonesianUi = {
   'السبت': 'Sabtu',
   'السرعة': 'Kecepatan',
   'السعة القصوى للمقاعد': 'Kapasitas kursi maksimum',
-  'السور والتنزيل': 'Surah dan pengunduhan',
+  'السور (غير مفعّلة بعد)': 'Surah (belum diaktifkan)',
   'السورة التالية': 'Surah berikutnya',
   'السورة السابقة': 'Surah sebelumnya',
   'الشيخ': 'Syaikh',
-  'الشيخ المقرئ': 'Syaikh yang membaca',
+  'مكان الشيخ (قيد البناء)': 'Tempat syaikh (dalam pengembangan)',
   'الشيخ غير موجود.': 'Syaikh tidak ditemukan.',
-  'الشيخ موثق، والمشاركة بإذن وإشراف.':
-      'Syaikh terverifikasi, dan keikutsertaan dengan izin dan pengawasan.',
+  'غرفة تجريبية محلية: لا بث مباشر ولا شيخ متصل بعد؛ وعند التفعيل تكون المشاركة بإذن وإشراف.': 'Ruang uji lokal: belum ada siaran langsung dan belum ada syaikh yang terhubung; saat diaktifkan, keikutsertaan dengan izin dan pengawasan.',
   'الشيوخ وشارات الاعتماد': 'Para syaikh dan lencana akreditasi',
   'الصق نص ملف التصدير وأدخل كلمة مروره. يُتحقق من سلامة الملف أولًا؛ كلمة خاطئة أو ملف معدَّل يُرفض كليًا.': 'Tempel teks berkas ekspor dan masukkan kata sandinya. Integritas berkas diperiksa terlebih dahulu; kata sandi yang salah atau berkas yang diubah ditolak seluruhnya.',
   'الصوت والخصوصية': 'Audio dan privasi',
@@ -5872,7 +5906,7 @@ const Map<String, String> kIndonesianUi = {
   'انتهى تشغيل «{0}».': 'Selesai memutar “{0}”.',
   'ب': 'B',
   'بالغون': 'Dewasa',
-  'بث مباشر': 'Siaran langsung',
+  'غرفة البث (قيد البناء)': 'Ruang siaran (dalam pengembangan)',
   'بث وتنزيل تلاوات القراء غير مفعّلين بعد: يُفعَّلان بعد التحقق من مصادر التسجيلات وتراخيصها قبل الإطلاق.': 'Streaming dan pengunduhan rekaman qari belum diaktifkan: keduanya akan diaktifkan setelah memverifikasi sumber rekaman dan lisensi sebelum peluncuran.',
   'بحث': 'Cari',
   'بحث واحد محلي في {0} مدخلًا، بلا شبكة. التشكيل وصور الألف والياء والتاء المربوطة لا تهم، ويفهم صيغ الكلمة (تعريف وجمع وضمائر)، وإن أخطأت حرفًا اقترح الأقرب موسومًا تقريبيًا.': 'Satu pencarian lokal di {0} entri, tanpa jaringan. Harakat dan bentuk alif, ya, dan ta marbuta tidak berpengaruh; ia memahami bentuk kata (kata sandang, jamak, kata ganti), dan jika Anda salah ketik satu huruf ia menyarankan yang terdekat, ditandai perkiraan.',
@@ -5898,8 +5932,7 @@ const Map<String, String> kIndonesianUi = {
   'تثبيت ضد الحذف التلقائي': 'Sematkan agar tidak terhapus otomatis',
   'تجاوزت حصتك اليومية، فدخل طلبك طابورًا متدرجًا بأولوية أقل بدل رفضه؛ سيُحلَّل عند توفر سعة.': 'Anda melampaui kuota harian, jadi permintaan Anda masuk antrean bertahap dengan prioritas lebih rendah alih-alih ditolak; ia akan dianalisis saat kapasitas tersedia.',
   'تجريبي': 'Percobaan',
-  'تجويد · ٢٤ دقيقة': 'Tajwid · 24 menit',
-  'تجويد · ٣١ دقيقة': 'Tajwid · 31 menit',
+
   'تحتاج انتباهًا': 'Perlu perhatian',
   'تحدي المراجعة': 'Tantangan ulangan',
   'تحديث': 'Segarkan',
@@ -6134,12 +6167,10 @@ const Map<String, String> kIndonesianUi = {
   'حفظ جديد في الفترة': 'Hafalan baru dalam periode',
   'حفظ جماعي وتشجيع متبادل': 'Hafalan kelompok dan saling menyemangati',
   'حفظ على هذا الجهاز': 'Simpan di perangkat ini',
-  'حفظ ومراجعة · ١٨ دقيقة': 'Hafalan dan ulangan · 18 menit',
-  'حفظ ١٢٪ · مراجعة اليوم': 'Hafalan 12% · ulangan hari ini',
-  'حفظ ٨٪ · ورد مكتمل': 'Hafalan 8% · wirid selesai',
+
   'حكم تجويد': 'Kaidah tajwid',
   'حلقات الحفظ': 'Halaqah hafalan',
-  'حلقة تسميع مباشرة': 'Halaqah setoran langsung',
+  'غرفة تسميع (قيد البناء)': 'Ruang setoran (dalam pengembangan)',
   'حلقة جديدة': 'Halaqah baru',
   'حلقة حفظ جديدة': 'Halaqah hafalan baru',
   'حول / المصادر': 'Tentang / Sumber',
@@ -6166,8 +6197,8 @@ const Map<String, String> kIndonesianUi = {
   'درس محلي': 'Pelajaran lokal',
   'درس: {0}': 'Pelajaran: {0}',
   'دروس التجويد': 'Pelajaran tajwid',
-  'دروس شيوخ مراجعة ومصنفة وقابلة للتنزيل':
-      'Pelajaran syaikh yang ditinjau, terkategori, dan dapat diunduh',
+  'قيد البناء: لا دروس منشورة بعد':
+      'Dalam pengembangan: belum ada pelajaran yang diterbitkan',
   'دروس مسجلة': 'Pelajaran terekam',
   'دمج مع الحالي (بدل الاستبدال)':
       'Gabungkan dengan yang saat ini (alih-alih mengganti)',
@@ -6212,15 +6243,16 @@ const Map<String, String> kIndonesianUi = {
   'ستنزّل نحو {0} لتلاوة {1}. يُفضّل الاتصال بـWi-Fi حتى لا تُستهلك باقة البيانات. يمكنك الإيقاف والاستئناف في أي وقت، والسور المنزّلة تبقى محفوظة.': 'Anda akan mengunduh sekitar {0} untuk bacaan {1}. Wi-Fi lebih disukai agar kuota data Anda tidak habis. Anda dapat menjeda dan melanjutkan kapan saja, dan surah yang terunduh tetap tersimpan.',
   'ستُحذف «{0}» وأعضاؤها وتسجيلاتها من هذا الجهاز.':
       '“{0}”, anggota, dan catatannya akan dihapus dari perangkat ini.',
-  'سجل درسًا جديدًا كشيخ معتمد':
-      'Rekam pelajaran baru sebagai syaikh terakreditasi',
+  'تسجيل الدروس للشيوخ المعتمدين — غير مفعّل بعد':
+      'Perekaman pelajaran untuk syaikh terakreditasi — belum diaktifkan',
   'سعر الجرام أو الجرامات خارج النطاق القابل للحساب؛ راجعهما.': 'Harga gram atau gramnya di luar rentang yang dapat dihitung; periksa kembali.',
   'سعر الذهب والنصاب تدخلهما أنت محليًا؛ التطبيق لا يجلب أسعارًا ولا يخزّن مدخلاتك.': 'Anda memasukkan sendiri harga emas dan nisab secara lokal; aplikasi tidak mengambil harga dan tidak menyimpan masukan Anda.',
   'سعر اليوم من مصدر تثق به': 'Harga hari ini dari sumber yang Anda percaya',
   'سعر جرام الذهب بعملتك (تدخله أنت)':
       'Harga gram emas dalam mata uang Anda (Anda memasukkannya)',
   'سلامة قاصر': 'Keamanan anak di bawah umur',
-  'سند موثق وخبرة إقراء مثبتة': 'Sanad terverifikasi dan pengalaman mengajar Al-Qur\'an (iqra) yang terbukti',
+  'يشترط سندًا موثقًا وخبرة إقراء مثبتة':
+      'Mensyaratkan sanad terverifikasi dan pengalaman iqra yang terbukti',
   'سهل': 'Mudah',
   'سور': 'Surah',
   'سورة {0}': 'Surah {0}',
@@ -6237,7 +6269,7 @@ const Map<String, String> kIndonesianUi = {
   'سُجّل إنجاز {0}: {1} آية اليوم.':
       'Kemajuan {0} tercatat: {1} ayat hari ini.',
   'سُحب الاعتماد{0}': 'Akreditasi dicabut{0}',
-  'شارات صادقة، وإعادة تحقق دورية، وسحب فوري عند التزوير.': 'Lencana yang dapat dipercaya, verifikasi ulang berkala, dan pencabutan seketika atas pemalsuan.',
+  'مستويات مخططة وشروطها: لا اعتماد فعلي ولا شارات ممنوحة بعد.': 'Tingkatan yang direncanakan dan syaratnya: belum ada akreditasi nyata dan belum ada lencana yang diberikan.',
   'شرح تعليمي مختصر من إعداد التطبيق مستند إلى المقدمة الجزرية لابن الجزري وتحفة الأطفال للجمزوري، وهما متنان من الملك العام، وأمثلة الآيات من نص المصحف المحلي. لا يغني عن التلقي على معلم.': 'Penjelasan edukatif ringkas yang disiapkan aplikasi, berdasarkan Muqaddimah al-Jazariyyah karya Ibnu al-Jazari dan Tuhfat al-Atfal karya al-Jamzuri, keduanya syair domain publik, dengan contoh ayat dari teks mushaf lokal. Ia tidak menggantikan belajar dari guru.',
   'شرح قابل للتتبع لكل سهم: لماذا أخذ هذا الوارث هذا النصيب، وبأي قاعدة.': 'Penjelasan yang dapat ditelusuri untuk setiap bagian: mengapa ahli waris ini mengambil porsi ini, dan dengan kaidah apa.',
   'شرق': 'Timur',
@@ -6248,7 +6280,7 @@ const Map<String, String> kIndonesianUi = {
   'شيخ غير معروف': 'Syaikh tidak dikenal',
   'شيخ مقرئ': 'Syaikh yang membaca',
   'شيخ موثق بالكامل': 'Syaikh terverifikasi penuh',
-  'شيخ يبدأ لايف والمستخدمون يشاركون بمايك وكاميرا': 'Seorang syaikh memulai sesi langsung dan pengguna bergabung dengan mikrofon dan kamera',
+  'قيد البناء: لا بث مباشر ولا شيخ متصل بعد': 'Dalam pengembangan: belum ada siaran langsung dan belum ada syaikh yang terhubung',
   'صحّح العنوان أولًا ثم اختبر الاتصال.':
       'Perbaiki URL terlebih dahulu, lalu uji koneksi.',
   'صعب': 'Sulit',
@@ -6280,12 +6312,17 @@ const Map<String, String> kIndonesianUi = {
   'غرفة الانتظار مفتوحة': 'Ruang tunggu terbuka',
   'غرفة الانتظار والحجز': 'Ruang tunggu dan pemesanan',
   'غير منزّلة': 'Tidak terunduh',
-  'غير منزّلة — التنزيل اختياري للاستخدام دون اتصال':
-      'Tidak terunduh — pengunduhan opsional untuk luring',
+  'غير متاحة بعد — لا بث ولا تنزيل قبل اكتمال التراخيص': 'Belum tersedia — tidak ada streaming atau unduhan sebelum lisensi lengkap',
   'غير موثق بعد': 'Belum terverifikasi',
   'غير مُتحقق بعد: لا بث ولا تنزيل قبل التحقق من مصدر التسجيل وإذن البث والتنزيل': 'Belum terverifikasi: tidak ada streaming atau pengunduhan sebelum memverifikasi sumber rekaman dan izin streaming/unduhan',
   'فئة أذكار — {0} ذكرًا': 'Kategori zikir — {0} zikir',
-  'فتاوى موثقة': 'Fatwa terverifikasi',
+  'أذكار': 'Zikir',
+  'تجويد · مثال مخطط غير متاح بعد':
+      'Tajwid · contoh yang direncanakan, belum tersedia',
+  'حفظ ومراجعة · مثال مخطط غير متاح بعد':
+      'Hafalan dan ulangan · contoh yang direncanakan, belum tersedia',
+  'مثال مخطط — لا بيانات حقيقية بعد':
+      'Contoh yang direncanakan — belum ada data nyata',
   'فتح في موضعه': 'Buka di tempat',
   'فترة تجربة': 'Masa percobaan',
   'فترة تجربة مشرفة مكتملة': 'Masa percobaan dengan pengawasan yang selesai',
@@ -6321,7 +6358,7 @@ const Map<String, String> kIndonesianUi = {
   'كل الحلقات': 'Semua halaqah',
   'كل القيم يجب أن تكون أرقامًا.': 'Semua nilai harus berupa angka.',
   'كل المدخلات محلية على جهازك: لا تُحفظ ولا تُرسل، ولا يوجد سعر ذهب جاهز في التطبيق.': 'Semua masukan lokal di perangkat Anda: tidak disimpan dan tidak dikirim, dan tidak ada harga emas siap pakai dalam aplikasi.',
-  'كل درس مراجع قبل النشر، ومصنف وقابل للتنزيل.': 'Setiap pelajaran ditinjau sebelum diterbitkan, terkategori, dan dapat diunduh.',
+  'قيد البناء: لا دروس منشورة بعد؛ العناوين أدناه أمثلة مخططة، وأي درس مستقبلي يُراجع قبل النشر.': 'Dalam pengembangan: belum ada pelajaran yang diterbitkan; judul di bawah adalah contoh yang direncanakan, dan pelajaran apa pun di masa depan akan ditinjau sebelum diterbitkan.',
   'كل محاولة خطوة في الحفظ. راجع الآيات والأذكار ثم حاول مرة أخرى.': 'Setiap usaha adalah langkah dalam menghafal. Tinjau ayat dan zikir, lalu coba lagi.',
   'كل يوم': 'Setiap hari',
   'كلمات': 'kata',
@@ -6361,8 +6398,7 @@ const Map<String, String> kIndonesianUi = {
   'لا سعر جاهز ولا اتصال بالإنترنت؛ الرقم منك محليًا.': 'Tidak ada harga siap pakai dan tidak ada koneksi internet; angkanya datang dari Anda, secara lokal.',
   'لا شيخ مؤهل للجدولة بعد: يلزم توثيق هوية على الأقل من اللجنة.': 'Belum ada syaikh yang memenuhi syarat untuk menjadwalkan: setidaknya verifikasi identitas oleh panitia diperlukan.',
   'لا شيخ مؤهل للجدولة بعد: يلزم توثيق هوية على الأقل، وجلسات القاصرين والنساء للموثقين بالكامل فقط.': 'Belum ada syaikh yang memenuhi syarat untuk menjadwalkan: setidaknya verifikasi identitas diperlukan, dan sesi untuk anak di bawah umur dan perempuan hanya untuk yang terverifikasi penuh.',
-  'لا لقب بلا إثبات. أكمل كل خطوة بصدق.':
-      'Tidak ada gelar tanpa bukti. Selesaikan setiap langkah dengan jujur.',
+  'قائمة تحضيرية محلية فقط: لا يُرسل طلب ولا اعتماد فعلي بعد. لا لقب بلا إثبات.': 'Daftar persiapan lokal saja: tidak ada permohonan yang dikirim dan belum ada akreditasi nyata. Tidak ada gelar tanpa bukti.',
   'لا لقب بلا إثبات، ولا جلسة بلا إشراف.':
       'Tidak ada gelar tanpa bukti, dan tidak ada sesi tanpa pengawasan.',
   'لا مدخلات بعد': 'Belum ada entri',
@@ -6401,7 +6437,7 @@ const Map<String, String> kIndonesianUi = {
       'Tidak ada tafsir yang tersedia untuk ayat ini',
   'لا يوجد تقرير تحليل بعد. سمّع وسجّل، وسيظهر تقرير الملحوظات هنا بعد اكتمال التحليل.': 'Belum ada laporan analisis. Bacalah dan rekam, dan laporan catatan akan muncul di sini setelah analisis selesai.',
   'لا يوجد ولي أمر بعد — أضف فردًا بدور «ولي أمر».': 'Belum ada orang tua/wali — tambahkan orang dengan peran “Orang tua/wali”.',
-  'لجنة تحقق وفترة تجربة مشرفة وشارات مستوى': 'Panitia verifikasi, masa percobaan dengan pengawasan, dan lencana tingkat',
+  'مستويات الاعتماد المخططة وشروطها — لا اعتماد فعلي بعد': 'Tingkatan akreditasi yang direncanakan dan syaratnya — belum ada akreditasi nyata',
   'لديك حجز نشط في هذه الجلسة.':
       'Anda memiliki pemesanan aktif dalam sesi ini.',
   'للشيخ جلسة أخرى في وقت متداخل.':
@@ -6443,7 +6479,7 @@ const Map<String, String> kIndonesianUi = {
   'مثل الفترة السابقة تمامًا': 'Persis seperti periode sebelumnya',
   'مجاز باختبار حي — اعتماد غير مكتمل':
       'Bersanad dengan tes langsung — akreditasi belum lengkap',
-  'مجاز وموثق الهوية': 'Bersanad dan identitas terverifikasi',
+  'لا شيخ معتمد متصل بعد': 'Belum ada syaikh terakreditasi yang terhubung',
   'مجاني للجميع': 'Gratis untuk semua orang',
   'مجموعات متقاربة في الحفظ والعمر':
       'Kelompok yang dekat dalam hafalan dan usia',
@@ -6599,7 +6635,8 @@ const Map<String, String> kIndonesianUi = {
   'يحسب فقط: مالًا نقديًا مدّخرًا بلغ النصاب الذي ضبطته، بنسبة ٢٫٥٪.': 'Ia hanya menghitung: uang tunai simpanan yang mencapai nisab yang Anda tetapkan, sebesar 2,5%.',
   'يدك مرفوعة': 'Tangan Anda terangkat',
   'يسارًا': 'kiri',
-  'يساعد في المراجعة تحت إشراف': 'Membantu ulangan di bawah pengawasan',
+  'مخطط أن يساعد في المراجعة تحت إشراف':
+      'Direncanakan membantu peninjauan di bawah pengawasan',
   'يمينًا': 'kanan',
   'يوم واحد': 'satu hari',
   'يومان': 'dua hari',
@@ -6844,6 +6881,24 @@ const Map<String, String> kIndonesianUi = {
   'يُحذف خادميًا نهائيًا: حسابك وبريدك وجلستك وأي بيانات خادمية مرتبطة بالحساب، ومنها تقدمك المُزامَن إن كنت قد زامنته. عائلتك ليست على الخادم.': 'Dihapus permanen di server: akun, email, sesi, dan data server apa pun yang terhubung ke akun Anda, termasuk kemajuan tersinkron jika Anda menyinkronkannya. Keluarga Anda tidak ada di server.',
   'بيانات العائلة محفوظة على هذا الجهاز فقط حتى الآن، حتى مع تسجيل الدخول؛ مزامنة العائلة لم تُفعَّل بعد. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.': 'Data keluarga tersimpan hanya di perangkat ini untuk saat ini, bahkan saat masuk; sinkronisasi keluarga belum diaktifkan. Gunakan ekspor terlindungi kata sandi untuk memindahkannya atau menyimpan cadangan.',
   'حذف الحساب نهائيًا': 'Hapus akun permanen',
+  'أنا ولي أمر الطفل، وأوافق على إنشاء هذا الملف المحلي على هذا الجهاز.': 'Saya wali anak ini, dan saya setuju membuat profil lokal ini di perangkat ini.',
+  'يلزم تأكيد موافقة ولي الأمر للمتابعة.':
+      'Konfirmasi persetujuan wali diperlukan untuk melanjutkan.',
+  'احتفظ بالرقم السري: إن نسيته، أغلق التطبيق وافتحه من جديد ثم احذف بيانات «وضع الأطفال» وحدها من الإعدادات ← الخصوصية، وأعد الإعداد. بقية بياناتك لا تُمس.': 'Simpan PIN baik-baik: jika lupa, tutup dan buka lagi aplikasi, lalu hapus hanya data "Mode anak" dari Pengaturan → Privasi dan atur ulang. Data Anda yang lain tidak tersentuh.',
+  'اختر رقمًا أقل توقّعًا: لا أرقام متطابقة ولا متسلسلة مثل ١٢٣٤.': 'Pilih PIN yang lebih sulit ditebak: tanpa digit berulang atau berurutan seperti 1234.',
+  'الاسم المستعار حتى ٣٠ حرفًا.': 'Nama panggilan maksimal 30 karakter.',
+  'حذف ملف الطفل؟': 'Hapus profil anak?',
+  'سيُحذف ملف الطفل ونجومه وتقدمه ورقم ولي الأمر من هذا الجهاز نهائيًا، ولا يمكن التراجع.': 'Profil anak, bintang, kemajuan, dan PIN orang tua akan dihapus permanen dari perangkat ini. Ini tidak dapat dibatalkan.',
+  'أنا ولي أمر هذا الابن/الابنة أو أضيفه بموافقة ولي أمره.': 'Saya wali anak ini, atau saya menambahkannya dengan persetujuan walinya.',
+  'يلزم تأكيد موافقة ولي الأمر قبل إضافة ابن/ابنة.':
+      'Konfirmasi persetujuan wali diperlukan sebelum menambahkan anak.',
+  'ولي الأمر يجب أن يكون بالغًا (١٨ سنة فأكثر) إن ذُكر عمره.':
+      'Wali harus dewasa (18 tahun ke atas) jika usianya disebutkan.',
+  'يوجد أبناء بلا ولي أمر مسجَّل: أضف فردًا بدور «ولي أمر» لمتابعتهم والإشراف عليهم.': 'Ada anak tanpa wali terdaftar: tambahkan anggota dengan peran "Wali" untuk mengikuti dan mengawasi mereka.',
+  'حذف بيانات {0}؟': 'Hapus data {0}?',
+  'ستُحذف هذه البيانات من هذا الجهاز نهائيًا وحدها، ولا تُمس بقية بياناتك. لا يمكن التراجع.': 'Hanya data ini yang akan dihapus permanen dari perangkat ini; data Anda yang lain tidak tersentuh. Ini tidak dapat dibatalkan.',
+  'حذف هذه البيانات وحدها': 'Hapus hanya data ini',
+  'حُذفت بيانات {0}.': 'Data {0} dihapus.',
 };
 
 extension LocalizedSourceText on String {

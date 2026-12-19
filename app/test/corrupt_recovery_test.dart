@@ -209,7 +209,7 @@ void main() {
 
   group('Kids: تلف حقل لا يُسقط قفل الوالدين ولا الملف', () {
     Map<String, dynamic> goodLock() {
-      final lock = ParentLock()..setPin('1234');
+      final lock = ParentLock()..setPin('2468');
       return lock.toJson();
     }
 
@@ -229,7 +229,7 @@ void main() {
         }),
       );
       expect(state.lock.hasPin, isTrue);
-      expect(state.lock.verify('1234'), isTrue);
+      expect(state.lock.verify('2468'), isTrue);
       expect(state.profile, isNotNull);
       expect(state.profile!.stars, 17);
       expect(state.profile!.completedAyahs, {'112:1'});
@@ -249,7 +249,7 @@ void main() {
           'lock': goodLock(),
         }),
       );
-      expect(state.lock.verify('1234'), isTrue);
+      expect(state.lock.verify('2468'), isTrue);
       expect(state.profile!.nickname, 'نور');
       expect(state.profile!.completedAyahs, isEmpty);
     });
@@ -287,7 +287,7 @@ void main() {
     });
 
     test('تكرارات KDF متضخمة محصورة ضد DoS عند التحقق', () {
-      final lock = ParentLock()..setPin('1234');
+      final lock = ParentLock()..setPin('2468');
       final json = lock.toJson()..['iterations'] = 100000000;
       final restored = ParentLock.fromJson(json);
       expect(restored.iterations, lessThanOrEqualTo(250000));

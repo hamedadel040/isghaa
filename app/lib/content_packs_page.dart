@@ -1,7 +1,12 @@
 /// واجهة حزم المحتوى الاختيارية: ترجمات وروايات تُنزَّل عند الطلب
-/// من المصدر المنشور لتقليل حجم التطبيق لاحقًا، مع حالاتها
+/// من المصدر المنشور لتقليل حجم التطبيق، مع حالاتها
 /// وأحجامها وإدارتها (تنزيل/استئناف/تحديث/حذف) وتنبيه بيانات
 /// الهاتف قبل التنزيل الكبير.
+///
+/// [PackRequiredView] هي بوابة «نزّلها أولًا» في صفحات الترجمة
+/// والروايات والتسميع اليدوي عند غياب حزمة محتوى غير مضمّن:
+/// تعرض الحزمة وحجمها وبلاطة تنزيلها/استئنافها نفسها، وتعيد
+/// المحاولة تلقائيًا عند اكتمال تثبيتها سليمة.
 ///
 /// الربط: درج «المجمع» يفتح [ContentPacksRoutePage] التي تستخدم
 /// المدير الإنتاجي الواحد المشترك مع قراءة المحتوى
@@ -9,10 +14,10 @@
 /// ومفعّلًا على `https://isghaa.vercel.app/packs/` ببصمات
 /// SHA-256، فلا يتنافس مديران على نفس الأجزاء عند التنقل من
 /// الصفحة وإليها أثناء تنزيل. الترجمة/الرواية المنزلة تُقرأ
-/// من حزمتها بعد التحقق من بصمتها، وعند غيابها أو تلفها يرجع
-/// التطبيق للمضمّن تلقائيًا؛ والأصول ما تزال مضمّنة أيضًا
-/// فالتنزيل اختياري ولا يقلّل حجم التثبيت الحالي بعد — تقولها
-/// الصفحة صراحة. إن تعذّر الوصول لمجلد
+/// من حزمتها بعد التحقق من بصمتها؛ الإنجليزية والإندونيسية
+/// مضمّنتان أيضًا فيرجع إليهما عند غياب/تلف حزمتهما، وبقية
+/// الترجمات والروايات غير مضمّنة فغياب حزمتها «نزّلها أولًا»
+/// — تقولها الصفحة صراحة. إن تعذّر الوصول لمجلد
 /// التخزين تُعرض الصفحة بتنزيل معطّل ورسالة صريحة بدل تنزيل
 /// يتبخر عند إعادة التشغيل. نصوص الصفحة ثلاثية محليًا
 /// (عربي/إنجليزي/إندونيسي)؛ عنوان الدرج نفسه في AppStrings.
@@ -29,19 +34,19 @@ import 'i18n.dart';
 /// رسالة المصدر الصريحة ما دام التنزيل مفعّلًا: من أين، وبأي
 /// تحقق، وماذا يرى المضيف، وأن المحتوى مضمّن حاليًا أيضًا.
 const String kContentPacksSourceMessageAr =
-    'تُنزَّل الحزم عند طلبك فقط من isghaa.vercel.app/packs عبر HTTPS، وتُتحقق بصمة SHA-256 لكل ملف قبل تثبيته وعند كل قراءة منه. إن نزّلت ترجمة أو رواية قُرئت من حزمتها، وإن غابت الحزمة أو تلفت رجع التطبيق للمحتوى المضمّن تلقائيًا. المحتوى مضمّن في التطبيق حاليًا أيضًا، فالتنزيل اختياري ولا يقلّل حجم التثبيت الحالي بعد. عند التنزيل يرى مضيف الملفات عنوان IP والحزمة المطلوبة.';
+    'تُنزَّل الحزم عند طلبك فقط من isghaa.vercel.app/packs عبر HTTPS، وتُتحقق بصمة SHA-256 لكل ملف قبل تثبيته وعند كل قراءة منه. المصحف (حفص) والأذكار والصلاة وترجمتا الإنجليزية والإندونيسية مضمّنة في التطبيق وتعمل دون اتصال من أول تثبيت؛ بقية الترجمات والروايات تُنزَّل مرة واحدة من هنا ثم تعمل دون اتصال، وإن حذفت حزمتها أو تلفت طُلب تنزيلها من جديد. عند التنزيل يرى مضيف الملفات عنوان IP والحزمة المطلوبة.';
 const String kContentPacksSourceMessageEn =
-    'Packs download only when you ask, from isghaa.vercel.app/packs over HTTPS, and every file is verified by its SHA-256 fingerprint before installing and at every read. A downloaded translation or riwaya is read from its pack; if the pack is missing or corrupt the app falls back to the bundled content automatically. The content is currently bundled in the app too, so downloading is optional and does not reduce the current install size yet. When you download, the file host sees your IP address and the requested pack.';
+    'Packs download only when you ask, from isghaa.vercel.app/packs over HTTPS, and every file is verified by its SHA-256 fingerprint before installing and at every read. The mushaf (Hafs), adhkar, prayer times and the English and Indonesian translations are bundled and work offline from first install; the other translations and the riwayat download once from here and then work offline, and if a pack is deleted or corrupt you will be asked to download it again. When you download, the file host sees your IP address and the requested pack.';
 const String kContentPacksSourceMessageId =
-    'Paket hanya diunduh saat Anda memintanya, dari isghaa.vercel.app/packs melalui HTTPS, dan setiap berkas diverifikasi dengan sidik jari SHA-256 sebelum dipasang dan setiap kali dibaca. Terjemahan atau riwayat yang diunduh dibaca dari paketnya; jika paket hilang atau rusak, aplikasi otomatis kembali ke konten terpasang. Konten saat ini juga terpasang di aplikasi, jadi mengunduh bersifat pilihan dan belum mengurangi ukuran pemasangan saat ini. Saat mengunduh, host berkas melihat alamat IP Anda dan paket yang diminta.';
+    'Paket hanya diunduh saat Anda memintanya, dari isghaa.vercel.app/packs melalui HTTPS, dan setiap berkas diverifikasi dengan sidik jari SHA-256 sebelum dipasang dan setiap kali dibaca. Mushaf (Hafs), zikir, waktu salat, serta terjemahan Inggris dan Indonesia terpasang di aplikasi dan bekerja luring sejak pemasangan pertama; terjemahan lain dan riwayat diunduh sekali dari sini lalu bekerja luring, dan jika paket dihapus atau rusak Anda akan diminta mengunduhnya lagi. Saat mengunduh, host berkas melihat alamat IP Anda dan paket yang diminta.';
 
 /// رسالة صريحة عند تعذّر تخزين الحزم على الجهاز فتعطيل التنزيل.
 const String kContentPacksUnavailableMessageAr =
-    'تعذّر الوصول إلى مجلد تخزين الحزم على هذا الجهاز، فتنزيل الحزم غير متاح الآن. الترجمات والروايات مضمّنة في التطبيق وتعمل دون تنزيل.';
+    'تعذّر الوصول إلى مجلد تخزين الحزم على هذا الجهاز، فتنزيل الحزم غير متاح الآن. المصحف (حفص) والأذكار والصلاة وترجمتا الإنجليزية والإندونيسية مضمّنة وتعمل دون تنزيل؛ بقية الترجمات والروايات تحتاج تنزيل حزمتها متى عاد التخزين.';
 const String kContentPacksUnavailableMessageEn =
-    'The pack storage folder on this device could not be reached, so pack downloads are unavailable right now. Translations and riwayat are bundled in the app and work without downloading.';
+    'The pack storage folder on this device could not be reached, so pack downloads are unavailable right now. The mushaf (Hafs), adhkar, prayer times and the English and Indonesian translations are bundled and work without downloading; the other translations and riwayat need their pack once storage is back.';
 const String kContentPacksUnavailableMessageId =
-    'Folder penyimpanan paket di perangkat ini tidak dapat dijangkau, jadi unduhan paket tidak tersedia saat ini. Terjemahan dan riwayat terpasang di aplikasi dan bekerja tanpa mengunduh.';
+    'Folder penyimpanan paket di perangkat ini tidak dapat dijangkau, jadi unduhan paket tidak tersedia saat ini. Mushaf (Hafs), zikir, waktu salat, serta terjemahan Inggris dan Indonesia terpasang dan bekerja tanpa mengunduh; terjemahan lain dan riwayat memerlukan paketnya setelah penyimpanan kembali.';
 
 /// Page-local trilingual text (Arabic source, English, Indonesian).
 String _t(BuildContext context, String ar, String en, String id) =>
@@ -213,7 +218,7 @@ class ContentPacksPage extends StatelessWidget {
                 ),
               ),
               for (final pack in translations)
-                _PackTile(manager: manager, pack: pack),
+                PackTile(manager: manager, pack: pack),
               const SizedBox(height: 16),
               _SectionTitle(
                 _t(
@@ -224,7 +229,7 @@ class ContentPacksPage extends StatelessWidget {
                 ),
               ),
               for (final pack in riwayat)
-                _PackTile(manager: manager, pack: pack),
+                PackTile(manager: manager, pack: pack),
               const SizedBox(height: 12),
               Text(
                 _t(
@@ -281,8 +286,153 @@ class _UsageHeader extends StatelessWidget {
   }
 }
 
-class _PackTile extends StatelessWidget {
-  const _PackTile({required this.manager, required this.pack});
+/// بوابة «نزّلها أولًا» لمحتوى غير مضمّن حزمته غير مثبتة
+/// سليمة: رسالة صريحة وبلاطة الحزمة نفسها (حجم وتنزيل/
+/// استئناف/تحديث بتنبيه بيانات الهاتف)، وإعادة محاولة
+/// تلقائية مرة واحدة عند اكتمال التثبيت بإصدار الكتالوج
+/// فيفتح المحتوى دون أن يبحث المستخدم عن زر رجوع. لا تنزيل
+/// تلقائي أبدًا: الزر وحده يبدأ. [manager] seam للاختبارات؛
+/// الافتراضي المدير الإنتاجي المشترك مع القراءة.
+class PackRequiredView extends StatefulWidget {
+  const PackRequiredView({
+    super.key,
+    required this.packId,
+    required this.onRetry,
+    this.manager,
+    this.compact = false,
+  });
+
+  final String packId;
+
+  /// إعادة تحميل المحتوى بعد تثبيت الحزمة.
+  final VoidCallback onRetry;
+  final ContentPackManager? manager;
+
+  /// عرض مضغوط داخل بطاقة/قسم (تسميع يدوي، ترجمة آية) بدل
+  /// شاشة كاملة؛ البلاطة والتنزيل هما هما.
+  final bool compact;
+
+  @override
+  State<PackRequiredView> createState() => _PackRequiredViewState();
+}
+
+class _PackRequiredViewState extends State<PackRequiredView> {
+  ContentPackManager? _manager;
+  bool _retried = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _manager = widget.manager;
+    if (_manager == null) {
+      sharedContentPackManager().then((manager) {
+        if (mounted) setState(() => _manager = manager);
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(PackRequiredView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.packId != widget.packId) _retried = false;
+    if (widget.manager != null) _manager = widget.manager;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final manager = _manager;
+    if (manager == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final ContentPack pack;
+    try {
+      pack = manager.packById(widget.packId);
+    } on PackException {
+      // حزمة لا يعرفها هذا الإصدار: رسالة عامة لا انهيار.
+      return Text(
+        _t(
+          context,
+          'تعذّر تحميل هذا المحتوى من الجهاز.',
+          'Could not load this content from the device.',
+          'Tidak dapat memuat konten ini dari perangkat.',
+        ),
+      );
+    }
+    return ListenableBuilder(
+      listenable: manager,
+      builder: (context, _) {
+        final state = manager.stateOf(pack.id);
+        final ready =
+            state.status == PackStatus.installed &&
+            state.installedVersion == pack.version;
+        if (ready && !_retried) {
+          _retried = true;
+          // بعد البناء لا أثنائه: إعادة التحميل تستبدل هذه
+          // البوابة بالمحتوى نفسه.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) widget.onRetry();
+          });
+        }
+        final scheme = Theme.of(context).colorScheme;
+        return SingleChildScrollView(
+          padding: widget.compact ? EdgeInsets.zero : const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.cloud_download_outlined,
+                size: widget.compact ? 28 : 40,
+                color: scheme.primary,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _t(
+                  context,
+                  'هذا المحتوى يُنزَّل مرة واحدة ثم يعمل دون اتصال، حتى يبقى حجم التطبيق صغيرًا. الحزمة: ${pack.titleForCode(context.language.code)} (${formatPackBytes(pack.totalBytes)}).',
+                  'This content downloads once and then works offline, keeping the app small. Pack: ${pack.titleForCode(context.language.code)} (${formatPackBytes(pack.totalBytes)}).',
+                  'Konten ini diunduh sekali lalu bekerja luring, agar aplikasi tetap kecil. Paket: ${pack.titleForCode(context.language.code)} (${formatPackBytes(pack.totalBytes)}).',
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _t(
+                  context,
+                  'المصحف (حفص) والأذكار والصلاة مضمّنة وتعمل الآن دون اتصال؛ لن يُعرض بديل من لغة أو رواية أخرى مكان هذا المحتوى.',
+                  'The mushaf (Hafs), adhkar and prayer times are bundled and work now offline; no other language or riwaya will be shown in place of this content.',
+                  'Mushaf (Hafs), zikir, dan waktu salat terpasang dan bekerja sekarang secara luring; bahasa atau riwayat lain tidak akan ditampilkan menggantikan konten ini.',
+                ),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 12),
+              PackTile(manager: manager, pack: pack),
+              if (ready) ...[
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: widget.onRetry,
+                  icon: const Icon(Icons.menu_book_outlined),
+                  label: Text(
+                    _t(context, 'فتح المحتوى', 'Open content', 'Buka konten'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// بلاطة حزمة واحدة: حالتها وحجمها وإسنادها وأزرار
+/// تنزيلها/استئنافها/تحديثها/حذفها. تُستخدم في صفحة الحزم
+/// وفي بوابة «نزّلها أولًا» ([PackRequiredView]) فلا يختلف
+/// مسار التنزيل (تنبيه بيانات الهاتف، الاستئناف، البصمة)
+/// بين المكانين.
+class PackTile extends StatelessWidget {
+  const PackTile({super.key, required this.manager, required this.pack});
   final ContentPackManager manager;
   final ContentPack pack;
 

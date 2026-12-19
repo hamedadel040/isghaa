@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/quran_data.dart';
@@ -12,7 +14,12 @@ void main() {
 
   setUpAll(() async {
     data = await QuranData.load();
-    warsh = await RiwayaData.load(Riwaya.warsh);
+    // ورش غير مضمّنة (حزمة عند الطلب): الاختبار يقرأ ملف مصدر
+    // الحزمة في المستودع مباشرة.
+    warsh = RiwayaData.parse(
+      Riwaya.warsh,
+      File(Riwaya.warsh.assetPath).readAsStringSync(),
+    );
   });
 
   group('بناء النطاق من سورة حقيقية وحدوده', () {

@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'content_packs.dart';
+import 'content_packs_page.dart';
+import 'pack_content.dart';
 import 'translation.dart';
 import 'i18n.dart';
 
@@ -71,6 +74,7 @@ class AyahTranslationView extends StatefulWidget {
     this.ayahText,
     this.edition = TranslationEdition.english,
     this.data,
+    this.packManager,
   });
 
   /// رقم السورة 1..114 (ترقيم حفص).
@@ -83,6 +87,10 @@ class AyahTranslationView extends StatefulWidget {
   final String? ayahText;
   final TranslationEdition edition;
   final TranslationData? data;
+
+  /// مدير حزم لبوابة «نزّلها أولًا» (اختبارات)؛ الافتراضي
+  /// المدير الإنتاجي المشترك.
+  final ContentPackManager? packManager;
 
   @override
   State<AyahTranslationView> createState() => _AyahTranslationViewState();
@@ -113,6 +121,17 @@ class _AyahTranslationViewState extends State<AyahTranslationView> {
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
+          final error = snapshot.error;
+          if (error is PackRequiredException) {
+            // طبعة غير مضمّنة بلا حزمة سليمة: بوابة تنزيل
+            // بحجمها، لا خطأ عام ولا ترجمة لغة أخرى بديلًا.
+            return PackRequiredView(
+              packId: error.packId,
+              compact: true,
+              manager: widget.packManager,
+              onRetry: () => setState(() => _future = _resolve()),
+            );
+          }
           return Text('تعذّر تحميل الترجمة من الجهاز.'.tr(context.language));
         }
         final data = snapshot.data;
@@ -180,6 +199,7 @@ class TranslationPage extends StatefulWidget {
     this.initialEdition,
     this.data,
     this.dataLoader,
+    this.packManager,
   });
 
   final int initialSurah;
@@ -187,6 +207,10 @@ class TranslationPage extends StatefulWidget {
   final TranslationData? data;
   final Future<TranslationData> Function(TranslationEdition edition)?
   dataLoader;
+
+  /// مدير حزم لبوابة «نزّلها أولًا» (اختبارات)؛ الافتراضي
+  /// المدير الإنتاجي المشترك.
+  final ContentPackManager? packManager;
 
   @override
   State<TranslationPage> createState() => _TranslationPageState();
@@ -252,155 +276,184 @@ class _TranslationPageState extends State<TranslationPage> {
                 'ترجمة المعاني — {0}'.trf(context.language, [_edition.label]),
               ),
       ),
-      body: FutureBuilder<TranslationData>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(
-              child: Text(
-                'تعذّر تحميل الترجمة من الجهاز.'.tr(context.language),
+      // رقائق اللغات ظاهرة دائمًا حتى عند بوابة «نزّلها أولًا»:
+      // الرجوع لطبعة مضمّنة (en/id) يعمل دون اتصال فورًا.
+      body: Column(
+        children: [
+          // قابلة للتمرير والانكماش عند تكبير الخط حتى لا
+          // تزاحم المحتوى/البوابة حتى الفيض.
+          Flexible(
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final edition in TranslationEdition.values)
+                      ChoiceChip(
+                        label: editionText(
+                          edition.label,
+                          edition,
+                          style: editionTextStyle(
+                            edition,
+                            Theme.of(context).textTheme.labelLarge,
+                            sizeBump: 0,
+                            heightDelta: -0.3,
+                          ),
+                        ),
+                        selected: _edition == edition,
+                        onSelected: (_) => _selectEdition(edition),
+                      ),
+                  ],
+                ),
               ),
-            );
-          }
-          final data = snapshot.data;
-          if (data == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final verses = data.surahTranslation(_surah);
-          return Column(
-            children: [
-              // رأس قابل للتمرير عند تكبير الخط/ضيق الشاشة: رقائق
-              // اللغات الإحدى عشرة قد تأخذ صفوفًا كثيرة عند 200% فلا
-              // تزاحم قائمة الآيات حتى الفيض.
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                        child: Wrap(
-                          spacing: 8,
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder<TranslationData>(
+              future: _future,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  final error = snapshot.error;
+                  if (error is PackRequiredException) {
+                    return PackRequiredView(
+                      packId: error.packId,
+                      manager: widget.packManager,
+                      onRetry: () => setState(() => _future = _load()),
+                    );
+                  }
+                  return Center(
+                    child: Text(
+                      'تعذّر تحميل الترجمة من الجهاز.'.tr(context.language),
+                    ),
+                  );
+                }
+                final data = snapshot.data;
+                if (data == null) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final verses = data.surahTranslation(_surah);
+                return Column(
+                  children: [
+                    // رأس قابل للتمرير عند تكبير الخط/ضيق الشاشة فلا
+                    // يزاحم قائمة الآيات حتى الفيض.
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Column(
                           children: [
-                            for (final edition in TranslationEdition.values)
-                              ChoiceChip(
-                                label: editionText(
-                                  edition.label,
-                                  edition,
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: Row(
+                                children: [
+                                  IconButton(
+                                    icon: Icon(context.language.backChevron),
+                                    tooltip: 'السورة السابقة'.tr(
+                                      context.language,
+                                    ),
+                                    onPressed: _surah > 1
+                                        ? () => setState(() => _surah--)
+                                        : null,
+                                  ),
+                                  Expanded(
+                                    child: DropdownButton<int>(
+                                      value: _surah,
+                                      isExpanded: true,
+                                      underline: const SizedBox.shrink(),
+                                      items: [
+                                        for (var n = 1; n <= 114; n++)
+                                          DropdownMenuItem(
+                                            value: n,
+                                            child: Text(
+                                              'سورة {0} ({1} آية)'.trf(
+                                                context.language,
+                                                [
+                                                  context.digits(n),
+                                                  context.digits(
+                                                    data.ayahCount(n),
+                                                  ),
+                                                ],
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                      ],
+                                      onChanged: (value) {
+                                        if (value != null) {
+                                          setState(() => _surah = value);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  IconButton(
+                                    icon: Icon(context.language.forwardChevron),
+                                    tooltip: 'السورة التالية'.tr(
+                                      context.language,
+                                    ),
+                                    onPressed: _surah < 114
+                                        ? () => setState(() => _surah++)
+                                        : null,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView.builder(
+                        // Reset scroll when surah/edition changes instead of
+                        // landing mid-surah at the previous offset.
+                        key: ValueKey('translation-${_edition.key}-$_surah'),
+                        padding: const EdgeInsets.all(16),
+                        itemCount: verses.length,
+                        itemBuilder: (context, index) => Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              editionText(
+                                '$_surah:${index + 1}  ${verses[index].text}',
+                                _edition,
+                                style: editionTextStyle(
+                                  _edition,
+                                  Theme.of(context).textTheme.bodyLarge,
+                                ),
+                              ),
+                              // Source footnotes are part of the content; the
+                              // republication terms forbid deleting them.
+                              if (verses[index].hasFootnotes) ...[
+                                const SizedBox(height: 4),
+                                editionText(
+                                  verses[index].footnotes,
+                                  _edition,
                                   style: editionTextStyle(
-                                    edition,
-                                    Theme.of(context).textTheme.labelLarge,
-                                    sizeBump: 0,
-                                    heightDelta: -0.3,
+                                    _edition,
+                                    Theme.of(context).textTheme.bodySmall,
+                                    heightDelta: -0.1,
                                   ),
                                 ),
-                                selected: _edition == edition,
-                                onSelected: (_) => _selectEdition(edition),
-                              ),
-                          ],
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          children: [
-                            IconButton(
-                              icon: Icon(context.language.backChevron),
-                              tooltip: 'السورة السابقة'.tr(context.language),
-                              onPressed: _surah > 1
-                                  ? () => setState(() => _surah--)
-                                  : null,
-                            ),
-                            Expanded(
-                              child: DropdownButton<int>(
-                                value: _surah,
-                                isExpanded: true,
-                                underline: const SizedBox.shrink(),
-                                items: [
-                                  for (var n = 1; n <= 114; n++)
-                                    DropdownMenuItem(
-                                      value: n,
-                                      child: Text(
-                                        'سورة {0} ({1} آية)'.trf(
-                                          context.language,
-                                          [
-                                            context.digits(n),
-                                            context.digits(data.ayahCount(n)),
-                                          ],
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                ],
-                                onChanged: (value) {
-                                  if (value != null) {
-                                    setState(() => _surah = value);
-                                  }
-                                },
-                              ),
-                            ),
-                            IconButton(
-                              icon: Icon(context.language.forwardChevron),
-                              tooltip: 'السورة التالية'.tr(context.language),
-                              onPressed: _surah < 114
-                                  ? () => setState(() => _surah++)
-                                  : null,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  // Reset scroll when surah/edition changes instead of
-                  // landing mid-surah at the previous offset.
-                  key: ValueKey('translation-${_edition.key}-$_surah'),
-                  padding: const EdgeInsets.all(16),
-                  itemCount: verses.length,
-                  itemBuilder: (context, index) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        editionText(
-                          '$_surah:${index + 1}  ${verses[index].text}',
-                          _edition,
-                          style: editionTextStyle(
-                            _edition,
-                            Theme.of(context).textTheme.bodyLarge,
+                              ],
+                            ],
                           ),
                         ),
-                        // Source footnotes are part of the content; the
-                        // republication terms forbid deleting them.
-                        if (verses[index].hasFootnotes) ...[
-                          const SizedBox(height: 4),
-                          editionText(
-                            verses[index].footnotes,
-                            _edition,
-                            style: editionTextStyle(
-                              _edition,
-                              Theme.of(context).textTheme.bodySmall,
-                              heightDelta: -0.1,
-                            ),
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: attributionText(
-                  data.source.attribution,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            ],
-          );
-        },
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                      child: attributionText(
+                        data.source.attribution,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

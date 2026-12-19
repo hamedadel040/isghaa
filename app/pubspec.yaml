@@ -84,25 +84,20 @@ flutter:
     - assets/tafsir/tafsir_muyassar.json
     - assets/tajweed/tajweed.json
     - assets/knowledge/knowledge.json
-    - assets/riwayat/warsh.json
-    - assets/riwayat/qaloon.json
-    - assets/riwayat/doori.json
+    # Only the two non-Arabic UI-language meaning translations stay
+    # bundled (offline from first install). The other nine
+    # translations and the three manual riwayat (texts + fonts)
+    # are on-demand content packs (lib/content_packs.dart,
+    # docs/install-size.md); their files stay in the repo as the
+    # pack-build source. Removing these two as well is a deferred
+    # product decision, not a silent size step.
     - assets/translation/english_rwwad.json
     - assets/translation/indonesian_affairs.json
-    - assets/translation/turkish_rwwad.json
-    - assets/translation/urdu_junagarhi.json
-    - assets/translation/bengali_rwwad.json
-    - assets/translation/french_rashid.json
-    - assets/translation/spanish_garcia.json
-    - assets/translation/chinese_suliman.json
-    - assets/translation/japanese_saeedsato.json
-    - assets/translation/russian_rwwad.json
-    - assets/translation/portuguese_nasr.json
     # OFL license text shipped with the bundled mushaf font
     # (see assets/fonts/SOURCE.md).
     - assets/fonts/OFL.txt
-    # OFL license text shipped with the bundled Urdu Nastaliq font
-    # (see assets/fonts/SOURCE.md).
+    # OFL license text for the Urdu Nastaliq font, which now
+    # travels in its content pack (see assets/fonts/SOURCE.md).
     - assets/fonts/OFL-NotoNastaliqUrdu.txt
     # OFL license text shipped with the bundled Bengali font
     # (see assets/fonts/SOURCE.md).
@@ -114,27 +109,19 @@ flutter:
     - family: AmiriQuran
       fonts:
         - asset: assets/fonts/AmiriQuran.ttf
-    # Noto Nastaliq Urdu 3.009 Regular (SIL OFL 1.1) for Urdu
-    # translation text only; provenance in assets/fonts/SOURCE.md.
-    - family: NotoNastaliqUrdu
-      fonts:
-        - asset: assets/fonts/NotoNastaliqUrdu-Regular.ttf
     # Noto Sans Bengali 3.011 Regular (SIL OFL 1.1) for Bengali
     # translation text only; provenance in assets/fonts/SOURCE.md.
+    # It stays bundled (143,072 B) because the Bengali pack is
+    # text-only; moving it into the pack needs a newly published
+    # pack file first (docs/install-size.md).
     - family: NotoSansBengali
       fonts:
         - asset: assets/fonts/NotoSansBengali-Regular.ttf
-    # KFGQPC Warsh/Qaloon Uthmanic Script 0.10 and Doori 0.09;
-    # EULA in font files, provenance in assets/riwayat/SOURCE.md.
-    - family: KFGQPCWarsh
-      fonts:
-        - asset: assets/riwayat/warsh.10.ttf
-    - family: KFGQPCQaloon
-      fonts:
-        - asset: assets/riwayat/qaloon.10.ttf
-    - family: KFGQPCDoori
-      fonts:
-        - asset: assets/riwayat/doori.9.ttf
+    # Urdu Nastaliq and the KFGQPC riwaya fonts are NOT bundled:
+    # they travel inside their content packs and load dynamically
+    # via FontLoader under the same family names
+    # (lib/pack_content.dart), so riwaya/Urdu text is never shown
+    # in another font.
 
   # To add assets to your application, add an assets section, like this:
   # assets:

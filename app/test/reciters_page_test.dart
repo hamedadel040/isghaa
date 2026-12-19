@@ -49,7 +49,9 @@ void main() {
       ),
       findsWidgets,
     );
-    expect(find.textContaining('غير مفعّلة بعد'), findsOneWidget);
+    // رسالة التعطيل + زر السور المعطّل في كل بطاقة: الصدق متكرر لا مخفي.
+    expect(find.textContaining('غير مفعّلة بعد'), findsWidgets);
+    expect(find.textContaining('تنزيل اختياري'), findsNothing);
     expect(
       find.textContaining('التحقق من مصادر تسجيلات القراء'),
       findsOneWidget,

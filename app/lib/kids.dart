@@ -39,26 +39,38 @@ List<Surah> kidsSurahs(QuranData data) => [
   for (final n in kidsSurahNumbers) data.surah(n),
 ];
 
+/// Nickname as stored/shown: trimmed, control characters (including
+/// newlines a paste could smuggle into the greeting) collapsed to
+/// single spaces, capped at 30 characters. Applied on every write
+/// path — setup, parent settings, and JSON salvage — so no path can
+/// store an unbounded or layout-breaking nickname.
 String _clampNickname(String raw) {
-  final trimmed = raw.trim();
-  return trimmed.length <= 30 ? trimmed : trimmed.substring(0, 30);
+  final cleaned = raw
+      .replaceAll(RegExp(r'[\u0000-\u001F\u007F]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  return cleaned.length <= 30 ? cleaned : cleaned.substring(0, 30).trim();
 }
 
 class KidsProfile {
   KidsProfile({
-    this.nickname = '',
+    String nickname = '',
     this.approxAge,
     int stars = 0,
     Set<String>? completedAyahs,
     Set<int>? completedSurahs,
     Set<String>? completedActivities,
-  }) : _stars = stars < 0 ? 0 : stars,
+  }) : _nickname = _clampNickname(nickname),
+       _stars = stars < 0 ? 0 : stars,
        completedAyahs = completedAyahs ?? <String>{},
        completedSurahs = completedSurahs ?? <int>{},
        completedActivities = completedActivities ?? <String>{};
 
   /// Optional nickname (not a real name requirement). May be empty.
-  String nickname;
+  /// Writes are sanitized/capped by [_clampNickname] on every path.
+  String _nickname;
+  String get nickname => _nickname;
+  set nickname(String value) => _nickname = _clampNickname(value);
 
   /// Optional approximate age, 3-17. May be null.
   int? approxAge;
@@ -215,24 +227,72 @@ class ParentLock {
 
   bool get hasPin => saltHex != null && hashHex != null;
 
-  static bool isValidPin(String pin) =>
-      pin.length >= 4 && pin.length <= 8 && RegExp(r'^\d+$').hasMatch(pin);
+  /// Arabic-Indic (٠-٩) and Eastern Arabic (۰-۹) digits become
+  /// Western, so a PIN typed on an Arabic keyboard — the digits the
+  /// UI itself shows — sets and verifies identically. Applied in
+  /// [isValidPin], [setPin], and [verify]; stored hashes therefore
+  /// always cover the Western form, and existing PINs are unaffected.
+  static String normalizePin(String pin) =>
+      pin.trim().replaceAllMapped(RegExp(r'[٠-٩۰-۹]'), (m) {
+        final rune = m.group(0)!.runes.single;
+        return '${rune >= 0x6F0 ? rune - 0x6F0 : rune - 0x660}';
+      });
 
-  /// Sets (or replaces) the PIN. Throws [ArgumentError] on a bad format.
+  static bool isValidPin(String pin) {
+    final normalized = normalizePin(pin);
+    return normalized.length >= 4 &&
+        normalized.length <= 8 &&
+        RegExp(r'^\d+$').hasMatch(normalized);
+  }
+
+  /// Predictable PINs a child guesses first: all-same digit, a
+  /// straight ascending/descending run (1234, 4321), or a repeated
+  /// two-digit pattern (1212). Refused when *setting* a PIN; an
+  /// existing weak PIN still verifies so nobody is locked out by
+  /// this rule arriving after they chose it.
+  static bool isWeakPin(String pin) {
+    final normalized = normalizePin(pin);
+    if (!isValidPin(normalized)) return false;
+    final digits = [for (final c in normalized.split('')) int.parse(c)];
+    if (digits.every((d) => d == digits.first)) return true;
+    var ascending = true;
+    var descending = true;
+    for (var i = 1; i < digits.length; i++) {
+      if (digits[i] != digits[i - 1] + 1) ascending = false;
+      if (digits[i] != digits[i - 1] - 1) descending = false;
+    }
+    if (ascending || descending) return true;
+    var repeatedPair = true;
+    for (var i = 2; i < digits.length; i++) {
+      if (digits[i] != digits[i - 2]) repeatedPair = false;
+    }
+    return repeatedPair;
+  }
+
+  /// Sets (or replaces) the PIN. Throws [ArgumentError] on a bad
+  /// format or a predictable PIN (see [isWeakPin]).
   void setPin(String pin, {Random? random}) {
-    if (!isValidPin(pin)) {
+    final normalized = normalizePin(pin);
+    if (!isValidPin(normalized)) {
       throw ArgumentError.value(pin, 'pin', 'must be 4-8 digits');
+    }
+    if (isWeakPin(normalized)) {
+      throw ArgumentError.value(pin, 'pin', 'too predictable');
     }
     final rng = random ?? Random.secure();
     final salt = [for (var i = 0; i < 16; i++) rng.nextInt(256)];
     saltHex = _toHex(salt);
     iterations = _pinIterations;
-    hashHex = _hashPin(saltHex!, pin, iterations);
+    hashHex = _hashPin(saltHex!, normalized, iterations);
   }
 
   bool verify(String pin) {
-    if (!hasPin || !isValidPin(pin)) return false;
-    return _constantTimeEquals(_hashPin(saltHex!, pin, iterations), hashHex!);
+    final normalized = normalizePin(pin);
+    if (!hasPin || !isValidPin(normalized)) return false;
+    return _constantTimeEquals(
+      _hashPin(saltHex!, normalized, iterations),
+      hashHex!,
+    );
   }
 
   Map<String, dynamic> toJson() => {

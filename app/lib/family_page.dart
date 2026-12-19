@@ -216,6 +216,26 @@ class _FamilyPageState extends State<FamilyPage> {
                     const SizedBox(height: 12),
                   ],
                   _dashboard(palette, state),
+                  // Children with no registered guardian (possible
+                  // via import or deleting the guardian): say so and
+                  // point at the fix instead of presenting the
+                  // dashboard as supervised.
+                  if (state.children.isNotEmpty && state.guardians.isEmpty) ...[
+                    const SizedBox(height: 12),
+                    Card(
+                      color: palette.surface,
+                      child: ListTile(
+                        leading: Icon(
+                          Icons.shield_outlined,
+                          color: palette.accent,
+                        ),
+                        title: Text(
+                          'يوجد أبناء بلا ولي أمر مسجَّل: أضف فردًا بدور «ولي أمر» لمتابعتهم والإشراف عليهم.'
+                              .tr(context.language),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 20),
                   Text(
                     'أولياء الأمور'.tr(context.language),
@@ -411,7 +431,12 @@ class _FamilyPageState extends State<FamilyPage> {
   }) async {
     _nameController.text = existing?.name ?? '';
     _ageController.text = existing?.age?.toString() ?? '';
-    var role = existing?.role ?? FamilyRole.child;
+    // The first member defaults to guardian: the family is set up
+    // by the parent first, then children are added under them.
+    var role =
+        existing?.role ??
+        (_state!.members.isEmpty ? FamilyRole.guardian : FamilyRole.child);
+    var guardianConsent = false;
     String? error;
     await showDialog<void>(
       context: context,
@@ -457,6 +482,25 @@ class _FamilyPageState extends State<FamilyPage> {
                     labelText: 'العمر (اختياري)'.tr(context.language),
                   ),
                 ),
+                // Adding a child (or turning a member into one)
+                // needs the guardian's explicit consent; editing an
+                // existing child does not re-ask.
+                if (role == FamilyRole.child &&
+                    existing?.role != FamilyRole.child) ...[
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    key: const ValueKey('family-child-consent'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: guardianConsent,
+                    onChanged: (v) =>
+                        setDialogState(() => guardianConsent = v ?? false),
+                    title: Text(
+                      'أنا ولي أمر هذا الابن/الابنة أو أضيفه بموافقة ولي أمره.'
+                          .tr(context.language),
+                    ),
+                  ),
+                ],
                 if (error != null) ...[
                   const SizedBox(height: 12),
                   Text(error!, style: const TextStyle(color: Colors.red)),
@@ -471,12 +515,32 @@ class _FamilyPageState extends State<FamilyPage> {
               FilledButton(
                 onPressed: () async {
                   final ageText = _ageController.text.trim();
-                  final age = ageText.isEmpty ? null : int.tryParse(ageText);
+                  final age = ageText.isEmpty
+                      ? null
+                      : parseLocalizedInt(ageText);
                   if (ageText.isNotEmpty && age == null) {
                     setDialogState(
                       () => error = 'العمر يجب أن يكون رقمًا.'.tr(
                         context.language,
                       ),
+                    );
+                    return;
+                  }
+                  if (role == FamilyRole.child &&
+                      existing?.role != FamilyRole.child &&
+                      !guardianConsent) {
+                    setDialogState(
+                      () => error =
+                          'يلزم تأكيد موافقة ولي الأمر قبل إضافة ابن/ابنة.'.tr(
+                            context.language,
+                          ),
+                    );
+                    return;
+                  }
+                  if (role == FamilyRole.guardian && age != null && age < 18) {
+                    setDialogState(
+                      () => error = 'ولي الأمر يجب أن يكون بالغًا (١٨ سنة فأكثر) إن ذُكر عمره.'
+                          .tr(context.language),
                     );
                     return;
                   }
@@ -603,7 +667,7 @@ class _FamilyPageState extends State<FamilyPage> {
               FilledButton(
                 onPressed: () async {
                   int? parse(TextEditingController c) =>
-                      int.tryParse(c.text.trim());
+                      parseLocalizedInt(c.text);
                   final memorized = parse(_memorizedController);
                   final target = parse(_wirdTargetController);
                   final done = parse(_wirdDoneController);

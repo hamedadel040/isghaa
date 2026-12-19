@@ -92,6 +92,10 @@ class _KidsPageState extends State<KidsPage> {
   // Failed parent-PIN attempts this session, for escalating delay.
   int _pinFailures = 0;
 
+  // Guardian consent on the setup form; lives in State so a rebuild
+  // (keyboard opening) can never silently reset it either way.
+  bool _setupConsent = false;
+
   // Dialog controllers also live in State (disposed with the page):
   // disposing them when showDialog returns would crash the exit
   // animation, which still builds the text fields.
@@ -326,6 +330,31 @@ class _KidsPageState extends State<KidsPage> {
               border: OutlineInputBorder(),
             ),
           ),
+          const SizedBox(height: 18),
+          // Guardian consent gate: setup is the parent's act, and it
+          // cannot complete without this explicit confirmation.
+          CheckboxListTile(
+            key: const ValueKey('kids-setup-consent'),
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _setupConsent,
+            onChanged: (v) => setLocal(() => _setupConsent = v ?? false),
+            title: Text(
+              'أنا ولي أمر الطفل، وأوافق على إنشاء هذا الملف المحلي على هذا الجهاز.'
+                  .tr(context.language),
+              style: TextStyle(fontSize: 17, height: 1.5, color: p.text),
+            ),
+          ),
+          const SizedBox(height: 6),
+          // Forgotten-PIN recovery is explained here, to the parent
+          // at setup time — never inside kids mode, where printing
+          // the bypass would defeat the gate for the child holding
+          // the device.
+          Text(
+            'احتفظ بالرقم السري: إن نسيته، أغلق التطبيق وافتحه من جديد ثم احذف بيانات «وضع الأطفال» وحدها من الإعدادات ← الخصوصية، وأعد الإعداد. بقية بياناتك لا تُمس.'
+                .tr(context.language),
+            style: TextStyle(fontSize: 15, height: 1.6, color: p.muted),
+          ),
           if (error != null) ...[
             const SizedBox(height: 12),
             Text(
@@ -346,8 +375,15 @@ class _KidsPageState extends State<KidsPage> {
               ),
             ),
             onPressed: () async {
-              final ageValue = int.tryParse(age.text.trim());
-              if (!ParentLock.isValidPin(pin.text.trim())) {
+              if (!_setupConsent) {
+                setLocal(
+                  () => error = 'يلزم تأكيد موافقة ولي الأمر للمتابعة.'.tr(
+                    context.language,
+                  ),
+                );
+                return;
+              }
+              if (!ParentLock.isValidPin(pin.text)) {
                 setLocal(
                   () => error = 'الرقم السري من ٤ إلى ٨ أرقام.'.tr(
                     context.language,
@@ -355,9 +391,28 @@ class _KidsPageState extends State<KidsPage> {
                 );
                 return;
               }
-              if (pin.text.trim() != pinAgain.text.trim()) {
+              if (ParentLock.isWeakPin(pin.text)) {
+                setLocal(
+                  () => error = 'اختر رقمًا أقل توقّعًا: لا أرقام متطابقة ولا متسلسلة مثل ١٢٣٤.'
+                      .tr(context.language),
+                );
+                return;
+              }
+              if (ParentLock.normalizePin(pin.text) !=
+                  ParentLock.normalizePin(pinAgain.text)) {
                 setLocal(
                   () => error = 'الرقمان غير متطابقين.'.tr(context.language),
+                );
+                return;
+              }
+              // A non-numeric age is an error to fix, not a silent
+              // "no age" — the parent typed something on purpose.
+              final ageValue = parseLocalizedInt(age.text);
+              if (age.text.trim().isNotEmpty && ageValue == null) {
+                setLocal(
+                  () => error = 'راجع الاسم أو العمر (العمر من ٣ إلى ١٧).'.tr(
+                    context.language,
+                  ),
                 );
                 return;
               }
@@ -374,7 +429,7 @@ class _KidsPageState extends State<KidsPage> {
                 );
                 return;
               }
-              state.lock.setPin(pin.text.trim());
+              state.lock.setPin(pin.text);
               pin.clear();
               pinAgain.clear();
               await _save();
@@ -1601,7 +1656,47 @@ class _KidsPageState extends State<KidsPage> {
             actions: [
               TextButton(
                 onPressed: () async {
-                  // Parent-only full deletion of the local profile + PIN.
+                  // Parent-only full deletion of the local profile +
+                  // PIN — behind an explicit confirmation, since it
+                  // irreversibly erases stars and progress and sits
+                  // one tap away from «إلغاء».
+                  final confirmed = await showDialog<bool>(
+                    context: dialogContext,
+                    builder: (confirmContext) => Directionality(
+                      textDirection: context.language.textDirection,
+                      child: AlertDialog(
+                        title: Text(
+                          'حذف ملف الطفل؟'.tr(context.language),
+                          style: const TextStyle(fontSize: 22),
+                        ),
+                        content: Text(
+                          'سيُحذف ملف الطفل ونجومه وتقدمه ورقم ولي الأمر من هذا الجهاز نهائيًا، ولا يمكن التراجع.'
+                              .tr(context.language),
+                          style: const TextStyle(fontSize: 17, height: 1.6),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.of(confirmContext).pop(false),
+                            child: Text(
+                              'إلغاء'.tr(context.language),
+                              style: const TextStyle(fontSize: 18),
+                            ),
+                          ),
+                          FilledButton(
+                            key: const ValueKey('kids-delete-profile-confirm'),
+                            onPressed: () =>
+                                Navigator.of(confirmContext).pop(true),
+                            child: Text(
+                              'حذف'.tr(context.language),
+                              style: const TextStyle(fontSize: 18),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                  if (confirmed != true) return;
                   state.profile = null;
                   state.lock
                     ..saltHex = null
@@ -1616,6 +1711,7 @@ class _KidsPageState extends State<KidsPage> {
                       _openActivity = null;
                       _openDhikr = null;
                       _orderSelected.clear();
+                      _setupConsent = false;
                     });
                   }
                 },
@@ -1633,7 +1729,17 @@ class _KidsPageState extends State<KidsPage> {
               ),
               FilledButton(
                 onPressed: () async {
-                  final ageValue = int.tryParse(age.text.trim());
+                  // Same bounds as first setup: the settings path
+                  // must not store what setup would refuse.
+                  if (nickname.text.trim().length > 30) {
+                    setLocal(
+                      () => error = 'الاسم المستعار حتى ٣٠ حرفًا.'.tr(
+                        context.language,
+                      ),
+                    );
+                    return;
+                  }
+                  final ageValue = parseLocalizedInt(age.text);
                   if (age.text.trim().isNotEmpty &&
                       (ageValue == null || ageValue < 3 || ageValue > 17)) {
                     setLocal(
@@ -1644,7 +1750,7 @@ class _KidsPageState extends State<KidsPage> {
                     return;
                   }
                   if (newPin.text.trim().isNotEmpty &&
-                      !ParentLock.isValidPin(newPin.text.trim())) {
+                      !ParentLock.isValidPin(newPin.text)) {
                     setLocal(
                       () => error = 'الرقم السري من ٤ إلى ٨ أرقام.'.tr(
                         context.language,
@@ -1652,10 +1758,18 @@ class _KidsPageState extends State<KidsPage> {
                     );
                     return;
                   }
+                  if (newPin.text.trim().isNotEmpty &&
+                      ParentLock.isWeakPin(newPin.text)) {
+                    setLocal(
+                      () => error = 'اختر رقمًا أقل توقّعًا: لا أرقام متطابقة ولا متسلسلة مثل ١٢٣٤.'
+                          .tr(context.language),
+                    );
+                    return;
+                  }
                   profile.nickname = nickname.text.trim();
                   profile.approxAge = age.text.trim().isEmpty ? null : ageValue;
                   if (newPin.text.trim().isNotEmpty) {
-                    state.lock.setPin(newPin.text.trim());
+                    state.lock.setPin(newPin.text);
                   }
                   await _save();
                   if (dialogContext.mounted) {

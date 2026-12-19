@@ -6,6 +6,7 @@
 // عبر QuranData فقط، كما في الإنتاج.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,7 +26,11 @@ void main() {
 
   setUpAll(() async {
     data = await QuranData.load();
-    riwayat = {for (final r in Riwaya.values) r: await RiwayaData.load(r)};
+    // الروايات غير مضمّنة (حزم عند الطلب): من ملفات مصدر الحزم.
+    riwayat = {
+      for (final r in Riwaya.values)
+        r: RiwayaData.parse(r, File(r.assetPath).readAsStringSync()),
+    };
   });
 
   group('إخفاء كلمات متزايد: حتمي ومتداخل', () {

@@ -1095,6 +1095,48 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  /// حذف بند واحد (أطفال/عائلة) من جرد الخصوصية بتأكيد صريح:
+  /// يزيل مفتاحه من التخزين المحلي وحده ويحدّث الجرد. هذا طريق
+  /// استرجاع نسيان رقم ولي الأمر دون مسح التطبيق كله.
+  Future<void> _deleteSingleItem(LocalDataItem item) async {
+    final title = item.titleForCode(_lang.code);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: _lang.textDirection,
+        child: AlertDialog(
+          title: Text('حذف بيانات {0}؟'.trf(_lang, [title])),
+          content: Text(
+            'ستُحذف هذه البيانات من هذا الجهاز نهائيًا وحدها، ولا تُمس بقية بياناتك. لا يمكن التراجع.'
+                .tr(_lang),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(_s.commonCancel),
+            ),
+            FilledButton(
+              key: const ValueKey('settings-delete-single-confirm'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text('حذف'.tr(_lang)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final prefs =
+          await (widget.prefsProvider ?? SharedPreferences.getInstance)();
+      await prefs.remove(item.key);
+      await _refreshInventory();
+      _snack('حُذفت بيانات {0}.'.trf(_lang, [title]));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   /// شارة «لا يدخل النسخة» تحت وصف البلاطة لا في trailing:
   /// Chip في trailing يستهلك عرض البلاطة كله عند عرض ضيق/خط كبير
   /// فينهار تخطيط ListTile، ونص الشريحة نفسه لا يلفّ. الشارة هنا
@@ -1152,6 +1194,23 @@ class _SettingsPageState extends State<SettingsPage> {
                     color: entry.present ? p.primary : p.muted,
                     size: 20,
                   ),
+                  // Kids/family data can be deleted on its own —
+                  // e.g. a forgotten parent PIN is recovered by
+                  // deleting only kids mode and setting it up again,
+                  // without wiping the whole app.
+                  trailing:
+                      entry.present &&
+                          (entry.item.key == 'isghaa.kids.v1' ||
+                              entry.item.key == 'isghaa.family.v1')
+                      ? IconButton(
+                          key: ValueKey('settings-delete-${entry.item.key}'),
+                          tooltip: 'حذف هذه البيانات وحدها'.tr(_lang),
+                          icon: const Icon(Icons.delete_outline, size: 20),
+                          onPressed: _busy
+                              ? null
+                              : () => _deleteSingleItem(entry.item),
+                        )
+                      : null,
                   title: Text(entry.item.titleForCode(_lang.code)),
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

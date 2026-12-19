@@ -1,8 +1,10 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter/services.dart' show ByteData, FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:muaalem_app/content_packs.dart';
+import 'package:muaalem_app/content_packs_page.dart';
 import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/translation.dart';
 import 'package:muaalem_app/translation_page.dart';
@@ -663,33 +665,33 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: AyahTranslationView(
-            surah: 112,
-            ayah: 1,
-            edition: TranslationEdition.bengali,
-            data: english, // wrong edition on purpose
+          body: SingleChildScrollView(
+            child: AyahTranslationView(
+              surah: 112,
+              ayah: 1,
+              edition: TranslationEdition.bengali,
+              data: english, // wrong edition on purpose
+              // مدير بلا تنزيل: بوابة «نزّلها أولًا» للبنغالية
+              // غير المضمّنة، بلا تخزين منصة ولا شبكة.
+              packManager: ContentPackManager(store: InMemoryPackStore()),
+            ),
           ),
         ),
       ),
     );
-    // الطبعة المطلوبة تُحمَّل فعلًا: أولًا محاولة قراءة حزمتها
-    // المنزلة (قنوات منصة لمجلد التخزين) ثم الـasset المضمّن
-    // عند غيابها — IO حقيقي متسلسل تحت fake-async، فيلزم
-    // تناوب runAsync/pump حتى يظهر النص (لا pumpAndSettle الذي
-    // يعلّقه مؤشر التحميل).
+    // الطبعة الخاطئة لا تُعرض مكان المطلوبة أبدًا، والمطلوبة
+    // غير مضمّنة وبلا حزمة فتظهر بوابة تنزيلها بحجمها بدل
+    // نصها أو نص الإنجليزية — IO حقيقي تحت fake-async فيلزم
+    // تناوب runAsync/pump حتى تظهر البوابة.
     for (var attempt = 0; attempt < 40; attempt++) {
       await tester.runAsync(
         () async => Future<void>.delayed(const Duration(milliseconds: 250)),
       );
       await tester.pump();
-      if (find
-          .text(bengali.translationFor(112, 1)!.text)
-          .evaluate()
-          .isNotEmpty) {
-        break;
-      }
+      if (find.byType(PackRequiredView).evaluate().isNotEmpty) break;
     }
-    expect(find.text(bengali.translationFor(112, 1)!.text), findsOneWidget);
+    expect(find.byType(PackRequiredView), findsOneWidget);
+    expect(find.text(bengali.translationFor(112, 1)!.text), findsNothing);
     expect(find.text(english.translationFor(112, 1)!.text), findsNothing);
     expect(find.textContaining('1.1.4'), findsOneWidget);
   });
@@ -1025,7 +1027,7 @@ void main() {
     expect(attribution.textDirection, TextDirection.ltr);
   });
 
-  test('bundled fonts are declared for Urdu and Bengali only', () {
+  test('custom fonts are declared for Urdu and Bengali only', () {
     expect(TranslationEdition.urdu.fontFamily, urduFontFamily);
     expect(TranslationEdition.bengali.fontFamily, bengaliFontFamily);
     for (final edition in TranslationEdition.values) {
@@ -1058,10 +1060,14 @@ void main() {
     );
   });
 
-  test('bundled Nastaliq font asset loads in the engine', () async {
+  test('pack Nastaliq font file loads in the engine', () async {
+    // الخط غير مضمّن: يسافر في حزمة الأردية ويُحمَّل ديناميكيًا؛
+    // هنا بايتات ملف مصدر الحزمة كما تصل من التنزيل المتحقق.
     TestWidgetsFlutterBinding.ensureInitialized();
+    final bytes = File('assets/fonts/NotoNastaliqUrdu-Regular.ttf')
+        .readAsBytesSync();
     final loader = FontLoader(urduFontFamily)
-      ..addFont(rootBundle.load('assets/fonts/NotoNastaliqUrdu-Regular.ttf'));
+      ..addFont(Future.value(ByteData.sublistView(bytes)));
     await loader.load();
   });
 

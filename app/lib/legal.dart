@@ -445,16 +445,18 @@ const List<LegalSection> kPrivacySections = [
         'القراء غير مفعّل بعد لعدم اكتمال تحقق التراخيص، فلا '
         'يتصل التطبيق الحالي بمصدر صوت خارجي للقراء. وتنزيل '
         'حزم المحتوى الاختيارية (ترجمات/روايات) مفعّل من '
-        'صفحة الحزم فقط وبضغطتك: تُجلب الملفات عبر HTTPS من '
+        'صفحة الحزم أو بوابة تنزيل المحتوى وبضغطتك فقط: تُجلب الملفات عبر HTTPS من '
         'isghaa.vercel.app/packs (استضافة Vercel لموقع '
         'المشروع) وتُتحقق بصمة SHA-256 لكل ملف قبل تثبيته '
         'محليًا، دون حساب أو معرّف تتبّع؛ لكن التنزيل نفسه '
         'يكشف للمضيف عنوان IP والحزمة المطلوبة وبيانات طلب '
-        'الشبكة المعتادة. المحتوى مضمّن في التطبيق حاليًا '
-        'أيضًا، فالتنزيل اختياري؛ وإن نزّلت حزمة قُرئ محتواها '
-        'منها محليًا بعد التحقق من بصمتها، وعند غيابها أو '
-        'تلفها يرجع التطبيق للمضمّن تلقائيًا دون شبكة. والحزم '
-        'المنزلة تُحذف من '
+        'الشبكة المعتادة. المصحف (حفص) والأذكار والصلاة '
+        'وترجمتا الإنجليزية والإندونيسية مضمّنة في التطبيق '
+        'وتعمل دون اتصال؛ بقية الترجمات والروايات تُنزَّل '
+        'مرة واحدة بضغطتك ثم تعمل دون اتصال، وإن حذفت '
+        'حزمتها أو تلفت طُلب تنزيلها من جديد، ولا يُعرض '
+        'بديل من لغة أو رواية أخرى مكانها. والحزم المنزلة '
+        'تُحذف من '
         'صفحة الحزم أو بحذف كل البيانات المحلية.',
     titleEn: 'No ads, tracking, or data sale',
     bodyEn:
@@ -467,22 +469,24 @@ const List<LegalSection> kPrivacySections = [
         'the current app does not contact an external reciter-'
         'audio source. Optional content-pack downloads '
         '(translations/riwayat) are enabled from the packs '
-        'page only, at your tap: files are fetched over '
+        'page or a content download gate, at your tap only: files are fetched over '
         'HTTPS from isghaa.vercel.app/packs (the project '
         'site hosting on Vercel) and every file is verified '
         'by its SHA-256 fingerprint before local install, '
         'with no account or tracking identifier; but the '
         'download itself reveals your IP address, the '
         'requested pack, and ordinary network request data '
-        'to the host. The content is currently bundled in '
-        'the app too, so downloading is optional; a downloaded '
-        'pack is read locally after fingerprint verification, '
-        'and if it is missing or corrupt the app falls back to '
-        'the bundled content automatically, with no network. '
+        'to the host. The mushaf (Hafs), adhkar, prayer times '
+        'and the English and Indonesian translations are '
+        'bundled in the app and work offline; the other '
+        'translations and riwayat download once at your tap '
+        'and then work offline, and if a pack is deleted or '
+        'corrupt you will be asked to download it again — no '
+        'other language or riwaya is shown in its place. '
         'Downloaded packs can be deleted from the packs page '
         'or by deleting all local data.',
     titleId: 'Tanpa iklan, pelacakan, atau penjualan data',
-    bodyId: 'Kode saat ini tidak mengandung paket iklan, analitik, pelacakan, atau pelaporan kerusakan eksternal, dan tidak menjual data. Konten keagamaan (mushaf, zikir, hadis, tafsir, pelajaran) dibundel dalam aplikasi dan bekerja luring. Streaming/unduhan qari belum diaktifkan menunggu verifikasi lisensi, jadi aplikasi saat ini tidak menghubungi sumber audio qari eksternal. Unduhan paket konten opsional (terjemahan/riwayat) diaktifkan hanya dari halaman paket, atas ketukan Anda: berkas diambil melalui HTTPS dari isghaa.vercel.app/packs (hosting situs proyek di Vercel) dan setiap berkas diverifikasi dengan sidik jari SHA-256 sebelum dipasang secara lokal, tanpa akun atau pengenal pelacakan; tetapi unduhan itu sendiri mengungkapkan alamat IP Anda, paket yang diminta, dan data permintaan jaringan biasa kepada host. Konten saat ini juga terpasang di aplikasi, jadi mengunduh bersifat pilihan; paket yang diunduh dibaca secara lokal setelah verifikasi sidik jari, dan jika hilang atau rusak aplikasi otomatis kembali ke konten terpasang tanpa jaringan. Paket terunduh dapat dihapus dari halaman paket atau dengan menghapus semua data lokal.',
+    bodyId: 'Kode saat ini tidak mengandung paket iklan, analitik, pelacakan, atau pelaporan kerusakan eksternal, dan tidak menjual data. Konten keagamaan (mushaf, zikir, hadis, tafsir, pelajaran) dibundel dalam aplikasi dan bekerja luring. Streaming/unduhan qari belum diaktifkan menunggu verifikasi lisensi, jadi aplikasi saat ini tidak menghubungi sumber audio qari eksternal. Unduhan paket konten opsional (terjemahan/riwayat) diaktifkan hanya dari halaman paket atau gerbang unduhan konten, atas ketukan Anda: berkas diambil melalui HTTPS dari isghaa.vercel.app/packs (hosting situs proyek di Vercel) dan setiap berkas diverifikasi dengan sidik jari SHA-256 sebelum dipasang secara lokal, tanpa akun atau pengenal pelacakan; tetapi unduhan itu sendiri mengungkapkan alamat IP Anda, paket yang diminta, dan data permintaan jaringan biasa kepada host. Mushaf (Hafs), zikir, waktu salat, serta terjemahan Inggris dan Indonesia terpasang di aplikasi dan bekerja luring; terjemahan lain dan riwayat diunduh sekali atas ketukan Anda lalu bekerja luring, dan jika paket dihapus atau rusak Anda akan diminta mengunduhnya lagi — bahasa atau riwayat lain tidak ditampilkan menggantikannya. Paket terunduh dapat dihapus dari halaman paket atau dengan menghapus semua data lokal.',
   ),
   LegalSection(
     titleAr: 'النسخ الاحتياطي والتصدير بيدك',
@@ -561,21 +565,30 @@ const List<LegalSection> kPrivacySections = [
     bodyAr:
         'وضع الأطفال محلي بالكامل: اسم مستعار اختياري وعمر '
         'تقريبي اختياري وتقدم ونجوم على الجهاز، بلا حساب طفل '
-        'ولا محادثة ولا إعلانات ولا مقارنة/ترتيب. قفل الوالدين '
-        'برقم سري تُحفظ بصمته المملّحة فقط. بيانات العائلة '
-        'يدخلها وليّ الأمر على الجهاز نفسه ولا تُرسل لخادم في '
-        'الكود الحالي.',
+        'ولا محادثة ولا إعلانات ولا مقارنة/ترتيب. لا يُنشأ ملف '
+        'الطفل ولا يُضاف ابن إلى العائلة إلا بتأكيد موافقة ولي '
+        'الأمر داخل التطبيق. قفل الوالدين برقم سري تُحفظ بصمته '
+        'المملّحة فقط. بيانات العائلة يدخلها وليّ الأمر على '
+        'الجهاز نفسه ولا تُرسل لخادم في الكود الحالي. يمكن حذف '
+        'بيانات الأطفال أو العائلة وحدها من الإعدادات ← '
+        'الخصوصية، أو حذف ملف الطفل من إعدادات ولي الأمر داخل '
+        'وضع الأطفال.',
     titleEn: 'Children',
     bodyEn:
         'Kids mode is fully local: an optional nickname, '
         'optional approximate age, progress and stars on the '
         'device, with no child account, chat, ads, or '
-        'comparison/ranking. The parent lock stores only a '
-        'salted fingerprint of the PIN. Family data is entered '
-        'by the guardian on the same device and is not sent '
-        'to a server in the current code.',
+        'comparison/ranking. A child profile is created, and a '
+        'child is added to the family, only after guardian '
+        'consent is confirmed in the app. The parent lock '
+        'stores only a salted fingerprint of the PIN. Family '
+        'data is entered by the guardian on the same device '
+        'and is not sent to a server in the current code. Kids '
+        'or family data can be deleted on its own from '
+        'Settings → Privacy, or the child profile from the '
+        'parent settings inside kids mode.',
     titleId: 'Anak-anak',
-    bodyId: 'Mode anak sepenuhnya lokal: nama panggilan opsional, perkiraan usia opsional, kemajuan dan bintang di perangkat, tanpa akun anak, obrolan, iklan, atau perbandingan/peringkat. Kunci orang tua hanya menyimpan sidik jari bergaram PIN. Data keluarga dimasukkan oleh wali di perangkat yang sama dan tidak dikirim ke server dalam kode saat ini.',
+    bodyId: 'Mode anak sepenuhnya lokal: nama panggilan opsional, perkiraan usia opsional, kemajuan dan bintang di perangkat, tanpa akun anak, obrolan, iklan, atau perbandingan/peringkat. Profil anak dibuat, dan anak ditambahkan ke keluarga, hanya setelah persetujuan wali dikonfirmasi di aplikasi. Kunci orang tua hanya menyimpan sidik jari bergaram PIN. Data keluarga dimasukkan oleh wali di perangkat yang sama dan tidak dikirim ke server dalam kode saat ini. Data anak atau keluarga dapat dihapus sendiri dari Pengaturan → Privasi, atau profil anak dari pengaturan orang tua di mode anak.',
   ),
   LegalSection(
     titleAr: 'تغيّرات مستقبلية',

@@ -2353,7 +2353,7 @@ class _WorshipPageState extends State<WorshipPage> {
               physics: const NeverScrollableScrollPhysics(),
               mainAxisSpacing: 12,
               crossAxisSpacing: 12,
-              mainAxisExtent: singleColumn ? 128 + 80 * scale : 152,
+              mainAxisExtent: singleColumn ? 128 + 110 * scale : 152,
               children: [
                 // بطاقات بوجهات حقيقية فقط: الأذكار والمواقيت
                 // معروضة أصلًا أعلى هذه الصفحة، ولا محتوى «سنن»
@@ -2965,26 +2965,30 @@ class VolunteerHubPage extends StatelessWidget {
     final p = palette;
     final entries = <(String, String, IconData, Widget)>[
       (
-        'بث مباشر'.tr(context.language),
-        'شيخ يبدأ لايف والمستخدمون يشاركون بمايك وكاميرا'.tr(context.language),
+        'غرفة البث (قيد البناء)'.tr(context.language),
+        'قيد البناء: لا بث مباشر ولا شيخ متصل بعد'.tr(context.language),
         Icons.live_tv_outlined,
         LiveRoomPage(palette: p),
       ),
       (
         'دروس مسجلة'.tr(context.language),
-        'دروس شيوخ مراجعة ومصنفة وقابلة للتنزيل'.tr(context.language),
+        'قيد البناء: لا دروس منشورة بعد'.tr(context.language),
         Icons.play_lesson_outlined,
         RecordedLessonsPage(palette: p),
       ),
       (
         'تقديم متطوع'.tr(context.language),
-        'إثبات هوية وإجازة واختبار تلاوة حي'.tr(context.language),
+        'خطة الاعتماد: هوية وإجازة واختبار حي — التقديم غير مفعّل بعد'.tr(
+          context.language,
+        ),
         Icons.verified_user_outlined,
         VolunteerApplyPage(palette: p),
       ),
       (
         'مراجعة الاعتماد'.tr(context.language),
-        'لجنة تحقق وفترة تجربة مشرفة وشارات مستوى'.tr(context.language),
+        'مستويات الاعتماد المخططة وشروطها — لا اعتماد فعلي بعد'.tr(
+          context.language,
+        ),
         Icons.fact_check_outlined,
         VolunteerReviewPage(palette: p),
       ),
@@ -3062,12 +3066,13 @@ class _LiveRoomPageState extends State<LiveRoomPage> {
         backgroundColor: p.background,
         foregroundColor: p.text,
         elevation: 0,
-        title: Text('بث مباشر'.tr(context.language)),
+        title: Text('غرفة البث (قيد البناء)'.tr(context.language)),
       ),
       body: PageShell(
         palette: p,
-        title: 'حلقة تسميع مباشرة'.tr(context.language),
-        subtitle: 'الشيخ موثق، والمشاركة بإذن وإشراف.'.tr(context.language),
+        title: 'غرفة تسميع (قيد البناء)'.tr(context.language),
+        subtitle: 'غرفة تجريبية محلية: لا بث مباشر ولا شيخ متصل بعد؛ وعند التفعيل تكون المشاركة بإذن وإشراف.'
+            .tr(context.language),
         children: [
           Container(
             // حد أدنى لا ارتفاع ثابت: عند 200% كان المحتوى يفيض عموديًا.
@@ -3097,7 +3102,7 @@ class _LiveRoomPageState extends State<LiveRoomPage> {
                   ),
                   SizedBox(height: 14),
                   Text(
-                    'الشيخ المقرئ'.tr(context.language),
+                    'مكان الشيخ (قيد البناء)'.tr(context.language),
                     style: TextStyle(
                       color: onColorFor(p.primary),
                       fontSize: 22,
@@ -3106,7 +3111,7 @@ class _LiveRoomPageState extends State<LiveRoomPage> {
                   ),
                   SizedBox(height: 4),
                   Text(
-                    'مجاز وموثق الهوية'.tr(context.language),
+                    'لا شيخ معتمد متصل بعد'.tr(context.language),
                     style: TextStyle(
                       color: onColorFor(p.primary).withValues(alpha: 0.85),
                     ),
@@ -3246,22 +3251,21 @@ class RecordedLessonsPage extends StatelessWidget {
       body: PageShell(
         palette: p,
         title: 'دروس مسجلة'.tr(context.language),
-        subtitle: 'كل درس مراجع قبل النشر، ومصنف وقابل للتنزيل.'.tr(
-          context.language,
-        ),
+        subtitle: 'قيد البناء: لا دروس منشورة بعد؛ العناوين أدناه أمثلة مخططة، وأي درس مستقبلي يُراجع قبل النشر.'
+            .tr(context.language),
         children: [
           for (final lesson in [
             (
               'مخارج الحروف من الأساس'.tr(context.language),
-              'تجويد · ٢٤ دقيقة'.tr(context.language),
+              'تجويد · مثال مخطط غير متاح بعد'.tr(context.language),
             ),
             (
               'أحكام النون الساكنة'.tr(context.language),
-              'تجويد · ٣١ دقيقة'.tr(context.language),
+              'تجويد · مثال مخطط غير متاح بعد'.tr(context.language),
             ),
             (
               'كيف تثبت الحفظ'.tr(context.language),
-              'حفظ ومراجعة · ١٨ دقيقة'.tr(context.language),
+              'حفظ ومراجعة · مثال مخطط غير متاح بعد'.tr(context.language),
             ),
           ]) ...[
             SoftCard(
@@ -3287,16 +3291,20 @@ class RecordedLessonsPage extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Icon(Icons.download_outlined, color: p.muted),
+                  Icon(Icons.lock_outline, color: p.muted),
                 ],
               ),
             ),
             const SizedBox(height: 12),
           ],
           FilledButton.icon(
-            onPressed: () {},
+            onPressed: null, // غير مفعّل بعد: لا فعل حقيقي خلف هذا الزر
             icon: const Icon(Icons.video_call_outlined),
-            label: Text('سجل درسًا جديدًا كشيخ معتمد'.tr(context.language)),
+            label: Text(
+              'تسجيل الدروس للشيوخ المعتمدين — غير مفعّل بعد'.tr(
+                context.language,
+              ),
+            ),
             style: FilledButton.styleFrom(
               backgroundColor: p.primary,
               foregroundColor: onColorFor(p.primary),
@@ -3346,7 +3354,8 @@ class _VolunteerApplyPageState extends State<VolunteerApplyPage> {
       body: PageShell(
         palette: p,
         title: 'تقديم متطوع'.tr(context.language),
-        subtitle: 'لا لقب بلا إثبات. أكمل كل خطوة بصدق.'.tr(context.language),
+        subtitle: 'قائمة تحضيرية محلية فقط: لا يُرسل طلب ولا اعتماد فعلي بعد. لا لقب بلا إثبات.'
+            .tr(context.language),
         children: [
           Semantics(
             container: true,
@@ -3406,7 +3415,7 @@ class _VolunteerApplyPageState extends State<VolunteerApplyPage> {
           ],
           const SizedBox(height: 8),
           FilledButton(
-            onPressed: _done.length == _steps.length ? () {} : null,
+            onPressed: null, // غير مفعّل بعد: القائمة محلية ولا يُرسل طلب
             style: FilledButton.styleFrom(
               backgroundColor: p.primary,
               foregroundColor: onColorFor(p.primary),
@@ -3415,7 +3424,7 @@ class _VolunteerApplyPageState extends State<VolunteerApplyPage> {
                 borderRadius: BorderRadius.circular(999),
               ),
             ),
-            child: Text('أرسل الطلب للمراجعة'.tr(context.language)),
+            child: Text('إرسال الطلب غير مفعّل بعد'.tr(context.language)),
           ),
         ],
       ),
@@ -3441,22 +3450,21 @@ class VolunteerReviewPage extends StatelessWidget {
       body: PageShell(
         palette: p,
         title: 'مراجعة الاعتماد'.tr(context.language),
-        subtitle: 'شارات صادقة، وإعادة تحقق دورية، وسحب فوري عند التزوير.'.tr(
-          context.language,
-        ),
+        subtitle: 'مستويات مخططة وشروطها: لا اعتماد فعلي ولا شارات ممنوحة بعد.'
+            .tr(context.language),
         children: [
           for (final level in [
             (
               'معلم مساعد'.tr(context.language),
-              'يساعد في المراجعة تحت إشراف'.tr(context.language),
+              'مخطط أن يساعد في المراجعة تحت إشراف'.tr(context.language),
             ),
             (
               'معلم مجاز'.tr(context.language),
-              'إجازة موثقة واختبار حي ناجح'.tr(context.language),
+              'يشترط إجازة موثقة واختبارًا حيًا ناجحًا'.tr(context.language),
             ),
             (
               'شيخ مقرئ'.tr(context.language),
-              'سند موثق وخبرة إقراء مثبتة'.tr(context.language),
+              'يشترط سندًا موثقًا وخبرة إقراء مثبتة'.tr(context.language),
             ),
           ]) ...[
             SoftCard(
@@ -3490,7 +3498,7 @@ class VolunteerReviewPage extends StatelessWidget {
           SoftCard(
             palette: p,
             child: Text(
-              'الأطفال والنساء للموثقين كاملًا فقط. أي تزوير أو مخالفة يعني سحب الاعتماد والتحقيق.'
+              'عند التفعيل: الأطفال والنساء للموثقين كاملًا فقط، وأي تزوير أو مخالفة يعني سحب الاعتماد والتحقيق.'
                   .tr(context.language),
               style: TextStyle(color: p.muted, height: 1.7),
             ),
@@ -3519,9 +3527,9 @@ class CompetitionsPage extends StatelessWidget {
       body: PageShell(
         palette: p,
         title: 'تنافس في الخير'.tr(context.language),
-        subtitle: 'اختياري بالكامل، بلا إحراج وبلا مقارنة مؤذية.'.tr(
-          context.language,
-        ),
+        subtitle:
+            'قيد البناء: لا مسابقات جماعية بعد، واختباراتك الحالية محلية فقط.'
+                .tr(context.language),
         children: [
           for (final contest in [
             (
@@ -3577,7 +3585,7 @@ class CompetitionsPage extends StatelessWidget {
           SoftCard(
             palette: p,
             child: Text(
-              'الترتيب باسم مستعار وباختيارك، والأطفال والنساء في مجموعات منفصلة آمنة. النقاط على الدقة والثبات لا السرعة وحدها، مع تحقق ضد الغش وجوائز متبرع بها.'
+              'مخطط مستقبلًا وغير مفعّل بعد: لا ترتيب ولا جوائز ولا مجموعات تنافس حاليًا؛ الاختبارات الحالية محلية على جهازك فقط.'
                   .tr(context.language),
               style: TextStyle(color: p.muted, height: 1.7),
             ),
@@ -3615,9 +3623,8 @@ class _ExamsPageState extends State<ExamsPage> {
       body: PageShell(
         palette: p,
         title: 'امتحان مختلط'.tr(context.language),
-        subtitle: 'أسئلة مراجعة من بنك موثق، وترتيب متجدد كل مرة.'.tr(
-          context.language,
-        ),
+        subtitle: 'سؤال تجريبي واحد محليًا: لا بنك أسئلة معتمد بعد، والاختبارات الفعلية من المصحف والأذكار المحلية.'
+            .tr(context.language),
         children: [
           Text(
             'المستوى'.tr(context.language),
@@ -3659,7 +3666,7 @@ class _ExamsPageState extends State<ExamsPage> {
                 'فقه',
                 'تجويد',
                 'سيرة',
-                'فتاوى موثقة',
+                'أذكار',
               ])
                 FilterChip(
                   label: Text(topic.tr(context.language)),
@@ -3750,7 +3757,7 @@ class _ExamsPageState extends State<ExamsPage> {
           SoftCard(
             palette: p,
             child: Text(
-              'الذكاء الاصطناعي ينظم ترتيب الأسئلة ويشرح الإجابة من مصادر موثقة، ولا يخترع فتوى أو حكمًا. كل سؤال له مصدر ومراجعة شرعية.'
+              'لا ذكاء اصطناعي هنا ولا مراجعة شرعية موثقة بعد: الاختبارات الفعلية مولّدة محليًا من المصحف والأذكار، بلا فتوى ولا حكم.'
                   .tr(context.language),
               style: TextStyle(color: p.muted, height: 1.7),
             ),
@@ -3804,7 +3811,7 @@ class FamilyPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 FilledButton(
-                  onPressed: () {},
+                  onPressed: null, // غير مفعّل بعد: لا فعل حقيقي خلف هذا الزر
                   style: FilledButton.styleFrom(
                     backgroundColor: p.primary,
                     foregroundColor: onColorFor(p.primary),
@@ -3813,7 +3820,11 @@ class FamilyPage extends StatelessWidget {
                       borderRadius: BorderRadius.circular(999),
                     ),
                   ),
-                  child: Text('إنشاء حساب عائلة'.tr(context.language)),
+                  child: Text(
+                    'إنشاء الحساب غير مفعّل في هذه الشاشة التجريبية بعد'.tr(
+                      context.language,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -3836,12 +3847,12 @@ class FamilyPage extends StatelessWidget {
             ),
             (
               'ابن ١'.tr(context.language),
-              'حفظ ١٢٪ · مراجعة اليوم'.tr(context.language),
+              'مثال مخطط — لا بيانات حقيقية بعد'.tr(context.language),
               Icons.child_care_outlined,
             ),
             (
               'ابنة ١'.tr(context.language),
-              'حفظ ٨٪ · ورد مكتمل'.tr(context.language),
+              'مثال مخطط — لا بيانات حقيقية بعد'.tr(context.language),
               Icons.child_care_outlined,
             ),
           ]) ...[

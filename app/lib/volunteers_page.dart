@@ -782,7 +782,7 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
   /// قاصر فعليًا بالتصريح أو بالعمر المدخل، كما في منطق الحجز تمامًا:
   /// حقول الولي تظهر في الحالتين حتى لا يُرفض الحجز بلا طريق للإصلاح.
   bool get _effectiveMinor {
-    final age = int.tryParse(_ageController.text);
+    final age = parseLocalizedInt(_ageController.text);
     return _isMinor || (age != null && age < 18);
   }
 
@@ -834,13 +834,13 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
         participantId: 'local:${name.toLowerCase()}',
         displayName: name,
         declaredMinor: _isMinor,
-        ageYears: int.tryParse(_ageController.text),
+        ageYears: parseLocalizedInt(_ageController.text),
         guardianName: _guardianController.text,
-        guardianAgeYears: int.tryParse(_guardianAgeController.text),
+        guardianAgeYears: parseLocalizedInt(_guardianAgeController.text),
         guardianPresent: _guardianPresent,
         guardianConsentsToAttend: _guardianPresent,
         recordingConsent: _recordingConsent,
-        recordingConsentByGuardian: _isMinor && _guardianPresent,
+        recordingConsentByGuardian: _effectiveMinor && _guardianPresent,
         now: _now(),
       );
       final position = widget.state.waitlistPosition(booking.id);

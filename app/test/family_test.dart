@@ -418,7 +418,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('ليلى'), findsOneWidget);
-      expect((await store.load()).children.single.name, 'ليلى');
+      // First member defaults to guardian (parent sets up first);
+      // children are added afterwards with guardian consent.
+      expect((await store.load()).guardians.single.name, 'ليلى');
     });
 
     testWidgets('export dialog writes via injected writer', (tester) async {

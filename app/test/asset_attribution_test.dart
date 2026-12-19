@@ -1,10 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:muaalem_app/content_packs.dart';
 
 /// فحص جودة محتوى آلي: كل أصل في `assets/` له مصدر وترخيص موثقان
-/// في `SOURCE.md` بمجلده (يذكر اسم الملف نفسه)، وكل أصل مدمج في
-/// `pubspec.yaml` مغطى، وصفحة «حول» (`lib/about_page.dart`) تذكر
+/// في `SOURCE.md` بمجلده (يذكر اسم الملف نفسه)، وكل أصل إما مدمج
+/// في `pubspec.yaml` أو ملف حزمة محتوى في الكتالوج (مصدر بناء
+/// الحزمة، غير مضمّن)، وصفحة «حول» (`lib/about_page.dart`) تذكر
 /// إسناد كل مصدر. إضافة أصل جديد بلا توثيق وإسناد تُفشل هذا
 /// الاختبار حتى يُستكملا — لا محتوى بلا مصدر.
 void main() {
@@ -137,6 +139,14 @@ void main() {
       .map((m) => m.group(1)!)
       .toSet();
 
+  /// أسماء ملفات حزم المحتوى: أصل موثّق غير مضمّن مقبول فقط
+  /// إن كان ملف حزمة منشورة ببصمة (ترجمات/روايات عند الطلب)،
+  /// لا ملفًا منسيًا خارج التطبيق والحزم معًا.
+  final packFileNames = {
+    for (final pack in kContentPackCatalog)
+      for (final file in pack.files) file.name,
+  };
+
   test('every asset file is documented in its SOURCE.md', () {
     final problems = <String>[];
     final seenRoot = <String>{};
@@ -170,8 +180,11 @@ void main() {
       if (!source.contains(name)) {
         problems.add('${entity.path}: not mentioned in assets/$dir/SOURCE.md');
       }
-      if (!bundled.contains(entity.path)) {
-        problems.add('${entity.path}: documented but not bundled in pubspec');
+      if (!bundled.contains(entity.path) && !packFileNames.contains(name)) {
+        problems.add(
+          '${entity.path}: documented but neither bundled in pubspec '
+          'nor a content-pack file',
+        );
       }
     }
     // استثناء بلا ملف = سجل قديم يجب تنظيفه، لا يبقى صامتًا.
