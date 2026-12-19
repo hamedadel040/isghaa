@@ -24,7 +24,8 @@ import time
 # Fixed label vocabularies. Anything outside these is a bug in the
 # caller and is bucketed as "other" rather than rendered verbatim.
 REQUEST_OUTCOMES = (
-    "accepted", "idempotent_replay", "queue_full", "model_not_ready",
+    "accepted", "idempotent_replay", "queue_full",
+    "identity_queue_limit", "model_not_ready",
 )
 JOB_OUTCOMES = ("succeeded", "failed", "timeout", "cancelled")
 WARMUP_OUTCOMES = ("succeeded", "failed")
@@ -33,7 +34,8 @@ WARMUP_OUTCOMES = ("succeeded", "failed")
 ERROR_TYPES = (
     "auth", "rate_limited", "validation", "riwaya_not_supported",
     "audio", "not_found", "method_not_allowed", "disabled",
-    "queue_full", "model_not_ready", "store_unavailable",
+    "queue_full", "identity_queue_limit", "model_not_ready",
+    "store_unavailable",
     "idempotency_conflict", "idempotency_in_progress",
     "analysis_failed", "analysis_timeout", "analysis_cancelled",
     "warmup_failed", "server",
@@ -251,7 +253,8 @@ class MetricsRegistry:
         counter(
             "isghaa_analysis_requests_total",
             "Analyze submissions by outcome (accepted, "
-            "idempotent_replay, queue_full, model_not_ready).",
+            "idempotent_replay, queue_full, identity_queue_limit, "
+             "model_not_ready).",
             requests,
         )
         counter(

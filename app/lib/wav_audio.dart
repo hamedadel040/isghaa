@@ -392,6 +392,49 @@ Uint8List encodeWavPcm16(Int16List samples, {int sampleRate = kWavSampleRate}) {
   return out;
 }
 
+// --- صلاحية تسجيل للتحليل ---
+
+/// أقل مدة تسجيل تصلح للتحليل: أقل من ثانية ضغطة عابرة أو مقاطعة
+/// فورية، لا تلاوة آية مهما قصُرت.
+const Duration kMinRecordingDuration = Duration(seconds: 1);
+
+/// لماذا لا يصلح ملف WAV للتحليل، أو null إن صلح.
+enum WavRecordingProblem {
+  empty,
+  corrupt,
+  tooShort;
+
+  /// رسالة عربية للمستخدم؛ ترجمتها في خرائط `i18n.dart`.
+  String get messageAr => switch (this) {
+    WavRecordingProblem.empty =>
+      'ملف الصوت فارغ فلا يوجد ما يُحلَّل. سجّل مجددًا.',
+    WavRecordingProblem.corrupt =>
+      'ملف الصوت تالف أو غير مكتمل فلا يصلح للتحليل. سجّل مجددًا؛ '
+          'إعادة المحاولة بالملف نفسه لن تنجح.',
+    WavRecordingProblem.tooShort =>
+      'ملف الصوت قصير جدًا (أقل من ثانية) فلا يصلح للتحليل. '
+          'سجّل مجددًا واقرأ بهدوء.',
+  };
+}
+
+/// يفحص بايتات WAV قبل رفعها/قبولها تسجيلًا مكتملًا: فارغة، أو
+/// تالفة/غير مكتملة (مقاطعة قطعت الكتابة)، أو أقصر من
+/// [kMinRecordingDuration]. لا يحكم على الصمت: تسجيل هادئ طويل
+/// يمرّ، فكشف الكلام تقريبي ولا يُرفض به صوت خافت حقيقي.
+WavRecordingProblem? validateWavRecordingBytes(List<int> bytes) {
+  if (bytes.isEmpty) return WavRecordingProblem.empty;
+  final WavPcm16 wav;
+  try {
+    wav = parseWavPcm16(bytes);
+  } on FormatException {
+    return WavRecordingProblem.corrupt;
+  }
+  if (wav.duration < kMinRecordingDuration) {
+    return WavRecordingProblem.tooShort;
+  }
+  return null;
+}
+
 // --- كشف الكلام/الوقفات والتقطيع ---
 
 int _samplesFor(Duration d, int sampleRate) =>

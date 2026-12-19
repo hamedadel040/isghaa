@@ -14,8 +14,10 @@
 ///   إرسال بريد أو حذف حساب. الاختبارات تحقن منفذًا وهميًا عبر
 ///   [AccountSection.recoveryPort].
 /// - مزامنة التقدم (progress_sync_page.dart) داخل هذا القسم
-///   بزر صريح فقط وحالات واضحة؛ لا مزامنة تلقائية، والعائلة/
-///   الأطفال على الجهاز فقط حتى مع تسجيل الدخول.
+///   بزر صريح فقط وحالات واضحة؛ لا مزامنة تلقائية.
+/// - عائلة الخادم (family_sync_page.dart) داخل هذا القسم أيضًا
+///   بأفعال صريحة وموافقة مشاركة لكل طفل؛ عائلة الجهاز
+///   المحلية والأطفال المحليون لا يُرفعون أبدًا.
 /// - كلمة المرور تُمسح من الحقل بعد نجاح العملية، ولا تُعرض
 ///   التوكنات أبدًا (البريد وحده عند الدخول).
 ///
@@ -31,6 +33,8 @@ import 'accessibility.dart' show LiveRegionText;
 import 'account_auth.dart';
 import 'account_recovery.dart';
 import 'account_recovery_client.dart';
+import 'family_sync.dart';
+import 'family_sync_page.dart';
 import 'i18n.dart';
 import 'progress_sync.dart';
 import 'progress_sync_page.dart';
@@ -61,6 +65,7 @@ class AccountPage extends StatelessWidget {
     this.palette,
     this.controller,
     this.syncController,
+    this.familySyncController,
     this.recoveryPort,
     this.onExportBackup,
   });
@@ -71,6 +76,10 @@ class AccountPage extends StatelessWidget {
   /// متحكم مزامنة التقدم؛ محقون للاختبارات، والافتراضي إنتاجي
   /// مربوط بمتحكم الحساب الحي نفسه وإعداد البناء نفسه.
   final ProgressSyncController? syncController;
+
+  /// متحكم عائلة الخادم محقون للاختبارات؛ الافتراضي إنتاجي
+  /// مربوط بمتحكم الحساب الحي نفسه وإعداد Supabase نفسه.
+  final FamilySyncController? familySyncController;
 
   /// منفذ الاستعادة/الحذف؛ الافتراضي إنتاجي مشروط بالإعداد.
   final AccountRecoveryPort? recoveryPort;
@@ -92,6 +101,7 @@ class AccountPage extends StatelessWidget {
               palette: palette,
               controller: controller,
               syncController: syncController,
+              familySyncController: familySyncController,
               recoveryPort: recoveryPort,
               onExportBackup: onExportBackup,
             ),
@@ -109,6 +119,7 @@ class AccountSection extends StatefulWidget {
     this.palette,
     this.controller,
     this.syncController,
+    this.familySyncController,
     this.recoveryPort,
     this.onExportBackup,
   });
@@ -122,6 +133,10 @@ class AccountSection extends StatefulWidget {
   /// مربوط بمتحكم الحساب الحي نفسه (لا نسخة ثانية تتنازع توكن
   /// التحديث الدوّار) وإعداد Supabase نفسه وقت البناء.
   final ProgressSyncController? syncController;
+
+  /// متحكم عائلة الخادم محقون للاختبارات؛ الافتراضي إنتاجي
+  /// مربوط بمتحكم الحساب الحي نفسه وإعداد Supabase نفسه.
+  final FamilySyncController? familySyncController;
 
   /// منفذ الاستعادة/الحذف محقون للاختبارات؛ الافتراضي إنتاجي
   /// Supabase مشروط بإعداد وقت البناء (يفشل مغلقًا بدونه).
@@ -139,6 +154,8 @@ class _AccountSectionState extends State<AccountSection> {
   late final bool _ownsController;
   late final ProgressSyncController _syncController;
   late final bool _ownsSyncController;
+  late final FamilySyncController _familySyncController;
+  late final bool _ownsFamilySyncController;
   late final AccountRecoveryPort _recoveryPort =
       widget.recoveryPort ?? SupabaseAccountRecoveryPort.fromEnvironment();
   final _emailController = TextEditingController();
@@ -158,6 +175,13 @@ class _AccountSectionState extends State<AccountSection> {
           account: _controller,
           config: SupabaseAuthConfig.fromEnvironment(),
         );
+    _ownsFamilySyncController = widget.familySyncController == null;
+    _familySyncController =
+        widget.familySyncController ??
+        FamilySyncController.withAccount(
+          account: _controller,
+          config: SupabaseAuthConfig.fromEnvironment(),
+        );
     // استعادة كسولة عند فتح هذا القسم فقط؛ بلا إعداد لا تفعل
     // شيئًا (لا مخزن ولا شبكة)، فلا تكلفة على وضع الضيف.
     _controller.restore();
@@ -167,6 +191,7 @@ class _AccountSectionState extends State<AccountSection> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    if (_ownsFamilySyncController) _familySyncController.dispose();
     if (_ownsSyncController) _syncController.dispose();
     if (_ownsController) _controller.dispose();
     super.dispose();
@@ -227,7 +252,11 @@ class _AccountSectionState extends State<AccountSection> {
     final p = _palette(context);
     final lang = context.language;
     return ListenableBuilder(
-      listenable: Listenable.merge([_controller, _syncController]),
+      listenable: Listenable.merge([
+        _controller,
+        _syncController,
+        _familySyncController,
+      ]),
       builder: (context, _) {
         final status = _controller.status;
         return Card(
@@ -302,6 +331,18 @@ class _AccountSectionState extends State<AccountSection> {
                 else
                   _form(p, lang),
                 const SizedBox(height: 16),
+                FamilySyncSection(
+                  accountController: _controller,
+                  familySyncController: _familySyncController,
+                  palette: FamilySyncPalette(
+                    surface: p.surface,
+                    primary: p.primary,
+                    accent: p.accent,
+                    text: p.text,
+                    muted: p.muted,
+                  ),
+                ),
+                const SizedBox(height: 16),
                 ProgressSyncSection(
                   accountController: _controller,
                   syncController: _syncController,
@@ -315,13 +356,13 @@ class _AccountSectionState extends State<AccountSection> {
                 const SizedBox(height: 12),
                 Text(
                   _recoveryPort.isAvailable
-                      ? 'حدود حالية صريحة: مزامنة التقدم بزر صريح فقط ولا مزامنة تلقائية، وعائلتك على هذا الجهاز فقط. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
+                      ? 'حدود حالية صريحة: مزامنة التقدم بزر صريح فقط ولا مزامنة تلقائية، وعائلتك المحلية على هذا الجهاز لا تُرفع أبدًا، وعائلة الخادم بأفعال صريحة وموافقة مشاركة لكل طفل. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
                             .tr(lang)
                       : (_recoveryPort.isPasswordResetAvailable ||
                             _recoveryPort.isAccountDeletionAvailable)
-                      ? 'حدود حالية صريحة: مزامنة التقدم بزر صريح فقط ولا مزامنة تلقائية، وعائلتك على هذا الجهاز فقط، وبعض خدمات الحساب (استعادة كلمة المرور أو حذف الحساب) غير مفعّلة في هذا البناء بعد. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
+                      ? 'حدود حالية صريحة: مزامنة التقدم بزر صريح فقط ولا مزامنة تلقائية، وعائلتك المحلية على هذا الجهاز لا تُرفع أبدًا، وعائلة الخادم بأفعال صريحة وموافقة مشاركة لكل طفل، وبعض خدمات الحساب (استعادة كلمة المرور أو حذف الحساب) غير مفعّلة في هذا البناء بعد. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
                             .tr(lang)
-                      : 'حدود حالية صريحة: مزامنة التقدم بزر صريح فقط ولا مزامنة تلقائية، وعائلتك على هذا الجهاز فقط، واستعادة كلمة المرور وحذف الحساب غير مفعّلين في هذا البناء بعد فلا يُرسل بريد ولا يُحذف حساب فعليًا. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
+                      : 'حدود حالية صريحة: مزامنة التقدم بزر صريح فقط ولا مزامنة تلقائية، وعائلتك المحلية على هذا الجهاز لا تُرفع أبدًا، وعائلة الخادم بأفعال صريحة وموافقة مشاركة لكل طفل، واستعادة كلمة المرور وحذف الحساب غير مفعّلين في هذا البناء بعد فلا يُرسل بريد ولا يُحذف حساب فعليًا. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
                             .tr(lang),
                   style: TextStyle(color: p.muted, fontSize: 13, height: 1.6),
                 ),
@@ -363,7 +404,7 @@ class _AccountSectionState extends State<AccountSection> {
         ),
         const SizedBox(height: 8),
         Text(
-          'جلستك محفوظة في مخزن جهازك الآمن. عائلتك ما زالت على هذا الجهاز فقط، وتقدمك لا يُزامَن إلا عند ضغطك زر المزامنة أدناه.'
+          'جلستك محفوظة في مخزن جهازك الآمن. عائلتك المحلية على هذا الجهاز لا تُرفع أبدًا، وتقدمك وعائلة الخادم لا يتحركان إلا بأفعالك الصريحة أدناه.'
               .tr(lang),
           style: TextStyle(color: p.muted, height: 1.6),
         ),
@@ -376,7 +417,10 @@ class _AccountSectionState extends State<AccountSection> {
           key: const ValueKey('account-sign-out'),
           // لا خروج أثناء مزامنة جارية حتى لا تكتمل مزامنة بدأها
           // المستخدم بعد أن ظن أنه خرج.
-          onPressed: _controller.isBusy || _syncController.isSyncing
+          onPressed:
+              _controller.isBusy ||
+                  _syncController.isSyncing ||
+                  _familySyncController.isBusy
               ? null
               : _controller.signOut,
           icon: const Icon(Icons.logout_outlined),
@@ -385,7 +429,10 @@ class _AccountSectionState extends State<AccountSection> {
         const SizedBox(height: 10),
         OutlinedButton.icon(
           key: const ValueKey('account-delete-open'),
-          onPressed: _controller.isBusy || _syncController.isSyncing
+          onPressed:
+              _controller.isBusy ||
+                  _syncController.isSyncing ||
+                  _familySyncController.isBusy
               ? null
               : _showDeleteAccount,
           style: OutlinedButton.styleFrom(
@@ -840,7 +887,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       children: [
         _bullet(
           Icons.cloud_off_outlined,
-          'يُحذف خادميًا نهائيًا: حسابك وبريدك وجلستك وأي بيانات خادمية مرتبطة بالحساب، ومنها تقدمك المُزامَن إن كنت قد زامنته. عائلتك ليست على الخادم.'
+          'يُحذف خادميًا نهائيًا: حسابك وبريدك وجلستك وأي بيانات خادمية مرتبطة بالحساب، ومنها تقدمك المُزامَن ومقاعدك في عائلات الخادم وموافقات منحتها ودعوات أنشأتها. إن كنت ولي الأمر الوحيد حُذفت العائلة كلها بملخصاتها، وإن بقي أولياء آخرون بقيت العائلة بدونك.'
               .tr(lang),
           scheme.error,
         ),

@@ -176,7 +176,9 @@ def _parse_ts(raw: str | None) -> datetime | None:
 async def _spawn_server(*, delay_seconds: float, max_concurrency: int,
                         queue_max_size: int, daily_quota_minutes: float,
                         rate_limit_per_minute: int,
-                        tmp_dir: Path) -> tuple[asyncio.subprocess.Process, int]:
+                        tmp_dir: Path,
+                        queue_max_waiting_per_identity: int = 16,
+                        ) -> tuple[asyncio.subprocess.Process, int]:
     """Start this same script as a loopback fake-model server child.
 
     A separate process (not a thread) so client encoding never
@@ -193,6 +195,8 @@ async def _spawn_server(*, delay_seconds: float, max_concurrency: int,
         "--queue-max-size", str(queue_max_size),
         "--daily-quota-minutes", str(daily_quota_minutes),
         "--rate-limit-per-minute", str(rate_limit_per_minute),
+        "--queue-max-waiting-per-identity",
+        str(queue_max_waiting_per_identity),
         "--tmp-dir", str(tmp_dir),
         cwd=str(BACKEND_DIR),
         stdout=asyncio.subprocess.PIPE,
@@ -243,6 +247,8 @@ async def run_scenario(
     daily_quota_minutes: float = 10_000.0,
     rate_limit_per_minute: int = 1_000_000,
     single_identity: bool = False,
+    identities: list[str] | None = None,
+    queue_max_waiting_per_identity: int = 16,
     sequential: bool = False,
     sustained_rate_per_second: float | None = None,
     audio_seconds: float = 1.0,
@@ -260,6 +266,10 @@ async def run_scenario(
     """
     if n <= 0:
         raise ValueError("n must be positive")
+    if identities is not None and len(identities) != n:
+        raise ValueError("identities must have exactly n entries")
+    if queue_max_waiting_per_identity <= 0:
+        raise ValueError("queue_max_waiting_per_identity must be positive")
     if sustained_rate_per_second is not None and (
         not math.isfinite(sustained_rate_per_second)
         or sustained_rate_per_second <= 0
@@ -287,6 +297,7 @@ async def run_scenario(
             daily_quota_minutes=daily_quota_minutes,
             rate_limit_per_minute=rate_limit_per_minute,
             tmp_dir=Path(tmp),
+            queue_max_waiting_per_identity=queue_max_waiting_per_identity,
         )
         samples = {"max_queue_depth": 0, "max_running": 0, "count": 0,
                    "errors": 0, "rss_peak_mib": None}
@@ -348,7 +359,8 @@ async def run_scenario(
 
                 async def submit(i: int) -> dict:
                     identity = (
-                        "load-single" if single_identity
+                        identities[i] if identities is not None
+                        else "load-single" if single_identity
                         else f"load-{name}-{i}"
                     )
                     scheduled_offset = (
@@ -554,6 +566,30 @@ async def run_scenario(
         "daily_quota_minutes": daily_quota_minutes,
         "rate_limit_per_minute": rate_limit_per_minute,
         "single_identity": single_identity,
+        "queue_max_waiting_per_identity": queue_max_waiting_per_identity,
+        "by_identity": {
+            identity: {
+                "accepted": sum(
+                    1 for sub in submissions
+                    if sub["identity"] == identity
+                    and sub["status_code"] == 202),
+                "rejected": sum(
+                    1 for sub in submissions
+                    if sub["identity"] == identity
+                    and sub["status_code"] != 202),
+                "error_code_counts": dict(sorted(Counter(
+                    sub["error_code"] for sub in submissions
+                    if sub["identity"] == identity
+                    and sub["error_code"]).items())),
+                "queue_positions": [
+                    sub["queue_position"] for sub in submissions
+                    if sub["identity"] == identity
+                    and sub["queue_position"] is not None
+                ],
+            }
+            for identity in sorted({sub["identity"]
+                                    for sub in submissions})
+        },
         "sequential": sequential,
         "sustained_target_rate_per_s": sustained_rate_per_second,
         "sustained_achieved_rate_per_s": (
@@ -650,6 +686,21 @@ async def run_suite(
         name="quota-single-identity", n=30, delay_seconds=0.1,
         max_concurrency=max_concurrency,
         daily_quota_minutes=0.05, single_identity=True,
+        # Raised explicitly: this probe measures quota priority,
+        # not the per-identity waiting cap (fairness probe below).
+        queue_max_waiting_per_identity=1000,
+    ))
+    # Fairness probe (fake delay only): one flooder identity submits
+    # sequentially against a slow fake so its backlog builds, then a
+    # victim identity arrives last. The per-identity waiting cap
+    # must refuse the flooder's excess explicitly while the victim
+    # is accepted with a small fair queue position — not behind the
+    # flooder's whole backlog.
+    results.append(await run_scenario(
+        name="fairness-flooder-victim", n=25, delay_seconds=0.2,
+        max_concurrency=1, sequential=True,
+        identities=["load-flooder"] * 24 + ["load-victim"],
+        queue_max_waiting_per_identity=8,
     ))
     # Capacity probe: tiny waiting queue + slow model -> QUEUE_FULL.
     # queue_max_size bounds *waiting* jobs; running ones are extra.
@@ -723,7 +774,8 @@ def check_invariants(results: list[dict]) -> list[dict]:
             f"leftover={r['leftover_audio_files']}")
         unexpected = {
             code: count for code, count in r["error_code_counts"].items()
-            if code not in ("QUEUE_FULL", "RATE_LIMITED")
+            if code not in ("QUEUE_FULL", "RATE_LIMITED",
+                            "IDENTITY_QUEUE_LIMIT")
         }
         add(f"{r['name']}: no unexpected error codes", not unexpected,
             f"unexpected={unexpected}")
@@ -752,6 +804,18 @@ def check_invariants(results: list[dict]) -> list[dict]:
             == queue_full["error_code_counts"].get("QUEUE_FULL", 0),
             f"errors={queue_full['error_code_counts']} "
             f"accepted={queue_full['accepted']}")
+    fairness = by_name.get("fairness-flooder-victim")
+    if fairness:
+        flooder = fairness["by_identity"].get("load-flooder", {})
+        victim = fairness["by_identity"].get("load-victim", {})
+        add("fairness: flooder excess refused IDENTITY_QUEUE_LIMIT, "
+            "victim accepted with small fair position",
+            flooder.get("error_code_counts", {}).get(
+                "IDENTITY_QUEUE_LIMIT", 0) > 0
+            and victim.get("accepted") == 1
+            and victim.get("queue_positions")
+            and max(victim["queue_positions"]) <= 3,
+            f"flooder={flooder} victim={victim}")
     rate = by_name.get("rate-limit")
     if rate:
         add("rate-limit: excess rejected 429 RATE_LIMITED",
@@ -957,7 +1021,11 @@ def render_report(results: list[dict], checks: list[dict],
         "الحصة بالتصميم **لا ترفض أبدًا**: فوق الحصة يعني أولوية "
         "منخفضة في طابور متدرج. الرفض الصريح يأتي من امتلاء سعة "
         "الطابور (`503 QUEUE_FULL` مع `Retry-After`؛ السعة للمنتظرين "
-        "فقط والجاري فوقها) أو حد المعدل (`429 RATE_LIMITED`)."
+        "فقط والجاري فوقها) أو سقف منتظري هوية واحدة "
+        "(`429 IDENTITY_QUEUE_LIMIT`، سيناريو fairness: مغمّر واحد "
+        "يُرفض فائضه بينما تُقبل ضحية أخيرة بموضع عادل صغير) أو "
+        "حد المعدل (`429 RATE_LIMITED`). كلها أرقام موديل وهمي "
+        "موسوم، ليست سعة إنتاج."
     )
     lines.append("")
     lines.append("## فحوص الثوابت / Invariant checks")
@@ -1028,6 +1096,8 @@ def _serve_child(argv: list[str]) -> int:
     parser.add_argument("--queue-max-size", type=int, default=1000)
     parser.add_argument("--daily-quota-minutes", type=float, default=10_000.0)
     parser.add_argument("--rate-limit-per-minute", type=int, default=1_000_000)
+    parser.add_argument("--queue-max-waiting-per-identity", type=int,
+                        default=16)
     parser.add_argument("--tmp-dir", type=Path, required=True)
     args = parser.parse_args(argv)
 
@@ -1038,6 +1108,8 @@ def _serve_child(argv: list[str]) -> int:
         store_backend="memory",
         max_concurrency=args.max_concurrency,
         queue_max_size=args.queue_max_size,
+        queue_max_waiting_per_identity=(
+            args.queue_max_waiting_per_identity),
         daily_quota_minutes=args.daily_quota_minutes,
         rate_limit_per_minute=args.rate_limit_per_minute,
         analysis_timeout_seconds=max(60.0, args.delay * 10),

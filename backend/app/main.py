@@ -88,7 +88,13 @@ from .idempotency import (
     hash_identity,
     hash_key,
 )
-from .jobs import PRIORITY_LOW, PRIORITY_NORMAL, Job
+from .jobs import (
+    PRIORITY_LOW,
+    PRIORITY_NORMAL,
+    REFUSAL_IDENTITY_LIMIT,
+    Job,
+    QueueSubmission,
+)
 from .metrics import MetricsRegistry, ReadinessState
 from .monitor import (
     MONITOR_CSP,
@@ -1115,6 +1121,7 @@ def create_app(
         "JOB_NOT_FOUND": "not_found",
         "DEVICE_REGISTRATION_DISABLED": "disabled",
         "QUEUE_FULL": "queue_full",
+        "IDENTITY_QUEUE_LIMIT": "identity_queue_limit",
         "MODEL_NOT_READY": "model_not_ready",
         "SERVICE_UNAVAILABLE": "store_unavailable",
         "INVALID_IDEMPOTENCY_KEY": "validation",
@@ -1795,7 +1802,7 @@ def create_app(
             **({"id": claimed_job_id} if claimed_job_id else {}),
         )
         try:
-            position = await queue.submit(job)
+            submission = await queue.submit(job)
         except Exception:
             refund_quota(identity, duration, snapshot.quota_day)
             release_claim()
@@ -1806,17 +1813,49 @@ def create_app(
                 "الخدمة غير متاحة مؤقتًا؛ حاول بعد قليل.",
                 "Service temporarily unavailable; retry shortly.",
             ) from None
+        # Normalise the submission result. Built-in queues return
+        # QueueSubmission; an injected legacy queue may still return
+        # a bare position int, or None for a full queue.
+        if isinstance(submission, QueueSubmission):
+            position, refusal = submission.position, submission.refusal
+        elif submission is None:
+            position, refusal = None, "queue_full"
+        else:
+            position, refusal = int(submission), None
         if position is None:
-            # Queue genuinely full (capacity, not quota): refund + delete,
-            # and say so explicitly with a retry hint.
-            metrics.record_request("queue_full")
-            metrics.record_error("queue_full")
+            # Explicit backpressure, never a quota refusal: refund +
+            # delete + free the idempotency claim either way, and
+            # distinguish global capacity (503, everyone's queue is
+            # full) from this identity's own waiting cap (429, only
+            # this identity must wait for its own jobs to finish) so
+            # the client message and the operator metrics are clear.
             refund_quota(identity, duration, snapshot.quota_day)
-            # No job was created: free the key/fingerprint so the
-            # client's retry is a fresh submission, not a replay of
-            # a refusal.
             release_claim()
             audio_path.unlink(missing_ok=True)
+            if refusal == REFUSAL_IDENTITY_LIMIT:
+                metrics.record_request("identity_queue_limit")
+                metrics.record_error("identity_queue_limit")
+                return JSONResponse(
+                    status_code=429,
+                    headers={"Retry-After": "10"},
+                    content={
+                        "detail": {
+                            "code": "IDENTITY_QUEUE_LIMIT",
+                            "message_ar": (
+                                "عندك مهام منتظرة كثيرة بالفعل؛ "
+                                "انتظر انتهاء بعضها ثم أعد الإرسال. "
+                                "لم تُخصم حصتك عن هذا الطلب."
+                            ),
+                            "message_en": (
+                                "You already have many jobs waiting; "
+                                "wait for some to finish, then resend. "
+                                "No quota was charged for this request."
+                            ),
+                        }
+                    },
+                )
+            metrics.record_request("queue_full")
+            metrics.record_error("queue_full")
             return JSONResponse(
                 status_code=503,
                 headers={"Retry-After": "30"},

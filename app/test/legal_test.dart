@@ -39,7 +39,18 @@ void main() {
       expect(ar, contains('جدولا الخطة/الإحصاءات غير مطبقين'));
       expect(ar, contains('خطة حفظك منقّاة من إشارات تسميع'));
       expect(ar, contains('إحصاءات نشاطك اليومية المجمّعة'));
-      expect(ar, contains('ولا تُزامَن العائلة أو إعدادات التطبيق'));
+      expect(ar, contains('ولا تُزامَن إعدادات التطبيق'));
+      // عائلة خادم اختيارية بموافقة مسجلة، محلية لا تُرفع،
+      // وجدول الموافقة غير مطبق حيًا فالمشاركة مرفوضة مغلقة.
+      expect(ar, contains('عائلتك المحلية على'));
+      expect(ar, contains('الجهاز لا تُرفع أبدًا'));
+      expect(ar, contains('بموافقة صريحة مسجلة'));
+      expect(ar, contains('جدول موافقة مشاركة'));
+      expect(ar, contains('فترفض الواجهة'));
+      expect(en, contains('local'));
+      expect(en, contains('family on the device is never uploaded'));
+      expect(en, contains('recorded explicit consent'));
+      expect(en, contains('consent table is not'));
       expect(en, contains('plan/statistics tables are not applied'));
       expect(en, contains('stripped of AI tasmee signals'));
       expect(en, contains('Guest use on the device is always complete'));

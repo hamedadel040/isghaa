@@ -24,9 +24,14 @@ Contract notes every implementation must honour:
   The in-memory store holds live objects so it is a no-op there; a
   Redis/Postgres store must write the record (``Job.to_record()``).
   Audio bytes/paths are NEVER part of the stored record.
-* ``JobQueuePort.submit`` returns the 1-based queue position, or
-  ``None`` when the waiting queue is genuinely full (capacity — the
-  caller refunds quota and answers 503; this is not a quota refusal).
+* ``JobQueuePort.submit`` returns a ``QueueSubmission``: the 1-based
+  approximate queue position under the fairness ordering (band:
+  normal/aged-low before fresh low; then per-identity fair round;
+  then arrival), or an explicit refusal — global capacity/shutdown
+  (``queue_full``, caller answers 503) vs the identity's own waiting
+  cap (``identity_queue_limit``, caller answers 429). The caller
+  refunds quota and deletes audio on either; neither is a quota
+  refusal (over quota only lowers priority).
 * ``IdempotencyPort.claim`` is atomic: the key-binding check, the
   fingerprint-record check, and creating the pending record happen
   as one step (lock / Lua / advisory-lock transaction), so two
@@ -38,7 +43,7 @@ from __future__ import annotations
 from typing import Protocol, runtime_checkable
 
 from .idempotency import ClaimResult
-from .jobs import Job
+from .jobs import Job, QueueSubmission
 from .quota import QuotaSnapshot
 
 
@@ -80,8 +85,9 @@ class JobStorePort(Protocol):
 
 @runtime_checkable
 class JobQueuePort(Protocol):
-    """Priority queue + worker pool (normal before low, anti-starvation
-    promotion for long-waiting low jobs)."""
+    """Fair gradual-priority queue + worker pool (see app/jobs.py
+    module docstring for the exact scheduling key every adapter
+    must honour)."""
 
     async def start(self) -> None:
         ...
@@ -91,7 +97,7 @@ class JobQueuePort(Protocol):
         is already deleted; the caller refunds their quota)."""
         ...
 
-    async def submit(self, job: Job) -> int | None:
+    async def submit(self, job: Job) -> QueueSubmission:
         ...
 
     def get(self, job_id: str) -> Job | None:

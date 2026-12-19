@@ -112,12 +112,21 @@ const List<LegalSection> kPrivacySections = [
         'الزر وأنت مسجّل تُرفع وتُنزَّل آياتك المحفوظة '
         'وعلاماتك المرجعية وآخر موضع قراءة وخطة حفظك منقّاة '
         'من إشارات تسميع الذكاء الاصطناعي وإحصاءات نشاطك '
-        'اليومية المجمّعة لحسابك فقط، ولا تُزامَن العائلة أو '
-        'إعدادات التطبيق أو الأذكار أو ملحوظات الأخطاء أو '
-        'التسجيلات. لم تُختبر المزامنة ضد خادم حي بعد، وجدولا '
+        'اليومية المجمّعة لحسابك فقط، ولا تُزامَن إعدادات التطبيق '
+        'أو الأذكار أو ملحوظات الأخطاء أو التسجيلات. عائلة '
+        'الخادم الاختيارية مساحة مستقلة بأفعال صريحة فقط '
+        '(إنشاء/انضمام بدعوة/إدارة أعضاء): عائلتك المحلية على '
+        'الجهاز لا تُرفع أبدًا، وملخص تقدم أي طفل (آيات محفوظة '
+        'وورد ونقاط فقط) لا يُشارك مع أولياء أمور عائلته إلا '
+        'بموافقة صريحة مسجلة — من ولي أمر لطفل بلا حساب، ومن '
+        'صاحب الحساب نفسه لطفل مرتبط مع تأكيد ولي إن كان عمره '
+        'المذكور دون ١٨ — ويمكن إلغاؤها وحذف الملخص في أي وقت. '
+        'لم تُختبر المزامنة ضد خادم حي بعد، وجدولا '
         'الخطة/الإحصاءات غير مطبقين على المشروع الحي بعد فتعلن '
         'الواجهة تعذّرهما جزئيًا، وإن كان باقي المخطط مطبقًا، '
-        'فالحساب غير مفعّل لمستخدمين بعد. ملفات العائلة '
+        'فالحساب غير مفعّل لمستخدمين بعد، وجدول موافقة مشاركة '
+        'تقدم الطفل غير مطبق على المشروع الحي بعد فترفض الواجهة '
+        'مشاركة تقدم أي طفل حتى تطبيقه. ملفات العائلة المحلية '
         'والأطفال والحلقات والمعلمين المتطوعين سجلات محلية على '
         'هذا الجهاز فقط ولا تُرسل لأي خادم. استعادة كلمة '
         'المرور وحذف الحساب مبنيّان بتنفيذ إنتاجي لكنهما خاملان '
@@ -150,14 +159,28 @@ const List<LegalSection> kPrivacySections = [
         'last reading position, your memorization plan stripped '
         'of AI tasmee signals, and your daily aggregated '
         'activity statistics for your account are uploaded and '
-        'downloaded; family, app settings, adhkar, error '
-        'notes, and recordings are not synced. Sync has not '
+        'downloaded; app settings, adhkar, error notes, and '
+        'recordings are not synced. The optional server family '
+        'is a separate space with explicit actions only '
+        '(create/join by invite/manage members): your local '
+        'family on the device is never uploaded, and any '
+        'child progress summary (memorized ayahs, wird, and '
+        'points only) is shared with the family guardians '
+        'only with recorded explicit consent — from a guardian '
+        'for a child without an account, and from the account '
+        'holder themselves for a linked child, with guardian '
+        'confirmation if their stated age is under 18 — and '
+        'can be revoked and the summary deleted at any time. '
+        'Sync has not '
         'been tested against a live server yet, and the '
         'plan/statistics tables are not applied to the live '
         'project yet, so the interface declares that part '
         'unavailable; although the rest of the schema is '
-        'applied, accounts are not enabled for users yet. '
-        'Family, kids, '
+        'applied, accounts are not enabled for users yet, and '
+        'the child progress-sharing consent table is not '
+        'applied to the live project yet, so the interface '
+        'refuses sharing any child progress until it is. '
+        'Local family, kids, '
         'circles, and volunteer-teacher records are local '
         'records on this device only and are not sent to any '
         'server. Password recovery and account deletion are '
@@ -177,7 +200,7 @@ const List<LegalSection> kPrivacySections = [
         'policy will be updated with the actual host and '
         'deletion rights.',
     titleId: 'Akun opsional, tamu lengkap',
-    bodyId: 'Penggunaan tamu di perangkat selalu lengkap, dan tidak ada yang terkunci di balik akun. Kode berisi klien akun opsional (Supabase Auth) untuk sinkronisasi dan keluarga nanti, tetapi sepenuhnya tidak aktif kecuali build dikonfigurasi dengan URL proyek dan kunci publik saat build; hanya saat itu, dan hanya atas tindakan eksplisit Anda, email dan kata sandi Anda dikirim ke server akun yang dikonfigurasi, dan hanya token sesi yang disimpan di penyimpanan aman perangkat Anda (tidak pernah kata sandi), ditampilkan dalam inventaris privasi dan tercakup "Hapus semua data". Sinkronisasi kemajuan hanya melalui tombol eksplisit di bagian akun, tidak pernah otomatis: saat Anda mengetuknya dalam keadaan masuk, hanya ayat yang dihafal, penanda, posisi bacaan terakhir, rencana hafalan Anda yang dibersihkan dari sinyal setoran AI, dan statistik aktivitas harian teragregasi akun Anda yang diunggah dan diunduh; keluarga, pengaturan aplikasi, zikir, catatan kesalahan, dan rekaman tidak disinkronkan. Sinkronisasi belum diuji terhadap server langsung, dan tabel rencana/statistik belum diterapkan ke proyek langsung sehingga antarmuka menyatakan bagian itu belum tersedia; meskipun sisa skema sudah diterapkan, akun belum diaktifkan untuk pengguna. Catatan keluarga, anak, halaqah, dan guru sukarelawan adalah catatan lokal hanya di perangkat ini dan tidak dikirim ke server mana pun. Pemulihan kata sandi dan penghapusan akun dibangun dengan implementasi produksi tetapi tetap tidak aktif kecuali build dikonfigurasi dengan server akun saat build (pemulihan juga memerlukan tautan kembali yang dikonfigurasi): dalam build yang tidak dikonfigurasi tidak ada email pemulihan yang dikirim dan tidak ada akun yang dihapus, dan antarmuka menyatakannya. Dalam build yang dikonfigurasi, atas tindakan eksplisit Anda, email Anda dikirim untuk permintaan pemulihan dan verifikator sementara disimpan di penyimpanan aman perangkat Anda selama dua jam (tercantum dalam inventaris, tercakup hapus-semua), dan penghapusan akun mengautentikasi ulang Anda, lalu hanya menghapus akun dan data servernya sedangkan data lokal Anda tetap ada. Sebelum akun diaktifkan untuk pengguna, kebijakan ini akan diperbarui dengan host sebenarnya dan hak penghapusan.',
+    bodyId: 'Penggunaan tamu di perangkat selalu lengkap, dan tidak ada yang terkunci di balik akun. Kode berisi klien akun opsional (Supabase Auth) untuk sinkronisasi dan keluarga nanti, tetapi sepenuhnya tidak aktif kecuali build dikonfigurasi dengan URL proyek dan kunci publik saat build; hanya saat itu, dan hanya atas tindakan eksplisit Anda, email dan kata sandi Anda dikirim ke server akun yang dikonfigurasi, dan hanya token sesi yang disimpan di penyimpanan aman perangkat Anda (tidak pernah kata sandi), ditampilkan dalam inventaris privasi dan tercakup "Hapus semua data". Sinkronisasi kemajuan hanya melalui tombol eksplisit di bagian akun, tidak pernah otomatis: saat Anda mengetuknya dalam keadaan masuk, hanya ayat yang dihafal, penanda, posisi bacaan terakhir, rencana hafalan Anda yang dibersihkan dari sinyal setoran AI, dan statistik aktivitas harian teragregasi akun Anda yang diunggah dan diunduh; pengaturan aplikasi, zikir, catatan kesalahan, dan rekaman tidak disinkronkan. Keluarga server opsional adalah ruang terpisah dengan tindakan eksplisit saja (buat/bergabung dengan undangan/kelola anggota): keluarga lokal Anda di perangkat tidak pernah diunggah, dan ringkasan kemajuan anak mana pun (ayat hafalan, wirid, dan poin saja) hanya dibagikan dengan wali keluarganya dengan persetujuan eksplisit tercatat — dari wali untuk anak tanpa akun, dan dari pemilik akun sendiri untuk anak terhubung, dengan konfirmasi wali jika usia yang disebutkan di bawah 18 — dan dapat dicabut serta ringkasannya dihapus kapan saja. Sinkronisasi belum diuji terhadap server langsung, dan tabel rencana/statistik belum diterapkan ke proyek langsung sehingga antarmuka menyatakan bagian itu belum tersedia; meskipun sisa skema sudah diterapkan, akun belum diaktifkan untuk pengguna, dan tabel persetujuan berbagi kemajuan anak belum diterapkan ke proyek langsung sehingga antarmuka menolak berbagi kemajuan anak mana pun sampai diterapkan. Catatan keluarga lokal, anak, halaqah, dan guru sukarelawan adalah catatan lokal hanya di perangkat ini dan tidak dikirim ke server mana pun. Pemulihan kata sandi dan penghapusan akun dibangun dengan implementasi produksi tetapi tetap tidak aktif kecuali build dikonfigurasi dengan server akun saat build (pemulihan juga memerlukan tautan kembali yang dikonfigurasi): dalam build yang tidak dikonfigurasi tidak ada email pemulihan yang dikirim dan tidak ada akun yang dihapus, dan antarmuka menyatakannya. Dalam build yang dikonfigurasi, atas tindakan eksplisit Anda, email Anda dikirim untuk permintaan pemulihan dan verifikator sementara disimpan di penyimpanan aman perangkat Anda selama dua jam (tercantum dalam inventaris, tercakup hapus-semua), dan penghapusan akun mengautentikasi ulang Anda, lalu hanya menghapus akun dan data servernya sedangkan data lokal Anda tetap ada. Sebelum akun diaktifkan untuk pengguna, kebijakan ini akan diperbarui dengan host sebenarnya dan hak penghapusan.',
   ),
   LegalSection(
     titleAr: 'ما يُخزَّن على جهازك',
@@ -568,8 +591,11 @@ const List<LegalSection> kPrivacySections = [
         'ولا محادثة ولا إعلانات ولا مقارنة/ترتيب. لا يُنشأ ملف '
         'الطفل ولا يُضاف ابن إلى العائلة إلا بتأكيد موافقة ولي '
         'الأمر داخل التطبيق. قفل الوالدين برقم سري تُحفظ بصمته '
-        'المملّحة فقط. بيانات العائلة يدخلها وليّ الأمر على '
-        'الجهاز نفسه ولا تُرسل لخادم في الكود الحالي. يمكن حذف '
+        'المملّحة فقط. بيانات العائلة المحلية يدخلها وليّ الأمر '
+        'على الجهاز نفسه ولا تُرسل لخادم. عائلة الخادم '
+        'الاختيارية لا تُنشأ ولا يُشارك فيها ملخص تقدم طفل إلا '
+        'بأفعال صريحة وموافقة مسجلة كما في قسم الحساب أعلاه، '
+        'وهي غير مفعّلة لمستخدمين بعد. يمكن حذف '
         'بيانات الأطفال أو العائلة وحدها من الإعدادات ← '
         'الخصوصية، أو حذف ملف الطفل من إعدادات ولي الأمر داخل '
         'وضع الأطفال.',
@@ -581,14 +607,18 @@ const List<LegalSection> kPrivacySections = [
         'comparison/ranking. A child profile is created, and a '
         'child is added to the family, only after guardian '
         'consent is confirmed in the app. The parent lock '
-        'stores only a salted fingerprint of the PIN. Family '
-        'data is entered by the guardian on the same device '
-        'and is not sent to a server in the current code. Kids '
+        'stores only a salted fingerprint of the PIN. Local '
+        'family data is entered by the guardian on the same '
+        'device and is not sent to a server. The optional '
+        'server family is created, and a child progress '
+        'summary shared in it, only by explicit actions with '
+        'recorded consent as in the account section above, '
+        'and it is not enabled for users yet. Kids '
         'or family data can be deleted on its own from '
         'Settings → Privacy, or the child profile from the '
         'parent settings inside kids mode.',
     titleId: 'Anak-anak',
-    bodyId: 'Mode anak sepenuhnya lokal: nama panggilan opsional, perkiraan usia opsional, kemajuan dan bintang di perangkat, tanpa akun anak, obrolan, iklan, atau perbandingan/peringkat. Profil anak dibuat, dan anak ditambahkan ke keluarga, hanya setelah persetujuan wali dikonfirmasi di aplikasi. Kunci orang tua hanya menyimpan sidik jari bergaram PIN. Data keluarga dimasukkan oleh wali di perangkat yang sama dan tidak dikirim ke server dalam kode saat ini. Data anak atau keluarga dapat dihapus sendiri dari Pengaturan → Privasi, atau profil anak dari pengaturan orang tua di mode anak.',
+    bodyId: 'Mode anak sepenuhnya lokal: nama panggilan opsional, perkiraan usia opsional, kemajuan dan bintang di perangkat, tanpa akun anak, obrolan, iklan, atau perbandingan/peringkat. Profil anak dibuat, dan anak ditambahkan ke keluarga, hanya setelah persetujuan wali dikonfirmasi di aplikasi. Kunci orang tua hanya menyimpan sidik jari bergaram PIN. Data keluarga lokal dimasukkan oleh wali di perangkat yang sama dan tidak dikirim ke server. Keluarga server opsional dibuat, dan ringkasan kemajuan anak dibagikan di dalamnya, hanya dengan tindakan eksplisit dan persetujuan tercatat sebagaimana bagian akun di atas, dan belum diaktifkan untuk pengguna. Data anak atau keluarga dapat dihapus sendiri dari Pengaturan → Privasi, atau profil anak dari pengaturan orang tua di mode anak.',
   ),
   LegalSection(
     titleAr: 'تغيّرات مستقبلية',
@@ -769,9 +799,11 @@ const List<LegalSection> kTermsSections = [
   LegalSection(
     titleAr: 'الأطفال والعائلة والمعلمون',
     bodyAr:
-        'وضع الأطفال والعائلة والحلقات سجلات محلية يديرها '
-        'وليّ الأمر/المشرف على الجهاز نفسه؛ لا حسابات ولا '
-        'محادثة ولا جلسات مباشرة مفعّلة في الكود الحالي. '
+        'وضع الأطفال والعائلة المحلية والحلقات سجلات محلية '
+        'يديرها وليّ الأمر/المشرف على الجهاز نفسه؛ لا محادثة '
+        'ولا جلسات مباشرة مفعّلة في الكود الحالي. عائلة الخادم '
+        'الاختيارية بأفعال صريحة وموافقة مشاركة مسجلة لكل طفل '
+        'كما في سياسة الخصوصية، وغير مفعّلة لمستخدمين بعد. '
         'شارات/حجوزات المعلمين المتطوعين الحالية سجل محلي '
         'تجريبي لا يثبت هوية أو إجازة أي شخص في الواقع، ولا '
         'يجوز الاعتماد عليها وحدها للتواصل مع قاصر أو '
@@ -780,10 +812,13 @@ const List<LegalSection> kTermsSections = [
         'الشروط.',
     titleEn: 'Children, family, and teachers',
     bodyEn:
-        'Kids mode, family, and circles are local records '
-        'managed by the guardian/supervisor on the same '
-        'device; there are no accounts, chat, or live '
-        'sessions enabled in the current code. Current '
+        'Kids mode, local family, and circles are local '
+        'records managed by the guardian/supervisor on the '
+        'same device; there is no chat or live sessions '
+        'enabled in the current code. The optional server '
+        'family works by explicit actions with recorded '
+        'sharing consent per child as in the privacy policy, '
+        'and is not enabled for users yet. Current '
         'volunteer-teacher badges/bookings are an experimental '
         'local record and do not prove anyone\'s real identity '
         'or ijazah, and must not alone be relied on to contact '
@@ -792,7 +827,7 @@ const List<LegalSection> kTermsSections = [
         'minor-protection rules are required, and these terms '
         'must be updated.',
     titleId: 'Anak, keluarga, dan guru',
-    bodyId: 'Mode anak, keluarga, dan halaqah adalah catatan lokal yang dikelola wali/pembimbing di perangkat yang sama; tidak ada akun, obrolan, atau sesi langsung yang diaktifkan dalam kode saat ini. Lencana/pemesanan guru sukarelawan saat ini adalah catatan lokal percobaan dan tidak membuktikan identitas atau ijazah siapa pun yang sebenarnya, dan tidak boleh semata diandalkan untuk menghubungi atau mempercayakan anak di bawah umur. Sebelum sesi sebenarnya diaktifkan, verifikasi identitas sisi server, moderasi, dan kaidah perlindungan anak di bawah umur diperlukan, dan ketentuan ini harus diperbarui.',
+    bodyId: 'Mode anak, keluarga lokal, dan halaqah adalah catatan lokal yang dikelola wali/pembimbing di perangkat yang sama; tidak ada obrolan atau sesi langsung yang diaktifkan dalam kode saat ini. Keluarga server opsional bekerja dengan tindakan eksplisit dan persetujuan berbagi tercatat per anak sebagaimana kebijakan privasi, dan belum diaktifkan untuk pengguna. Lencana/pemesanan guru sukarelawan saat ini adalah catatan lokal percobaan dan tidak membuktikan identitas atau ijazah siapa pun yang sebenarnya, dan tidak boleh semata diandalkan untuk menghubungi atau mempercayakan anak di bawah umur. Sebelum sesi sebenarnya diaktifkan, verifikasi identitas sisi server, moderasi, dan kaidah perlindungan anak di bawah umur diperlukan, dan ketentuan ini harus diperbarui.',
   ),
   LegalSection(
     titleAr: 'إخلاء مسؤولية وتغيّر الشروط',

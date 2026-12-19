@@ -35,15 +35,41 @@ class TafsirSource {
   /// سطر الإسناد الجاهز للعرض مع كل تفسير.
   final String attribution;
 
-  factory TafsirSource.fromJson(Map<String, dynamic> json) => TafsirSource(
-    title: json['title'] as String,
-    publisher: json['publisher'] as String,
-    source: json['source'] as String,
-    key: json['key'] as String,
-    version: json['version'] as String,
-    url: json['url'] as String,
-    attribution: json['attribution'] as String,
-  );
+  /// شروط QuranEnc لإعادة النشر تفرض إسناد الناشر والمصدر
+  /// ورقم الإصدار؛ نقص أي حقل أو غيابه عن سطر الإسناد الظاهر
+  /// يوقف التحميل بدل عرض تفسير بلا إسناد مكتمل.
+  factory TafsirSource.fromJson(Map<String, dynamic> json) {
+    String req(String key) {
+      final value = json[key];
+      if (value is! String || value.trim().isEmpty) {
+        throw FormatException('tafsir source missing "$key"');
+      }
+      return value;
+    }
+
+    final source = TafsirSource(
+      title: req('title'),
+      publisher: req('publisher'),
+      source: req('source'),
+      key: req('key'),
+      version: req('version'),
+      url: req('url'),
+      attribution: req('attribution'),
+    );
+    if (!source.url.startsWith('https://') ||
+        !source.url.contains(source.key)) {
+      throw FormatException('tafsir source url/key mismatch: ${source.url}');
+    }
+    for (final marker in [source.title, source.source, source.version]) {
+      if (!source.attribution.contains(marker)) {
+        throw FormatException(
+          'tafsir attribution missing "$marker" (publisher/source/version '
+          'attribution is a republication term)',
+        );
+      }
+    }
+    return source;
+  }
 }
 
 /// التفسير كاملًا مربوطًا بالسورة والآية (ترقيم حفص، 1-based،

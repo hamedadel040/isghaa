@@ -461,9 +461,27 @@ enum RecorderPermission { unknown, granted, denied, permanentlyDenied }
 /// منفذ تسجيل صوتي مجرد. التنفيذ الحقيقي `DeviceRecorder` في
 /// `recording.dart` (حزمة record + إذن ميكروفون)؛ الوهمي للاختبارات
 /// [FakeRecorder] أدناه.
+/// انتهاء تسجيل من جهة المنصة لا بطلب التطبيق: مكالمة/مقاطعة،
+/// تغيّر مسار الصوت، أو خطأ التقاط. [path] ما كُتب قبل الانقطاع
+/// إن وجد، وقد يكون قصيرًا/غير مكتمل فيُفحص قبل قبوله.
+class RecorderStoppedEvent {
+  const RecorderStoppedEvent({this.path, this.interrupted = true});
+
+  final String? path;
+
+  /// true إن أنهته المنصة (مقاطعة/مسار/خطأ)، لا إيقاف التطبيق.
+  final bool interrupted;
+}
+
 abstract interface class RecorderPort {
   RecorderPermission get permission;
   bool get isRecording;
+
+  /// تسجيل جارٍ لكنه موقوف مؤقتًا بطلب المستخدم.
+  bool get isPaused;
+
+  /// ينطلق عند انتهاء تسجيل من جهة المنصة (مكالمة/مقاطعة).
+  Stream<RecorderStoppedEvent> get onStopped;
 
   /// مسار ملف التسجيل الجاري، أو null إن لم يكن هناك تسجيل جارٍ.
   String? get currentFilePath;
@@ -481,6 +499,16 @@ abstract interface class RecorderPort {
 
   /// يوقف التسجيل ويعيد مسار الملف الناتج، أو null إن لم يكن جاريًا.
   Future<String?> stop();
+
+  /// يوقف مؤقتًا مع بقاء الملف نفسه قابلًا للاستئناف.
+  Future<void> pause();
+
+  /// يستأنف تسجيلًا موقوفًا مؤقتًا في الملف نفسه. قد يرمي إن أخذت
+  /// مقاطعةٌ جهازَ الإدخال ولم يعد متاحًا.
+  Future<void> resume();
+
+  /// يلغي التسجيل الجاري ويحذف ما كُتب منه؛ لا ملف بعده.
+  Future<void> cancel();
 
   /// يحذف ملف تسجيل من الجهاز. يعيد true إن حُذف فعلًا.
   Future<bool> deleteRecording(String path);
@@ -501,18 +529,46 @@ class FakeRecorder implements RecorderPort {
   RecorderPermission _permission;
 
   /// الحالة التي يعيدها [requestPermission].
-  final RecorderPermission permissionAfterRequest;
+  RecorderPermission permissionAfterRequest;
 
   /// المسار الوهمي الذي يعيده [stop].
   final String filePath;
 
   bool _recording = false;
+  bool _paused = false;
   String? _lastRecordingPath;
   bool disposed = false;
   int startCount = 0;
   int stopCount = 0;
+  int pauseCount = 0;
+  int resumeCount = 0;
+  int cancelCount = 0;
   int deleteCount = 0;
   int permissionRequestCount = 0;
+
+  final StreamController<RecorderStoppedEvent> _stoppedController =
+      StreamController<RecorderStoppedEvent>.broadcast();
+
+  @override
+  Stream<RecorderStoppedEvent> get onStopped => _stoppedController.stream;
+
+  @override
+  bool get isPaused => _paused;
+
+  /// يحاكي سحب إذن الميكروفون من إعدادات الجهاز بعد منحه.
+  void simulatePermissionRevoked() {
+    _permission = RecorderPermission.denied;
+    permissionAfterRequest = RecorderPermission.denied;
+  }
+
+  /// يحاكي مكالمة/مقاطعة أنهت التسجيل من جهة المنصة.
+  void simulateInterruption() {
+    if (!_recording) return;
+    _recording = false;
+    _paused = false;
+    _lastRecordingPath = filePath;
+    _stoppedController.add(RecorderStoppedEvent(path: filePath));
+  }
 
   @override
   RecorderPermission get permission => _permission;
@@ -539,6 +595,7 @@ class FakeRecorder implements RecorderPort {
     }
     if (_recording) throw StateError('التسجيل جارٍ بالفعل');
     _recording = true;
+    _paused = false;
     startCount++;
   }
 
@@ -546,8 +603,31 @@ class FakeRecorder implements RecorderPort {
   Future<String?> stop() async {
     if (!_recording) return null;
     _recording = false;
+    _paused = false;
     stopCount++;
     return _lastRecordingPath = filePath;
+  }
+
+  @override
+  Future<void> pause() async {
+    if (!_recording || _paused) throw StateError('لا تسجيل جارٍ يُوقف');
+    _paused = true;
+    pauseCount++;
+  }
+
+  @override
+  Future<void> resume() async {
+    if (!_recording || !_paused) throw StateError('لا تسجيل موقوف يُستأنف');
+    _paused = false;
+    resumeCount++;
+  }
+
+  @override
+  Future<void> cancel() async {
+    if (!_recording) return;
+    _recording = false;
+    _paused = false;
+    cancelCount++;
   }
 
   @override
@@ -562,6 +642,8 @@ class FakeRecorder implements RecorderPort {
   Future<void> dispose() async {
     disposed = true;
     _recording = false;
+    _paused = false;
+    await _stoppedController.close();
   }
 }
 
@@ -686,7 +768,8 @@ class TasmeeSessionView extends StatefulWidget {
   State<TasmeeSessionView> createState() => _TasmeeSessionViewState();
 }
 
-class _TasmeeSessionViewState extends State<TasmeeSessionView> {
+class _TasmeeSessionViewState extends State<TasmeeSessionView>
+    with WidgetsBindingObserver {
   _Phase _phase = _Phase.select;
   late TasmeeRiwaya _riwaya = widget.initialRiwaya;
 
@@ -910,6 +993,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.recordingController?.addListener(_onControllerChanged);
     widget.analysisController?.addListener(_onControllerChanged);
     final count = widget.data.surah(_surahNumber).ayahCount;
@@ -1123,7 +1207,10 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView> {
       if (!mounted) return;
       final rawAr = e.message?.toString() ?? 'طلب تحليل غير صالح.';
       final isFile =
-          rawAr.contains('حجم الصوت') || rawAr.contains('ملف الصوت فارغ');
+          rawAr.contains('حجم الصوت') ||
+          rawAr.contains('ملف الصوت فارغ') ||
+          rawAr.contains('ملف الصوت تالف') ||
+          rawAr.contains('ملف الصوت قصير');
       final kind = isFile
           ? AnalysisErrorKind.invalidFile
           : AnalysisErrorKind.invalidRequest;
@@ -1177,7 +1264,35 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView> {
   }
 
   @override
+  /// مكالمة/خروج من التطبيق أثناء تسجيل أو تشغيل: حفظ آمن لما
+  /// كُتب ورسالة واضحة، وبلا استئناف تلقائي للميكروفون عند
+  /// العودة. المسار القديم بلا متحكم يوقف تسجيله ويعلن ذلك.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) return;
+    final controller = widget.recordingController;
+    if (controller != null) {
+      unawaited(controller.handleAppLifecycleState(state));
+      return;
+    }
+    final recorder = widget.recorder;
+    if (recorder != null && recorder.isRecording && !_recorderBusy) {
+      unawaited(() async {
+        final path = await recorder.stop();
+        if (!mounted) return;
+        setState(() {
+          _recording = false;
+          _lastRecordingPath = path;
+          _recorderMessage = 'توقّف التسجيل بسبب مقاطعة (مكالمة أو خروج من التطبيق). ما سُجّل قبلها محفوظ على جهازك؛ يمكنك تشغيله أو تحليله أو تسجيل جديد.'
+              .tr(context.language);
+        });
+      }());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.recordingController?.removeListener(_onControllerChanged);
     widget.analysisController?.removeListener(_onControllerChanged);
     _ticker?.cancel();
@@ -2181,7 +2296,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView> {
                   (analysis?.isBusy ?? false)
               ? null
               : () async {
-                  if (controller.isRecording) {
+                  if (controller.hasLiveRecording) {
                     _lastRecordingPath = await controller.stopRecording();
                   } else {
                     await controller.startRecording();
@@ -2191,12 +2306,12 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView> {
                   widget.analysisController?.reset();
                   if (mounted) setState(() {});
                 },
-          style: controller.isRecording
+          style: controller.hasLiveRecording
               ? FilledButton.styleFrom(backgroundColor: theme.colorScheme.error)
               : null,
-          icon: Icon(controller.isRecording ? Icons.stop : Icons.mic),
+          icon: Icon(controller.hasLiveRecording ? Icons.stop : Icons.mic),
           label: Text(
-            controller.isRecording
+            controller.hasLiveRecording
                 ? s.fmt(s.tasmeeStopRecordingTemplate, {
                     'duration': formatSessionDuration(
                       controller.elapsed,
@@ -2206,6 +2321,46 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView> {
                 : s.tasmeeStartRecording,
           ),
         ),
+        if (controller.hasLiveRecording) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              OutlinedButton.icon(
+                key: const ValueKey('tasmeePauseResumeRecording'),
+                onPressed: controller.isBusy
+                    ? null
+                    : controller.isPaused
+                    ? controller.resumeRecording
+                    : controller.pauseRecording,
+                icon: Icon(
+                  controller.isPaused ? Icons.play_arrow : Icons.pause,
+                ),
+                label: Text(
+                  controller.isPaused
+                      ? 'استئناف'.tr(context.language)
+                      : 'إيقاف مؤقت'.tr(context.language),
+                ),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('tasmeeCancelRecording'),
+                onPressed: controller.isBusy
+                    ? null
+                    : () async {
+                        await controller.cancelRecording();
+                        _lastRecordingPath = null;
+                        _clearDevOutcome(clearAmbiguous: true);
+                        analysis?.reset();
+                        if (mounted) setState(() {});
+                      },
+                icon: const Icon(Icons.close),
+                label: Text('إلغاء التسجيل'.tr(context.language)),
+              ),
+            ],
+          ),
+        ],
         if (controller.messageFor(context.language) != null) ...[
           const SizedBox(height: 8),
           Text(

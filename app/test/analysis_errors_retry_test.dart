@@ -4,6 +4,7 @@
 // ورد غير مفهوم — للباك إند ونفق التطوير معًا.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -15,6 +16,7 @@ import 'package:muaalem_app/i18n.dart';
 import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/recording.dart';
 import 'package:muaalem_app/tasmee_session.dart';
+import 'package:muaalem_app/wav_audio.dart';
 
 http.Response _json(Object body, int status, {Map<String, String>? headers}) =>
     http.Response(
@@ -391,7 +393,7 @@ void main() {
       final dir = await Directory.systemTemp.createTemp('isghaa_retry_');
       addTearDown(() => dir.delete(recursive: true));
       final file = File('${dir.path}/tasmee.wav');
-      await file.writeAsBytes([82, 73, 70, 70]);
+      await file.writeAsBytes(encodeWavPcm16(Int16List(32000)));
       var analyzeCalls = 0;
       var jobCalls = 0;
       var succeed = false;
@@ -439,7 +441,7 @@ void main() {
       final dir = await Directory.systemTemp.createTemp('isghaa_retry_');
       addTearDown(() => dir.delete(recursive: true));
       final file = File('${dir.path}/tasmee.wav');
-      await file.writeAsBytes([82, 73, 70, 70]);
+      await file.writeAsBytes(encodeWavPcm16(Int16List(32000)));
       var analyzeCalls = 0;
       final mock = MockClient((request) async {
         if (request.url.path == '/v1/analyze') {
@@ -672,7 +674,7 @@ void main() {
         data = await QuranData.load();
         dir = await Directory.systemTemp.createTemp('isghaa_ui_retry_');
         file = File('${dir.path}/tasmee.wav');
-        await file.writeAsBytes([82, 73, 70, 70]);
+        await file.writeAsBytes(encodeWavPcm16(Int16List(32000)));
         recording = RecordingController(
           recorder: FakeRecorder(filePath: file.path),
           playback: FakePlayback(),

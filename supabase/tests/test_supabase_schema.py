@@ -42,6 +42,7 @@ EXPECTED_TABLES = {
     "family_invites",
     "hifz_plan_state",
     "stats_daily",
+    "family_progress_consents",
 }
 
 # Exact policy matrix: table -> set of commands with a policy.
@@ -58,6 +59,8 @@ EXPECTED_POLICIES = {
     "family_invites": {"select", "insert", "update", "delete"},
     "hifz_plan_state": {"all"},
     "stats_daily": {"all"},
+    # Consent rows are read-only via the API; writes are RPC-only.
+    "family_progress_consents": {"select"},
 }
 
 # Exact table grants to authenticated (RLS is the second gate).
@@ -72,6 +75,7 @@ EXPECTED_GRANTS = {
     "family_invites": {"select", "insert", "update", "delete"},
     "hifz_plan_state": {"select", "insert", "update", "delete"},
     "stats_daily": {"select", "insert", "update", "delete"},
+    "family_progress_consents": {"select"},
 }
 
 
@@ -299,6 +303,9 @@ class FunctionHardeningTest(unittest.TestCase):
             "create_family",
             "accept_family_invite",
             "delete_my_account",
+            "grant_progress_consent",
+            "confirm_progress_consent",
+            "revoke_progress_consent",
         ):
             self.assertIn(f"function public.{rpc}(", SQL_LOWER)
             self.assertRegex(
@@ -313,7 +320,8 @@ class FunctionHardeningTest(unittest.TestCase):
         self.assertEqual(
             public_funcs,
             {"create_family", "accept_family_invite",
-             "delete_my_account"},
+             "delete_my_account", "grant_progress_consent",
+             "confirm_progress_consent", "revoke_progress_consent"},
         )
 
     def test_invite_redemption_is_not_an_oracle(self):
@@ -349,6 +357,9 @@ class FunctionHardeningTest(unittest.TestCase):
             "member_progress_guard",
             "families_guard_update",
             "family_invites_guard_update",
+            "member_progress_consent_guard",
+            "family_progress_consents_purge_progress",
+            "family_members_seat_change_guard",
         ):
             self.assertIn(f"create trigger {trigger}", SQL_LOWER)
         # Points/target are guardian-controlled.
@@ -412,6 +423,56 @@ class CheckConstraintParityTest(unittest.TestCase):
             SQL_LOWER,
             r"create\s+unique\s+index\s+"
             r"family_members_one_seat_per_profile",
+        )
+
+
+class ConsentContractTest(unittest.TestCase):
+    """Migration 5: no child progress sharing without consent."""
+
+    def test_stated_minor_never_becomes_guardian(self):
+        self.assertIn(
+            "guardian seat requires an adult stated age", SQL_LOWER)
+        self.assertIn("new.role = 'guardian'", SQL_LOWER)
+
+    def test_consent_table_shape(self):
+        self.assertIn(
+            "create table public.family_progress_consents", SQL_LOWER
+        )
+        self.assertIn("scope = 'progress_summary'", SQL_LOWER)
+        self.assertIn("consent_version between 1 and 1000", SQL_LOWER)
+        # Confirmation pair is both-null or both-set, and the
+        # confirmer is never the grantor (two distinct people).
+        self.assertIn(
+            "guardian_confirmed_by <> granted_by", SQL_LOWER
+        )
+
+    def test_progress_guard_requires_active_consent(self):
+        self.assertIn(
+            "progress sharing requires active guardian consent",
+            SQL_LOWER,
+        )
+        # The guard locks seat and consent rows so a push cannot
+        # race past a concurrent revocation.
+        self.assertGreaterEqual(SQL_LOWER.count("for share"), 2)
+
+    def test_revocation_purges_summary(self):
+        self.assertRegex(
+            SQL_LOWER,
+            r"delete\s+from\s+public\.member_progress\s+p\s+"
+            r"where\s+p\.member_id\s*=\s*old\.member_id",
+        )
+
+    def test_guardian_cannot_consent_for_linked_account(self):
+        # Linked seat: grant requires the seat holder themselves.
+        self.assertIn("v_member.profile_id <> v_uid", SQL_LOWER)
+        # One generic error: the consent RPCs are not seat oracles.
+        self.assertGreaterEqual(
+            SQL_LOWER.count("consent not allowed"), 6
+        )
+
+    def test_seat_change_fails_closed(self):
+        self.assertIn(
+            "after update of role, profile_id, age_years", SQL_LOWER
         )
 
 

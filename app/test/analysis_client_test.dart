@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:muaalem_app/analysis_client.dart';
+import 'package:muaalem_app/wav_audio.dart';
 
 const _base = 'http://backend.test:8000';
 
@@ -335,7 +337,8 @@ void main() {
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('isghaa_test_');
       wav = File('${tempDir.path}/tasmee.wav');
-      await wav.writeAsBytes([82, 73, 70, 70]); // RIFF
+      // WAV صالح ثانيتان: التالف/القصير يُرفض محليًا قبل الشبكة.
+      await wav.writeAsBytes(encodeWavPcm16(Int16List(32000)));
     });
     tearDown(() => tempDir.delete(recursive: true));
 

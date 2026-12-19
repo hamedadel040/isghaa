@@ -1,10 +1,38 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""In-process asyncio job queue with two priorities.
+"""In-process asyncio job queue: gradual priority + per-user fairness.
 
-Normal-priority jobs (within daily quota) run before low-priority jobs
-(over quota — gradual queue, never rejected). Anti-starvation: a
-low-priority job waiting longer than ``low_priority_max_wait_seconds``
-is promoted ahead of normal jobs, so over-quota users still progress.
+Scheduling key, identical in the Redis/Postgres adapters:
+
+1. **Band** — normal jobs (within the 30-minute daily quota) and
+   low-priority jobs (over quota — gradual queue, never rejected for
+   quota) that have waited at least ``low_priority_max_wait_seconds``
+   share band 0; fresh low jobs are band 1. Anti-starvation aging
+   therefore promotes an over-quota job into the normal band instead
+   of letting a whole aged low backlog burst ahead of every normal
+   job (the pre-fairness rule did exactly that once the oldest job
+   was an aged low one). As a hard bound, any job waiting at least
+   twice that threshold enters band -1 ahead of both: fair-round
+   ordering alone could otherwise let an endless stream of round-0
+   arrivals starve a high-round job forever under sustained
+   overload, so maximum wait stays bounded by the aged backlog.
+2. **Fair round** — stamped at submit time as the number of jobs the
+   same identity already had waiting or running. A first job from a
+   new identity (round 0) runs before another identity's second,
+   third, … queued job, so one flooding identity cannot monopolise
+   the workers or push a later arrival behind its whole backlog.
+   The stamp is static (not recomputed at claim time): recomputing
+   would collapse back to FIFO, because after the flooder's first
+   job is claimed its next job would again look like a "first" job.
+3. **Arrival order** breaks remaining ties (FIFO within a round).
+
+Admission is bounded twice: the global waiting capacity
+(``max_size``) and a per-identity waiting cap
+(``max_waiting_per_identity``), so one identity cannot fill the
+whole queue (and its on-disk audio) and get everyone else refused.
+Refusals are explicit and distinguishable (``QueueSubmission``):
+global capacity/shutdown vs the identity's own cap. Neither is a
+quota refusal — over-quota jobs are still accepted at low priority
+whenever both caps have room.
 
 This is the default single-process implementation of the
 ``JobQueuePort`` / ``JobStorePort`` interfaces (app/ports.py);
@@ -31,6 +59,34 @@ log = logging.getLogger("isghaa.jobs")
 
 PRIORITY_NORMAL = "normal"
 PRIORITY_LOW = "low"
+
+# QueueSubmission.refusal values (fixed vocabulary, never user input).
+REFUSAL_QUEUE_FULL = "queue_full"  # global capacity, or shutting down
+REFUSAL_IDENTITY_LIMIT = "identity_queue_limit"  # own waiting cap
+
+# Default per-identity waiting cap (config overrides it). 16 waiting
+# segments is far above interactive recitation (submit, listen,
+# submit) while bounding one identity to 16/1000 of the default
+# global queue and its queued-audio disk footprint.
+DEFAULT_MAX_WAITING_PER_IDENTITY = 16
+
+
+@dataclass(frozen=True)
+class QueueSubmission:
+    """Result of ``JobQueuePort.submit``.
+
+    Exactly one of ``position`` (accepted; 1-based approximate queue
+    position under the fairness ordering at submit time) and
+    ``refusal`` (one of the REFUSAL_* constants) is set. The caller
+    refunds quota and deletes the audio on any refusal.
+    """
+
+    position: int | None = None
+    refusal: str | None = None
+
+    @property
+    def accepted(self) -> bool:
+        return self.position is not None
 
 
 @dataclass
@@ -61,6 +117,10 @@ class Job:
     # Not part of to_record(); stores keep them as key/column data.
     instance_id: str | None = None
     enqueued_at: datetime | None = None
+    # Fairness round stamped by the queue at submit time (see module
+    # docstring). Queue bookkeeping only: not part of to_record();
+    # Redis carries it in the queue member, Postgres in a column.
+    fair_round: int = 0
 
     def to_record(self) -> dict:
         """Serializable record for a durable JobStorePort (Redis hash /
@@ -109,22 +169,42 @@ class Job:
         }
 
 
+def scheduling_band(
+    priority: str, waited_seconds: float, low_max_wait_seconds: float
+) -> int:
+    """-1 = hard-aged (waited >= 2x the anti-starvation threshold,
+    any priority: bounded-wait guarantee), 0 = normal or aged-low,
+    1 = fresh low."""
+    if waited_seconds >= 2 * low_max_wait_seconds:
+        return -1
+    if priority == PRIORITY_LOW and waited_seconds < low_max_wait_seconds:
+        return 1
+    return 0
+
+
 def choose_next(
     waiting: list[Job], now_monotonic: float, low_max_wait_seconds: float
 ) -> Job | None:
-    """Pick the next job to run (pure function, unit-tested)."""
+    """Pick the next job to run (pure function, unit-tested).
+
+    Minimum by (band, fair_round, arrival index); ``waiting`` is kept
+    in arrival order. O(len(waiting)) per claim — bounded by the
+    global queue cap (default 1000), trivial next to one analysis.
+    """
     if not waiting:
         return None
-    oldest = waiting[0]  # waiting is kept in arrival order
-    if (
-        oldest.priority == PRIORITY_LOW
-        and now_monotonic - oldest.enqueued_monotonic >= low_max_wait_seconds
-    ):
-        return oldest  # anti-starvation promotion
-    for job in waiting:
-        if job.priority == PRIORITY_NORMAL:
-            return job
-    return oldest
+    return min(
+        enumerate(waiting),
+        key=lambda pair: (
+            scheduling_band(
+                pair[1].priority,
+                now_monotonic - pair[1].enqueued_monotonic,
+                low_max_wait_seconds,
+            ),
+            pair[1].fair_round,
+            pair[0],
+        ),
+    )[1]
 
 
 class InMemoryJobStore:
@@ -177,14 +257,22 @@ class JobQueue:
         low_priority_max_wait_seconds: float,
         handler: Callable[[Job], Awaitable[None]],
         store=None,  # JobStorePort (app/ports.py); in-memory default
+        max_waiting_per_identity: int = DEFAULT_MAX_WAITING_PER_IDENTITY,
     ) -> None:
+        if max_waiting_per_identity <= 0:
+            raise ValueError("max_waiting_per_identity must be positive")
         self._max_concurrency = max_concurrency
         self._max_size = max_size
+        self._max_waiting_per_identity = max_waiting_per_identity
         self._low_max_wait = low_priority_max_wait_seconds
         self._handler = handler
         self.store = store or InMemoryJobStore()
         self._waiting: list[Job] = []
         self._running = 0
+        # Running jobs per identity, for the fair-round stamp. Only
+        # identities with a job actually running appear, and entries
+        # are removed at zero — rotating identities cannot grow it.
+        self._running_by_identity: dict[str, int] = {}
         self._condition = asyncio.Condition()
         self._workers: list[asyncio.Task] = []
         self._closed = False
@@ -232,18 +320,31 @@ class JobQueue:
         return dropped
 
     # -- producer / lookup ---------------------------------------------
-    async def submit(self, job: Job) -> int | None:
-        """Enqueue; return 1-based queue position, or None if full
-        (or shutting down — the caller refunds and deletes the
-        audio either way)."""
+    async def submit(self, job: Job) -> QueueSubmission:
+        """Enqueue, or refuse explicitly (global capacity/shutdown
+        first, then the identity's own waiting cap — the caller
+        refunds quota and deletes the audio on any refusal).
+
+        Capacity check, fair-round stamp, and append happen under
+        the condition lock as one step, so concurrent submissions
+        from one identity cannot race past its cap or share a round.
+        """
         async with self._condition:
             if self._closed or len(self._waiting) >= self._max_size:
-                return None
+                return QueueSubmission(refusal=REFUSAL_QUEUE_FULL)
+            own_waiting = sum(
+                1 for other in self._waiting
+                if other.identity == job.identity
+            )
+            if own_waiting >= self._max_waiting_per_identity:
+                return QueueSubmission(refusal=REFUSAL_IDENTITY_LIMIT)
+            job.fair_round = own_waiting + self._running_by_identity.get(
+                job.identity, 0)
             self.store.put(job)
             self._waiting.append(job)
             position = self._position_locked(job)
             self._condition.notify()
-            return position
+            return QueueSubmission(position=position)
 
     def get(self, job_id: str) -> Job | None:
         return self.store.get(job_id)
@@ -260,14 +361,38 @@ class JobQueue:
         return self._running
 
     def _position_locked(self, job: Job) -> int:
-        """Approximate position: jobs that would be picked before it."""
+        """Approximate position under the fairness ordering *now*:
+        waiting jobs whose (band, fair_round, arrival) key sorts
+        before this job's. Snapshot only — a fresh low job's band
+        improves as it ages, and later arrivals with a lower fair
+        round may legitimately pass a high-round job, so the real
+        wait can differ in both directions. Running jobs are not
+        counted (position 1 = next to be claimed)."""
+        now = time.monotonic()
+        own_key = (
+            scheduling_band(
+                job.priority,
+                now - job.enqueued_monotonic,
+                self._low_max_wait,
+            ),
+            job.fair_round,
+        )
         ahead = 0
         for other in self._waiting:
             if other is job:
                 break
-            if job.priority == PRIORITY_NORMAL and other.priority == PRIORITY_LOW:
-                continue  # normal jobs overtake waiting low jobs
-            ahead += 1
+            other_key = (
+                scheduling_band(
+                    other.priority,
+                    now - other.enqueued_monotonic,
+                    self._low_max_wait,
+                ),
+                other.fair_round,
+            )
+            # Earlier arrival wins key ties, and every job scanned
+            # here arrived earlier than `job`.
+            if other_key <= own_key:
+                ahead += 1
         return ahead + 1
 
     # -- workers ---------------------------------------------------------
@@ -282,6 +407,9 @@ class JobQueue:
                 assert job is not None
                 self._waiting.remove(job)
                 self._running += 1
+                self._running_by_identity[job.identity] = (
+                    self._running_by_identity.get(job.identity, 0) + 1
+                )
             try:
                 await self._handler(job)
             except asyncio.CancelledError:
@@ -291,7 +419,15 @@ class JobQueue:
                 # shrink concurrency; the job record carries the error.
                 log.exception("job handler failed for job %s", job.id)
             finally:
+                # No await in this block: on the single event loop it
+                # cannot interleave with a submit stamping fair_round.
                 self._running -= 1
+                remaining = self._running_by_identity.get(
+                    job.identity, 1) - 1
+                if remaining > 0:
+                    self._running_by_identity[job.identity] = remaining
+                else:
+                    self._running_by_identity.pop(job.identity, None)
                 try:
                     self.store.update(job)
                 except Exception:

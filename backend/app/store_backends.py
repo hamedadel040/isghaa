@@ -45,6 +45,8 @@ def _queue_kwargs(settings: Settings) -> dict:
     return {
         "max_concurrency": settings.max_concurrency,
         "max_size": settings.queue_max_size,
+        "max_waiting_per_identity":
+            settings.queue_max_waiting_per_identity,
         "low_priority_max_wait_seconds":
             settings.low_priority_max_wait_seconds,
     }

@@ -300,7 +300,9 @@ void main() {
       expect(find.text('المجمع'), findsOneWidget);
       await tapAndPump(tester, find.text('البحث الموحد'), milliseconds: 600);
       expect(find.text('البحث الموحّد'), findsOneWidget);
-      await pumpUntilFound(tester, find.byType(TextField));
+      // الحقل يظهر فورًا أثناء تجهيز الفهرس في الخلفية، فالانتظار
+      // على ملخص المداخل نفسه لا على الحقل.
+      await pumpUntilFound(tester, find.textContaining('مدخلًا'));
       expect(find.textContaining('مدخلًا'), findsOneWidget);
 
       // استعلام بلا نتائج ثم مسح والعودة لقائمة المصادر.

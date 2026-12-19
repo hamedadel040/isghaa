@@ -98,6 +98,28 @@ def test_tiny_queue_full_scenario():
     assert result["leftover_audio_files"] == []
 
 
+def test_tiny_fairness_scenario_flooder_capped_victim_accepted():
+    """Fake-delay fairness probe: flooder excess is an explicit
+    IDENTITY_QUEUE_LIMIT, the last-arriving victim is accepted
+    with a small fair queue position. Fake numbers only."""
+    result = asyncio.run(load_test.run_scenario(
+        name="fairness-flooder-victim", n=13, delay_seconds=0.2,
+        max_concurrency=1, sequential=True,
+        identities=["load-flooder"] * 12 + ["load-victim"],
+        queue_max_waiting_per_identity=4,
+    ))
+    flooder = result["by_identity"]["load-flooder"]
+    victim = result["by_identity"]["load-victim"]
+    assert flooder["error_code_counts"].get(
+        "IDENTITY_QUEUE_LIMIT", 0) > 0
+    assert victim["accepted"] == 1
+    assert max(victim["queue_positions"]) <= 3
+    assert result["succeeded"] == result["accepted"]
+    assert result["leftover_audio_files"] == []
+    checks = load_test.check_invariants([result])
+    assert all(c["ok"] for c in checks), checks
+
+
 def test_tiny_sustained_scenario_paces_submissions():
     """12 submissions paced at 20/s against a fast fake: all
     accepted/succeeded, achieved start rate near target (a burst

@@ -1,8 +1,10 @@
 /// صفحة «الحساب والعائلة» في «إصغاء» — ملفات محلية لولي الأمر
 /// والأبناء، وفوقها قسم الحساب الاختياري (account_page.dart).
 ///
-/// - بيانات العائلة على الجهاز فقط (JSON محلي) حتى الآن؛ الحساب
-///   اختياري للمزامنة لاحقًا ولا يحجب شيئًا، والضيف كامل دائمًا.
+/// - بيانات العائلة المحلية على الجهاز فقط (JSON محلي) ولا
+///   تُرفع أبدًا؛ عائلة الخادم الاختيارية قسم مستقل داخل قسم
+///   الحساب بأفعال صريحة وموافقة مشاركة لكل طفل
+///   (family_sync_page.dart)، والضيف كامل دائمًا.
 /// - لوحة ولي أمر تلخّص الأبناء: آيات محفوظة، ورد، نقاط.
 /// - تصدير/استيراد ملف محمي بكلمة مرور بتشفير قياسي AEAD
 ///   (Argon2id + ChaCha20-Poly1305، انظر family.dart).
@@ -19,6 +21,7 @@ import 'package:path_provider/path_provider.dart';
 import 'account_auth.dart';
 import 'account_page.dart';
 import 'family.dart';
+import 'family_sync.dart';
 import 'i18n.dart';
 import 'progress_sync.dart';
 
@@ -50,6 +53,7 @@ class FamilyPage extends StatefulWidget {
     this.exportWriter,
     this.accountController,
     this.progressSyncController,
+    this.familySyncController,
   });
 
   final FamilyPalette? palette;
@@ -61,6 +65,10 @@ class FamilyPage extends StatefulWidget {
   /// متحكم مزامنة التقدم؛ محقون للاختبارات، والافتراضي إنتاجي
   /// داخل قسم الحساب مربوط بمتحكم الحساب الحي نفسه.
   final ProgressSyncController? progressSyncController;
+
+  /// متحكم عائلة الخادم؛ محقون للاختبارات، والافتراضي إنتاجي
+  /// داخل قسم الحساب مربوط بمتحكم الحساب الحي نفسه.
+  final FamilySyncController? familySyncController;
 
   /// Injectable for tests; defaults to local SharedPreferences JSON.
   final FamilyStore? store;
@@ -198,6 +206,7 @@ class _FamilyPageState extends State<FamilyPage> {
                     ),
                     controller: widget.accountController,
                     syncController: widget.progressSyncController,
+                    familySyncController: widget.familySyncController,
                   ),
                   const SizedBox(height: 20),
                   if (_noticeTemplate != null) ...[
@@ -266,7 +275,7 @@ class _FamilyPageState extends State<FamilyPage> {
                     _memberTile(palette, m),
                   const SizedBox(height: 24),
                   Text(
-                    'بيانات العائلة محفوظة على هذا الجهاز فقط حتى الآن، حتى مع تسجيل الدخول؛ مزامنة العائلة لم تُفعَّل بعد. استخدم التصدير المحمي بكلمة مرور لنقلها أو حفظ نسخة احتياطية.'
+                    'بيانات العائلة المحلية هذه محفوظة على هذا الجهاز فقط ولا تُرفع أبدًا، حتى مع تسجيل الدخول. عائلة الخادم الاختيارية في قسم الحساب أعلاه مساحة مستقلة بأفعال صريحة وموافقة مشاركة لكل طفل. استخدم التصدير المحمي بكلمة مرور لنقل العائلة المحلية أو حفظ نسخة احتياطية.'
                         .tr(context.language),
                     style: TextStyle(color: palette.muted, fontSize: 13),
                   ),

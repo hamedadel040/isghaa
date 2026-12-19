@@ -84,4 +84,7 @@ verified on the dev machine yet — no JDK/Android SDK installed there).
 - `--obfuscate --split-debug-info=<dir kept private>` for Dart code
   obfuscation; keep the symbol files for crash symbolication.
 - Bump `version` in `pubspec.yaml` per release; `1.0.0+1` is the
-  initial placeholder.
+  initial placeholder. Keep `lib/app_version.dart` in sync (guard
+  test) and follow the schema-migration checklist in
+  `docs/versioning-and-migrations.md` whenever a local-data shape
+  changes.

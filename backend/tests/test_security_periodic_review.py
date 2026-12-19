@@ -229,7 +229,7 @@ def test_submit_after_queue_stop_refused(tmp_path):
         )
         # Refused (caller refunds + deletes audio) instead of
         # stranding the job queued forever with no worker.
-        assert await queue.submit(job) is None
+        assert (await queue.submit(job)).refusal == "queue_full"
 
     asyncio.run(run())
 
@@ -256,14 +256,14 @@ def test_durable_queue_submit_after_stop_refused(tmp_path):
         low_priority_max_wait_seconds=300, handler=handler,
     )
     redis_queue._stopping = True
-    assert asyncio.run(redis_queue.submit(job)) is None
+    assert asyncio.run(redis_queue.submit(job)).refusal == "queue_full"
 
     postgres_queue = PostgresJobQueue(
         connection=None, store=None, max_concurrency=1, max_size=10,
         low_priority_max_wait_seconds=300, handler=handler,
     )
     postgres_queue._stopping = True
-    assert asyncio.run(postgres_queue.submit(job)) is None
+    assert asyncio.run(postgres_queue.submit(job)).refusal == "queue_full"
 
 
 def test_settings_repr_never_contains_secrets():

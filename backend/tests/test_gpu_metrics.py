@@ -342,6 +342,7 @@ def test_registry_buckets_unknown_outcomes_and_histogram_is_cumulative():
     snapshot = registry.snapshot()
     assert snapshot["requests"] == {
         "accepted": 1, "idempotent_replay": 0, "queue_full": 0,
+        "identity_queue_limit": 0,
         "model_not_ready": 0, "other": 1,
     }
     assert snapshot["analysis_duration_seconds"]["count"] == 2

@@ -188,13 +188,11 @@ class _HadithPageState extends State<HadithPage> {
             ),
             const SizedBox(height: 8),
           ],
-        if (data.attribution != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            data.attribution!,
-            style: TextStyle(color: p.muted, fontSize: 12, height: 1.5),
-          ),
-        ],
+        const SizedBox(height: 8),
+        Text(
+          data.attribution,
+          style: TextStyle(color: p.muted, fontSize: 12, height: 1.5),
+        ),
       ],
     );
   }
@@ -206,12 +204,12 @@ class HadithDetailPage extends StatelessWidget {
     super.key,
     required this.hadith,
     this.palette,
-    this.attribution,
+    required this.attribution,
   });
 
   final Hadith hadith;
   final HadithPalette? palette;
-  final String? attribution;
+  final String attribution;
 
   @override
   Widget build(BuildContext context) {
@@ -266,13 +264,11 @@ class HadithDetailPage extends StatelessWidget {
                   context.language,
                 ),
               ),
-            if (attribution != null) ...[
-              const SizedBox(height: 16),
-              Text(
-                attribution!,
-                style: TextStyle(color: p.muted, fontSize: 12, height: 1.5),
-              ),
-            ],
+            const SizedBox(height: 16),
+            Text(
+              attribution,
+              style: TextStyle(color: p.muted, fontSize: 12, height: 1.5),
+            ),
           ],
         ),
       ),

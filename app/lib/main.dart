@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'data_migrations.dart' show runLocalDataMigrationsAtStartup;
 import 'safe_prefs.dart';
 
 import 'about_page.dart';
@@ -60,7 +61,21 @@ import 'settings.dart' show MushafTextSettings, SharedPrefsSettingsStore;
 // تطبيق حفظ قرآن مجاني بالكامل بلا إعلانات ولا اشتراكات — AGPLv3
 // النسخة الأولى: الهيكل والتصميم والأقسام الخمسة، بلا حسابات، والتقدم محلي.
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // ترقية مخطط البيانات المحلية قبل أي قراءة حالة: نسخة قبل
+  // الترقية، سلسلة خطوات متسلسلة، تراجع كامل عند الفشل، ولا
+  // لمس لبيانات أحدث من هذا الإصدار (data_migrations.dart).
+  // لا يرمي أبدًا ولا يمنع فتح التطبيق مهما كانت النتيجة؛
+  // التقرير بلا قيم بيانات فيصلح لسجل تشخيصي.
+  final migration = await runLocalDataMigrationsAtStartup();
+  if (!migration.ok) {
+    debugPrint(
+      'ترقية البيانات المحلية: ${migration.outcome.name} '
+      'من ${migration.fromVersion} إلى ${migration.toVersion} '
+      '(${migration.errorKind})؛ التطبيق يكمل بالبيانات الحالية.',
+    );
+  }
   // بدء جلسة تركيز القراءة وإنهاؤها يعيدان جدولة إشعارات «إصغاء»
   // فورًا: الدخول يستبعد ما داخل نافذة الكتم، والخروج يعيد
   // الإشعارات المستقبلية (انظر focus_mode.dart لحدود الكتم).

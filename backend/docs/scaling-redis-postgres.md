@@ -33,7 +33,8 @@
 1. **الحجز ذرّي**: حكم تجاوز الحصة (الاستخدام *قبل* هذا الحجز) والخصم
    خطوة واحدة؛ لا سباق يمرّر طلبات فوق الحد بأولوية عادية.
 2. **التجاوز لا يرفض أبدًا**: فوق الحصة = أولوية منخفضة في طابور
-   متدرج + رسالة واضحة؛ `503 QUEUE_FULL` لسعة الطابور فقط.
+   متدرج + رسالة واضحة؛ `503 QUEUE_FULL` لسعة الطابور العامة فقط،
+   و`429 IDENTITY_QUEUE_LIMIT` لسقف منتظري الهوية الواحدة فقط.
 3. **الاسترداد ليوم الحجز** (`quota_day` في اللقطة والسجل)، لا يوم
    الاسترداد — مهمة تفشل بعد منتصف الليل لا تصنع دقائق لليوم الجديد.
 4. **الهوية من توكن الجهاز الموقّع فقط** (`device:<id>`)؛ مسار
@@ -41,8 +42,14 @@
    يمس حصة/مهام جهاز. المهمة تُقرأ بهوية صاحبها فقط (404 لغيره).
 5. **الصوت لا يدخل المخزن الدائم**: ملف مؤقت محلي للـworker يُحذف
    بعد التحليل دائمًا (انظر «تسليم الصوت» أدناه).
-6. **منع التجويع**: مهمة منخفضة انتظرت أكثر من
-   `ISGHAA_LOW_PRIORITY_MAX_WAIT_SECONDS` تتقدم على العادية.
+6. **منع التجويع والعدالة**: مفتاح جدولة واحد في التنفيذات
+   الثلاثة — النطاق (عادية/منخفضة معمّرة بعد
+   `ISGHAA_LOW_PRIORITY_MAX_WAIT_SECONDS` قبل منخفضة حديثة)، ثم
+   جولة عدالة مختومة عند الإرسال بعدد مهام الهوية
+   المنتظرة/الجارية، ثم الوصول. وسقفا قبول ذرّيان: سعة عامة
+   وسقف منتظرين لكل هوية
+   (`ISGHAA_QUEUE_MAX_WAITING_PER_IDENTITY`). الختم ثابت لا يُعاد
+   حسابه عند المطالبة (إعادة الحساب تنهار إلى FIFO).
 7. **انتهاء السجلات**: نتائج منتهية تُحذف بعد
    `ISGHAA_JOB_RETENTION_SECONDS`.
 8. **عدم تكرار الرفع (idempotency)**: `Idempotency-Key` من العميل +
@@ -72,8 +79,11 @@ ISGHAA_STORE_BACKEND=postgres ISGHAA_POSTGRES_DSN=postgresql://…/isghaa
 `quota:{identity}:<day>` عدّاد ms بـTTL ‏48 ساعة (حجز/ردّ Lua
 ذرّي)؛ `job:{id}` سجل JSON؛ `jobs:finished` zset بزمن الانتهاء
 للحذف بعد الاحتفاظ؛ `queue:normal|low|running` zsets أعضاؤها
-`<seq>:<instance_id>:<job_id>` (سعة وموضع وعمق عالميون، والمطالبة
-Lua بترتيب `choose_next` نفسه تمامًا)؛ `instance:<id>` نبض بـTTL
+`<seq>:<instance_id>:<identity_hash>:<fair_round>:<job_id>` (الهوية
+مهشّرة في أعضاء الطابور؛ الأعضاء القديمة بلا هاش/جولة تُقرأ
+بجولة 0 فلا تُحبس عند الترقية. سعة وسقف هوية وموضع وعمق
+عالميون، والإرسال/المطالبة Lua بمفتاح `choose_next` نفسه تمامًا،
+بمسح O(المنتظرين) محدود بالسعة العامة)؛ `instance:<id>` نبض بـTTL
 ‏30 ثانية؛ `idem:rec:{<identity_hash>}:<fingerprint>` سجل عدم تكرار
 JSON و`idem:key:{<identity_hash>}:<key_hash>` ربط مفتاح ببصمة
 و`idem:bind:…` فهرس ربط، كلها بـTTL الاحتفاظ والـclaim Lua ذرّي. لا lease لكل مهمة: استرداد مهام نسخة مات نبضها
@@ -83,11 +93,13 @@ JSON و`idem:key:{<identity_hash>}:<key_hash>` ربط مفتاح ببصمة
 `isghaa_idempotency_records` + `isghaa_idempotency_keys` (عدم تكرار
 الرفع؛ claim داخل transaction بقفل advisory)
 (سجل `record jsonb` + أعمدة `status/priority/instance_id/
-enqueued_at/finished_at/seq`)، `isghaa_instances` (نبض) — تُنشأ
+enqueued_at/finished_at/seq/fair_round`؛ عمود `fair_round` يُضاف
+بـ`ADD COLUMN IF NOT EXISTS` للجداول القائمة)؛ `isghaa_instances` (نبض) — تُنشأ
 تلقائيًا عند الإقلاع إن وُجدت صلاحية DDL، وإلا تُنشأ مسبقًا من
 `SCHEMA_DDL` في `app/postgres_store.py`. الحجز upsert ذرّي واحد،
-إدخال الطابور بفحص سعة داخل transaction بقفل advisory، والمطالبة
-`FOR UPDATE SKIP LOCKED` بترتيب منع التجويع نفسه تمامًا (لا
+إدخال الطابور بفحص السعتين وختم جولة العدالة داخل transaction
+بقفل advisory، والمطالبة `FOR UPDATE SKIP LOCKED` بمفتاح العدالة
+نفسه تمامًا (لا
 التعميم المقترح سابقًا). اتصال واحد مقفل بقفل واحد حاليًا.
 تنظيف صفوف حصة قديمة دوريًا (لا TTL تلقائي):
 

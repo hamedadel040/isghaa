@@ -136,7 +136,7 @@ def test_queue_stop_drops_queued_jobs_terminally(tmp_path):
                 priority=PRIORITY_NORMAL, over_quota=False,
             )
             jobs.append(job)
-            assert await queue.submit(job) is not None
+            assert (await queue.submit(job)).accepted
         await asyncio.wait_for(started.wait(), timeout=5)
         dropped = await queue.stop()
         return jobs, dropped

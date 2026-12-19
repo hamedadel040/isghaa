@@ -37,6 +37,7 @@ end $$;
 drop trigger if exists on_auth_user_created on auth.users;
 
 -- Children before parents so plain RESTRICT drops succeed.
+drop table if exists public.family_progress_consents;
 drop table if exists public.stats_daily;
 drop table if exists public.hifz_plan_state;
 drop table if exists public.family_invites;
@@ -51,9 +52,16 @@ drop table if exists public.profiles;
 drop function if exists public.create_family(text, text);
 drop function if exists public.accept_family_invite(text, text);
 drop function if exists public.delete_my_account();
+drop function if exists public.grant_progress_consent(uuid, int);
+drop function if exists public.confirm_progress_consent(uuid);
+drop function if exists public.revoke_progress_consent(uuid);
 
 drop table if exists private.isghaa_migration_history;
 
+drop function if exists private.guard_member_seat_change();
+drop function if exists private.guard_member_progress_consent();
+drop function if exists private.purge_progress_on_consent_delete();
+drop function if exists private.has_active_progress_consent(uuid);
 drop function if exists private.guard_invite_update();
 drop function if exists private.guard_family_update();
 drop function if exists private.guard_member_progress();

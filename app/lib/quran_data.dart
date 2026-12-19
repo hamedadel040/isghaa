@@ -8,6 +8,10 @@ import 'text_preview.dart';
 // see assets/quran/SOURCE.md. Everything loads from the bundled asset;
 // no network is needed.
 
+/// Bundled mushaf asset, shared with the unified-search background
+/// builder (which reads the raw text and parses it off the UI isolate).
+const quranAssetPath = 'assets/quran/quran.json';
+
 class Surah {
   const Surah({
     required this.number,
@@ -130,11 +134,11 @@ class QuranData {
 
   static Future<QuranData> load() async {
     if (_cached != null) return _cached!;
-    final raw = await rootBundle.loadString('assets/quran/quran.json');
+    final raw = await rootBundle.loadString(quranAssetPath);
     try {
       return _cached = parse(raw);
     } finally {
-      rootBundle.evict('assets/quran/quran.json');
+      rootBundle.evict(quranAssetPath);
     }
   }
 

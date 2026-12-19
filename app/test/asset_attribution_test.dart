@@ -22,16 +22,28 @@ void main() {
       about: ['OpenDua', 'حصن المسلم', 'CC BY 4.0'],
     ),
     'hadith': (
-      source: ['fawazahmed0/hadith-api', 'The Unlicense'],
-      about: ['hadith-api', 'The Unlicense'],
+      source: ['fawazahmed0/hadith-api', 'The Unlicense', 'SHA-256'],
+      about: [
+        'hadith-api',
+        'The Unlicense',
+        'https://github.com/fawazahmed0/hadith-api',
+        'ara-nawawi',
+        'ara-qudsi',
+      ],
     ),
     'tafsir': (
-      source: ['التفسير الميسر', 'QuranEnc', '1.0.1'],
-      about: ['التفسير الميسر', 'QuranEnc.com', '1.0.1'],
+      source: ['التفسير الميسر', 'QuranEnc', '1.0.1', 'SHA-256'],
+      about: [
+        'التفسير الميسر',
+        'QuranEnc.com',
+        '1.0.1',
+        'https://quranenc.com/ar/browse/arabic_moyassar',
+        'arabic_moyassar',
+      ],
     ),
     'tajweed': (
-      source: ['المقدمة الجزرية', 'تحفة الأطفال', 'AGPL'],
-      about: ['المقدمة الجزرية', 'تحفة الأطفال'],
+      source: ['المقدمة الجزرية', 'تحفة الأطفال', 'AGPL', 'SHA-256'],
+      about: ['المقدمة الجزرية', 'تحفة الأطفال', 'AGPL', 'Tanzil', 'CC BY 3.0'],
     ),
     'knowledge': (
       source: [

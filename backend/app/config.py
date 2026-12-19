@@ -102,8 +102,18 @@ class Settings:
     # Internal queue: number of concurrent analyses in this process.
     max_concurrency: int = 2
     queue_max_size: int = 1000
-    # Anti-starvation: a low-priority job waiting longer than this is
-    # promoted ahead of normal-priority jobs.
+    # Fairness cap: waiting jobs per identity. One identity must not
+    # fill the global queue (or the queued-audio disk) and get
+    # everyone else refused; excess submissions from that identity
+    # alone get an explicit 429 IDENTITY_QUEUE_LIMIT (quota refunded,
+    # audio deleted, retry after some of its jobs finish). This is
+    # a concurrency/backpressure limit, never a quota refusal:
+    # over-quota jobs are still accepted at low priority below it.
+    queue_max_waiting_per_identity: int = 16
+    # Anti-starvation: a low-priority job waiting longer than this
+    # joins the normal scheduling band (still ordered fairly by
+    # per-identity round, so an aged low backlog cannot burst ahead
+    # of every normal job).
     low_priority_max_wait_seconds: float = 300.0
     # Hard ceiling for one analysis. A hung model must not pin a
     # worker, the user's quota, and their audio file forever: past
@@ -178,6 +188,7 @@ class Settings:
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be a positive finite number")
         for name in ("max_audio_bytes", "max_concurrency", "queue_max_size",
+                     "queue_max_waiting_per_identity",
                      "rate_limit_per_minute", "device_token_ttl_seconds",
                      "device_register_rate_limit_per_minute"):
             if getattr(self, name) <= 0:
@@ -286,6 +297,8 @@ class Settings:
             daily_quota_minutes=_env_float("ISGHAA_DAILY_QUOTA_MINUTES", 30.0),
             max_concurrency=max(1, _env_int("ISGHAA_MAX_CONCURRENCY", 2)),
             queue_max_size=max(1, _env_int("ISGHAA_QUEUE_MAX_SIZE", 1000)),
+            queue_max_waiting_per_identity=max(1, _env_int(
+                "ISGHAA_QUEUE_MAX_WAITING_PER_IDENTITY", 16)),
             low_priority_max_wait_seconds=_env_float(
                 "ISGHAA_LOW_PRIORITY_MAX_WAIT_SECONDS", 300.0
             ),

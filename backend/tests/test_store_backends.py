@@ -213,48 +213,76 @@ class FakeRedis:
             self.set(key, new, keepttl=True)
             return new
         if marker == "-- isghaa:queue_submit":
-            normal_key, low_key, seq_key = keys
-            max_size, score, instance, job_id, priority = argv
+            normal_key, low_key, seq_key, running_key = keys
+            (max_size, score, instance, job_id, priority,
+             idhash, max_waiting, aged_cutoff, hard_cutoff) = argv
             if self.zcard(normal_key) + self.zcard(low_key) >= int(max_size):
-                return None
+                return [0, "queue_full"]
+
+            def parse(member):
+                parts = member.split(":")
+                if len(parts) == 5:
+                    return (int(parts[0]), parts[1], parts[2],
+                            int(parts[3]), parts[4])
+                return int(parts[0]), parts[1], "", 0, parts[2]
+
+            own_waiting = own_in_flight = 0
+            for key in (normal_key, low_key, running_key):
+                for m in self.zsets[key]:
+                    if parse(m)[2] == idhash:
+                        own_in_flight += 1
+                        if key != running_key:
+                            own_waiting += 1
+            if own_waiting >= int(max_waiting):
+                return [0, "identity_queue_limit"]
             seq = int(self.strings.get(seq_key, "0")) + 1
             self.strings[seq_key] = str(seq)
-            member = f"{seq:020d}:{instance}:{job_id}"
+            round_ = own_in_flight
+            member = f"{seq:020d}:{instance}:{idhash}:{round_}:{job_id}"
             self.zadd(low_key if priority == "low" else normal_key,
                       {member: float(score)})
-
-            def earlier(key):
-                return sum(
-                    1 for m in self.zsets[key]
-                    if int(m.split(":", 1)[0]) < seq)
-
-            ahead = earlier(normal_key)
-            if priority == "low":
-                ahead += earlier(low_key)
-            return ahead + 1
+            new_band = 1 if (priority == "low"
+                             and float(score) > float(aged_cutoff)) else 0
+            ahead = 0
+            for key in (normal_key, low_key):
+                for m, mscore in self.zsets[key].items():
+                    mseq, _, _, mround, _ = parse(m)
+                    if mseq == seq:
+                        continue
+                    band = (-1 if mscore <= float(hard_cutoff)
+                            else 1 if (key == low_key
+                                       and mscore > float(aged_cutoff))
+                            else 0)
+                    if (band, mround, mseq) < (new_band, round_, seq):
+                        ahead += 1
+            return [ahead + 1, round_]
         if marker == "-- isghaa:queue_claim":
             normal_key, low_key, running_key = keys
-            instance, aged_cutoff, now_ms = argv
+            instance, aged_cutoff, now_ms, hard_cutoff = argv
 
-            def first_own(key):
-                for member, score in self._sorted(key):
-                    if member.split(":", 2)[1] == instance:
-                        return member, score
-                return None, None
+            def parse(member):
+                parts = member.split(":")
+                if len(parts) == 5:
+                    return (int(parts[0]), parts[1], parts[2],
+                            int(parts[3]), parts[4])
+                return int(parts[0]), parts[1], "", 0, parts[2]
 
-            low_member, low_score = first_own(low_key)
-            normal_member, normal_score = first_own(normal_key)
-            if (low_member and low_score <= float(aged_cutoff)
-                    and (not normal_member or low_score < normal_score
-                         or (low_score == normal_score
-                             and low_member < normal_member))):
-                chosen, chosen_key = low_member, low_key
-            elif normal_member:
-                chosen, chosen_key = normal_member, normal_key
-            elif low_member:
-                chosen, chosen_key = low_member, low_key
-            else:
+            best = None  # ((band, round, seq), key, member)
+            for key in (normal_key, low_key):
+                for member, score in self.zsets[key].items():
+                    seq, owner, _, round_, _ = parse(member)
+                    if owner != instance:
+                        continue
+                    band = (-1 if score <= float(hard_cutoff)
+                            else 1 if (key == low_key
+                                       and score > float(aged_cutoff))
+                            else 0)
+                    cand = ((band, round_, seq), key, member)
+                    if best is None or cand[0] < best[0]:
+                        best = cand
+            if best is None:
                 return None
+            _, chosen_key, chosen = best
             self.zrem(chosen_key, chosen)
             self.zadd(running_key, {chosen: float(now_ms)})
             return chosen
@@ -382,7 +410,7 @@ class FakePostgresConnection:
         self.closed = True
 
     def _execute(self, sql, params):
-        if sql.strip().upper().startswith("CREATE"):
+        if sql.strip().upper().startswith(("CREATE", "ALTER")):
             return []
         marker = sql.split("*/")[0].split("/*")[-1].strip()
         handler = getattr(self, "_sql_" + marker.removeprefix("isghaa:"),
@@ -418,7 +446,7 @@ class FakePostgresConnection:
     # jobs ------------------------------------------------------------
     def _sql_job_upsert(self, params):
         (job_id, identity, priority, over_quota, status, record,
-         instance_id, enqueued_at, finished_at) = params
+         instance_id, enqueued_at, finished_at, fair_round) = params
         row = self.jobs.get(job_id)
         if row is None:
             self._seq += 1
@@ -431,6 +459,7 @@ class FakePostgresConnection:
             instance_id=instance_id or row.get("instance_id"),
             enqueued_at=row.get("enqueued_at") or enqueued_at,
             finished_at=finished_at,
+            fair_round=fair_round,
         )
         return []
 
@@ -561,14 +590,27 @@ class FakePostgresConnection:
     def _sql_queue_count(self, params):
         return [(len(self._queued()),)]
 
-    def _sql_queue_position_normal(self, params):
-        mine = self.jobs[params[0]]["seq"]
-        return [(sum(1 for r in self._queued()
-                     if r["priority"] == "normal" and r["seq"] < mine),)]
+    def _sql_queue_identity_counts(self, params):
+        rows = [r for r in self.jobs.values()
+                if r["identity"] == params[0]
+                and r["status"] in ("queued", "running")]
+        return [(sum(1 for r in rows if r["status"] == "queued"),
+                 len(rows))]
 
-    def _sql_queue_position_low(self, params):
-        mine = self.jobs[params[0]]["seq"]
-        return [(sum(1 for r in self._queued() if r["seq"] < mine),)]
+    def _sql_queue_position_fair(self, params):
+        job_id, hard_cutoff, aged_cutoff, my_band, my_round, _ = params
+        mine = self.jobs[job_id]["seq"]
+        ahead = 0
+        for r in self._queued():
+            if r["id"] == job_id:
+                continue
+            band = (-1 if r["enqueued_at"] <= hard_cutoff
+                    else 1 if (r["priority"] == "low"
+                               and r["enqueued_at"] > aged_cutoff)
+                    else 0)
+            if (band, r["fair_round"], r["seq"]) < (my_band, my_round, mine):
+                ahead += 1
+        return [(ahead,)]
 
     def _sql_queue_own_queued(self, params):
         return [(r["id"],) for r in self._queued()
@@ -591,20 +633,20 @@ class FakePostgresConnection:
         return [(row["id"],)]
 
     def _sql_queue_claim(self, params):
-        instance, aged_cutoff, _ = params
+        hard_cutoff, aged_cutoff, instance = params
         own = [r for r in self._queued()
                if r["instance_id"] == instance]
         if not own:
             return []
-        oldest = own[0]
-        normals = [r for r in own if r["priority"] == "normal"]
-        if (oldest["priority"] == "low"
-                and oldest["enqueued_at"] <= aged_cutoff):
-            chosen = oldest
-        elif normals:
-            chosen = normals[0]
-        else:
-            chosen = oldest
+
+        def key(r):
+            band = (-1 if r["enqueued_at"] <= hard_cutoff
+                    else 1 if (r["priority"] == "low"
+                               and r["enqueued_at"] > aged_cutoff)
+                    else 0)
+            return (band, r["fair_round"], r["seq"])
+
+        chosen = min(own, key=key)
         chosen["status"] = "running"
         chosen["record"]["status"] = "running"
         return [(chosen["id"],)]
@@ -689,13 +731,13 @@ def harness(request):
     return Harness(request.param)
 
 
-def make_job(tmp_path, label, priority=PRIORITY_NORMAL, **kw):
+def make_job(tmp_path, label, priority=PRIORITY_NORMAL, identity=None, **kw):
     path = tmp_path / f"{label}.wav"
     path.write_bytes(b"RIFF....")
     return Job(
         request=AnalysisRequest(1, 1, 7, "hafs", 60.0),
         audio_path=path,
-        identity="device:" + "a" * 32,
+        identity=identity or "device:" + "a" * 32,
         priority=priority,
         over_quota=(priority == PRIORITY_LOW),
         quota_day="2026-12-19",
@@ -838,10 +880,10 @@ def test_queue_priority_and_position(harness, tmp_path):
         blocker = make_job(tmp_path, "blocker")
         low = make_job(tmp_path, "low", PRIORITY_LOW)
         normal = make_job(tmp_path, "normal")
-        assert await queue.submit(blocker) == 1
-        assert await queue.submit(low) == 2
+        assert (await queue.submit(blocker)).position == 1
+        assert (await queue.submit(low)).position == 2
         # Normal overtakes the waiting low job in position too.
-        assert await queue.submit(normal) == 2
+        assert (await queue.submit(normal)).position == 2
         assert queue.depth == 3
         await queue.start()
         await asyncio.wait_for(handler.started.wait(), timeout=5)
@@ -903,6 +945,98 @@ def test_queue_anti_starvation_oldest_normal_still_first(harness, tmp_path):
     assert order == [blocker.id, normal.id, low.id]
 
 
+def test_queue_fairness_flooder_cannot_monopolise(harness, tmp_path):
+    """One identity's backlog must not push a later identity behind
+    all of it: the victim's first job (fair round 0) is claimed
+    right after the flooder's first, on every backend."""
+    async def scenario():
+        handler = GateHandler()
+        queue = harness.make_queue(handler)
+        await queue.start()
+        blocker = make_job(tmp_path, "blocker", identity="device:blocker")
+        await queue.submit(blocker)
+        await asyncio.wait_for(handler.started.wait(), timeout=5)
+        flood = [
+            make_job(tmp_path, f"flood-{i}", identity="device:flooder")
+            for i in range(6)
+        ]
+        for job in flood:
+            assert (await queue.submit(job)).accepted
+        victim = make_job(tmp_path, "victim", identity="device:victim")
+        submission = await queue.submit(victim)
+        # Only the flooder's round-0 job sorts ahead of the victim,
+        # not its whole 6-job backlog (pre-fairness position: 7).
+        assert submission.position == 2
+        handler.release.set()
+        await wait_until(lambda: len(handler.order) == 8)
+        await queue.stop()
+        return handler.order, blocker, flood, victim
+
+    order, blocker, flood, victim = asyncio.run(scenario())
+    assert order[:3] == [blocker.id, flood[0].id, victim.id]
+    assert order[3:] == [j.id for j in flood[1:]]
+
+
+def test_queue_identity_waiting_cap_refuses_only_that_identity(
+        harness, tmp_path):
+    """Per-identity waiting cap: the flooder's excess is refused
+    explicitly (no orphan record), other identities still enter."""
+    async def scenario():
+        queue = harness.make_queue(
+            GateHandler(), max_size=100, max_waiting_per_identity=3)
+        flood = [
+            make_job(tmp_path, f"cap-{i}", identity="device:flooder")
+            for i in range(4)
+        ]
+        results = [await queue.submit(job) for job in flood]
+        victim = make_job(tmp_path, "cap-victim",
+                          identity="device:victim")
+        victim_result = await queue.submit(victim)
+        dropped = await queue.stop()
+        return results, flood, victim_result, dropped
+
+    results, flood, victim_result, dropped = asyncio.run(scenario())
+    assert [r.accepted for r in results] == [True, True, True, False]
+    assert results[3].refusal == "identity_queue_limit"
+    assert harness.store.get(flood[3].id) is None  # no orphan record
+    assert victim_result.accepted
+    assert len(dropped) == 4  # 3 flooder + victim, refused job absent
+
+
+def test_queue_aged_low_backlog_interleaves_with_normal(harness, tmp_path):
+    """Gradual priority: aged low jobs join the normal band but are
+    fair-round ordered inside it, so a normal arrival is not stuck
+    behind the whole aged low backlog of one identity."""
+    async def scenario():
+        handler = GateHandler()
+        queue = harness.make_queue(handler)
+        await queue.start()
+        blocker = make_job(tmp_path, "blocker", identity="device:blocker")
+        await queue.submit(blocker)
+        await asyncio.wait_for(handler.started.wait(), timeout=5)
+        lows = [
+            make_job(tmp_path, f"aged-low-{i}", PRIORITY_LOW,
+                     identity="device:over-quota")
+            for i in range(4)
+        ]
+        for job in lows:
+            await queue.submit(job)
+            harness.age_job(job, 400)  # past the 300s anti-starvation cap
+        normal = make_job(tmp_path, "normal", identity="device:normal")
+        await queue.submit(normal)
+        handler.release.set()
+        await wait_until(lambda: len(handler.order) == 6)
+        await queue.stop()
+        return handler.order, blocker, lows, normal
+
+    order, blocker, lows, normal = asyncio.run(scenario())
+    # First aged low (round 0, earlier arrival), then the normal
+    # (round 0), then the rest of the low backlog — not all 4 lows
+    # before the normal as under the old promotion rule.
+    assert order == [blocker.id, lows[0].id, normal.id] + \
+        [j.id for j in lows[1:]]
+
+
 def test_queue_capacity_and_stop_drop(harness, tmp_path):
     async def scenario():
         handler = GateHandler()
@@ -912,9 +1046,10 @@ def test_queue_capacity_and_stop_drop(harness, tmp_path):
         await queue.submit(blocker)
         await asyncio.wait_for(handler.started.wait(), timeout=5)
         waiting = make_job(tmp_path, "waiting")
-        assert await queue.submit(waiting) is not None
+        assert (await queue.submit(waiting)).accepted
         extra = make_job(tmp_path, "extra")
-        assert await queue.submit(extra) is None  # capacity, not quota
+        extra_sub = await queue.submit(extra)
+        assert extra_sub.refusal == "queue_full"  # capacity, not quota
         assert harness.store.get(extra.id) is None  # no orphan record
         dropped = await queue.stop()
         return dropped, waiting
@@ -1190,7 +1325,7 @@ def _real_backend_smoke(backend, tmp_path):
         queue = backend.make_queue(handler)
         await queue.start()
         job = make_job(tmp_path, "real-smoke")
-        assert await queue.submit(job) is not None
+        assert (await queue.submit(job)).accepted
         await wait_until(lambda: len(handler.order) == 1)
         await queue.stop()
         return job

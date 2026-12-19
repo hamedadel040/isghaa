@@ -42,8 +42,9 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
 
   final _controller = TextEditingController();
   Timer? _debounce;
-  late Future<UnifiedSearchIndex> _future;
   UnifiedSearchIndex? _index;
+  bool _loading = false;
+  bool _loadFailed = false;
   String _query = '';
   SearchSource? _filter;
   int _limit = _pageSize;
@@ -52,19 +53,42 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    _index = widget.index;
+    if (_index == null) _load();
   }
 
-  Future<UnifiedSearchIndex> _load() async {
-    final index =
-        widget.index ?? await (widget.indexLoader ?? UnifiedSearchIndex.load)();
-    _index = index;
-    return index;
+  /// البناء يجري في isolate خلفي ([UnifiedSearchIndex.load]) فلا
+  /// تتجمد الشاشة: الحقل ظاهر وقابل للكتابة أثناء التجهيز، وما
+  /// كُتب يُبحث فور وصول الفهرس دون إعادة كتابة.
+  Future<void> _load() async {
+    _loading = true;
+    _loadFailed = false;
+    try {
+      final index = await (widget.indexLoader ?? UnifiedSearchIndex.load)();
+      if (!mounted) return;
+      setState(() {
+        _index = index;
+        _loading = false;
+        _runSearch();
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadFailed = true;
+      });
+    }
   }
 
-  void _retry() => setState(() {
-    _future = _load();
-  });
+  void _retry() {
+    // الأعلام أولًا في setState مستقلة: محمّل يرمي متزامنًا
+    // يصل catch في _load فورًا، فلا setState داخل setState.
+    setState(() {
+      _loading = true;
+      _loadFailed = false;
+    });
+    _load();
+  }
 
   @override
   void dispose() {
@@ -110,27 +134,92 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    final index = _index;
     return Directionality(
       textDirection: context.language.textDirection,
       child: Scaffold(
         appBar: AppBar(title: Text('البحث الموحّد'.tr(context.language))),
-        body: FutureBuilder<UnifiedSearchIndex>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return _Message(
-                icon: Icons.error_outline,
-                text: 'تعذّر تحميل مصادر البحث المحلية'.tr(context.language),
-                actionLabel: 'إعادة المحاولة'.tr(context.language),
-                onAction: _retry,
-              );
-            }
-            final index = snapshot.data;
-            if (index == null) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            return _buildSearch(context, index);
-          },
+        body: Column(
+          children: [
+            _buildSearchField(context),
+            Expanded(
+              child: _loadFailed
+                  ? _Message(
+                      icon: Icons.error_outline,
+                      text: 'تعذّر تحميل مصادر البحث المحلية'.tr(
+                        context.language,
+                      ),
+                      actionLabel: 'إعادة المحاولة'.tr(context.language),
+                      onAction: _retry,
+                    )
+                  : _loading || index == null
+                  ? _buildLoading(context)
+                  : _buildSearch(context, index),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// حالة تجهيز صريحة أثناء بناء الفهرس في الخلفية: مؤشر ونص
+  /// يعلنه قارئ الشاشة، مع بقاء الحقل أعلاه قابلًا للكتابة.
+  Widget _buildLoading(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                'جارٍ تجهيز فهرس البحث…'.tr(context.language),
+                style: theme.textTheme.titleMedium,
+                textAlign: TextAlign.center,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'يُبنى مرة واحدة على جهازك من المصادر المحلية، ويمكنك كتابة ما تبحث عنه الآن وستظهر النتائج فور جهوزيته.'
+                  .tr(context.language),
+              style: theme.textTheme.bodyMedium,
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchField(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: TextField(
+        controller: _controller,
+        onChanged: _onQueryChanged,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          labelText: 'ابحث في كل المصادر'.tr(context.language),
+          hintText: 'كلمة أو عبارة، بلا تشكيل إن شئت'.tr(context.language),
+          // إملاء لوحة مفاتيح النظام إن وُجد زر ميكروفون فيها؛
+          // التطبيق نفسه لا يسجّل ولا يتعرّف على الصوت، ولا
+          // يدّعي بحثًا صوتيًا (docs/voice-search.md).
+          helperText: 'يمكنك الإملاء بزر الميكروفون في لوحة مفاتيح جهازك إن وُجد؛ التطبيق نفسه لا يسجّل صوتك ولا يتعرّف عليه، لكن إملاء لوحة المفاتيح خدمة جهازك وقد يعالج الصوت خارج الجهاز بحسب إعداداتها.'
+              .tr(context.language),
+          helperMaxLines: 4,
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: _controller.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'مسح البحث'.tr(context.language),
+                  icon: const Icon(Icons.clear),
+                  onPressed: _clear,
+                ),
+          border: const OutlineInputBorder(),
         ),
       ),
     );
@@ -141,33 +230,6 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
     final hasQuery = normalizeSearchText(_query).length >= 2;
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: TextField(
-            controller: _controller,
-            onChanged: _onQueryChanged,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              labelText: 'ابحث في كل المصادر'.tr(context.language),
-              hintText: 'كلمة أو عبارة، بلا تشكيل إن شئت'.tr(context.language),
-              // إملاء لوحة مفاتيح النظام إن وُجد زر ميكروفون فيها؛
-              // التطبيق نفسه لا يسجّل ولا يتعرّف على الصوت، ولا
-              // يدّعي بحثًا صوتيًا (docs/voice-search.md).
-              helperText: 'يمكنك الإملاء بزر الميكروفون في لوحة مفاتيح جهازك إن وُجد؛ التطبيق نفسه لا يسجّل صوتك ولا يتعرّف عليه، لكن إملاء لوحة المفاتيح خدمة جهازك وقد يعالج الصوت خارج الجهاز بحسب إعداداتها.'
-                  .tr(context.language),
-              helperMaxLines: 4,
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _controller.text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'مسح البحث'.tr(context.language),
-                      icon: const Icon(Icons.clear),
-                      onPressed: _clear,
-                    ),
-              border: const OutlineInputBorder(),
-            ),
-          ),
-        ),
         if (index.failedSources.isNotEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),

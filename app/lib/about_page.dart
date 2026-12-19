@@ -13,6 +13,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'app_version.dart';
 import 'legal.dart';
 import 'i18n.dart';
 
@@ -84,6 +85,14 @@ class AboutPage extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: p.muted, fontSize: 14),
               ),
+              const SizedBox(height: 6),
+              // إصدار التطبيق الحقيقي (مرآة pubspec يحرسها
+              // اختبار) لربط بلاغات الأعطال بإصدار معروف.
+              Text(
+                '${'إصدار التطبيق'.tr(context.language)} $kAppVersionLabel',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: p.muted, fontSize: 13),
+              ),
               const SizedBox(height: 16),
               const LegalLinksCard(),
               const SizedBox(height: 12),
@@ -140,14 +149,14 @@ class AboutPage extends StatelessWidget {
                 p,
                 icon: Icons.auto_stories_outlined,
                 title: 'مصدر الأحاديث — hadith-api'.tr(context.language),
-                body: 'الأربعون النووية والأربعون القدسية من مشروع fawazahmed0/hadith-api بترخيص The Unlicense (ملكية عامة)، منقولتان حرفيًا بإسنادهما كما نشرهما المصدر، والإسناد محفوظ أمانة علمية. يلزم مراجعة شرعية قبل الإطلاق.'
+                body: 'الأربعون النووية والأربعون القدسية من مشروع fawazahmed0/hadith-api بترخيص The Unlicense (ملكية عامة)، منقولتان حرفيًا بإسنادهما كما نشرهما المصدر، والإسناد محفوظ أمانة علمية. المصدر: https://github.com/fawazahmed0/hadith-api (الفرع 1، طبعتا ara-nawawi وara-qudsi). يلزم مراجعة شرعية قبل الإطلاق.'
                     .tr(context.language),
               ),
               _section(
                 p,
                 icon: Icons.translate_outlined,
                 title: 'مصدر التفسير — التفسير الميسر'.tr(context.language),
-                body: 'التفسير الميسر، الناشر مجمع الملك فهد لطباعة المصحف الشريف، عبر QuranEnc.com إصدار 1.0.1، منقول حرفيًا بلا تعديل مع نسبة الناشر والمصدر وذكر الإصدار وفق شروط QuranEnc، ويُحدَّث وفق أحدث إصدار قبل كل إصدار للتطبيق. نص التفسير يبقى بشروط مصدره ولا ينتقل إلى AGPL.'
+                body: 'التفسير الميسر، الناشر مجمع الملك فهد لطباعة المصحف الشريف، عبر QuranEnc.com إصدار 1.0.1، منقول حرفيًا بلا تعديل مع نسبة الناشر والمصدر وذكر الإصدار وفق شروط QuranEnc، ويُحدَّث وفق أحدث إصدار قبل كل إصدار للتطبيق. المصدر: https://quranenc.com/ar/browse/arabic_moyassar (المفتاح arabic_moyassar). نص التفسير يبقى بشروط مصدره ولا ينتقل إلى AGPL.'
                     .tr(context.language),
               ),
               _section(
@@ -188,7 +197,7 @@ class AboutPage extends StatelessWidget {
                 p,
                 icon: Icons.record_voice_over_outlined,
                 title: 'مصدر دروس التجويد'.tr(context.language),
-                body: 'شرح تعليمي مختصر من إعداد التطبيق مستند إلى المقدمة الجزرية لابن الجزري وتحفة الأطفال للجمزوري، وهما متنان من الملك العام، وأمثلة الآيات من نص المصحف المحلي. لا يغني عن التلقي على معلم.'
+                body: 'شرح تعليمي مختصر من إعداد التطبيق مستند إلى المقدمة الجزرية لابن الجزري وتحفة الأطفال للجمزوري، وهما متنان من الملك العام، وأمثلة الآيات من نص المصحف المحلي. الشرح والتمارين من عمل التطبيق بترخيص AGPL، وأمثلة الآيات من نص Tanzil العثماني بترخيص CC BY 3.0 مع الإسناد. لا يغني عن التلقي على معلم.'
                     .tr(context.language),
               ),
             ],

@@ -1443,9 +1443,27 @@ class AnalysisClient {
     // الجهاز لا يُمسّ، وأي صيغة/حالة غير آمنة ترجع للأصل حرفيًا.
     // [submitBytes] الخام لا يجهّز: بايتاته مسؤولية مستدعيها.
     PreparedWavUpload? prepared;
-    if (prepareAudio && filename.toLowerCase().endsWith('.wav')) {
-      prepared = prepareWavForUpload(bytes);
-      _lastPreparation = prepared;
+    if (filename.toLowerCase().endsWith('.wav')) {
+      // ملف تالف/فارغ/قصير يُرفض محليًا قبل أي شبكة: رفعه يهدر
+      // حصة وينتهي بخطأ خادم أقل وضوحًا. يشمل prepareAudio:false.
+      final problem = validateWavRecordingBytes(bytes);
+      if (problem != null) {
+        throw ArgumentError.value(filePath, 'filePath', problem.messageAr);
+      }
+      if (prepareAudio) {
+        prepared = prepareWavForUpload(bytes);
+        _lastPreparation = prepared;
+        // صمت طويل حول كلام أقل من ثانية: المجهَّز قصير وإن طال
+        // الأصل، فلا يُرفع ما لا يصلح للتحليل.
+        if (prepared.changed &&
+            prepared.preparedDuration < kMinRecordingDuration) {
+          throw ArgumentError.value(
+            filePath,
+            'filePath',
+            WavRecordingProblem.tooShort.messageAr,
+          );
+        }
+      }
     }
     return submitBytes(
       bytes: prepared?.bytes ?? bytes,
@@ -2792,7 +2810,9 @@ class AnalysisController extends ChangeNotifier {
       final isFile =
           rawAr.contains('حجم التسجيل') ||
           rawAr.contains('حجم الصوت') ||
-          rawAr.contains('ملف الصوت فارغ');
+          rawAr.contains('ملف الصوت فارغ') ||
+          rawAr.contains('ملف الصوت تالف') ||
+          rawAr.contains('ملف الصوت قصير');
       final kind = isFile
           ? AnalysisErrorKind.invalidFile
           : AnalysisErrorKind.invalidRequest;

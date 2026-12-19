@@ -777,9 +777,24 @@ class DevTunnelClient {
     }
     final bytes = await file.readAsBytes();
     PreparedWavUpload? prepared;
-    if (prepareAudio && filePath.toLowerCase().endsWith('.wav')) {
-      prepared = prepareWavForUpload(bytes);
-      _lastPreparation = prepared;
+    if (filePath.toLowerCase().endsWith('.wav')) {
+      // كمسار الباك إند: تالف/فارغ/قصير يُرفض قبل أي رفع للنفق.
+      final problem = validateWavRecordingBytes(bytes);
+      if (problem != null) {
+        throw ArgumentError.value(filePath, 'filePath', problem.messageAr);
+      }
+      if (prepareAudio) {
+        prepared = prepareWavForUpload(bytes);
+        _lastPreparation = prepared;
+        if (prepared.changed &&
+            prepared.preparedDuration < kMinRecordingDuration) {
+          throw ArgumentError.value(
+            filePath,
+            'filePath',
+            WavRecordingProblem.tooShort.messageAr,
+          );
+        }
+      }
     }
     return analyzeBytes(
       bytes: prepared?.bytes ?? bytes,

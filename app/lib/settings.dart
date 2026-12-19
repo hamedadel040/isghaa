@@ -43,6 +43,12 @@ import 'package:flutter/painting.dart' show Color, TextStyle;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'data_migrations.dart'
+    show
+        kMigrationBackupKey,
+        kSchemaMarkerKey,
+        normalizeLegacyLocationValue,
+        stampLegacyFamilyValue;
 import 'safe_prefs.dart';
 
 import 'audio_library.dart';
@@ -603,6 +609,7 @@ class LocalDataItem {
     required this.descriptionIndonesian,
     required this.sensitivity,
     required this.valueKind,
+    this.backupEligible,
   });
 
   final String key;
@@ -634,8 +641,16 @@ class LocalDataItem {
   final LocalDataSensitivity sensitivity;
   final LocalDataValueKind valueKind;
 
-  /// هل يجوز أن يدخل النسخة الاحتياطية؟ الأسرار لا، أبدًا.
-  bool get inBackup => sensitivity != LocalDataSensitivity.secret;
+  /// استثناء صريح من دخول النسخة الاحتياطية لعنصر غير سرّي
+  /// (علامة مخطط البيانات وخانة نسخة ما قبل الترقية: إدخالهما
+  /// كان يسمح لنسخة مصنوعة بخفض العلامة أو إعادة إحياء حالة
+  /// قديمة). null = القاعدة العامة من [sensitivity].
+  final bool? backupEligible;
+
+  /// هل يجوز أن يدخل النسخة الاحتياطية؟ الأسرار لا، أبدًا،
+  /// ولا ما استُثني صراحة بـ[backupEligible].
+  bool get inBackup =>
+      backupEligible ?? sensitivity != LocalDataSensitivity.secret;
 }
 
 /// كل مفاتيح SharedPreferences التي يكتبها التطبيق حاليًا، مجرودة من
@@ -938,6 +953,30 @@ const List<LocalDataItem> kLocalDataRegistry = [
     descriptionIndonesian: 'Verifikator PKCE sementara di penyimpanan aman platform untuk pemulihan kata sandi. Rahasia: tidak pernah dalam cadangan, dihapus setelah dipakai atau kedaluwarsa.',
     sensitivity: LocalDataSensitivity.secret,
     valueKind: LocalDataValueKind.secretString,
+  ),
+  LocalDataItem(
+    key: kSchemaMarkerKey,
+    titleArabic: 'إصدار مخطط البيانات المحلية',
+    descriptionArabic: 'رقم إصدار شكل البيانات المحفوظة على الجهاز، لترقيتها بأمان عند تحديث التطبيق. لا يدخل النسخة الاحتياطية ولا يُستعاد منها.',
+    titleEnglish: 'Local data schema version',
+    descriptionEnglish: 'Version number of the on-device data layout, used to upgrade it safely when the app updates. Never in backups and never restored from one.',
+    titleIndonesian: 'Versi skema data lokal',
+    descriptionIndonesian: 'Nomor versi tata letak data di perangkat, untuk meningkatkannya dengan aman saat aplikasi diperbarui. Tidak pernah dalam cadangan dan tidak dipulihkan darinya.',
+    sensitivity: LocalDataSensitivity.normal,
+    valueKind: LocalDataValueKind.intValue,
+    backupEligible: false,
+  ),
+  LocalDataItem(
+    key: kMigrationBackupKey,
+    titleArabic: 'نسخة ما قبل ترقية البيانات',
+    descriptionArabic: 'نسخة تلقائية من بياناتك المحلية تُحفظ على الجهاز قبل ترقية شكلها عند تحديث التطبيق، للتراجع الآمن إن فشلت الترقية. لا تدخل النسخة الاحتياطية ولا تغادر الجهاز.',
+    titleEnglish: 'Pre-upgrade data copy',
+    descriptionEnglish: 'An automatic on-device copy of your local data taken before its layout is upgraded when the app updates, for safe rollback if the upgrade fails. Never in backups and never leaves the device.',
+    titleIndonesian: 'Salinan data sebelum peningkatan',
+    descriptionIndonesian: 'Salinan otomatis data lokal Anda di perangkat yang diambil sebelum tata letaknya ditingkatkan saat aplikasi diperbarui, untuk pengembalian aman jika peningkatan gagal. Tidak pernah dalam cadangan dan tidak meninggalkan perangkat.',
+    sensitivity: LocalDataSensitivity.personal,
+    valueKind: LocalDataValueKind.jsonString,
+    backupEligible: false,
   ),
 ];
 
@@ -1365,9 +1404,15 @@ class LocalBackupService {
         // موقع جهاز دقيق من إصدار أقدم يُقرَّب قبل دخول النسخة:
         // القراءة وحدها كانت تقرّبه في العرض بينما النص الخام
         // الدقيق يبقى محفوظًا ويتسرّب في كل تصدير.
-        'value': item.key == 'isghaa.location_choice.v1'
-            ? LocationChoice.decode(value as String)!.encode()
-            : value,
+        'value': switch (item.key) {
+          'isghaa.location_choice.v1' => LocationChoice.decode(
+            value as String,
+          )!.encode(),
+          // عائلة قديمة بلا v تُختم قبل دخول النسخة فلا تعود
+          // شكلًا legacy عند الاستعادة على جهاز آخر.
+          'isghaa.family.v1' => stampLegacyFamilyValue(value as String),
+          _ => value,
+        },
       };
     }
     // بيانات تنزيلات خارج حدود الاستعادة تُستبعد وحدها، كالعناصر
@@ -1774,7 +1819,8 @@ class LocalBackupService {
           // إصدار داخلي أحدث مما يعرفه هذا التطبيق: رفض صريح بدل
           // استعادة تُفرّغ المخزن بصمت عند أول قراءة/حفظ.
           final innerVersion = inner['v'];
-          if (innerVersion is int && innerVersion > 1) {
+          if (innerVersion is int &&
+              innerVersion > _knownInnerVersionCeiling(entry.key)) {
             throw BackupException(
               'عنصر «${item.titleArabic}» من إصدار أحدث من التطبيق؛ '
                   'حدّث التطبيق أولًا. لم يُستعد أي شيء.',
@@ -1797,9 +1843,13 @@ class LocalBackupService {
           }
           // تطبيع الموقع عند الاستيراد أيضًا: لا يُكتب نص دقيق
           // خام على الجهاز ليعود في التصدير التالي (انظر التصدير).
-          entries[entry.key] = entry.key == 'isghaa.location_choice.v1'
-              ? LocationChoice.decode(value)!.encode()
-              : value;
+          entries[entry.key] = switch (entry.key) {
+            'isghaa.location_choice.v1' => LocationChoice.decode(
+              value,
+            )!.encode(),
+            'isghaa.family.v1' => stampLegacyFamilyValue(value),
+            _ => value,
+          };
         case LocalDataValueKind.plainString:
           // قيمة نصية بسيطة: لا تُقبل إلا القيم المعروفة لكل
           // مفتاح (لغة/ثيم/علامة ترحيب)، حتى لا تُحقن قيم غريبة
@@ -1915,12 +1965,23 @@ class LocalBackupService {
 
   static bool _familyStrictOk(String value) {
     try {
-      FamilyState.decodeStrict(value);
+      // عائلة قديمة بلا v شكل legacy موثق يقبله القارئ المحلي؛
+      // ختمها قبل الفحص الصارم حتى لا تُرفض نسخة قديمة كاملة
+      // ولا تُستبعد العائلة صامتًا من تصدير جديد.
+      FamilyState.decodeStrict(stampLegacyFamilyValue(value));
       return true;
     } catch (_) {
       return false;
     }
   }
+
+  /// أعلى إصدار داخلي (`v`) يعرفه هذا التطبيق لكل مفتاح.
+  /// الأصل 1، وحالة مزامنة التقدم تكتب v2 شرعيًا
+  /// (`ProgressSyncState.currentVersion`)؛ سقف موحّد 1 كان
+  /// يستبعدها من التصدير صامتًا ويرفض نسخة تحملها كاملة.
+  /// أي مخزن يرفع إصداره الداخلي يجب أن يرفع سقفه هنا معه.
+  static int _knownInnerVersionCeiling(String key) =>
+      key == 'isghaa.progress_sync.v1' ? 2 : 1;
 
   /// القيم النصية البسيطة المعروفة لكل مفتاح (لغة/ثيم/علامة
   /// ترحيب). أي مفتاح plainString جديد بلا قائمة هنا يُرفض مغلقًا
@@ -1951,7 +2012,10 @@ class LocalBackupService {
         }
         if (inner is! Map<String, dynamic>) return false;
         final innerVersion = inner['v'];
-        if (innerVersion is int && innerVersion > 1) return false;
+        if (innerVersion is int &&
+            innerVersion > _knownInnerVersionCeiling(item.key)) {
+          return false;
+        }
         return _isBoundedInnerJson(inner) &&
             _isSemanticallyValidEntry(item.key, value);
       case LocalDataValueKind.secretString:
@@ -2013,7 +2077,16 @@ class LocalBackupService {
     // تسلسليًا (حدّ موثق)، فالفشل قد يترك تطبيقًا جزئيًا —
     // لكنه يُعلن فشلًا صريحًا لا نجاحًا كاذبًا.
     for (final entry in backup.entries.entries) {
-      final value = entry.value;
+      // نسخة قديمة قد تحمل أشكال ما قبل ترقية المخطط (إحداثيات
+      // موقع جهاز دقيقة، عائلة بلا v): تُطبَّع عند الكتابة نفسها
+      // حتى لا تعود إلى القرص بعد أن أصلحتها الترقية، وعلامة
+      // المخطط لا تُلمس هنا أصلًا (ليست في قائمة النسخ).
+      final Object value = switch ((entry.key, entry.value)) {
+        ('isghaa.location_choice.v1', final String v) =>
+          normalizeLegacyLocationValue(v),
+        ('isghaa.family.v1', final String v) => stampLegacyFamilyValue(v),
+        _ => entry.value,
+      };
       final ok = value is int
           ? await prefs.setInt(entry.key, value)
           : await prefs.setString(entry.key, value as String);

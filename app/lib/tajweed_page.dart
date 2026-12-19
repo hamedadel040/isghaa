@@ -206,10 +206,8 @@ class _TajweedPageState extends State<TajweedPage> {
               onTap: () => setState(() => _openLessonId = lesson.id),
             ),
           ),
-        if (data.attribution != null) ...[
-          const SizedBox(height: 16),
-          Text(data.attribution!, style: theme.textTheme.bodySmall),
-        ],
+        const SizedBox(height: 16),
+        Text(data.attribution, style: theme.textTheme.bodySmall),
       ],
     );
   }

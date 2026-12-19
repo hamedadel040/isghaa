@@ -6,7 +6,15 @@
 /// (`ref`) ونصه الأصلي كما في مصدره، ونص مطبّع للبحث يُحسب مرة
 /// واحدة عند البناء حتى يكون كل بحث مسحًا سريعًا على نصوص جاهزة.
 /// كل شيء محلي من الـassets المدمجة، بلا شبكة.
+///
+/// البناء الثقيل (تحليل نحو 6.5MB JSON وتطبيع كل النصوص وبناء
+/// الفهرس المقلوب) يجري في isolate خلفي عبر [UnifiedSearchIndex.load]
+/// حتى لا يتجمد أول فتح لشاشة البحث؛ الخيط الرئيسي يقرأ نصوص
+/// الـassets الخام قراءة غير حاجبة فقط.
 library;
+
+import 'package:flutter/foundation.dart' show compute, visibleForTesting;
+import 'package:flutter/services.dart' show rootBundle;
 
 import 'adhkar.dart' as adhkar;
 import 'hadith.dart' as hadith;
@@ -455,6 +463,51 @@ class SearchOutcome {
   bool get hasMore => totalMatches > hits.length;
 }
 
+/// بناء الفهرس من نصوص المصادر الخام، يعمل في isolate خلفي عبر
+/// `compute` (دالة عليا كما يشترط) أو على الخيط الحالي رجوعًا
+/// آمنًا إن تعذّر الـisolate. المدخل: نص خام أو null لكل مصدر
+/// بترتيب [SearchSource]، ومصادر فشلت قراءتها أصلًا. تحليل كل
+/// مصدر معزول: فشله يُسجَّل في `failedSources` (مرتبة بترتيب
+/// المصادر) ويُبنى الفهرس بالباقي، كما كان مسار التحميل القديم.
+UnifiedSearchIndex _buildIndexFromRaw(
+  (List<String?>, List<SearchSource>) input,
+) {
+  final (rawSources, alreadyFailed) = input;
+  final watch = Stopwatch()..start();
+  final failed = {...alreadyFailed};
+
+  T? parse<T>(SearchSource source, T Function(String raw) parseRaw) {
+    final raw = rawSources[source.index];
+    if (raw == null) {
+      failed.add(source);
+      return null;
+    }
+    try {
+      return parseRaw(raw);
+    } catch (_) {
+      failed.add(source);
+      return null;
+    }
+  }
+
+  final quranData = parse(SearchSource.quran, quran.QuranData.parse);
+  final index = UnifiedSearchIndex.fromData(
+    quranData: quranData,
+    tafsirData: parse(SearchSource.tafsir, tafsir.TafsirData.parse),
+    hadithData: parse(SearchSource.hadith, hadith.HadithData.parse),
+    adhkarData: parse(SearchSource.adhkar, adhkar.AdhkarData.parse),
+    knowledgeData: parse(SearchSource.knowledge, knowledge.KnowledgeData.parse),
+    tajweedData: parse(SearchSource.tajweed, tajweed.TajweedData.parse),
+    failedSources: [
+      for (final source in SearchSource.values)
+        if (failed.contains(source)) source,
+    ],
+  );
+  watch.stop();
+  index._buildElapsed = watch.elapsed;
+  return index;
+}
+
 /// فهرس البحث الموحّد: فهرس مقلوب (inverted index) بالكلمات
 /// المطبّعة فوق مداخل كل المصادر (نحو 13 ألف مدخل)، فالبحث يمسح
 /// قاموس الكلمات ويتقاطع على قوائم المداخل بدل مسح كل النصوص.
@@ -605,7 +658,9 @@ class UnifiedSearchIndex {
   Duration _buildElapsed = Duration.zero;
 
   /// زمن بناء الفهرس كما قيس عند الإنشاء (في [fromData] يشمل
-  /// تطبيع كل النصوص وبناء قوائم الكلمات).
+  /// تطبيع كل النصوص وبناء قوائم الكلمات؛ وفي [load] يشمل أيضًا
+  /// تحليل JSON المصادر داخل الـisolate الخلفي، ولا يشمل قراءة
+  /// الـassets ولا نقل النتيجة إلى الخيط الرئيسي).
   Duration get buildElapsed => _buildElapsed;
 
   /// مصادر تعذّر تحميلها في [load]؛ الفهرس يعمل بالباقي ويجب أن
@@ -708,9 +763,17 @@ class UnifiedSearchIndex {
   /// يحمّل المصادر الستة من الـassets المدمجة بالتوازي ويبني
   /// الفهرس مرة واحدة ثم يعيد النسخة نفسها: إعادة فتح شاشة البحث
   /// لا تعيد تحليل نحو 6.5MB وبناء الفهرس (نحو نصف ثانية مقاسة).
-  /// مصدر يفشل تحميله لا يُسقط البحث كله: يُسجَّل في
-  /// [failedSources] ويعمل الفهرس بالباقي، لكن النسخة الناقصة لا
-  /// تُخزَّن حتى تنجح «إعادة المحاولة» في استكمالها.
+  /// التحليل والبناء في isolate خلفي فلا تتجمد الواجهة عند أول
+  /// فتح؛ على الخيط الرئيسي قراءة النصوص الخام فقط (IO غير
+  /// حاجبة). لذلك لا يملأ هذا التحميل كاشات بيانات المصادر
+  /// المنفردة (المصحف/التفسير/...) على الخيط الرئيسي: صفحاتها
+  /// تحمّل بياناتها عند فتحها كما كانت تفعل لو فُتحت قبل البحث،
+  /// مقابل ألا يدفع مستخدم البحث ثمن تجميد ولا تُحتجز نسختان
+  /// محللتان من كل مصدر.
+  /// مصدر يفشل تحميله أو تحليله لا يُسقط البحث كله: يُسجَّل في
+  /// [failedSources] (بترتيب المصادر) ويعمل الفهرس بالباقي، لكن
+  /// النسخة الناقصة لا تُخزَّن حتى تنجح «إعادة المحاولة» في
+  /// استكمالها.
   static Future<UnifiedSearchIndex> load() {
     final loading = _loading;
     if (loading != null) return loading;
@@ -744,37 +807,76 @@ class UnifiedSearchIndex {
     return future;
   }
 
+  /// مسارات الـassets بترتيب [SearchSource] نفسه؛ النص الخام لكل
+  /// مصدر يسافر إلى الـisolate الخلفي في موضعه من القائمة.
+  static const _assetPaths = [
+    quran.quranAssetPath,
+    tafsir.tafsirAssetPath,
+    hadith.hadithAssetPath,
+    adhkar.adhkarAssetPath,
+    knowledge.knowledgeAssetPath,
+    tajweed.tajweedAssetPath,
+  ];
+
   static Future<UnifiedSearchIndex> _load() async {
+    // قراءة خام متوازية غير حاجبة؛ التحليل الثقيل في الخلفية.
+    // النص الخام لا يبقى في كاش rootBundle بعد القراءة (نحو
+    // 6.5MB) كما تفعل محمّلات المصادر المنفردة.
     final failed = <SearchSource>[];
-
-    Future<T?> attempt<T>(
-      SearchSource source,
-      Future<T> Function() load,
-    ) async {
-      try {
-        return await load();
-      } catch (_) {
-        failed.add(source);
-        return null;
-      }
-    }
-
-    final results = await Future.wait([
-      attempt(SearchSource.quran, quran.QuranData.load),
-      attempt(SearchSource.tafsir, tafsir.TafsirData.load),
-      attempt(SearchSource.hadith, hadith.HadithData.load),
-      attempt(SearchSource.adhkar, adhkar.AdhkarData.load),
-      attempt(SearchSource.knowledge, knowledge.KnowledgeData.load),
-      attempt(SearchSource.tajweed, tajweed.TajweedData.load),
+    final rawSources = await Future.wait([
+      for (var i = 0; i < _assetPaths.length; i++)
+        () async {
+          try {
+            return await rootBundle.loadString(_assetPaths[i]);
+          } catch (_) {
+            failed.add(SearchSource.values[i]);
+            return null;
+          } finally {
+            rootBundle.evict(_assetPaths[i]);
+          }
+        }(),
     ]);
-    return UnifiedSearchIndex.fromData(
-      quranData: results[0] as quran.QuranData?,
-      tafsirData: results[1] as tafsir.TafsirData?,
-      hadithData: results[2] as hadith.HadithData?,
-      adhkarData: results[3] as adhkar.AdhkarData?,
-      knowledgeData: results[4] as knowledge.KnowledgeData?,
-      tajweedData: results[5] as tajweed.TajweedData?,
-      failedSources: failed,
+    return _buildInBackground(rawSources, failed);
+  }
+
+  /// يبني الفهرس من نصوص المصادر الخام في isolate خلفي. إن تعذّر
+  /// تشغيل الـisolate أصلًا (منصة لا تدعمه/فشل إقلاع) يُبنى على
+  /// الخيط الحالي بدل إسقاط البحث: تجميد لحظي في مسار استثنائي
+  /// أهون من بحث مكسور، والمسار الطبيعي لا يمر به.
+  static Future<UnifiedSearchIndex> _buildInBackground(
+    List<String?> rawSources,
+    List<SearchSource> alreadyFailed, {
+    bool simulateBackgroundFailure = false,
+  }) async {
+    try {
+      if (simulateBackgroundFailure) {
+        throw StateError('simulated background failure');
+      }
+      return await compute(_buildIndexFromRaw, (rawSources, alreadyFailed));
+    } catch (_) {
+      return _buildIndexFromRaw((rawSources, alreadyFailed));
+    }
+  }
+
+  /// مدخل اختبارات لمسار البناء الخلفي نفسه: نص خام (أو null
+  /// لمصدر تعذّرت قراءته) لكل مصدر بترتيب [SearchSource].
+  @visibleForTesting
+  static Future<UnifiedSearchIndex> buildFromRawInBackgroundForTesting(
+    List<String?> rawInSourceOrder, {
+    List<SearchSource> alreadyFailed = const [],
+    bool simulateBackgroundFailure = false,
+  }) {
+    if (rawInSourceOrder.length != SearchSource.values.length) {
+      throw ArgumentError.value(
+        rawInSourceOrder.length,
+        'rawInSourceOrder',
+        'must hold one entry per SearchSource',
+      );
+    }
+    return _buildInBackground(
+      rawInSourceOrder,
+      alreadyFailed,
+      simulateBackgroundFailure: simulateBackgroundFailure,
     );
   }
 

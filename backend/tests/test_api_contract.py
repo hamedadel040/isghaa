@@ -38,7 +38,8 @@ DOCUMENTED_CODES = {
     "INVALID_AYAH_RANGE", "AYAH_OUT_OF_RANGE",
     "UNSUPPORTED_AUDIO_FORMAT", "EMPTY_AUDIO", "DURATION_REQUIRED",
     "AUDIO_TOO_LONG", "INVALID_IDEMPOTENCY_KEY", "INVALID_CLIENT_ID",
-    "RATE_LIMITED", "DEVICE_REGISTRATION_DISABLED", "MODEL_NOT_READY",
+    "RATE_LIMITED", "IDENTITY_QUEUE_LIMIT",
+    "DEVICE_REGISTRATION_DISABLED", "MODEL_NOT_READY",
     "QUEUE_FULL", "SERVICE_UNAVAILABLE", "BAD_REQUEST", "FORBIDDEN",
     "HTTP_ERROR", "INTERNAL_ERROR",
     # Job-level failure codes (GET /v1/jobs/{id} -> error, HTTP 200)
@@ -122,6 +123,7 @@ def test_default_limits_are_pinned():
     assert settings.device_register_rate_limit_per_minute == 10
     assert settings.device_token_ttl_seconds == 30 * 24 * 3600
     assert settings.queue_max_size == 1000
+    assert settings.queue_max_waiting_per_identity == 16
     assert settings.max_concurrency == 2
     assert settings.low_priority_max_wait_seconds == 300.0
     assert settings.analysis_timeout_seconds == 600.0

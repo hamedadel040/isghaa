@@ -13,9 +13,10 @@ Semantics deliberately mirror the in-memory implementations:
   deducts atomically (one Lua script, integer milliseconds); over
   quota lowers priority, never rejects; refunds target the
   reservation day and floor at zero;
-* queue order is normal-before-low with the same anti-starvation
-  rule as ``jobs.choose_next`` (promote only when the oldest waiting
-  job overall is an aged low job);
+* queue order is the exact ``jobs.choose_next`` fairness key
+  (band: normal/aged-low before fresh low; then the per-identity
+  fair round stamped at submit; then arrival), with the same
+  global + per-identity waiting caps and explicit refusals;
 * finished job records are pruned after the retention window.
 
 Audio locality (honest limit): a job may only be claimed by the
@@ -31,6 +32,7 @@ handoff decision in docs/scaling-redis-postgres.md first.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -45,7 +47,13 @@ from .idempotency import (
     IdempotencyRecord,
 )
 from .job_record import record_to_job
-from .jobs import PRIORITY_LOW, PRIORITY_NORMAL, Job
+from .jobs import (
+    DEFAULT_MAX_WAITING_PER_IDENTITY,
+    REFUSAL_IDENTITY_LIMIT,
+    REFUSAL_QUEUE_FULL,
+    Job,
+    QueueSubmission,
+)
 from .quota import QuotaSnapshot
 
 log = logging.getLogger("isghaa.redis_store")
@@ -70,60 +78,118 @@ redis.call('SET', KEYS[1], new, 'KEEPTTL')
 return new
 """
 
-_SUBMIT_LUA = """-- isghaa:queue_submit
+# Queue members: '<seq>:<instance_id>:<identity_hash>:<fair_round>:<job_id>'
+# (identity hashed, never raw, in the queue sets; the job record
+# already carries the identity for ownership checks). Members
+# written by older versions ('<seq>:<instance_id>:<job_id>') parse
+# with identity_hash='' and fair_round=0, so an upgrade with jobs
+# still queued drains them FIFO-in-band instead of stranding them.
+_MEMBER_PARSE_LUA = """
+local function parse_member(member)
+  local seq, instance, idhash, round, job_id = string.match(
+    member, '^(%d+):([^:]+):([^:]*):(%d+):(.+)$')
+  if seq then
+    return tonumber(seq), instance, idhash, tonumber(round), job_id
+  end
+  seq, instance, job_id = string.match(member, '^(%d+):([^:]+):(.+)$')
+  return tonumber(seq), instance, '', 0, job_id
+end
+"""
+
+# KEYS: normal, low, seq, running.
+# ARGV: max_size, score_ms, instance, job_id, priority,
+# identity_hash, max_waiting_per_identity, aged_cutoff_ms,
+# hard_aged_cutoff_ms.
+# Returns {position, fair_round} or {0, refusal}. Capacity caps,
+# fair-round stamp, and position are one atomic step. The scans are
+# O(waiting) — bounded by the global cap (default 1000) — like the
+# position count this replaces.
+_SUBMIT_LUA = "-- isghaa:queue_submit\n" + _MEMBER_PARSE_LUA + """
 if redis.call('ZCARD', KEYS[1]) + redis.call('ZCARD', KEYS[2])
     >= tonumber(ARGV[1]) then
-  return false
+  return {0, 'queue_full'}
+end
+local own_waiting, own_in_flight = 0, 0
+for k = 1, 3 do
+  local key = KEYS[k]
+  if k == 3 then key = KEYS[4] end
+  local members = redis.call('ZRANGE', key, 0, -1)
+  for i = 1, #members do
+    local _, _, idhash = parse_member(members[i])
+    if idhash == ARGV[6] then
+      own_in_flight = own_in_flight + 1
+      if k < 3 then own_waiting = own_waiting + 1 end
+    end
+  end
+end
+if own_waiting >= tonumber(ARGV[7]) then
+  return {0, 'identity_queue_limit'}
 end
 local seq = redis.call('INCR', KEYS[3])
-local member = string.format('%020d:%s:%s', seq, ARGV[3], ARGV[4])
+local round = own_in_flight
+local member = string.format('%020d:%s:%s:%d:%s',
+  seq, ARGV[3], ARGV[6], round, ARGV[4])
 local key = KEYS[1]
 if ARGV[5] == 'low' then key = KEYS[2] end
 redis.call('ZADD', key, ARGV[2], member)
+local aged_cutoff = tonumber(ARGV[8])
+local new_band = 0
+if ARGV[5] == 'low' and tonumber(ARGV[2]) > aged_cutoff then
+  new_band = 1
+end
 local ahead = 0
-local function count_earlier(k)
-  local members = redis.call('ZRANGE', k, 0, -1)
-  for i = 1, #members do
-    if tonumber(string.match(members[i], '^(%d+):')) < seq then
-      ahead = ahead + 1
+for k = 1, 2 do
+  local members = redis.call('ZRANGE', KEYS[k], 0, -1, 'WITHSCORES')
+  for i = 1, #members, 2 do
+    local mseq, _, _, mround = parse_member(members[i])
+    if mseq ~= seq then
+      local band = 0
+      if tonumber(members[i + 1]) <= tonumber(ARGV[9]) then
+        band = -1
+      elseif k == 2 and tonumber(members[i + 1]) > aged_cutoff then
+        band = 1
+      end
+      if band < new_band
+          or (band == new_band and mround < round)
+          or (band == new_band and mround == round and mseq < seq) then
+        ahead = ahead + 1
+      end
     end
   end
 end
-if ARGV[5] == 'normal' then
-  count_earlier(KEYS[1])
-else
-  count_earlier(KEYS[1])
-  count_earlier(KEYS[2])
-end
-return ahead + 1
+return {ahead + 1, round}
 """
 
-# Claim mirrors jobs.choose_next exactly: promote an aged low job only
-# when it is the oldest waiting job overall; else oldest normal; else
-# oldest low. Only this instance's jobs are claimable (audio locality).
-_CLAIM_LUA = """-- isghaa:queue_claim
+# Claim mirrors jobs.choose_next exactly over this instance's own
+# jobs (audio locality): minimum (band, fair_round, seq). O(waiting)
+# scan per claim, bounded by the global cap.
+# KEYS: normal, low, running.
+# ARGV: instance, aged_cutoff_ms, now_ms, hard_aged_cutoff_ms.
+_CLAIM_LUA = "-- isghaa:queue_claim\n" + _MEMBER_PARSE_LUA + """
 local instance = ARGV[1]
 local aged_cutoff = tonumber(ARGV[2])
-local function first_own(key)
-  local members = redis.call('ZRANGE', key, 0, -1, 'WITHSCORES')
+local chosen, chosen_key = nil, nil
+local best_band, best_round, best_seq = nil, nil, nil
+for k = 1, 2 do
+  local members = redis.call('ZRANGE', KEYS[k], 0, -1, 'WITHSCORES')
   for i = 1, #members, 2 do
-    if string.match(members[i], '^%d+:([^:]+):') == instance then
-      return members[i], tonumber(members[i + 1])
+    local seq, owner, _, round = parse_member(members[i])
+    if owner == instance then
+      local band = 0
+      if tonumber(members[i + 1]) <= tonumber(ARGV[4]) then
+        band = -1
+      elseif k == 2 and tonumber(members[i + 1]) > aged_cutoff then
+        band = 1
+      end
+      if not chosen or band < best_band
+          or (band == best_band and round < best_round)
+          or (band == best_band and round == best_round
+            and seq < best_seq) then
+        chosen, chosen_key = members[i], KEYS[k]
+        best_band, best_round, best_seq = band, round, seq
+      end
     end
   end
-  return nil, nil
-end
-local low_member, low_score = first_own(KEYS[2])
-local normal_member, normal_score = first_own(KEYS[1])
-local chosen, chosen_key = nil, nil
-if low_member and low_score <= aged_cutoff
-    and (not normal_member or low_score < normal_score
-      or (low_score == normal_score and low_member < normal_member)) then
-  chosen, chosen_key = low_member, KEYS[2]
-elseif normal_member then
-  chosen, chosen_key = normal_member, KEYS[1]
-elseif low_member then
-  chosen, chosen_key = low_member, KEYS[2]
 end
 if not chosen then return false end
 redis.call('ZREM', chosen_key, chosen)
@@ -252,9 +318,18 @@ class RedisJobStore:
 
 
 def _parse_member(member: str) -> tuple[str, str]:
-    """'<seq>:<instance_id>:<job_id>' -> (instance_id, job_id)."""
-    _, instance_id, job_id = member.split(":", 2)
-    return instance_id, job_id
+    """Queue member -> (instance_id, job_id). Accepts the current
+    '<seq>:<instance>:<identity_hash>:<fair_round>:<job_id>' and the
+    legacy '<seq>:<instance>:<job_id>' written before fairness."""
+    parts = member.split(":")
+    return parts[1], parts[-1]
+
+
+def _identity_hash(identity: str) -> str:
+    # Queue members carry a hash, never the raw identity (the job
+    # record already holds it for ownership). 128 bits is far past
+    # accidental-collision range for queue fairness grouping.
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
 
 
 class RedisJobQueue:
@@ -280,11 +355,15 @@ class RedisJobQueue:
         heartbeat_ttl_seconds: float = 30,
         recovery_interval_seconds: float = 30.0,
         instance_id: str | None = None,
+        max_waiting_per_identity: int = DEFAULT_MAX_WAITING_PER_IDENTITY,
     ) -> None:
+        if max_waiting_per_identity <= 0:
+            raise ValueError("max_waiting_per_identity must be positive")
         self._client = client
         self.store = store
         self._max_concurrency = max_concurrency
         self._max_size = max_size
+        self._max_waiting_per_identity = max_waiting_per_identity
         self._low_max_wait = low_priority_max_wait_seconds
         self._handler = handler
         self._prefix = prefix
@@ -413,34 +492,46 @@ class RedisJobQueue:
         return dropped
 
     # -- producer / lookup ---------------------------------------------
-    async def submit(self, job: Job) -> int | None:
+    async def submit(self, job: Job) -> QueueSubmission:
         if self._stopping:
             # Shutdown race: accepting now would strand the job
             # queued with its audio on this disk and no worker to
             # run it (recovery would only fail it after the
             # heartbeat TTL). Refuse like a full queue: the caller
             # refunds quota and deletes the audio.
-            return None
+            return QueueSubmission(refusal=REFUSAL_QUEUE_FULL)
         job.instance_id = self.instance_id
         job.enqueued_at = datetime.now(timezone.utc)
         self._registry[job.id] = job
+        now_ms = int(time.time() * 1000)
         try:
             self.store.put(job)
-            position = self._client.eval(
-                _SUBMIT_LUA, 3,
+            position, extra = self._client.eval(
+                _SUBMIT_LUA, 4,
                 self._normal_key, self._low_key, self._seq_key,
-                self._max_size, int(time.time() * 1000),
+                self._running_key,
+                self._max_size, now_ms,
                 self.instance_id, job.id, job.priority,
+                _identity_hash(job.identity),
+                self._max_waiting_per_identity,
+                now_ms - int(self._low_max_wait * 1000),
+                now_ms - int(2 * self._low_max_wait * 1000),
             )
         except BaseException:
             self._registry.pop(job.id, None)
             self._delete_record_quietly(job.id)
             raise
-        if position is None:  # queue genuinely full (capacity)
+        if not position:  # explicit refusal (capacity / identity cap)
             self._registry.pop(job.id, None)
             self._delete_record_quietly(job.id)
-            return None
-        return int(position)
+            refusal = (
+                extra if extra in (REFUSAL_QUEUE_FULL,
+                                   REFUSAL_IDENTITY_LIMIT)
+                else REFUSAL_QUEUE_FULL
+            )
+            return QueueSubmission(refusal=refusal)
+        job.fair_round = int(extra)
+        return QueueSubmission(position=int(position))
 
     def _delete_record_quietly(self, job_id: str) -> None:
         delete = getattr(self.store, "delete", None)
@@ -513,6 +604,7 @@ class RedisJobQueue:
                     self._normal_key, self._low_key, self._running_key,
                     self.instance_id, aged_cutoff_ms,
                     int(time.time() * 1000),
+                    aged_cutoff_ms - int(self._low_max_wait * 1000),
                 )
             except asyncio.CancelledError:
                 raise

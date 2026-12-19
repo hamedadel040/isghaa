@@ -17,6 +17,7 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
@@ -77,14 +78,39 @@ class DeviceRecorder implements RecorderPort {
 
   RecorderPermission _permission = RecorderPermission.unknown;
   bool _recording = false;
+  bool _paused = false;
   String? _currentFilePath;
   String? _lastRecordingPath;
+
+  final StreamController<RecorderStoppedEvent> _stoppedController =
+      StreamController<RecorderStoppedEvent>.broadcast();
+  StreamSubscription<RecordStop>? _stoppedSub;
 
   @override
   RecorderPermission get permission => _permission;
 
   @override
   bool get isRecording => _recording;
+
+  @override
+  bool get isPaused => _paused;
+
+  @override
+  Stream<RecorderStoppedEvent> get onStopped => _stoppedController.stream;
+
+  /// اشتراك كسول عند أول تسجيل فعلي: انتهاء من جهة المنصة
+  /// (مكالمة/مقاطعة/مسار/خطأ) يُعلن للمتحكم بمسار ما كُتب،
+  /// فلا يبقى التطبيق معتقدًا أن الميكروفون ما زال يسجل.
+  void _listenForPlatformStop() {
+    _stoppedSub ??= _recorder.onStopped().listen((event) {
+      if (event.reason == RecordStopReason.stop) return;
+      _recording = false;
+      _paused = false;
+      _currentFilePath = null;
+      if (event.path != null) _lastRecordingPath = event.path;
+      _stoppedController.add(RecorderStoppedEvent(path: event.path));
+    });
+  }
 
   @override
   String? get currentFilePath => _currentFilePath;
@@ -106,12 +132,20 @@ class DeviceRecorder implements RecorderPort {
     if (_permission != RecorderPermission.granted) {
       throw RecorderPermissionException(_permission);
     }
+    // الإذن قد يُسحب من إعدادات الجهاز بعد منحه: إعادة فحص بلا
+    // طلب جديد، فلا يبدأ تسجيل صامت/فاشل بلا رسالة إذن واضحة.
+    if (!await _recorder.hasPermission(request: false)) {
+      _permission = RecorderPermission.denied;
+      throw const RecorderPermissionException(RecorderPermission.denied);
+    }
     final dir = await _recordingsDirectory();
     await dir.create(recursive: true);
     final stamp = _clock().millisecondsSinceEpoch;
     final path = '${dir.path}/tasmee_$stamp.wav';
+    _listenForPlatformStop();
     await _recorder.start(recordConfig, path: path);
     _recording = true;
+    _paused = false;
     _currentFilePath = path;
   }
 
@@ -120,8 +154,34 @@ class DeviceRecorder implements RecorderPort {
     if (!_recording) return null;
     final path = await _recorder.stop();
     _recording = false;
+    _paused = false;
     _currentFilePath = null;
     return _lastRecordingPath = path;
+  }
+
+  @override
+  Future<void> pause() async {
+    if (!_recording || _paused) throw StateError('لا تسجيل جارٍ يُوقف');
+    await _recorder.pause();
+    _paused = true;
+  }
+
+  @override
+  Future<void> resume() async {
+    if (!_recording || !_paused) throw StateError('لا تسجيل موقوف يُستأنف');
+    // قد يرمي إن أخذت مقاطعة جهاز الإدخال؛ تبقى الحالة موقوفة
+    // حتى لا يدّعي التطبيق تسجيلًا لا يحدث.
+    await _recorder.resume();
+    _paused = false;
+  }
+
+  @override
+  Future<void> cancel() async {
+    if (!_recording) return;
+    await _recorder.cancel();
+    _recording = false;
+    _paused = false;
+    _currentFilePath = null;
   }
 
   @override
@@ -148,7 +208,11 @@ class DeviceRecorder implements RecorderPort {
   @override
   Future<void> dispose() async {
     _recording = false;
+    _paused = false;
     _currentFilePath = null;
+    await _stoppedSub?.cancel();
+    _stoppedSub = null;
+    await _stoppedController.close();
     // إن لم يُنشأ المسجل أصلًا فلا شيء يُحرَّر ولا منصة تُخاطب.
     await _recorderOrNull?.dispose();
     _recorderOrNull = null;
@@ -280,9 +344,19 @@ enum RecordingPhase {
   idle,
   requestingPermission,
   recording,
+
+  /// موقوف مؤقتًا بطلب المستخدم، قابل للاستئناف في الملف نفسه.
+  paused,
   recorded,
   playing,
   permissionDenied,
+
+  /// أنهته مقاطعة (مكالمة/خروج من التطبيق)؛ ما كُتب قبلها صالح
+  /// ومحفوظ، ولا يُستأنف الميكروفون تلقائيًا أبدًا.
+  interrupted,
+
+  /// ملف فارغ/تالف/قصير جدًا: لا تشغيل ولا تحليل له.
+  invalidRecording,
   error,
 }
 
@@ -304,6 +378,9 @@ class RecordingController extends ChangeNotifier {
     this.playback,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
+    _stoppedSub = recorder.onStopped.listen((event) {
+      if (event.interrupted) unawaited(_finalizeInterrupted(event.path));
+    });
     _completeSub = playback?.onComplete.listen((_) {
       if (_phase == RecordingPhase.playing) {
         _phase = RecordingPhase.recorded;
@@ -318,21 +395,37 @@ class RecordingController extends ChangeNotifier {
   final PlaybackPort? playback;
   final DateTime Function() _clock;
   StreamSubscription<void>? _completeSub;
+  StreamSubscription<RecorderStoppedEvent>? _stoppedSub;
   Timer? _ticker;
 
   RecordingPhase _phase = RecordingPhase.idle;
   String? _recordingPath;
+
+  /// ملف مرفوض (تالف/قصير) بقي على الجهاز لحذفه فقط.
+  String? _invalidPath;
+  WavRecordingProblem? _problem;
   String? _messageTemplate;
   List<Object?> _messageArgs = const [];
   DateTime? _startedAt;
+
+  /// زمن مقاطع التسجيل المنتهية قبل إيقاف مؤقت؛ المنقضي لا
+  /// يحسب زمن الإيقاف.
+  Duration _accumulated = Duration.zero;
   Duration _lastDuration = Duration.zero;
   bool _busy = false;
 
   RecordingPhase get phase => _phase;
   RecorderPermission get permission => recorder.permission;
   bool get isRecording => _phase == RecordingPhase.recording;
+  bool get isPaused => _phase == RecordingPhase.paused;
+
+  /// تسجيل حي (جارٍ أو موقوف مؤقتًا) لم يُحفظ بعد.
+  bool get hasLiveRecording => isRecording || isPaused;
   bool get isPlaying => _phase == RecordingPhase.playing;
   bool get isBusy => _busy;
+
+  /// سبب رفض آخر ملف إن كان [RecordingPhase.invalidRecording].
+  WavRecordingProblem? get recordingProblem => _problem;
 
   /// مسار آخر تسجيل مكتمل جاهز للتشغيل/الرفع/الحذف، أو null.
   String? get recordingPath => _recordingPath;
@@ -355,7 +448,10 @@ class RecordingController extends ChangeNotifier {
   /// مدة التسجيل الجاري، أو مدة آخر تسجيل مكتمل.
   Duration get elapsed {
     final started = _startedAt;
-    if (isRecording && started != null) return _clock().difference(started);
+    if (isRecording && started != null) {
+      return _accumulated + _clock().difference(started);
+    }
+    if (isPaused) return _accumulated;
     return _lastDuration;
   }
 
@@ -372,7 +468,7 @@ class RecordingController extends ChangeNotifier {
 
   /// يبدأ التسجيل بعد طلب الإذن. يعيد true إن بدأ فعلًا.
   Future<bool> startRecording() async {
-    if (_busy || isRecording) return false;
+    if (_busy || hasLiveRecording) return false;
     _busy = true;
     try {
       await playback?.stop();
@@ -389,8 +485,11 @@ class RecordingController extends ChangeNotifier {
       }
       await recorder.start();
       _startedAt = _clock();
+      _accumulated = Duration.zero;
       _lastDuration = Duration.zero;
       _recordingPath = null;
+      _invalidPath = null;
+      _problem = null;
       _uploadPreview = null;
       _ticker?.cancel();
       _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
@@ -402,35 +501,34 @@ class RecordingController extends ChangeNotifier {
       _set(RecordingPhase.permissionDenied, messageAr: e.messageAr);
       return false;
     } catch (e) {
-      _set(
-        RecordingPhase.error,
-        messageAr: 'تعذّر بدء التسجيل: {0}',
-        messageArgs: [e],
-      );
+      // إذن سُحب بعد منحه: رسالة إذن لا خطأ خام.
+      if (recorder.permission != RecorderPermission.granted) {
+        _set(
+          RecordingPhase.permissionDenied,
+          messageAr: RecorderPermissionException(recorder.permission).messageAr,
+        );
+      } else {
+        _set(
+          RecordingPhase.error,
+          messageAr: 'تعذّر بدء التسجيل: {0}',
+          messageArgs: [e],
+        );
+      }
       return false;
     } finally {
       _busy = false;
     }
   }
 
-  /// يوقف التسجيل ويعيد مسار الملف، أو null إن لم يكن جاريًا/فشل.
+  /// يوقف التسجيل ويعيد مسار الملف الصالح، أو null إن لم يكن
+  /// جاريًا/فشل/كان الملف تالفًا أو قصيرًا (الحالة والرسالة
+  /// توضحان، ولا يُعرض للتحليل).
   Future<String?> stopRecording() async {
-    if (_busy || !isRecording) return null;
+    if (_busy || !hasLiveRecording) return null;
     _busy = true;
     try {
-      final started = _startedAt;
       final path = await recorder.stop();
-      _ticker?.cancel();
-      _ticker = null;
-      if (started != null) _lastDuration = _clock().difference(started);
-      _startedAt = null;
-      _recordingPath = path;
-      _uploadPreview = path == null ? null : await _previewFor(path);
-      _set(
-        path == null ? RecordingPhase.idle : RecordingPhase.recorded,
-        messageAr: path == null ? 'لم يكن هناك تسجيل جارٍ.' : 'اكتمل التسجيل.',
-      );
-      return path;
+      return await _finalize(path, interrupted: false);
     } catch (e) {
       _ticker?.cancel();
       _ticker = null;
@@ -445,9 +543,237 @@ class RecordingController extends ChangeNotifier {
     }
   }
 
-  /// زر واحد: بدء إن كان خاملًا، إيقاف إن كان يسجل.
+  /// يوقف مؤقتًا بطلب المستخدم؛ الاستئناف في الملف نفسه.
+  Future<bool> pauseRecording() async {
+    if (_busy || !isRecording) return false;
+    _busy = true;
+    try {
+      await recorder.pause();
+      final started = _startedAt;
+      if (started != null) _accumulated += _clock().difference(started);
+      _startedAt = null;
+      _set(
+        RecordingPhase.paused,
+        messageAr: 'أُوقف التسجيل مؤقتًا. اضغط استئناف للمتابعة من حيث توقفت.',
+      );
+      return true;
+    } catch (e) {
+      _set(
+        RecordingPhase.error,
+        messageAr: 'تعذّر إيقاف التسجيل مؤقتًا: {0}',
+        messageArgs: [e],
+      );
+      return false;
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// يستأنف تسجيلًا موقوفًا مؤقتًا. فشله (جهاز إدخال أخذته
+  /// مقاطعة) يبقيه موقوفًا قابلًا للحفظ/الإلغاء، لا «يسجل» كذبًا.
+  Future<bool> resumeRecording() async {
+    if (_busy || !isPaused) return false;
+    _busy = true;
+    try {
+      await recorder.resume();
+      _startedAt = _clock();
+      _set(RecordingPhase.recording, messageAr: 'استُؤنف التسجيل…');
+      return true;
+    } catch (e) {
+      _set(
+        RecordingPhase.paused,
+        messageAr:
+            'تعذّر استئناف التسجيل: {0}. ما سُجّل قبل الإيقاف ما زال '
+            'محفوظًا؛ أوقف التسجيل لحفظه أو ألغِه.',
+        messageArgs: [e],
+      );
+      return false;
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// يلغي التسجيل الحي ويحذف ما كُتب منه؛ لا ملف ولا تحليل بعده.
+  Future<bool> cancelRecording() async {
+    if (_busy || !hasLiveRecording) return false;
+    _busy = true;
+    try {
+      final livePath = recorder.currentFilePath;
+      await recorder.cancel();
+      _ticker?.cancel();
+      _ticker = null;
+      _startedAt = null;
+      _accumulated = Duration.zero;
+      _lastDuration = Duration.zero;
+      _recordingPath = null;
+      _invalidPath = null;
+      _problem = null;
+      _uploadPreview = null;
+      // إلغاء المنصة يحذف ملفه عادة؛ حذف احتياطي مقيد بمجلد
+      // التسجيلات إن بقي، وفشله لا يعيد إحياء تسجيل أُلغي.
+      if (livePath != null) {
+        try {
+          await recorder.deleteRecording(livePath);
+        } catch (_) {}
+      }
+      _set(RecordingPhase.idle, messageAr: 'أُلغي التسجيل وحُذف ما سُجّل منه.');
+      return true;
+    } catch (e) {
+      _set(
+        RecordingPhase.error,
+        messageAr: 'تعذّر إلغاء التسجيل: {0}',
+        messageArgs: [e],
+      );
+      return false;
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// مقاطعة خارجية (مكالمة/خروج من التطبيق/إخفاؤه): يُحفظ ما
+  /// كُتب إن صلح ولا يُستأنف الميكروفون تلقائيًا عند العودة،
+  /// فالعودة قد تكون وسط مكالمة أو بلا نية تسجيل. التشغيل
+  /// يتوقف ويبقى التسجيل محفوظًا.
+  Future<void> handleInterruption() async {
+    if (isPlaying) {
+      await playback?.stop();
+      if (_phase == RecordingPhase.playing) {
+        _set(
+          RecordingPhase.recorded,
+          messageAr:
+              'توقّف تشغيل تسجيلك بسبب مقاطعة. التسجيل نفسه محفوظ '
+              'على جهازك.',
+        );
+      }
+      return;
+    }
+    if (_busy || !hasLiveRecording) return;
+    _busy = true;
+    try {
+      final path = await recorder.stop();
+      await _finalize(path, interrupted: true);
+    } catch (_) {
+      // المنصة قد تكون أنهته أصلًا؛ مسار آخر تسجيل إن وجد يُفحص،
+      // وإلا رسالة مقاطعة صريحة بلا ادعاء حفظ.
+      final path = recorder.lastRecordingPath;
+      if (path != null && !recorder.isRecording) {
+        await _finalize(path, interrupted: true);
+      } else {
+        _ticker?.cancel();
+        _ticker = null;
+        _startedAt = null;
+        _set(
+          RecordingPhase.interrupted,
+          messageAr:
+              'توقّف التسجيل بسبب مقاطعة (مكالمة أو خروج من '
+              'التطبيق)، ولم يكتمل حفظه. سجّل مجددًا.',
+        );
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// ربط دورة حياة التطبيق بالمقاطعة: أي خروج عن الواجهة أثناء
+  /// تسجيل/تشغيل يُعامل كمقاطعة؛ العودة لا تستأنف شيئًا وحدها.
+  Future<void> handleAppLifecycleState(AppLifecycleState state) async {
+    switch (state) {
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        await handleInterruption();
+      case AppLifecycleState.resumed:
+        break;
+    }
+  }
+
+  /// انتهاء من جهة المنصة وصل عبر [RecorderPort.onStopped].
+  Future<void> _finalizeInterrupted(String? path) async {
+    if (_busy || !hasLiveRecording) return;
+    _busy = true;
+    try {
+      await _finalize(path ?? recorder.lastRecordingPath, interrupted: true);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// قبول ملف منتهٍ بعد فحصه إن وجد فعليًا على الجهاز: التالف/
+  /// الفارغ/القصير يُرفض برسالة واضحة ولا يصل للتحليل. ملف لا
+  /// يوجد (مسجل وهمي في الاختبارات) يبقى بلا حكم هنا، وعميل
+  /// التحليل يرفضه عند الرفع برسالة «لم يُعثر».
+  Future<String?> _finalize(String? path, {required bool interrupted}) async {
+    _ticker?.cancel();
+    _ticker = null;
+    _lastDuration = elapsed;
+    _startedAt = null;
+    _accumulated = Duration.zero;
+    if (path == null) {
+      _recordingPath = null;
+      _uploadPreview = null;
+      _set(
+        interrupted ? RecordingPhase.interrupted : RecordingPhase.idle,
+        messageAr: interrupted
+            ? 'توقّف التسجيل بسبب مقاطعة (مكالمة أو خروج من '
+                  'التطبيق)، ولم يكتمل حفظه. سجّل مجددًا.'
+            : 'لم يكن هناك تسجيل جارٍ.',
+      );
+      return null;
+    }
+    final problem = await _problemFor(path);
+    if (problem != null) {
+      _recordingPath = null;
+      // ملف لا يصلح لشيء لا يبقى يتيمًا على الجهاز؛ الحذف
+      // أفضل-جهد ومقيد بمجلد التسجيلات في التنفيذ الحقيقي،
+      // وفشله يبقي المسار لحذف يدوي لاحق.
+      try {
+        _invalidPath = await recorder.deleteRecording(path) ? null : path;
+      } catch (_) {
+        _invalidPath = path;
+      }
+      _problem = problem;
+      _uploadPreview = null;
+      _set(
+        RecordingPhase.invalidRecording,
+        messageAr: interrupted
+            ? 'توقّف التسجيل بسبب مقاطعة، وما سُجّل قبلها قصير جدًا '
+                  'أو تالف فلا يصلح للتحليل. سجّل مجددًا.'
+            : problem.messageAr,
+      );
+      return null;
+    }
+    _recordingPath = path;
+    _invalidPath = null;
+    _problem = null;
+    _uploadPreview = await _previewFor(path);
+    _set(
+      interrupted ? RecordingPhase.interrupted : RecordingPhase.recorded,
+      messageAr: interrupted
+          ? 'توقّف التسجيل بسبب مقاطعة (مكالمة أو خروج من التطبيق). '
+                'ما سُجّل قبلها محفوظ على جهازك؛ يمكنك تشغيله أو '
+                'تحليله أو تسجيل جديد.'
+          : 'اكتمل التسجيل.',
+    );
+    return path;
+  }
+
+  Future<WavRecordingProblem?> _problemFor(String path) async {
+    try {
+      final file = File(path);
+      if (!await file.exists()) return null;
+      if (await file.length() > 64 * 1024 * 1024) {
+        return WavRecordingProblem.corrupt;
+      }
+      return validateWavRecordingBytes(await file.readAsBytes());
+    } catch (_) {
+      return WavRecordingProblem.corrupt;
+    }
+  }
+
+  /// زر واحد: بدء إن كان خاملًا، إيقاف وحفظ إن كان يسجل/موقوفًا.
   Future<void> toggleRecording() async {
-    if (isRecording) {
+    if (hasLiveRecording) {
       await stopRecording();
     } else {
       await startRecording();
@@ -458,7 +784,7 @@ class RecordingController extends ChangeNotifier {
   Future<bool> playRecording() async {
     final path = _recordingPath;
     final player = playback;
-    if (path == null || player == null || isRecording) return false;
+    if (path == null || player == null || hasLiveRecording) return false;
     try {
       await player.play(path);
       _set(RecordingPhase.playing, messageAr: 'جارٍ تشغيل تسجيلك…');
@@ -484,8 +810,8 @@ class RecordingController extends ChangeNotifier {
   /// جاريًا يوقفه ثم يحذف). يعيد true إن حُذف فعلًا.
   Future<bool> deleteRecording() async {
     if (_busy) return false;
-    if (isRecording) await stopRecording();
-    final path = _recordingPath;
+    if (hasLiveRecording) await stopRecording();
+    final path = _recordingPath ?? _invalidPath;
     if (path == null) return false;
     _busy = true;
     try {
@@ -493,11 +819,18 @@ class RecordingController extends ChangeNotifier {
       final deleted = await recorder.deleteRecording(path);
       if (deleted) {
         _recordingPath = null;
+        _invalidPath = null;
+        _problem = null;
         _uploadPreview = null;
         _lastDuration = Duration.zero;
         _set(RecordingPhase.idle, messageAr: 'حُذف التسجيل.');
       } else {
-        _set(RecordingPhase.recorded, messageAr: 'لم يُعثر على ملف التسجيل.');
+        // لا ملف أصلًا: لا يبقى «تسجيل» وهمي قابل للتحليل.
+        _recordingPath = null;
+        _invalidPath = null;
+        _problem = null;
+        _uploadPreview = null;
+        _set(RecordingPhase.idle, messageAr: 'لم يُعثر على ملف التسجيل.');
       }
       return deleted;
     } catch (e) {
@@ -529,6 +862,7 @@ class RecordingController extends ChangeNotifier {
   void dispose() {
     _ticker?.cancel();
     _completeSub?.cancel();
+    _stoppedSub?.cancel();
     // المتحكم يملك المسجل والمشغل الممررين له.
     unawaited(recorder.dispose());
     final player = playback;

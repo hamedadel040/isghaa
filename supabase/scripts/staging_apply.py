@@ -54,10 +54,10 @@ ADVISORY_LOCK_KEY = "isghaa-staging-migrations"
 EXPECTED_TABLES = (
     "profiles", "families", "family_members", "member_progress",
     "ayah_marks", "reading_state", "sync_tombstones", "family_invites",
-    "hifz_plan_state", "stats_daily",
+    "hifz_plan_state", "stats_daily", "family_progress_consents",
 )
 
-# Exact policy inventory from migrations 2+4: table:policy:CMD (23).
+# Exact policy inventory from migrations 2+4+5: table:policy:CMD (24).
 EXPECTED_POLICIES = (
     "ayah_marks:ayah_marks_all_own:ALL",
     "families:families_delete_guardian:DELETE",
@@ -71,6 +71,8 @@ EXPECTED_POLICIES = (
     "family_members:family_members_insert_guardian:INSERT",
     "family_members:family_members_select:SELECT",
     "family_members:family_members_update_guardian:UPDATE",
+    "family_progress_consents:"
+    "family_progress_consents_select:SELECT",
     "hifz_plan_state:hifz_plan_state_all_own:ALL",
     "member_progress:member_progress_delete:DELETE",
     "member_progress:member_progress_insert:INSERT",
@@ -84,12 +86,14 @@ EXPECTED_POLICIES = (
     "sync_tombstones:sync_tombstones_all_own:ALL",
 )
 
-# Exact authenticated table grants from migrations 2+4 (38 rows).
+# Exact authenticated table grants from migrations 2+4+5 (39 rows);
+# consent rows are RPC-written, so authenticated holds SELECT only.
 EXPECTED_GRANTS = tuple(sorted(
     [f"{t}:{p}" for t in EXPECTED_TABLES
      for p in ("SELECT", "INSERT", "UPDATE", "DELETE")
      if not (t == "profiles" and p == "DELETE")
-     and not (t == "families" and p == "INSERT")]
+     and not (t == "families" and p == "INSERT")
+     and not (t == "family_progress_consents" and p != "SELECT")]
 ))
 
 EXPECTED_PRIVATE_FUNCTIONS = (
@@ -98,6 +102,9 @@ EXPECTED_PRIVATE_FUNCTIONS = (
     "guard_family_member_insert", "guard_family_member_update",
     "guard_last_guardian_delete", "guard_member_progress",
     "guard_family_update", "guard_invite_update",
+    "has_active_progress_consent", "guard_member_progress_consent",
+    "purge_progress_on_consent_delete",
+    "guard_member_seat_change",
 )
 
 EXPECTED_TRIGGERS = (
@@ -109,10 +116,16 @@ EXPECTED_TRIGGERS = (
     "family_members_guard_update", "family_members_guard_last_guardian",
     "member_progress_guard", "families_guard_update",
     "family_invites_guard_update",
+    "family_progress_consents_set_updated_at",
+    "family_progress_consents_purge_progress",
+    "member_progress_consent_guard",
+    "family_members_seat_change_guard",
 )
 
 EXPECTED_RPCS = ("create_family", "accept_family_invite",
-                 "delete_my_account")
+                 "delete_my_account", "grant_progress_consent",
+                 "confirm_progress_consent",
+                 "revoke_progress_consent")
 
 FILENAME_RE = re.compile(r"^(\d{14})_([a-z0-9_]+)\.sql$")
 SECRET_RES = (

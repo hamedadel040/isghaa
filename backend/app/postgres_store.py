@@ -11,8 +11,9 @@ and no server.
 Semantics mirror the in-memory implementations (see
 app/redis_store.py module docstring): atomic quota reserve judging
 over-quota on pre-deduction usage, refund to the reservation day
-floored at zero, normal-before-low queue with the exact
-``jobs.choose_next`` anti-starvation rule, retention pruning of
+floored at zero, the exact ``jobs.choose_next`` fairness key
+(band, per-identity fair round stamped at submit, arrival) with
+global + per-identity waiting caps, retention pruning of
 finished records, and crash recovery of jobs whose owning instance
 stopped heartbeating. Audio is never stored: the ``record`` jsonb is
 ``Job.to_record()`` and execution stays on the uploading instance
@@ -43,7 +44,13 @@ from .idempotency import (
     IdempotencyRecord,
 )
 from .job_record import record_to_job
-from .jobs import Job
+from .jobs import (
+    DEFAULT_MAX_WAITING_PER_IDENTITY,
+    REFUSAL_IDENTITY_LIMIT,
+    REFUSAL_QUEUE_FULL,
+    Job,
+    QueueSubmission,
+)
 from .quota import QuotaSnapshot
 
 log = logging.getLogger("isghaa.postgres_store")
@@ -73,8 +80,19 @@ SCHEMA_DDL = (
         created_at timestamptz NOT NULL DEFAULT now()
     )
     """,
+    # Fairness round stamped at submit (app/jobs.py). ADD COLUMN IF
+    # NOT EXISTS migrates tables created before fairness; queued
+    # legacy rows keep the default 0 and drain FIFO-in-band.
+    "ALTER TABLE isghaa_jobs ADD COLUMN IF NOT EXISTS "
+    "fair_round integer NOT NULL DEFAULT 0",
     "CREATE INDEX IF NOT EXISTS isghaa_jobs_claim_idx "
     "ON isghaa_jobs (status, instance_id, enqueued_at, seq)",
+    # Per-identity waiting-cap / fair-round counts at submit.
+    "CREATE INDEX IF NOT EXISTS isghaa_jobs_identity_queue_idx "
+    "ON isghaa_jobs (identity, status)",
+    # Fairness-order position count at submit.
+    "CREATE INDEX IF NOT EXISTS isghaa_jobs_fair_idx "
+    "ON isghaa_jobs (status, fair_round, seq)",
     "CREATE INDEX IF NOT EXISTS isghaa_jobs_prune_idx "
     "ON isghaa_jobs (finished_at) WHERE finished_at IS NOT NULL",
     """
@@ -249,14 +267,15 @@ class PostgresQuota(_Base):
 _JOB_UPSERT_SQL = """/* isghaa:job_upsert */
 INSERT INTO isghaa_jobs
     (id, identity, priority, over_quota, status, record,
-     instance_id, enqueued_at, finished_at)
-VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s)
+     instance_id, enqueued_at, finished_at, fair_round)
+VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s)
 ON CONFLICT (id) DO UPDATE SET
     identity = EXCLUDED.identity,
     priority = EXCLUDED.priority,
     over_quota = EXCLUDED.over_quota,
     status = EXCLUDED.status,
     record = EXCLUDED.record,
+    fair_round = EXCLUDED.fair_round,
     instance_id = COALESCE(EXCLUDED.instance_id, isghaa_jobs.instance_id),
     enqueued_at = COALESCE(isghaa_jobs.enqueued_at, EXCLUDED.enqueued_at),
     finished_at = EXCLUDED.finished_at
@@ -267,7 +286,7 @@ def _job_upsert_params(job: Job) -> tuple:
     return (
         job.id, job.identity, job.priority, job.over_quota, job.status,
         json.dumps(job.to_record()), job.instance_id, job.enqueued_at,
-        job.finished_at,
+        job.finished_at, job.fair_round,
     )
 
 
@@ -345,11 +364,15 @@ class PostgresJobQueue(_Base):
         heartbeat_ttl_seconds: float = 30,
         recovery_interval_seconds: float = 30.0,
         instance_id: str | None = None,
+        max_waiting_per_identity: int = DEFAULT_MAX_WAITING_PER_IDENTITY,
     ) -> None:
+        if max_waiting_per_identity <= 0:
+            raise ValueError("max_waiting_per_identity must be positive")
         super().__init__(connection, lock)
         self.store = store
         self._max_concurrency = max_concurrency
         self._max_size = max_size
+        self._max_waiting_per_identity = max_waiting_per_identity
         self._low_max_wait = low_priority_max_wait_seconds
         self._handler = handler
         self._on_dropped = on_dropped
@@ -466,22 +489,23 @@ class PostgresJobQueue(_Base):
         return dropped
 
     # -- producer / lookup ---------------------------------------------
-    async def submit(self, job: Job) -> int | None:
+    async def submit(self, job: Job) -> QueueSubmission:
         if self._stopping:
             # Shutdown race: accepting now would strand the job
             # queued with its audio on this disk and no worker to
             # run it (recovery would only fail it after the
             # heartbeat TTL). Refuse like a full queue: the caller
             # refunds quota and deletes the audio.
-            return None
+            return QueueSubmission(refusal=REFUSAL_QUEUE_FULL)
         job.instance_id = self.instance_id
         job.enqueued_at = _now()
         self._registry[job.id] = job
         try:
             with self._lock:
-                # Capacity check + insert in one transaction under an
-                # advisory lock, so concurrent instances cannot race
-                # past max_size (the in-memory queue is exact too).
+                # Capacity caps + fair-round stamp + insert in one
+                # transaction under an advisory lock, so concurrent
+                # instances cannot race past either cap or stamp
+                # two jobs of one identity with the same round.
                 self._execute("/* isghaa:tx_begin */ BEGIN")
                 try:
                     self._execute(
@@ -499,32 +523,52 @@ class PostgresJobQueue(_Base):
                         self._execute(
                             "/* isghaa:tx_rollback */ ROLLBACK")
                         self._registry.pop(job.id, None)
-                        return None
+                        return QueueSubmission(
+                            refusal=REFUSAL_QUEUE_FULL)
+                    own_waiting, own_in_flight = self._fetchone(
+                        """/* isghaa:queue_identity_counts */
+                        SELECT
+                          count(*) FILTER (WHERE status = 'queued'),
+                          count(*)
+                        FROM isghaa_jobs
+                        WHERE identity = %s
+                          AND status IN ('queued', 'running')
+                        """,
+                        (job.identity,),
+                    )
+                    if own_waiting >= self._max_waiting_per_identity:
+                        self._execute(
+                            "/* isghaa:tx_rollback */ ROLLBACK")
+                        self._registry.pop(job.id, None)
+                        return QueueSubmission(
+                            refusal=REFUSAL_IDENTITY_LIMIT)
+                    job.fair_round = int(own_in_flight)
                     self._execute(_JOB_UPSERT_SQL,
                                   _job_upsert_params(job))
-                    if job.priority == "normal":
-                        (ahead,) = self._fetchone(
-                            """/* isghaa:queue_position_normal */
-                            SELECT count(*) FROM isghaa_jobs
-                            WHERE status = 'queued'
-                              AND priority = 'normal'
-                              AND seq < (SELECT seq FROM isghaa_jobs
-                                         WHERE id = %s)
-                            """,
-                            (job.id,),
-                        )
-                    else:
-                        (ahead,) = self._fetchone(
-                            """/* isghaa:queue_position_low */
-                            SELECT count(*) FROM isghaa_jobs
-                            WHERE status = 'queued'
-                              AND seq < (SELECT seq FROM isghaa_jobs
-                                         WHERE id = %s)
-                            """,
-                            (job.id,),
-                        )
+                    aged_cutoff = _now() - timedelta(
+                        seconds=self._low_max_wait)
+                    hard_aged_cutoff = _now() - timedelta(
+                        seconds=2 * self._low_max_wait)
+                    my_band = 1 if job.priority == "low" else 0
+                    (ahead,) = self._fetchone(
+                        """/* isghaa:queue_position_fair */
+                        SELECT count(*) FROM isghaa_jobs
+                        WHERE status = 'queued' AND id <> %s
+                          AND (
+                            CASE WHEN enqueued_at <= %s THEN -1
+                                 WHEN priority = 'low'
+                                      AND enqueued_at > %s
+                                 THEN 1 ELSE 0 END,
+                            fair_round, seq
+                          ) < (%s, %s,
+                               (SELECT seq FROM isghaa_jobs
+                                WHERE id = %s))
+                        """,
+                        (job.id, hard_aged_cutoff, aged_cutoff,
+                         my_band, job.fair_round, job.id),
+                    )
                     self._execute("/* isghaa:tx_commit */ COMMIT")
-                    return int(ahead) + 1
+                    return QueueSubmission(position=int(ahead) + 1)
                 except BaseException:
                     try:
                         self._execute(
@@ -605,26 +649,24 @@ class PostgresJobQueue(_Base):
     # -- workers ---------------------------------------------------------
     def _claim(self) -> str | None:
         aged_cutoff = _now() - timedelta(seconds=self._low_max_wait)
+        hard_aged_cutoff = _now() - timedelta(
+            seconds=2 * self._low_max_wait)
         with self._lock:
             row = self._fetchone(
                 """/* isghaa:queue_claim */
-                WITH next AS (
-                    SELECT id FROM isghaa_jobs
+                WITH ranked AS (
+                    SELECT id,
+                           CASE WHEN enqueued_at <= %s THEN -1
+                                WHEN priority = 'low'
+                                     AND enqueued_at > %s
+                                THEN 1 ELSE 0 END AS band,
+                           fair_round, seq
+                    FROM isghaa_jobs
                     WHERE status = 'queued' AND instance_id = %s
-                    ORDER BY
-                        CASE WHEN priority = 'low'
-                                  AND enqueued_at <= %s
-                                  AND id = (
-                                      SELECT id FROM isghaa_jobs
-                                      WHERE status = 'queued'
-                                        AND instance_id = %s
-                                      ORDER BY enqueued_at, seq
-                                      LIMIT 1)
-                             THEN 0
-                             WHEN priority = 'normal' THEN 1
-                             ELSE 2 END,
-                        enqueued_at, seq
                     FOR UPDATE SKIP LOCKED
+                ), next AS (
+                    SELECT id FROM ranked
+                    ORDER BY band, fair_round, seq
                     LIMIT 1
                 )
                 UPDATE isghaa_jobs j
@@ -634,7 +676,7 @@ class PostgresJobQueue(_Base):
                 WHERE j.id = next.id
                 RETURNING j.id
                 """,
-                (self.instance_id, aged_cutoff, self.instance_id),
+                (hard_aged_cutoff, aged_cutoff, self.instance_id),
             )
         return row[0] if row else None
 

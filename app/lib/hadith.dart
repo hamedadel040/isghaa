@@ -21,10 +21,19 @@ class HadithGrade {
   /// نص الدرجة كما ورد.
   final String grade;
 
-  factory HadithGrade.fromJson(Map<String, dynamic> json) => HadithGrade(
-    name: json['name'] as String? ?? '',
-    grade: json['grade'] as String? ?? '',
-  );
+  factory HadithGrade.fromJson(Map<String, dynamic> json) {
+    final name = json['name'];
+    final grade = json['grade'];
+    // درجة بلا مُدرِّج أو بلا نص تُعرض فارغة وتُوهم بأنها حكم
+    // موثق؛ تُرفض بدل ابتلاعها صامتًا.
+    if (name is! String ||
+        name.trim().isEmpty ||
+        grade is! String ||
+        grade.trim().isEmpty) {
+      throw const FormatException('hadith grade needs name and grade text');
+    }
+    return HadithGrade(name: name, grade: grade);
+  }
 }
 
 class Hadith {
@@ -110,12 +119,25 @@ class HadithCategory {
 }
 
 class HadithData {
-  const HadithData({required this.categories, this.attribution});
+  const HadithData({
+    required this.categories,
+    required this.attribution,
+    required this.sourceName,
+    required this.sourceUrl,
+    required this.sourceLicense,
+  });
 
   final List<HadithCategory> categories;
 
-  /// نص إسناد المصدر لعرضه في صفحة الأحاديث/«حول».
-  final String? attribution;
+  /// نص إسناد المصدر لعرضه في صفحة الأحاديث/«حول». إلزامي:
+  /// بيانات حديث بلا إسناد ظاهر لا تُعرض أصلًا.
+  final String attribution;
+
+  /// اسم المصدر ورابطه وترخيصه كما في ملف البيانات، لفحص
+  /// اكتمال الإسناد آليًا بدل الاكتفاء بسطر حر.
+  final String sourceName;
+  final String sourceUrl;
+  final String sourceLicense;
 
   int get totalCount =>
       categories.fold(0, (sum, category) => sum + category.items.length);
@@ -168,33 +190,101 @@ class HadithData {
     );
   }
 
+  /// يحلّل ملف البيانات ويتحقق من اكتمال الإسناد والترخيص
+  /// وسلامة البنية (معرفات فريدة، أرقام متسلسلة، نصوص غير
+  /// فارغة). أي خلل يرمي [FormatException] فتظهر حالة خطأ
+  /// التحميل بدل عرض حديث بلا مصدر أو برقم منزاح.
   static HadithData parse(String raw) {
     final json = jsonDecode(raw) as Map<String, dynamic>;
-    final source = json['source'] as Map<String, dynamic>?;
+    final source = json['source'];
+    if (source is! Map<String, dynamic>) {
+      throw const FormatException('hadith data missing source block');
+    }
+    String reqSource(String key) {
+      final value = source[key];
+      if (value is! String || value.trim().isEmpty) {
+        throw FormatException('hadith source missing "$key"');
+      }
+      return value;
+    }
+
+    final sourceName = reqSource('name');
+    final sourceUrl = reqSource('url');
+    final sourceLicense = reqSource('license');
+    final attribution = reqSource('attribution');
+    if (!sourceUrl.startsWith('https://')) {
+      throw FormatException('hadith source url not https: $sourceUrl');
+    }
+    if (!attribution.contains(sourceUrl)) {
+      throw const FormatException(
+        'hadith attribution must carry the source url',
+      );
+    }
+    final rawCategories = json['categories'];
+    if (rawCategories is! List || rawCategories.isEmpty) {
+      throw const FormatException('hadith data has no categories');
+    }
     final categories = <HadithCategory>[];
-    for (final rawCategory in json['categories'] as List) {
+    final categoryIds = <String>{};
+    final itemIds = <String>{};
+    for (final rawCategory in rawCategories) {
       final category = rawCategory as Map<String, dynamic>;
-      final id = category['id'] as String;
-      final title = category['title'] as String;
+      final id = category['id'];
+      final title = category['title'];
+      final sourceNameOfCategory = category['sourceName'];
+      if (id is! String ||
+          id.trim().isEmpty ||
+          title is! String ||
+          title.trim().isEmpty ||
+          (sourceNameOfCategory != null &&
+              (sourceNameOfCategory is! String ||
+                  sourceNameOfCategory.trim().isEmpty))) {
+        throw const FormatException('hadith category missing id/title');
+      }
+      if (!categoryIds.add(id)) {
+        throw FormatException('duplicate hadith category id: $id');
+      }
+      final rawItems = category['items'];
+      if (rawItems is! List || rawItems.isEmpty) {
+        throw FormatException('hadith category $id has no items');
+      }
+      final items = <Hadith>[];
+      for (var i = 0; i < rawItems.length; i++) {
+        final item = _hadithFromJson(
+          rawItems[i] as Map<String, dynamic>,
+          categoryId: id,
+          categoryTitle: title,
+        );
+        if (item.number != i + 1) {
+          throw FormatException(
+            'hadith $id out of sequence at index $i: ${item.number}',
+          );
+        }
+        if (item.id != '$id-${item.number}') {
+          throw FormatException(
+            'hadith id ${item.id} does not match $id-${item.number}',
+          );
+        }
+        if (!itemIds.add(item.id)) {
+          throw FormatException('duplicate hadith id: ${item.id}');
+        }
+        items.add(item);
+      }
       categories.add(
         HadithCategory(
           id: id,
           title: title,
-          sourceName: category['sourceName'] as String?,
-          items: [
-            for (final rawItem in category['items'] as List)
-              _hadithFromJson(
-                rawItem as Map<String, dynamic>,
-                categoryId: id,
-                categoryTitle: title,
-              ),
-          ],
+          sourceName: sourceNameOfCategory as String?,
+          items: items,
         ),
       );
     }
     return HadithData(
       categories: categories,
-      attribution: source?['attribution'] as String?,
+      attribution: attribution,
+      sourceName: sourceName,
+      sourceUrl: sourceUrl,
+      sourceLicense: sourceLicense,
     );
   }
 
@@ -204,19 +294,39 @@ class HadithData {
     required String categoryTitle,
   }) {
     final reference = json['reference'] as Map<String, dynamic>?;
+    final id = json['id'];
+    final number = json['number'];
+    final text = json['text'];
+    final arabicNumber = json['arabicNumber'];
+    if (id is! String ||
+        id.trim().isEmpty ||
+        number is! num ||
+        number.toInt() < 1 ||
+        text is! String ||
+        text.trim().isEmpty ||
+        (arabicNumber != null &&
+            (arabicNumber is! num || arabicNumber.toInt() < 1))) {
+      throw FormatException('hadith entry incomplete: $id');
+    }
+    final referenceBook = (reference?['book'] as num?)?.toInt();
+    final referenceHadith = (reference?['hadith'] as num?)?.toInt();
+    if (reference != null &&
+        ((referenceBook ?? 0) < 1 || (referenceHadith ?? 0) < 1)) {
+      throw FormatException('hadith $id has incomplete source reference');
+    }
     return Hadith(
-      id: json['id'] as String,
-      number: (json['number'] as num).toInt(),
-      text: json['text'] as String,
+      id: id,
+      number: number.toInt(),
+      text: text,
       categoryId: categoryId,
       categoryTitle: categoryTitle,
-      arabicNumber: (json['arabicNumber'] as num?)?.toInt(),
+      arabicNumber: (arabicNumber as num?)?.toInt(),
       grades: [
         for (final grade in (json['grades'] as List? ?? const []))
           HadithGrade.fromJson(grade as Map<String, dynamic>),
       ],
-      referenceBook: (reference?['book'] as num?)?.toInt(),
-      referenceHadith: (reference?['hadith'] as num?)?.toInt(),
+      referenceBook: referenceBook,
+      referenceHadith: referenceHadith,
     );
   }
 

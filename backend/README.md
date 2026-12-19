@@ -258,7 +258,7 @@ DEVICE_TOKEN_REVOKED | METRICS_UNAUTHORIZED`،
 INVALID_AYAH_RANGE | AYAH_OUT_OF_RANGE | UNSUPPORTED_AUDIO_FORMAT |
 EMPTY_AUDIO | DURATION_REQUIRED | AUDIO_TOO_LONG |
 INVALID_IDEMPOTENCY_KEY | INVALID_CLIENT_ID`،
-`429 RATE_LIMITED` (مع `Retry-After`)،
+`429 RATE_LIMITED | IDENTITY_QUEUE_LIMIT` (مع `Retry-After`)،
 `409 IDEMPOTENCY_KEY_CONFLICT | IDEMPOTENCY_IN_PROGRESS` (الثاني مع
 `Retry-After`)،
 `503 DEVICE_REGISTRATION_DISABLED | MODEL_NOT_READY | QUEUE_FULL |
@@ -277,7 +277,19 @@ SERVICE_UNAVAILABLE` (الأوسطان مع `Retry-After`؛ امتلاء سعة 
   ويُحلَّل عند توفر سعة. وظيفة بدأت داخل الحصة تحتفظ بأولويتها حتى لو
   عبرت الخط.
 - منع التجويع: مهمة منخفضة الأولوية انتظرت أكثر من
-  `ISGHAA_LOW_PRIORITY_MAX_WAIT_SECONDS` (افتراضي 300) تتقدّم على العادية.
+  `ISGHAA_LOW_PRIORITY_MAX_WAIT_SECONDS` (افتراضي 300) تنضم لنطاق
+  العادية في الجدولة، وأي مهمة انتظرت ضعف ذلك تدخل نطاقًا صلبًا
+  متقدمًا فلا يتجاوز الانتظار حدًا بلا نهاية تحت حمل مستدام.
+- عدالة بين المستخدمين: ترتيب المطالبة (نطاق الأولوية، ثم «جولة
+  عدالة» تُختم عند الإرسال بعدد مهام الهوية المنتظرة/الجارية، ثم
+  الوصول) فلا تحتل هوية مغمّرة العمال ولا تدفع واصلًا لاحقًا خلف
+  خلفيتها كلها، ولا ينفجر مخزون منخفض معمّر قبل العادية دفعة
+  واحدة. وسقف مهام منتظرة لكل هوية
+  (`ISGHAA_QUEUE_MAX_WAITING_PER_IDENTITY`، افتراضي 16) يرفض فائض
+  تلك الهوية وحدها بـ`429 IDENTITY_QUEUE_LIMIT` + `Retry-After`
+  (حصة مردودة، صوت محذوف) بينما يُقبل غيرها؛ السعة العامة
+  (`ISGHAA_QUEUE_MAX_SIZE`، افتراضي 1000) ترفض بـ`503 QUEUE_FULL`.
+  لا أيٌّ منهما رفض حصة.
 - مهلة تحليل قصوى `ISGHAA_ANALYSIS_TIMEOUT_SECONDS` (افتراضي 600):
   موديل عالق لا يحجز العامل والحصة وملف الصوت للأبد — المهمة تفشل
   بـ`ANALYSIS_TIMEOUT` وتُردّ الحصة ويُحذف الصوت ويتحرر العامل.

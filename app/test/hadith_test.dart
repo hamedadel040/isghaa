@@ -14,7 +14,14 @@ HadithData loadFromFile() =>
 // بيانات اصطناعية للاختبار فقط — ليست نصوص أحاديث.
 HadithData synthetic() => HadithData.parse(
   jsonEncode({
-    'source': {'attribution': 'Synthetic test attribution (Unlicense)'},
+    'source': {
+      'name': 'Synthetic test source',
+      'url': 'https://example.invalid/hadith',
+      'license': 'The Unlicense (synthetic fixture)',
+      'attribution':
+          'Synthetic test attribution (Unlicense) '
+          'https://example.invalid/hadith',
+    },
     'categories': [
       {
         'id': 'a',

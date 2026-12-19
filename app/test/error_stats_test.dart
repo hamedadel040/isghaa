@@ -732,6 +732,7 @@ void main() {
     );
 
     TajweedData fakeTajweed() => const TajweedData(
+      attribution: 'إسناد اختبار اصطناعي',
       lessons: [
         TajweedLesson(
           id: 'nun-iqlab-ikhfa',
