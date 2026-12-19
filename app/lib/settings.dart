@@ -670,6 +670,17 @@ const List<LocalDataItem> kLocalDataRegistry = [
     valueKind: LocalDataValueKind.jsonString,
   ),
   LocalDataItem(
+    key: 'isghaa.progress_sync.v1',
+    titleArabic: 'حالة مزامنة التقدم',
+    descriptionArabic: 'ربط حساب المزامنة الاختيارية وقاعدة دمج التقدم ووقت آخر مزامنة، بلا كلمات مرور أو توكنات.',
+    titleEnglish: 'Progress sync state',
+    descriptionEnglish: 'Optional sync account binding, progress merge base, and last sync time, with no passwords or tokens.',
+    titleIndonesian: 'Status sinkronisasi kemajuan',
+    descriptionIndonesian: 'Ikatan akun sinkronisasi opsional, basis penggabungan kemajuan, dan waktu sinkronisasi terakhir, tanpa kata sandi atau token.',
+    sensitivity: LocalDataSensitivity.normal,
+    valueKind: LocalDataValueKind.jsonString,
+  ),
+  LocalDataItem(
     key: 'isghaa_wird_plan',
     titleArabic: 'خطة الورد',
     descriptionArabic: 'خطة الختمة وتقدم أيامها.',
@@ -2095,7 +2106,7 @@ class WipeReport {
 
   /// هل مُسحت جلسة الحساب الاختياري (توكنا الدخول) من المخزن
   /// الآمن؟ المسح محلي فقط؛ الحساب نفسه على الخادم لا يُحذف
-  /// بهذا (لا حذف حساب داخل التطبيق بعد).
+  /// بهذا (تدفق حذف الحساب غير مفعّل في هذا البناء بعد).
   final bool accountSessionCleared;
 
   /// أخطاء عربية لكل خطوة فشلت؛ فارغة = لا فشل.
@@ -2246,7 +2257,7 @@ Future<WipeReport> wipeAllLocalData({
   // جلسة الحساب الاختياري بالمثل: توكناها في المخزن الآمن لا في
   // SharedPreferences. المسح يرفع عدّاد إبطال الجلسة فيبطل نسخة
   // متحكم الحساب في الذاكرة أيضًا (account_auth.dart). هذا مسح
-  // محلي فقط؛ الحساب على الخادم يبقى (لا حذف حساب بعد).
+  // محلي فقط؛ الحساب على الخادم يبقى (حذف الحساب غير مفعّل بعد).
   if (accountSessionStore != null) {
     try {
       await accountSessionStore.clear();

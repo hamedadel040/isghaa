@@ -117,6 +117,10 @@ ISGHAA_IT_MODEL_PATH=models/muaalem-model-v3_2 \
 تشغيل في تبويب Actions بالمستودع، ولا يُدّعى نجاحه دون النظر
 إليه. الفحص المحلي أعلاه هو نفسه ما تشغّله الوظائف.
 الوظائف تشغّل نفس سكربتات `tools/ci/` (static / backend / app على
-push وPR)، وintegration يدوية فقط (`workflow_dispatch` + تفعيل
+push إلى `main` وعلى PR — فروع العمل يغطيها الـPR حتى لا يُدفع
+ثمن نفس الـcommit مرتين، ويمكن التشغيل يدويًا على أي فرع)،
+وintegration يدوية فقط (`workflow_dispatch` + تفعيل
 الخيار + أسرار `ISGHAA_IT_*` في إعدادات المستودع).
+كل الـactions مثبّتة بـcommit SHA كامل، و`.github/dependabot.yml`
+يقترح تحديثاتها أسبوعيًا بـPR للمراجعة.
 لا نشر، لا deploy، لا رفع artifacts؛ الملخص يُكتب في صفحة التشغيل فقط.

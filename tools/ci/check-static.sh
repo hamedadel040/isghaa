@@ -39,8 +39,8 @@ secrets_scan() {
   local hits
   hits="$(grep -RInE --exclude-dir=reports --exclude-dir=.venv \
       --exclude-dir=build --exclude-dir=.dart_tool --exclude-dir=__pycache__ \
-      "$pattern" app/lib app/test backend/app backend/tests \
-      tools/ci .github 2>/dev/null \
+      "$pattern" app/lib app/test app/docs backend/app backend/tests \
+      tools site supabase .github 2>/dev/null \
     | cut -d: -f1,2 || true)"
   # The scanner's own pattern line is not a secret.
   hits="$(printf '%s\n' "$hits" | grep -v '^tools/ci/check-static\.sh:' || true)"
@@ -146,5 +146,40 @@ sys.exit(bad)
 PYEOF
 }
 ci_step static-yaml "GitHub workflow YAML parses" yaml_check || note_fail
+
+# --- content-pack server manifest matches catalog + assets ----------------
+# Payloads under site/packs/*/ are generated (gitignored); the committed
+# manifest must equal the app catalog measured against app/assets, or a
+# future pack deploy would serve files the app rejects by hash.
+packs_check() {
+  cd "$CI_ROOT" && "$PYTHON" tools/packs/build_packs.py verify
+}
+ci_step static-packs "content-pack manifest = catalog + assets" \
+  packs_check || note_fail
+
+# --- pack builder + Supabase schema unit tests (stdlib unittest) ----------
+# These suites existed but no CI step ran them, so a regression in the
+# pack builder or the (not yet live-applied) Supabase schema contract
+# could land green. Both are offline and dependency-free.
+packs_tests() {
+  cd "$CI_ROOT" && "$PYTHON" -m unittest discover -s tools/packs
+}
+ci_step static-packs-tests "content-pack builder unit tests" \
+  packs_tests || note_fail
+
+supabase_tests() {
+  cd "$CI_ROOT" && "$PYTHON" -m unittest discover -s supabase/tests
+}
+ci_step static-supabase "Supabase schema contract tests (static)" \
+  supabase_tests || note_fail
+
+# --- static site honesty/SEO checker ---------------------------------------
+# Same reason: site/tests/check_site.py guarded the SEO/honesty layer
+# but nothing ran it in CI. Stdlib only, no network.
+site_check() {
+  cd "$CI_ROOT" && "$PYTHON" site/tests/check_site.py
+}
+ci_step static-site "site pages, honesty phrases, SEO metadata" \
+  site_check || note_fail
 
 finish

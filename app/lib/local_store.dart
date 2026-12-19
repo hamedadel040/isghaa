@@ -307,6 +307,15 @@ class LocalStateController {
 
   Future<void> _persist() => _store.save(_state);
 
+  /// استبدال الحالة كلها من مصدر خارجي موثوق داخل التطبيق
+  /// (دمج مزامنة التقدم الاختيارية) مع تحديث نسخة الذاكرة
+  /// والحفظ معًا، حتى لا يدهس أول تبديل تالٍ نتيجة الدمج.
+  Future<void> replaceState(LocalState state) async {
+    await load();
+    _state = LocalState.decode(state.encode());
+    await _persist();
+  }
+
   Future<void> setLastPosition(AyahPosition position) async {
     await load();
     _state.lastPosition = position;

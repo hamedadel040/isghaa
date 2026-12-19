@@ -1,0 +1,446 @@
+{
+  "schemaVersion": 1,
+  "generatedFrom": "app/lib/content_packs.dart kContentPackCatalog; sizes and SHA-256 measured from app/assets",
+  "basePath": "/packs/",
+  "clientNote": "The app does not fetch this manifest; its catalog is compiled in and it downloads <baseUri><packId>/<version>/<fileName> verifying size and SHA-256. baseUri must end with a slash (e.g. https://isghaa.vercel.app/packs/). This manifest is the server-side mirror for operations and verification.",
+  "packCount": 14,
+  "fileCount": 18,
+  "totalBytes": 27048225,
+  "packs": [
+    {
+      "id": "translation-en",
+      "kind": "translation",
+      "version": "1.0.22",
+      "path": "translation-en/1.0.22/",
+      "totalBytes": 1192546,
+      "attribution": "مركز روّاد عبر QuranEnc.com",
+      "attributionEn": "Rowwad Translation Center via QuranEnc.com",
+      "terms": "QuranEnc.com re-publishing terms: verbatim content, clear attribution to the publisher and QuranEnc.com, version number stated, latest source version kept, no inappropriate ads. Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "english_rwwad.json",
+          "path": "translation-en/1.0.22/english_rwwad.json",
+          "sizeBytes": 1192546,
+          "sha256": "4be85cc38291f5d20dbdf3abd48ea397725f0f37c01456d97f23057aa81e0bba",
+          "isFont": false,
+          "contentType": "application/json"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "translation-en/1.0.22/ATTRIBUTION.txt",
+          "sizeBytes": 508,
+          "sha256": "dadd7cf535e4c83c94cdefe01ef814087fcd69cd9d0cb41d92d5c5d1a990bdc9"
+        }
+      ]
+    },
+    {
+      "id": "translation-id",
+      "kind": "translation",
+      "version": "1.0.1",
+      "path": "translation-id/1.0.1/",
+      "totalBytes": 1332939,
+      "attribution": "وزارة الشؤون الدينية الإندونيسية عبر QuranEnc.com",
+      "attributionEn": "Indonesian Ministry of Religious Affairs via QuranEnc.com",
+      "terms": "QuranEnc.com re-publishing terms: verbatim content, clear attribution to the publisher and QuranEnc.com, version number stated, latest source version kept, no inappropriate ads. Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "indonesian_affairs.json",
+          "path": "translation-id/1.0.1/indonesian_affairs.json",
+          "sizeBytes": 1332939,
+          "sha256": "bb8e4c929c191fc639c4174c459cf5885ea0057d2a73eedf3ad8b94f9d585a58",
+          "isFont": false,
+          "contentType": "application/json"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "translation-id/1.0.1/ATTRIBUTION.txt",
+          "sizeBytes": 569,
+          "sha256": "cc41e40eab4f3c9d417fe079d71c15c4751f4d0d34ee89d56be32154d7cac6e1"
+        }
+      ]
+    },
+    {
+      "id": "translation-tr",
+      "kind": "translation",
+      "version": "1.0.4",
+      "path": "translation-tr/1.0.4/",
+      "totalBytes": 979426,
+      "attribution": "مركز روّاد عبر QuranEnc.com",
+      "attributionEn": "Rowwad Translation Center via QuranEnc.com",
+      "terms": "QuranEnc.com re-publishing terms: verbatim content, clear attribution to the publisher and QuranEnc.com, version number stated, latest source version kept, no inappropriate ads. Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "turkish_rwwad.json",
+          "path": "translation-tr/1.0.4/turkish_rwwad.json",
+          "sizeBytes": 979426,
+          "sha256": "8f0e5cbebb170e53d1060a58f56b25c7be57c181fa011f44dbbe705768cc773e",
+          "isFont": false,
+          "contentType": "application/json"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "translation-tr/1.0.4/ATTRIBUTION.txt",
+          "sizeBytes": 506,
+          "sha256": "62d05a8e64f451a9585baf0fb18a362aca8ebbcf6c90ea261e0fe5db48858a48"
+        }
+      ]
+    },
+    {
+      "id": "translation-ur",
+      "kind": "translation",
+      "version": "1.1.3",
+      "path": "translation-ur/1.1.3/",
+      "totalBytes": 6525577,
+      "attribution": "محمد إبراهيم جوناگڑھی بإشراف مركز روّاد عبر QuranEnc.com",
+      "attributionEn": "Muhammad Ibrahim Junagarhi, supervised by Rowwad, via QuranEnc.com",
+      "terms": "QuranEnc.com re-publishing terms: verbatim content, clear attribution to the publisher and QuranEnc.com, version number stated, latest source version kept, no inappropriate ads. Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "urdu_junagarhi.json",
+          "path": "translation-ur/1.1.3/urdu_junagarhi.json",
+          "sizeBytes": 5897221,
+          "sha256": "03f0a52b6a55918e5fa782307e80c87bc3a3cc1f33e2f7b316e100b8776a197e",
+          "isFont": false,
+          "contentType": "application/json"
+        },
+        {
+          "name": "NotoNastaliqUrdu-Regular.ttf",
+          "path": "translation-ur/1.1.3/NotoNastaliqUrdu-Regular.ttf",
+          "sizeBytes": 628356,
+          "sha256": "f03bb573bb876913dcfdcaf2e2e7ddac0e5baf47c32521d5fd5d450080343754",
+          "isFont": true,
+          "contentType": "font/ttf",
+          "license": "SIL Open Font License 1.1 (OFL-1.1); license text published alongside as OFL-NotoNastaliqUrdu.txt. Not AGPL."
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "translation-ur/1.1.3/ATTRIBUTION.txt",
+          "sizeBytes": 697,
+          "sha256": "9d065d4c80791ac84f1d5395b62c7a97aa16cdd567027215ae2636fc78332f0d"
+        },
+        {
+          "name": "OFL-NotoNastaliqUrdu.txt",
+          "path": "translation-ur/1.1.3/OFL-NotoNastaliqUrdu.txt",
+          "sizeBytes": 4384,
+          "sha256": "e90279e3fb2003c4d54f8685e25274bd7838b1b21c891520d71dbdb1d4a98907"
+        }
+      ],
+      "fontFamily": "NotoNastaliqUrdu"
+    },
+    {
+      "id": "translation-bn",
+      "kind": "translation",
+      "version": "1.1.4",
+      "path": "translation-bn/1.1.4/",
+      "totalBytes": 2906794,
+      "attribution": "مركز روّاد عبر QuranEnc.com",
+      "attributionEn": "Rowwad Translation Center via QuranEnc.com",
+      "terms": "QuranEnc.com re-publishing terms: verbatim content, clear attribution to the publisher and QuranEnc.com, version number stated, latest source version kept, no inappropriate ads. Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "bengali_rwwad.json",
+          "path": "translation-bn/1.1.4/bengali_rwwad.json",
+          "sizeBytes": 2906794,
+          "sha256": "a2987c77c0324c373153ad1a41e800d6e116951dcd5e4ae2dda4ed3032e75da4",
+          "isFont": false,
+          "contentType": "application/json"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "translation-bn/1.1.4/ATTRIBUTION.txt",
+          "sizeBytes": 507,
+          "sha256": "c237ca45b352c30d5f103d9dab3be36c108f4fbfe43d921a6c650753a7fb63b2"
+        }
+      ]
+    },
+    {
+      "id": "translation-fr",
+      "kind": "translation",
+      "version": "1.0.3",
+      "path": "translation-fr/1.0.3/",
+      "totalBytes": 1283020,
+      "attribution": "Rashid Ma’ash عبر QuranEnc.com",
+      "attributionEn": "Rashid Ma’ash via QuranEnc.com",
+      "terms": "QuranEnc.com re-publishing terms: verbatim content, clear attribution to the publisher and QuranEnc.com, version number stated, latest source version kept, no inappropriate ads. Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "french_rashid.json",
+          "path": "translation-fr/1.0.3/french_rashid.json",
+          "sizeBytes": 1283020,
+          "sha256": "bd10f6b32fd67dfa50e39d7cfac8270d439f77c48ac5bdff6a40f315913ef3b3",
+          "isFont": false,
+          "contentType": "application/json"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "translation-fr/1.0.3/ATTRIBUTION.txt",
+          "sizeBytes": 493,
+          "sha256": "023edc2eec4b0fa06240394b0739f95f8c5894298f4d037e8ebed562a4b2221a"
+        }
+      ]
+    },
+    {
+      "id": "translation-es",
+      "kind": "translation",
+      "version": "1.0.2",
+      "path": "translation-es/1.0.2/",
+      "totalBytes": 1246794,
+      "attribution": "Muhammad Isa Garcia عبر QuranEnc.com",
+      "attributionEn": "Muhammad Isa Garcia via QuranEnc.com",
+      "terms": "QuranEnc.com re-publishing terms: verbatim content, clear attribution to the publisher and QuranEnc.com, version number stated, latest source version kept, no inappropriate ads. Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "spanish_garcia.json",
+          "path": "translation-es/1.0.2/spanish_garcia.json",
+          "sizeBytes": 1246794,
+          "sha256": "3f342b8c0d4c7b95538cf9e96ff22c0b738af6fa08985bce9f80f11da2cc6973",
+          "isFont": false,
+          "contentType": "application/json"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "translation-es/1.0.2/ATTRIBUTION.txt",
+          "sizeBytes": 502,
+          "sha256": "e8ff4752825e3a923b7d612f19c4b4b071a8430d1fed0de43d5680478b4771fe"
+        }
+      ]
+    },
+    {
+      "id": "translation-zh",
+      "kind": "translation",
+      "version": "1.0.8",
+      "path": "translation-zh/1.0.8/",
+      "totalBytes": 846029,
+      "attribution": "Muhammad Makeen بمراجعة Muhammad Sulaiman عبر QuranEnc.com",
+      "attributionEn": "Muhammad Makeen, reviewed by Muhammad Sulaiman, via QuranEnc.com",
+      "terms": "QuranEnc.com re-publishing terms: verbatim content, clear attribution to the publisher and QuranEnc.com, version number stated, latest source version kept, no inappropriate ads. Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "chinese_suliman.json",
+          "path": "translation-zh/1.0.8/chinese_suliman.json",
+          "sizeBytes": 846029,
+          "sha256": "f79e1e83bee6651bb1473af4def3587b3e75895b9873b465ab744a1096c374b7",
+          "isFont": false,
+          "contentType": "application/json"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "translation-zh/1.0.8/ATTRIBUTION.txt",
+          "sizeBytes": 559,
+          "sha256": "0778c86fc136e89ba55b0c02f4f41cfbc3a386a3e9802706ade397095ce9bbee"
+        }
+      ]
+    },
+    {
+      "id": "translation-ja",
+      "kind": "translation",
+      "version": "1.0.13",
+      "path": "translation-ja/1.0.13/",
+      "totalBytes": 2682641,
+      "attribution": "Saeed Sato بإشراف مركز روّاد عبر QuranEnc.com",
+      "attributionEn": "Saeed Sato, supervised by Rowwad Translation Center, via QuranEnc.com",
+      "terms": "QuranEnc.com re-publishing terms: verbatim content, clear attribution to the publisher and QuranEnc.com, version number stated, latest source version kept, no inappropriate ads. Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "japanese_saeedsato.json",
+          "path": "translation-ja/1.0.13/japanese_saeedsato.json",
+          "sizeBytes": 2682641,
+          "sha256": "5a1caf930f6a601844581303a0ec90f545f1bde2778ed13044f68f9ad963af13",
+          "isFont": false,
+          "contentType": "application/json"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "translation-ja/1.0.13/ATTRIBUTION.txt",
+          "sizeBytes": 564,
+          "sha256": "db670a02908ec4ec47fc18f2c58e7563a1c6728bca659547d006d36324efc245"
+        }
+      ]
+    },
+    {
+      "id": "translation-ru",
+      "kind": "translation",
+      "version": "1.0.1",
+      "path": "translation-ru/1.0.1/",
+      "totalBytes": 1546560,
+      "attribution": "مركز روّاد للترجمة عبر QuranEnc.com",
+      "attributionEn": "Rowwad Translation Center via QuranEnc.com",
+      "terms": "QuranEnc.com re-publishing terms: verbatim content, clear attribution to the publisher and QuranEnc.com, version number stated, latest source version kept, no inappropriate ads. Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "russian_rwwad.json",
+          "path": "translation-ru/1.0.1/russian_rwwad.json",
+          "sizeBytes": 1546560,
+          "sha256": "b9f894be1fa782b552f59b7b2d0d0860c784421216d7110354eaa370ab52623c",
+          "isFont": false,
+          "contentType": "application/json"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "translation-ru/1.0.1/ATTRIBUTION.txt",
+          "sizeBytes": 522,
+          "sha256": "7368c334b778c844338783463c6ffe9e267edf5b37d6dbf2dad23e253d102878"
+        }
+      ]
+    },
+    {
+      "id": "translation-pt",
+      "kind": "translation",
+      "version": "1.4.1",
+      "path": "translation-pt/1.4.1/",
+      "totalBytes": 1233832,
+      "attribution": "Dr. Helmi Nasr بإشراف مركز روّاد عبر QuranEnc.com",
+      "attributionEn": "Dr. Helmi Nasr, supervised by Rowwad Translation Center, via QuranEnc.com",
+      "terms": "QuranEnc.com re-publishing terms: verbatim content, clear attribution to the publisher and QuranEnc.com, version number stated, latest source version kept, no inappropriate ads. Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "portuguese_nasr.json",
+          "path": "translation-pt/1.4.1/portuguese_nasr.json",
+          "sizeBytes": 1233832,
+          "sha256": "fc93289cc60f4ce5a4ab00e80d725ba63eb02ab3399c953b0a89d8589497a8c0",
+          "isFont": false,
+          "contentType": "application/json"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "translation-pt/1.4.1/ATTRIBUTION.txt",
+          "sizeBytes": 568,
+          "sha256": "415fb4fdb4f64cbd8e9604b30fe73a5c192f3cef5eb576e2c46860543e384785"
+        }
+      ]
+    },
+    {
+      "id": "riwaya-warsh",
+      "kind": "riwaya",
+      "version": "0.10",
+      "path": "riwaya-warsh/0.10/",
+      "totalBytes": 1756394,
+      "attribution": "مجمع الملك فهد لطباعة المصحف الشريف (قراءة يدوية فقط)",
+      "attributionEn": "King Fahd Glorious Quran Printing Complex (manual reading only)",
+      "terms": "King Fahd Glorious Quran Printing Complex (KFGQPC) terms: free use, no sale, no modification, with attribution. Manual reading only; never used for AI recitation correction (Hafs only). Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "warsh.json",
+          "path": "riwaya-warsh/0.10/warsh.json",
+          "sizeBytes": 1500346,
+          "sha256": "2df0310cda28929acb5cdf1cbc5692986175b079f691c089844486154d956dc8",
+          "isFont": false,
+          "contentType": "application/json"
+        },
+        {
+          "name": "warsh.10.ttf",
+          "path": "riwaya-warsh/0.10/warsh.10.ttf",
+          "sizeBytes": 256048,
+          "sha256": "e6347a1b4cf0ca32e9cb187a7db8c9ecee0d5e384269ca6a943373a34ff747fb",
+          "isFont": true,
+          "contentType": "font/ttf"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "riwaya-warsh/0.10/ATTRIBUTION.txt",
+          "sizeBytes": 677,
+          "sha256": "2657ff5b1c19140dbed29cbca3ac0505c9f0841ef290e764b761940a8a1e4c37"
+        }
+      ],
+      "fontFamily": "KFGQPCWarsh"
+    },
+    {
+      "id": "riwaya-qaloon",
+      "kind": "riwaya",
+      "version": "0.10",
+      "path": "riwaya-qaloon/0.10/",
+      "totalBytes": 1754391,
+      "attribution": "مجمع الملك فهد لطباعة المصحف الشريف (قراءة يدوية فقط)",
+      "attributionEn": "King Fahd Glorious Quran Printing Complex (manual reading only)",
+      "terms": "King Fahd Glorious Quran Printing Complex (KFGQPC) terms: free use, no sale, no modification, with attribution. Manual reading only; never used for AI recitation correction (Hafs only). Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "qaloon.json",
+          "path": "riwaya-qaloon/0.10/qaloon.json",
+          "sizeBytes": 1493799,
+          "sha256": "347acc055e3932dc33d898afe75d40dd06650aafda0196ebde80224e87c2ce94",
+          "isFont": false,
+          "contentType": "application/json"
+        },
+        {
+          "name": "qaloon.10.ttf",
+          "path": "riwaya-qaloon/0.10/qaloon.10.ttf",
+          "sizeBytes": 260592,
+          "sha256": "95e7f9268fd4ab9f8b79d2ed3827e0c8a78f80195c02c6cbadb97c90d837b1e3",
+          "isFont": true,
+          "contentType": "font/ttf"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "riwaya-qaloon/0.10/ATTRIBUTION.txt",
+          "sizeBytes": 680,
+          "sha256": "f3e0e12454afca4d9e3065738b11d68b6e62cfc45ef885b6f4911e9847c80eea"
+        }
+      ],
+      "fontFamily": "KFGQPCQaloon"
+    },
+    {
+      "id": "riwaya-doori",
+      "kind": "riwaya",
+      "version": "0.09",
+      "path": "riwaya-doori/0.09/",
+      "totalBytes": 1761282,
+      "attribution": "مجمع الملك فهد لطباعة المصحف الشريف (قراءة يدوية فقط)",
+      "attributionEn": "King Fahd Glorious Quran Printing Complex (manual reading only)",
+      "terms": "King Fahd Glorious Quran Printing Complex (KFGQPC) terms: free use, no sale, no modification, with attribution. Manual reading only; never used for AI recitation correction (Hafs only). Not covered by the app's AGPL license.",
+      "files": [
+        {
+          "name": "doori.json",
+          "path": "riwaya-doori/0.09/doori.json",
+          "sizeBytes": 1496478,
+          "sha256": "f0c721d1c36c48cb8f8bcf213d047603186ef88763b9f527d1a7291f9d96bba7",
+          "isFont": false,
+          "contentType": "application/json"
+        },
+        {
+          "name": "doori.9.ttf",
+          "path": "riwaya-doori/0.09/doori.9.ttf",
+          "sizeBytes": 264804,
+          "sha256": "8a3c14c522ba4ef99d2ece6711ea45c5d7994568d98cf862c448e025592bf746",
+          "isFont": true,
+          "contentType": "font/ttf"
+        }
+      ],
+      "extraFiles": [
+        {
+          "name": "ATTRIBUTION.txt",
+          "path": "riwaya-doori/0.09/ATTRIBUTION.txt",
+          "sizeBytes": 676,
+          "sha256": "4583b307a048c3ff0f4896a9afb0860fc21441a6e5f08e0ac39383825450567e"
+        }
+      ],
+      "fontFamily": "KFGQPCDoori"
+    }
+  ]
+}

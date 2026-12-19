@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Isghaa sitemap: only real, indexable pages (404.html excluded, it is noindex).
+     Arabic is the default language, so x-default points to the Arabic version.
+     og:image / logo is temporary; that does not affect these URLs. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://isghaa.vercel.app/</loc>
+    <lastmod>2026-12-19</lastmod>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://isghaa.vercel.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://isghaa.vercel.app/en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://isghaa.vercel.app/"/>
+  </url>
+  <url>
+    <loc>https://isghaa.vercel.app/privacy</loc>
+    <lastmod>2026-12-19</lastmod>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://isghaa.vercel.app/privacy"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://isghaa.vercel.app/en/privacy"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://isghaa.vercel.app/privacy"/>
+  </url>
+  <url>
+    <loc>https://isghaa.vercel.app/terms</loc>
+    <lastmod>2026-12-19</lastmod>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://isghaa.vercel.app/terms"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://isghaa.vercel.app/en/terms"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://isghaa.vercel.app/terms"/>
+  </url>
+  <url>
+    <loc>https://isghaa.vercel.app/en</loc>
+    <lastmod>2026-12-19</lastmod>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://isghaa.vercel.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://isghaa.vercel.app/en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://isghaa.vercel.app/"/>
+  </url>
+  <url>
+    <loc>https://isghaa.vercel.app/en/privacy</loc>
+    <lastmod>2026-12-19</lastmod>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://isghaa.vercel.app/privacy"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://isghaa.vercel.app/en/privacy"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://isghaa.vercel.app/privacy"/>
+  </url>
+  <url>
+    <loc>https://isghaa.vercel.app/en/terms</loc>
+    <lastmod>2026-12-19</lastmod>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://isghaa.vercel.app/terms"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://isghaa.vercel.app/en/terms"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://isghaa.vercel.app/terms"/>
+  </url>
+</urlset>

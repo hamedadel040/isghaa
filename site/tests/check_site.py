@@ -4,9 +4,15 @@
 Run:  python3 site/tests/check_site.py
 Checks: doctype/lang/dir/title/meta, single h1, heading order, unique ids,
 img alt, internal links resolve (Vercel cleanUrls aware), the only external
-link is the project GitHub repo, no <script>/external resources/tracking,
-required honesty phrases, forbidden claims, and WCAG contrast of the palette.
+link is the project GitHub repo (own-domain canonical/hreflang excepted),
+no executable <script>/external resources/tracking (non-executable
+application/ld+json data blocks are parsed and must carry no ratings,
+prices, or offers), required honesty phrases, forbidden claims, WCAG
+contrast of the palette, and SEO metadata: canonical/hreflang/OG/Twitter
+per indexable page, sitemap.xml listing exactly those pages, and a
+robots.txt that blocks nothing and points at the sitemap.
 """
+import json
 import re
 import sys
 from html.parser import HTMLParser
@@ -24,6 +30,21 @@ PAGES = {
     "404.html": ("ar", "rtl"),
 }
 GITHUB = "https://github.com/hamedadel040/isghaa"
+BASE = "https://isghaa.vercel.app"
+OG_IMAGE = f"{BASE}/logo-temp.webp"  # temporary logo, 640x640; replace before launch
+# Indexable pages: rel -> (canonical path, ar alternate path, en alternate path).
+# Arabic is the default language, so x-default must equal the ar alternate.
+SEO = {
+    "index.html": ("/", "/", "/en"),
+    "privacy.html": ("/privacy", "/privacy", "/en/privacy"),
+    "terms.html": ("/terms", "/terms", "/en/terms"),
+    "en/index.html": ("/en", "/", "/en"),
+    "en/privacy.html": ("/en/privacy", "/privacy", "/en/privacy"),
+    "en/terms.html": ("/en/terms", "/terms", "/en/terms"),
+}
+# JSON-LD must never invent ratings, prices, or offers.
+LD_FORBIDDEN_KEYS = {"aggregateRating", "ratingValue", "review", "offers",
+                     "price", "priceCurrency"}
 REQUIRED = {
     "index.html": ["حفص فقط", "مؤقت", "قريبًا", "AGPL-3.0-or-later", GITHUB,
                    "لا اعتماد", "غير مفعّل"],
@@ -49,6 +70,7 @@ class Page(HTMLParser):
         self.tags, self.ids, self.links, self.imgs = [], [], [], []
         self.headings, self.title, self._in_title = [], "", False
         self.html_attrs, self.metas = {}, []
+        self.link_tags, self.scripts, self._script = [], [], None
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -57,6 +79,10 @@ class Page(HTMLParser):
             self.html_attrs = a
         if tag == "meta":
             self.metas.append(a)
+        if tag == "link":
+            self.link_tags.append(a)
+        if tag == "script":
+            self._script = [a.get("type", ""), ""]
         if tag == "title":
             self._in_title = True
         if "id" in a:
@@ -65,17 +91,22 @@ class Page(HTMLParser):
             self.headings.append(int(tag[1]))
         for key in ("href", "src"):
             if key in a:
-                self.links.append((tag, key, a[key]))
+                self.links.append((tag, key, a[key], a))
         if tag == "img":
             self.imgs.append(a)
 
     def handle_endtag(self, tag):
         if tag == "title":
             self._in_title = False
+        if tag == "script" and self._script is not None:
+            self.scripts.append(tuple(self._script))
+            self._script = None
 
     def handle_data(self, data):
         if self._in_title:
             self.title += data
+        if self._script is not None:
+            self._script[1] += data
 
 
 def resolve(page_rel: str, url: str):
@@ -111,6 +142,7 @@ def contrast(fg: str, bg: str) -> float:
 def main() -> int:
     errors, notes = [], []
     ids_by_page = {}
+    seen_titles, seen_descs = {}, {}
     for rel, (lang, direction) in PAGES.items():
         path = SITE / rel
         if not path.exists():
@@ -139,19 +171,42 @@ def main() -> int:
             errors.append(f"{rel}: duplicate ids {page.ids}")
         if "main" not in page.ids:
             errors.append(f"{rel}: no id=main landmark target")
-        if "script" in page.tags or "form" in page.tags or "iframe" in page.tags:
-            errors.append(f"{rel}: script/form/iframe present (site must have none)")
+        if "form" in page.tags or "iframe" in page.tags:
+            errors.append(f"{rel}: form/iframe present (site must have none)")
+        for stype, body in page.scripts:
+            if stype != "application/ld+json":
+                errors.append(f"{rel}: executable script present (type={stype!r})")
+                continue
+            try:
+                ld = json.loads(body)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{rel}: invalid JSON-LD: {exc}")
+                continue
+            if ld.get("@context") != "https://schema.org":
+                errors.append(f"{rel}: JSON-LD @context != schema.org")
+            stack = [ld]
+            while stack:
+                node = stack.pop()
+                if isinstance(node, dict):
+                    bad = LD_FORBIDDEN_KEYS & node.keys()
+                    if bad:
+                        errors.append(f"{rel}: JSON-LD invents {sorted(bad)}")
+                    stack.extend(node.values())
+                elif isinstance(node, list):
+                    stack.extend(node)
         for img in page.imgs:
             if "alt" not in img:
                 errors.append(f"{rel}: img without alt: {img}")
             if "width" not in img or "height" not in img:
                 errors.append(f"{rel}: img without width/height: {img}")
-        for tag, key, url in page.links:
+        for tag, key, url, attrs in page.links:
             kind, extra = resolve(rel, url)
             if kind == "external":
-                if url != GITHUB:
+                own_seo = (tag == "link" and url.startswith(BASE + "/")
+                           and attrs.get("rel") in ("canonical", "alternate"))
+                if url != GITHUB and not own_seo:
                     errors.append(f"{rel}: unexpected external {key}={url}")
-                if tag != "a":
+                if tag != "a" and not own_seo:
                     errors.append(f"{rel}: external resource loaded via <{tag}> {url}")
             elif kind == "missing":
                 errors.append(f"{rel}: broken internal link {url}")
@@ -164,6 +219,55 @@ def main() -> int:
         for phrase in FORBIDDEN:
             if phrase.lower() in lowered:
                 errors.append(f"{rel}: forbidden claim/tracker present: {phrase!r}")
+
+        # --- SEO metadata ---
+        meta = {}
+        for m in page.metas:
+            meta.setdefault(m.get("property") or m.get("name"), []).append(m.get("content", ""))
+        desc = (meta.get("description") or [""])[0]
+        if rel in SEO:
+            canon_path, ar_path, en_path = SEO[rel]
+            canon = BASE + canon_path
+            canonicals = [l.get("href") for l in page.link_tags if l.get("rel") == "canonical"]
+            if canonicals != [canon]:
+                errors.append(f"{rel}: canonical {canonicals} != [{canon}]")
+            alternates = {l.get("hreflang"): l.get("href") for l in page.link_tags
+                          if l.get("rel") == "alternate"}
+            expected_alt = {"ar": BASE + ar_path, "en": BASE + en_path,
+                            "x-default": BASE + ar_path}
+            if alternates != expected_alt:
+                errors.append(f"{rel}: hreflang {alternates} != {expected_alt}")
+            for prop, want in (("og:type", "website"), ("og:url", canon),
+                               ("og:image", OG_IMAGE), ("og:image:width", "640"),
+                               ("og:image:height", "640"),
+                               ("twitter:card", "summary"),
+                               ("twitter:image", OG_IMAGE)):
+                if meta.get(prop) != [want]:
+                    errors.append(f"{rel}: {prop} {meta.get(prop)} != [{want}]")
+            for prop in ("og:site_name", "og:title", "og:description", "og:locale",
+                         "og:locale:alternate", "og:image:alt",
+                         "twitter:title", "twitter:description", "twitter:image:alt"):
+                if not (meta.get(prop) or [""])[0].strip():
+                    errors.append(f"{rel}: missing/empty {prop}")
+            if not desc.strip():
+                errors.append(f"{rel}: empty meta description")
+            if "noindex" in " ".join(meta.get("robots", [])):
+                errors.append(f"{rel}: indexable page carries noindex")
+            if len(page.scripts) != 1:
+                errors.append(f"{rel}: expected exactly one JSON-LD block, "
+                              f"got {len(page.scripts)}")
+            title = page.title.strip()
+            if title in seen_titles:
+                errors.append(f"{rel}: duplicate title also on {seen_titles[title]}")
+            seen_titles[title] = rel
+            if desc in seen_descs:
+                errors.append(f"{rel}: duplicate description also on {seen_descs[desc]}")
+            seen_descs[desc] = rel
+        elif rel == "404.html":
+            if "noindex" not in " ".join(meta.get("robots", [])):
+                errors.append("404.html: must carry meta robots noindex")
+            if any(l.get("rel") == "canonical" for l in page.link_tags):
+                errors.append("404.html: must not declare a canonical")
         notes.append(f"{rel}: {len(text.encode())} bytes, title={page.title.strip()[:60]!r}")
 
     # Cross-page fragments (e.g. privacy -> ./#features) checked against target ids.
@@ -195,6 +299,50 @@ def main() -> int:
                         errors.append(f"{rel}: {url} -> #{frag} not in {key}")
                     break
 
+    # --- sitemap.xml + robots.txt ---
+    import xml.etree.ElementTree as ET
+    ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9",
+          "xhtml": "http://www.w3.org/1999/xhtml"}
+    try:
+        root = ET.parse(SITE / "sitemap.xml").getroot()
+        locs, sitemap_alt = [], {}
+        for url_el in root.findall("sm:url", ns):
+            loc = url_el.findtext("sm:loc", default="", namespaces=ns).strip()
+            locs.append(loc)
+            sitemap_alt[loc] = {l.get("hreflang"): l.get("href")
+                                for l in url_el.findall("xhtml:link", ns)}
+        expected_locs = sorted(BASE + p for p, _, _ in SEO.values())
+        if sorted(locs) != expected_locs:
+            errors.append(f"sitemap.xml: locs {sorted(locs)} != {expected_locs}")
+        if len(locs) != len(set(locs)):
+            errors.append("sitemap.xml: duplicate <loc>")
+        for canon_path, ar_path, en_path in SEO.values():
+            want = {"ar": BASE + ar_path, "en": BASE + en_path,
+                    "x-default": BASE + ar_path}
+            if sitemap_alt.get(BASE + canon_path) != want:
+                errors.append(f"sitemap.xml: alternates for {canon_path} "
+                              f"{sitemap_alt.get(BASE + canon_path)} != {want}")
+        # Every sitemap URL must map to a real page file (cleanUrls rules).
+        for loc in locs:
+            rel_path = loc[len(BASE):].lstrip("/")
+            candidates = [SITE / rel_path, SITE / (rel_path + ".html"),
+                          SITE / rel_path / "index.html"]
+            if rel_path == "":
+                candidates = [SITE / "index.html"]
+            if not any(c.exists() for c in candidates):
+                errors.append(f"sitemap.xml: {loc} has no page file")
+        notes.append(f"sitemap.xml: {len(locs)} urls, all indexable pages")
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"sitemap.xml: invalid XML: {exc}")
+
+    robots = (SITE / "robots.txt").read_text(encoding="utf-8")
+    if f"Sitemap: {BASE}/sitemap.xml" not in robots:
+        errors.append("robots.txt: missing Sitemap line for own domain")
+    for line in robots.splitlines():
+        if line.strip().lower().startswith("disallow:") and line.split(":", 1)[1].strip():
+            errors.append(f"robots.txt: blocks crawling: {line.strip()!r}")
+    notes.append("robots.txt: allow-all + sitemap pointer")
+
     css = (SITE / "styles.css").read_text(encoding="utf-8")
     if "http://" in css or "https://" in css or "@import" in css or "url(" in css:
         errors.append("styles.css: external reference present")
@@ -220,7 +368,6 @@ def main() -> int:
         if ratio < 4.5:
             errors.append(f"contrast {name} = {ratio:.2f}:1 < 4.5:1 (WCAG AA)")
 
-    import json
     try:
         vercel = json.loads((SITE / "vercel.json").read_text(encoding="utf-8"))
         if vercel.get("cleanUrls") is not True:

@@ -7,8 +7,12 @@
 ///   دخول وهمي، ولا شبكة ولا قراءة مخزن.
 /// - النموذج: بريد + كلمة مرور (إظهار/إخفاء)، تبديل دخول/إنشاء،
 ///   أخطاء مصنّفة بلغة الواجهة، وحالة انتظار تأكيد البريد.
-/// - حدود صريحة في الواجهة نفسها: لا مزامنة بعد، لا استعادة
-///   كلمة مرور بعد، لا حذف حساب داخل التطبيق بعد.
+/// - استعادة كلمة المرور وحذف الحساب: تدفقان كاملان خلف منفذ
+///   account_recovery.dart، لكن المنفذ الإنتاجي غير مفعّل بعد،
+///   فالواجهة تعلن ذلك صراحةً ولا تدّعي إرسال بريد أو حذف حساب.
+///   الاختبارات تحقن منفذًا وهميًا عبر [AccountSection.recoveryPort].
+/// - حدود صريحة في الواجهة نفسها: لا مزامنة بعد، وتقدم/عائلة/
+///   أطفال على الجهاز فقط حتى مع تسجيل الدخول.
 /// - كلمة المرور تُمسح من الحقل بعد نجاح العملية، ولا تُعرض
 ///   التوكنات أبدًا (البريد وحده عند الدخول).
 ///
@@ -16,10 +20,13 @@
 /// [AccountPage] صفحة مستقلة. [controller] محقون للاختبارات.
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'accessibility.dart' show LiveRegionText;
 import 'account_auth.dart';
+import 'account_recovery.dart';
 import 'i18n.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم
@@ -43,10 +50,23 @@ class AccountPalette {
 /// صفحة حساب مستقلة (قسم «الحساب والعائلة» يضمّن [AccountSection]
 /// نفسه؛ هذه للوصول المباشر والاختبار).
 class AccountPage extends StatelessWidget {
-  const AccountPage({super.key, this.palette, this.controller});
+  const AccountPage({
+    super.key,
+    this.palette,
+    this.controller,
+    this.recoveryPort,
+    this.onExportBackup,
+  });
 
   final AccountPalette? palette;
   final AccountController? controller;
+
+  /// منفذ الاستعادة/الحذف؛ الافتراضي غير مفعّل (لا بريد ولا حذف).
+  final AccountRecoveryPort? recoveryPort;
+
+  /// فتح آلية النسخة الاحتياطية القائمة (الإعدادات) قبل الحذف،
+  /// إن ربطها المستدعي؛ بلا ربط يُرشد الحوار نصيًا فقط.
+  final VoidCallback? onExportBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +76,14 @@ class AccountPage extends StatelessWidget {
         appBar: AppBar(title: Text('الحساب الاختياري'.tr(context.language))),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-          children: [AccountSection(palette: palette, controller: controller)],
+          children: [
+            AccountSection(
+              palette: palette,
+              controller: controller,
+              recoveryPort: recoveryPort,
+              onExportBackup: onExportBackup,
+            ),
+          ],
         ),
       ),
     );
@@ -65,12 +92,25 @@ class AccountPage extends StatelessWidget {
 
 /// بطاقة الحساب الاختياري بكل حالاتها.
 class AccountSection extends StatefulWidget {
-  const AccountSection({super.key, this.palette, this.controller});
+  const AccountSection({
+    super.key,
+    this.palette,
+    this.controller,
+    this.recoveryPort,
+    this.onExportBackup,
+  });
 
   final AccountPalette? palette;
 
   /// محقون للاختبارات؛ الافتراضي إنتاجي (dart-define + مخزن آمن).
   final AccountController? controller;
+
+  /// منفذ الاستعادة/الحذف محقون للاختبارات؛ الافتراضي
+  /// [UnavailableAccountRecoveryPort] (غير مفعّل صراحةً).
+  final AccountRecoveryPort? recoveryPort;
+
+  /// فتح النسخة الاحتياطية القائمة قبل حذف الحساب إن رُبطت.
+  final VoidCallback? onExportBackup;
 
   @override
   State<AccountSection> createState() => _AccountSectionState();
@@ -79,6 +119,8 @@ class AccountSection extends StatefulWidget {
 class _AccountSectionState extends State<AccountSection> {
   late final AccountController _controller;
   late final bool _ownsController;
+  late final AccountRecoveryPort _recoveryPort =
+      widget.recoveryPort ?? const UnavailableAccountRecoveryPort();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _creating = false;
@@ -112,6 +154,30 @@ class _AccountSectionState extends State<AccountSection> {
           text: scheme.onSurface,
           muted: scheme.onSurfaceVariant,
         );
+  }
+
+  Future<void> _showPasswordReset() {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => _PasswordResetDialog(
+        port: _recoveryPort,
+        initialEmail: _emailController.text.trim(),
+      ),
+    );
+  }
+
+  Future<void> _showDeleteAccount() {
+    return showDialog<void>(
+      context: context,
+      // لا إغلاق بالنقر خارجًا أثناء الحذف؛ الحوار نفسه يمنع
+      // التراجع في خطوة التنفيذ.
+      barrierDismissible: false,
+      builder: (_) => _DeleteAccountDialog(
+        port: _recoveryPort,
+        accountController: _controller,
+        onExportBackup: widget.onExportBackup,
+      ),
+    );
   }
 
   Future<void> _submit() async {
@@ -209,8 +275,11 @@ class _AccountSectionState extends State<AccountSection> {
                   _form(p, lang),
                 const SizedBox(height: 12),
                 Text(
-                  'حدود حالية صريحة: لا مزامنة بعد، ولا استعادة كلمة مرور داخل التطبيق بعد، ولا حذف حساب داخل التطبيق بعد. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
-                      .tr(lang),
+                  _recoveryPort.isAvailable
+                      ? 'حدود حالية صريحة: لا مزامنة بعد؛ تقدمك وعائلتك على هذا الجهاز فقط. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
+                            .tr(lang)
+                      : 'حدود حالية صريحة: لا مزامنة بعد، واستعادة كلمة المرور وحذف الحساب غير مفعّلين في هذا البناء بعد فلا يُرسل بريد ولا يُحذف حساب فعليًا. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
+                            .tr(lang),
                   style: TextStyle(color: p.muted, fontSize: 13, height: 1.6),
                 ),
               ],
@@ -266,6 +335,17 @@ class _AccountSectionState extends State<AccountSection> {
           icon: const Icon(Icons.logout_outlined),
           label: Text('تسجيل الخروج'.tr(lang)),
         ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          key: const ValueKey('account-delete-open'),
+          onPressed: _controller.isBusy ? null : _showDeleteAccount,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.error,
+            side: BorderSide(color: Theme.of(context).colorScheme.error),
+          ),
+          icon: const Icon(Icons.person_remove_outlined),
+          label: Text('حذف الحساب'.tr(lang)),
+        ),
       ],
     );
   }
@@ -290,6 +370,15 @@ class _AccountSectionState extends State<AccountSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_controller.hasAccountDeletedNotice) ...[
+          _notice(
+            p,
+            Icons.check_circle_outline,
+            'حُذف حسابك. بياناتك المحلية على هذا الجهاز كما هي، واستخدامك كضيف كامل.'
+                .tr(lang),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (_controller.hasSessionExpiredNotice) ...[
           _notice(
             p,
@@ -402,6 +491,15 @@ class _AccountSectionState extends State<AccountSection> {
                 : 'تسجيل الدخول'.tr(lang),
           ),
         ),
+        if (!_creating) ...[
+          const SizedBox(height: 6),
+          TextButton.icon(
+            key: const ValueKey('account-forgot-password'),
+            onPressed: busy ? null : _showPasswordReset,
+            icon: const Icon(Icons.lock_reset_outlined),
+            label: Text('نسيت كلمة المرور؟'.tr(lang)),
+          ),
+        ],
         const SizedBox(height: 10),
         Text(
           'بريدك وكلمة مرورك يُرسلان فقط عند ضغط الزر، إلى خادم الحساب المضبوط لهذا البناء، ولا يُحفظان على الجهاز. لا نبيع بياناتك ولا نعرض إعلانات.'
@@ -410,5 +508,521 @@ class _AccountSectionState extends State<AccountSection> {
         ),
       ],
     );
+  }
+}
+
+/// حوار استعادة كلمة المرور: بريد فقط، رسالة نجاح محايدة لا
+/// تؤكد وجود حساب، وعدّ تنازلي لإعادة الإرسال. منفذ غير مفعّل
+/// = إعلان صريح بلا نموذج ولا ادعاء إرسال.
+class _PasswordResetDialog extends StatefulWidget {
+  const _PasswordResetDialog({required this.port, required this.initialEmail});
+
+  final AccountRecoveryPort port;
+  final String initialEmail;
+
+  @override
+  State<_PasswordResetDialog> createState() => _PasswordResetDialogState();
+}
+
+class _PasswordResetDialogState extends State<_PasswordResetDialog> {
+  late final PasswordResetController _controller = PasswordResetController(
+    port: widget.port,
+  );
+  late final TextEditingController _emailController = TextEditingController(
+    text: widget.initialEmail,
+  );
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_syncTicker);
+  }
+
+  void _syncTicker() {
+    final waiting = _controller.remainingCooldown > Duration.zero;
+    if (waiting && _ticker == null) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        _controller.refresh();
+      });
+    } else if (!waiting) {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _controller.removeListener(_syncTicker);
+    _controller.dispose();
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = context.language;
+    final scheme = Theme.of(context).colorScheme;
+    return Directionality(
+      textDirection: lang.textDirection,
+      child: AlertDialog(
+        key: const ValueKey('password-reset-dialog'),
+        title: Semantics(
+          header: true,
+          child: Text('استعادة كلمة المرور'.tr(lang)),
+        ),
+        content: SingleChildScrollView(
+          child: ListenableBuilder(
+            listenable: _controller,
+            builder: (context, _) {
+              if (!_controller.isAvailable) {
+                return LiveRegionText(
+                  const AccountRecoveryException(
+                    AccountRecoveryErrorKind.unavailable,
+                  ).messageFor(lang),
+                  key: const ValueKey('password-reset-unavailable'),
+                  style: const TextStyle(height: 1.6),
+                );
+              }
+              final sent = _controller.status == PasswordResetStatus.sentNotice;
+              final remaining = _controller.remainingCooldown;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'اكتب بريد حسابك وسنطلب من خادم الحساب إرسال رسالة لإعادة تعيين كلمة المرور. لن نؤكد هنا وجود حساب بهذا البريد من عدمه حمايةً لخصوصيتك.'
+                        .tr(lang),
+                    style: const TextStyle(height: 1.6),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    key: const ValueKey('password-reset-email'),
+                    controller: _emailController,
+                    enabled: !_controller.isSending,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.done,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textDirection: TextDirection.ltr,
+                    onSubmitted: _controller.canRequest
+                        ? (_) => _controller.requestReset(_emailController.text)
+                        : null,
+                    decoration: InputDecoration(
+                      labelText: 'البريد الإلكتروني'.tr(lang),
+                      prefixIcon: const Icon(Icons.mail_outline),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  if (sent) ...[
+                    const SizedBox(height: 14),
+                    LiveRegionText(
+                      'إن كان لهذا البريد حساب في «إصغاء»، فستصلك رسالة لإعادة تعيين كلمة المرور. تحقق من بريدك ومجلد الرسائل غير المرغوبة، ولا تشارك رابط الرسالة مع أحد؛ الرابط مؤقت، وإن انتهت صلاحيته اطلب رسالة جديدة.'
+                          .tr(lang),
+                      key: const ValueKey('password-reset-sent'),
+                      style: const TextStyle(height: 1.6),
+                    ),
+                  ],
+                  if (_controller.error != null) ...[
+                    const SizedBox(height: 14),
+                    LiveRegionText(
+                      _controller.error!.messageFor(lang),
+                      key: const ValueKey('password-reset-error'),
+                      style: TextStyle(
+                        color: scheme.error,
+                        height: 1.6,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  if (remaining > Duration.zero) ...[
+                    const SizedBox(height: 10),
+                    LiveRegionText(
+                      'يمكنك طلب رسالة أخرى بعد {0} ثانية.'.trf(lang, [
+                        (remaining.inMilliseconds / 1000).ceil(),
+                      ]),
+                      key: const ValueKey('password-reset-cooldown'),
+                      style: TextStyle(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('password-reset-close'),
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text('إغلاق'.tr(lang)),
+          ),
+          if (widget.port.isAvailable)
+            ListenableBuilder(
+              listenable: _controller,
+              builder: (context, _) => FilledButton.icon(
+                key: const ValueKey('password-reset-submit'),
+                onPressed: _controller.canRequest
+                    ? () => _controller.requestReset(_emailController.text)
+                    : null,
+                icon: _controller.isSending
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2.5),
+                      )
+                    : const Icon(Icons.mark_email_read_outlined),
+                label: Text(
+                  _controller.isSending
+                      ? 'جارٍ التنفيذ…'.tr(lang)
+                      : _controller.status == PasswordResetStatus.sentNotice
+                      ? 'إعادة إرسال الرسالة'.tr(lang)
+                      : 'إرسال رسالة الاستعادة'.tr(lang),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// حوار حذف الحساب متعدد الخطوات: شرح خادمي/محلي وخيار نسخة
+/// قبل الحذف، ثم تأكيد ببريد الحساب وكلمة المرور وإقرار صريح،
+/// ثم نتيجة صادقة. الفشل لا يمسّ الجلسة ولا البيانات المحلية.
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog({
+    required this.port,
+    required this.accountController,
+    this.onExportBackup,
+  });
+
+  final AccountRecoveryPort port;
+  final AccountController accountController;
+  final VoidCallback? onExportBackup;
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  late final AccountDeletionController _controller = AccountDeletionController(
+    port: widget.port,
+    accountEmail: () => widget.accountController.user?.email,
+    accessToken: () => widget.accountController.session?.accessToken,
+    onDeleted: widget.accountController.handleAccountDeleted,
+  );
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _showPassword = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _delete() async {
+    final ok = await _controller.deleteAccount(_passwordController.text);
+    if (!mounted) return;
+    if (ok) {
+      _passwordController.clear();
+      setState(() => _showPassword = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = context.language;
+    final scheme = Theme.of(context).colorScheme;
+    return Directionality(
+      textDirection: lang.textDirection,
+      child: ListenableBuilder(
+        listenable: _controller,
+        builder: (context, _) {
+          final step = _controller.step;
+          return PopScope(
+            canPop: !_controller.isDeleting,
+            child: AlertDialog(
+              key: const ValueKey('account-delete-dialog'),
+              title: Semantics(
+                header: true,
+                child: Text('حذف الحساب'.tr(lang)),
+              ),
+              content: SingleChildScrollView(
+                child: switch (step) {
+                  AccountDeletionStep.explanation => _explanation(lang),
+                  AccountDeletionStep.confirmation ||
+                  AccountDeletionStep.deleting ||
+                  AccountDeletionStep.failed => _confirmation(lang, scheme),
+                  AccountDeletionStep.deleted => _deleted(lang),
+                },
+              ),
+              actions: _actions(context, lang, scheme),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _bullet(IconData icon, String text, Color color) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 22, color: color),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: const TextStyle(height: 1.6))),
+        ],
+      ),
+    );
+  }
+
+  Widget _explanation(AppLanguage lang) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _bullet(
+          Icons.cloud_off_outlined,
+          'يُحذف خادميًا نهائيًا: حسابك وبريدك وجلستك وأي بيانات خادمية مرتبطة بالحساب. المزامنة لم تُفعَّل بعد، فلا تقدم ولا عائلة على الخادم حاليًا.'
+              .tr(lang),
+          scheme.error,
+        ),
+        _bullet(
+          Icons.phone_android_outlined,
+          'يبقى على هذا الجهاز كما هو: تقدمك وخططك وعائلتك وأطفالك وتسجيلاتك وإعداداتك، ويستمر استخدامك كضيف كاملًا. ملفات الأطفال محلية بلا حسابات أطفال، فلا تُحذف بحذف حساب وليّ الأمر؛ لحذف البيانات المحلية استخدم «حذف كل البيانات» في الإعدادات.'
+              .tr(lang),
+          scheme.primary,
+        ),
+        _bullet(
+          Icons.backup_outlined,
+          'قبل الحذف يمكنك حفظ نسخة احتياطية محلية مشفرة من الإعدادات، وتصدير ملف العائلة المحمي بكلمة مرور من صفحة العائلة.'
+              .tr(lang),
+          scheme.primary,
+        ),
+        if (widget.onExportBackup != null) ...[
+          OutlinedButton.icon(
+            key: const ValueKey('account-delete-export-first'),
+            onPressed: () {
+              Navigator.of(context).pop();
+              widget.onExportBackup!();
+            },
+            icon: const Icon(Icons.backup_outlined),
+            label: Text('حفظ نسخة احتياطية أولًا'.tr(lang)),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (!_controller.isAvailable)
+          LiveRegionText(
+            const AccountRecoveryException(AccountRecoveryErrorKind.unavailable)
+                .messageFor(lang),
+            key: const ValueKey('account-delete-unavailable'),
+            style: const TextStyle(height: 1.6, fontWeight: FontWeight.w600),
+          )
+        else if (_controller.error != null)
+          LiveRegionText(
+            _controller.error!.messageFor(lang),
+            key: const ValueKey('account-delete-error'),
+            style: TextStyle(
+              color: scheme.error,
+              height: 1.6,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _confirmation(AppLanguage lang, ColorScheme scheme) {
+    final busy = _controller.isDeleting;
+    final email = widget.accountController.user?.email ?? '';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'لتأكيد الحذف النهائي لحساب {0}، اكتب بريد الحساب وكلمة مرورك وفعّل الإقرار.'
+              .trf(lang, [email]),
+          style: const TextStyle(height: 1.6),
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          key: const ValueKey('account-delete-email'),
+          controller: _emailController,
+          enabled: !busy,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.next,
+          autocorrect: false,
+          enableSuggestions: false,
+          textDirection: TextDirection.ltr,
+          onChanged: _controller.setTypedEmail,
+          decoration: InputDecoration(
+            labelText: 'بريد الحساب'.tr(lang),
+            prefixIcon: const Icon(Icons.mail_outline),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('account-delete-password'),
+          controller: _passwordController,
+          enabled: !busy,
+          obscureText: !_showPassword,
+          textInputAction: TextInputAction.done,
+          autocorrect: false,
+          enableSuggestions: false,
+          textDirection: TextDirection.ltr,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            labelText: 'كلمة المرور'.tr(lang),
+            prefixIcon: const Icon(Icons.lock_outline),
+            suffixIcon: IconButton(
+              tooltip: _showPassword
+                  ? 'إخفاء كلمة المرور'.tr(lang)
+                  : 'إظهار كلمة المرور'.tr(lang),
+              icon: Icon(
+                _showPassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+              ),
+              onPressed: busy
+                  ? null
+                  : () => setState(() => _showPassword = !_showPassword),
+            ),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        CheckboxListTile(
+          key: const ValueKey('account-delete-acknowledge'),
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: _controller.acknowledged,
+          onChanged: busy
+              ? null
+              : (value) => _controller.setAcknowledged(value ?? false),
+          title: Text(
+            'أفهم أن حذف الحساب نهائي ولا يمكن التراجع عنه، وأن بياناتي المحلية ستبقى على هذا الجهاز.'
+                .tr(lang),
+            style: const TextStyle(height: 1.6),
+          ),
+        ),
+        if (_controller.step == AccountDeletionStep.failed) ...[
+          const SizedBox(height: 10),
+          LiveRegionText(
+            'لم يكتمل الحذف؛ حسابك وجلستك وبياناتك المحلية كما هي.'.tr(lang),
+            key: const ValueKey('account-delete-failed'),
+            style: TextStyle(
+              color: scheme.error,
+              height: 1.6,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+        if (_controller.error != null) ...[
+          const SizedBox(height: 8),
+          LiveRegionText(
+            _controller.error!.messageFor(lang),
+            key: const ValueKey('account-delete-error'),
+            style: TextStyle(color: scheme.error, height: 1.6),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _deleted(AppLanguage lang) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LiveRegionText(
+          'حُذف حسابك نهائيًا. بياناتك المحلية على هذا الجهاز كما هي، واستخدامك كضيف كامل ومجاني.'
+              .tr(lang),
+          key: const ValueKey('account-delete-done'),
+          style: const TextStyle(height: 1.6),
+        ),
+        if (_controller.localClearFailed) ...[
+          const SizedBox(height: 10),
+          LiveRegionText(
+            'تعذّر مسح جلسة الحساب من مخزن هذا الجهاز الآمن؛ سجّل الخروج أو استخدم «حذف كل البيانات» في الإعدادات لمسحها.'
+                .tr(lang),
+            key: const ValueKey('account-delete-local-clear-failed'),
+            style: const TextStyle(height: 1.6, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ],
+    );
+  }
+
+  List<Widget> _actions(
+    BuildContext context,
+    AppLanguage lang,
+    ColorScheme scheme,
+  ) {
+    final step = _controller.step;
+    if (step == AccountDeletionStep.deleted) {
+      return [
+        FilledButton(
+          key: const ValueKey('account-delete-close'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text('إغلاق'.tr(lang)),
+        ),
+      ];
+    }
+    if (step == AccountDeletionStep.explanation) {
+      return [
+        TextButton(
+          key: const ValueKey('account-delete-cancel'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text('إلغاء'.tr(lang)),
+        ),
+        if (_controller.isAvailable)
+          FilledButton(
+            key: const ValueKey('account-delete-continue'),
+            onPressed: _controller.proceedToConfirmation,
+            child: Text('متابعة الحذف'.tr(lang)),
+          ),
+      ];
+    }
+    final ready =
+        _controller.confirmationReady &&
+        _passwordController.text.isNotEmpty &&
+        !_controller.isDeleting;
+    return [
+      TextButton(
+        key: const ValueKey('account-delete-back'),
+        onPressed: _controller.isDeleting
+            ? null
+            : _controller.backToExplanation,
+        child: Text('رجوع'.tr(lang)),
+      ),
+      FilledButton.icon(
+        key: const ValueKey('account-delete-confirm'),
+        onPressed: ready ? _delete : null,
+        style: FilledButton.styleFrom(
+          backgroundColor: scheme.error,
+          foregroundColor: scheme.onError,
+        ),
+        icon: _controller.isDeleting
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              )
+            : const Icon(Icons.person_remove_outlined),
+        label: Text(
+          _controller.isDeleting
+              ? 'جارٍ حذف الحساب…'.tr(lang)
+              : 'حذف الحساب نهائيًا'.tr(lang),
+        ),
+      ),
+    ];
   }
 }

@@ -34,8 +34,12 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 الخصوصية ويشملها «حذف كل البيانات»، ولا تدخل النسخة الاحتياطية.
 لا مزامنة بعد: التقدم والعائلة لا يُرفعان ولا يُنزَّلان، وملفات
 العائلة والأطفال والحلقات والمعلمين المتطوعين سجلات محلية على هذا
-الجهاز فقط ولا تُرسل لأي خادم. لا حذف حساب ولا استعادة كلمة مرور
-داخل التطبيق بعد، ولم يُختبر العميل ضد خادم حي بعد؛ قبل تفعيل
+الجهاز فقط ولا تُرسل لأي خادم. واجهة استعادة كلمة المرور وحذف
+الحساب ومنطقهما مبنيّان داخل التطبيق خلف منفذ غير مفعّل في هذا
+البناء (`lib/account_recovery.dart`): لا يُرسل بريد استعادة ولا
+يُحذف حساب فعليًا بعد والواجهة تعلن ذلك؛ عند تفعيلهما خادميًا
+سيحذف حذف الحساب الحساب وبياناته الخادمية فقط وتبقى البيانات
+المحلية على الجهاز. ولم يُختبر العميل ضد خادم حي بعد؛ قبل تفعيل
 الحساب لمستخدمين تُحدَّث هذه السياسة بالمضيف الفعلي وبلد
 الاستضافة وما يُجمع وحقوق الحذف، وتُراجع قانونيًا.
 
@@ -260,7 +264,7 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
   مربوطًا بهذه الشاشة، مع تقرير صادق بما نجح وفشل وما لم يُربط.
 - **حدود الحذف الحالية:** لا يشمل نسخًا صنعتها خارج التطبيق،
   ولا نسخة نظام التشغيل الاحتياطية. حذف التطبيق يخضع لسلوك نظام
-  التشغيل. «حذف كل البيانات» يمسح جلسة الحساب محليًا لكنه لا يحذف الحساب نفسه على الخادم (لا حذف حساب داخل التطبيق بعد)؛ بيانات خادم التحليل
+  التشغيل. «حذف كل البيانات» يمسح جلسة الحساب محليًا لكنه لا يحذف الحساب نفسه على الخادم (تدفق حذف الحساب مبني لكنه غير مفعّل في هذا البناء)؛ بيانات خادم التحليل
   تنتهي بمدد القسم 5، ولا توجد آلية طلب حذف خادمية بعد — تُبنى
   قبل الإطلاق إن بقي أي احتفاظ خادمي أطول.
 
@@ -329,9 +333,14 @@ privacy inventory, covered by "Delete all data", and never
 included in the backup. There is no sync yet: progress and family
 are neither uploaded nor downloaded, and family, kids, circles,
 and volunteer-teacher records are local records on this device
-only and are not sent to any server. There is no in-app account
-deletion or password recovery yet, and the client has not been
-tested against a live server yet; before the account is enabled
+only and are not sent to any server. The in-app password-recovery
+and account-deletion interface and logic are built behind a port
+that is not enabled in this build (`lib/account_recovery.dart`):
+no recovery email is sent and no account is actually deleted yet,
+and the interface says so; once enabled server-side, account
+deletion will delete only the account and its server data while
+local data stays on the device. The client has not been tested
+against a live server yet; before the account is enabled
 for users, this policy will be updated with the actual host,
 hosting country, what is collected, and deletion rights, and
 reviewed legally.
@@ -597,7 +606,7 @@ links on its own.
   connected.
 - **Current deletion limits:** it does not cover copies you made
   outside the app, or your OS backup. Deleting the app follows OS behavior.
-  "Delete all data" clears the account session locally but does not delete the account itself on the server (no in-app account deletion yet); analysis-server
+  "Delete all data" clears the account session locally but does not delete the account itself on the server (the account-deletion flow is built but not enabled in this build); analysis-server
   data expires per section 5, and there is no server deletion-
   request mechanism yet — to be built before launch if any longer
   server retention remains.

@@ -96,7 +96,13 @@ void main() {
     expect(find.text('تسجيل الدخول'), findsWidgets);
     expect(find.text('إنشاء حساب'), findsOneWidget);
     expect(find.textContaining('لا مزامنة بعد'), findsOneWidget);
-    expect(find.textContaining('لا حذف حساب'), findsOneWidget);
+    // الاستعادة والحذف مبنيّان لكن غير مفعّلين في هذا البناء:
+    // إعلان صريح، لا ادعاء إرسال بريد أو حذف حساب.
+    expect(find.textContaining('غير مفعّلين في هذا البناء'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('account-forgot-password')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('دخول ناجح: يظهر البريد وزر الخروج، وكلمة المرور تُمسح', (

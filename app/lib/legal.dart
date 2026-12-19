@@ -105,8 +105,12 @@ const List<LegalSection> kPrivacySections = [
         'ويشملها «حذف كل البيانات». لا مزامنة بعد: تقدمك '
         'وعائلتك لا يُرفعان ولا يُنزَّلان. ملفات العائلة '
         'والأطفال والحلقات والمعلمين المتطوعين سجلات محلية على '
-        'هذا الجهاز فقط ولا تُرسل لأي خادم. لا حذف حساب ولا '
-        'استعادة كلمة مرور داخل التطبيق بعد؛ قبل تفعيل الحساب '
+        'هذا الجهاز فقط ولا تُرسل لأي خادم. واجهة استعادة كلمة '
+        'المرور وحذف الحساب ومنطقهما مبنيّان داخل التطبيق خلف '
+        'منفذ غير مفعّل في هذا البناء: لا يُرسل بريد استعادة ولا '
+        'يُحذف حساب فعليًا بعد، والواجهة تعلن ذلك؛ عند تفعيلهما '
+        'خادميًا سيحذف حذف الحساب الحساب وبياناته الخادمية فقط '
+        'وتبقى بياناتك المحلية على جهازك. قبل تفعيل الحساب '
         'لمستخدمين تُحدَّث هذه السياسة بالمضيف الفعلي وحقوق '
         'الحذف.',
     titleEn: 'Optional account, complete guest use',
@@ -126,12 +130,18 @@ const List<LegalSection> kPrivacySections = [
         'neither uploaded nor downloaded. Family, kids, '
         'circles, and volunteer-teacher records are local '
         'records on this device only and are not sent to any '
-        'server. There is no in-app account deletion or '
-        'password recovery yet; before the account is enabled '
-        'for users, this policy will be updated with the '
-        'actual host and deletion rights.',
+        'server. The in-app password-recovery and '
+        'account-deletion interface and logic are built behind '
+        'a port that is not enabled in this build: no recovery '
+        'email is sent and no account is actually deleted yet, '
+        'and the interface says so; once enabled server-side, '
+        'account deletion will delete only the account and its '
+        'server data, while your local data stays on your '
+        'device. Before the account is enabled for users, this '
+        'policy will be updated with the actual host and '
+        'deletion rights.',
     titleId: 'Akun opsional, tamu lengkap',
-    bodyId: 'Penggunaan tamu di perangkat selalu lengkap, dan tidak ada yang terkunci di balik akun. Kode berisi klien akun opsional (Supabase Auth) untuk sinkronisasi dan keluarga nanti, tetapi sepenuhnya tidak aktif kecuali build dikonfigurasi dengan URL proyek dan kunci publik saat build; hanya saat itu, dan hanya atas tindakan eksplisit Anda, email dan kata sandi Anda dikirim ke server akun yang dikonfigurasi, dan hanya token sesi yang disimpan di penyimpanan aman perangkat Anda (tidak pernah kata sandi), ditampilkan dalam inventaris privasi dan tercakup "Hapus semua data". Belum ada sinkronisasi: kemajuan dan keluarga Anda tidak diunggah maupun diunduh. Catatan keluarga, anak, halaqah, dan guru sukarelawan adalah catatan lokal hanya di perangkat ini dan tidak dikirim ke server mana pun. Belum ada penghapusan akun atau pemulihan kata sandi di aplikasi; sebelum akun diaktifkan untuk pengguna, kebijakan ini akan diperbarui dengan host sebenarnya dan hak penghapusan.',
+    bodyId: 'Penggunaan tamu di perangkat selalu lengkap, dan tidak ada yang terkunci di balik akun. Kode berisi klien akun opsional (Supabase Auth) untuk sinkronisasi dan keluarga nanti, tetapi sepenuhnya tidak aktif kecuali build dikonfigurasi dengan URL proyek dan kunci publik saat build; hanya saat itu, dan hanya atas tindakan eksplisit Anda, email dan kata sandi Anda dikirim ke server akun yang dikonfigurasi, dan hanya token sesi yang disimpan di penyimpanan aman perangkat Anda (tidak pernah kata sandi), ditampilkan dalam inventaris privasi dan tercakup "Hapus semua data". Belum ada sinkronisasi: kemajuan dan keluarga Anda tidak diunggah maupun diunduh. Catatan keluarga, anak, halaqah, dan guru sukarelawan adalah catatan lokal hanya di perangkat ini dan tidak dikirim ke server mana pun. Antarmuka dan logika pemulihan kata sandi serta penghapusan akun di aplikasi dibangun di balik port yang tidak diaktifkan dalam build ini: tidak ada email pemulihan yang dikirim dan tidak ada akun yang benar-benar dihapus, dan antarmuka menyatakannya; setelah diaktifkan di sisi server, penghapusan akun hanya akan menghapus akun dan data servernya, sedangkan data lokal Anda tetap di perangkat Anda. Sebelum akun diaktifkan untuk pengguna, kebijakan ini akan diperbarui dengan host sebenarnya dan hak penghapusan.',
   ),
   LegalSection(
     titleAr: 'ما يُخزَّن على جهازك',

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Keeps the SHA-pinned GitHub Actions in .github/workflows/ci.yml
+# current: Dependabot opens a PR bumping both the SHA and the
+# version comment when a new action release appears. Nothing is
+# merged automatically; a maintainer reviews and merges.
+# Only github-actions is covered here — Python/Flutter dependency
+# updates stay a deliberate, manual decision (see CONTRIBUTING.md).
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "ci"

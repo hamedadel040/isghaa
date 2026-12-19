@@ -38,3 +38,7 @@ models/
 
 # حالة ربط Supabase المحلية (لا تُنشر)
 supabase/.temp/
+
+# حمولات حزم المحتوى المولّدة من app/assets قبل النشر (tools/packs)؛
+# الـmanifest وحده يُحفظ في git حتى لا تتكرر ~27MB في المستودع
+site/packs/*/

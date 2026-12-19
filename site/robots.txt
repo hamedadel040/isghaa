@@ -1,2 +1,6 @@
+# Isghaa — everything indexable is allowed; 404.html carries noindex itself,
+# so it must stay crawlable for crawlers to see that directive.
 User-agent: *
 Allow: /
+
+Sitemap: https://isghaa.vercel.app/sitemap.xml

@@ -5299,7 +5299,6 @@ const Map<String, String> kEnglishUi = {
   'استخدامك كضيف كامل ومجاني دائمًا، وبياناتك على جهازك. الحساب اختياري فقط، وسيُستخدم لاحقًا لمزامنة تقدمك ومتابعة عائلتك بين أجهزتك؛ لا شيء في التطبيق محجوب خلفه.': 'Your guest use is always complete and free, and your data stays on your device. The account is optional only, and will later be used to sync your progress and follow your family across your devices; nothing in the app is locked behind it.',
   'جارٍ التحقق من جلسة محفوظة على هذا الجهاز…':
       'Checking for a saved session on this device…',
-  'حدود حالية صريحة: لا مزامنة بعد، ولا استعادة كلمة مرور داخل التطبيق بعد، ولا حذف حساب داخل التطبيق بعد. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.': 'Current limits, plainly: no sync yet, no in-app password recovery yet, and no in-app account deletion yet. Signing out clears the session from this device and does not touch your local data.',
   'أنت مسجّل الدخول.': 'You are signed in.',
   'أنت مسجّل الدخول بـ{0}.': 'You are signed in as {0}.',
   'جلستك محفوظة في مخزن جهازك الآمن. المزامنة لم تُفعَّل بعد؛ تقدمك وعائلتك ما زالا على هذا الجهاز فقط.': 'Your session is kept in your device\'s secure storage. Sync is not enabled yet; your progress and family are still on this device only.',
@@ -5321,6 +5320,38 @@ const Map<String, String> kEnglishUi = {
   'محفوظة في مخزن جهازك الآمن (توكنا دخول فقط، بلا كلمة مرور)؛ تُمسح بتسجيل الخروج أو «حذف كل البيانات»، ولا تدخل النسخة الاحتياطية.': 'Kept in your device\'s secure storage (sign-in tokens only, no password); cleared by signing out or by "Delete all data", and never included in the backup.',
   'لا جلسة حساب محفوظة على هذا الجهاز؛ الاستخدام كضيف كامل.':
       'No account session is saved on this device; guest use is complete.',
+  'استعادة كلمة المرور وحذف الحساب غير مفعّلين في هذا البناء بعد؛ لم يُرسل بريد ولم يُحذف حساب. استخدامك كضيف كامل وبياناتك المحلية كما هي.': 'Password recovery and account deletion are not enabled in this build yet; no email was sent and no account was deleted. Your guest use is complete and your local data is unchanged.',
+  'انتظر {0} ثانية قبل طلب رسالة أخرى.':
+      'Wait {0} seconds before requesting another message.',
+  'أكمل التأكيد: اكتب بريد حسابك وكلمة مرورك وفعّل إقرار الحذف.': 'Complete the confirmation: type your account email and password and turn on the deletion acknowledgement.',
+  'كلمة المرور غير صحيحة؛ لم يُحذف حسابك.':
+      'The password is incorrect; your account was not deleted.',
+  'حدود حالية صريحة: لا مزامنة بعد؛ تقدمك وعائلتك على هذا الجهاز فقط. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.': 'Current limits, plainly: no sync yet; your progress and family stay on this device only. Signing out clears the session from this device and does not touch your local data.',
+  'حدود حالية صريحة: لا مزامنة بعد، واستعادة كلمة المرور وحذف الحساب غير مفعّلين في هذا البناء بعد فلا يُرسل بريد ولا يُحذف حساب فعليًا. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.': 'Current limits, plainly: no sync yet, and password recovery and account deletion are not enabled in this build yet, so no email is sent and no account is actually deleted. Signing out clears the session from this device and does not touch your local data.',
+  'حذف الحساب': 'Delete account',
+  'حُذف حسابك. بياناتك المحلية على هذا الجهاز كما هي، واستخدامك كضيف كامل.': 'Your account was deleted. Your local data on this device is unchanged, and your guest use is complete.',
+  'نسيت كلمة المرور؟': 'Forgot your password?',
+  'استعادة كلمة المرور': 'Recover password',
+  'اكتب بريد حسابك وسنطلب من خادم الحساب إرسال رسالة لإعادة تعيين كلمة المرور. لن نؤكد هنا وجود حساب بهذا البريد من عدمه حمايةً لخصوصيتك.': 'Type your account email and we will ask the account server to send a password-reset message. We will not confirm here whether an account exists for this email, to protect your privacy.',
+  'إن كان لهذا البريد حساب في «إصغاء»، فستصلك رسالة لإعادة تعيين كلمة المرور. تحقق من بريدك ومجلد الرسائل غير المرغوبة، ولا تشارك رابط الرسالة مع أحد؛ الرابط مؤقت، وإن انتهت صلاحيته اطلب رسالة جديدة.': 'If an Isghaa account exists for this email, you will receive a password-reset message. Check your inbox and spam folder, and do not share the message link with anyone; the link is temporary, and if it expires, request a new message.',
+  'يمكنك طلب رسالة أخرى بعد {0} ثانية.':
+      'You can request another message in {0} seconds.',
+  'إعادة إرسال الرسالة': 'Resend the message',
+  'إرسال رسالة الاستعادة': 'Send recovery message',
+  'يُحذف خادميًا نهائيًا: حسابك وبريدك وجلستك وأي بيانات خادمية مرتبطة بالحساب. المزامنة لم تُفعَّل بعد، فلا تقدم ولا عائلة على الخادم حاليًا.': 'Deleted permanently on the server: your account, email, session, and any server data linked to the account. Sync is not enabled yet, so no progress or family data is on the server now.',
+  'يبقى على هذا الجهاز كما هو: تقدمك وخططك وعائلتك وأطفالك وتسجيلاتك وإعداداتك، ويستمر استخدامك كضيف كاملًا. ملفات الأطفال محلية بلا حسابات أطفال، فلا تُحذف بحذف حساب وليّ الأمر؛ لحذف البيانات المحلية استخدم «حذف كل البيانات» في الإعدادات.': 'Stays on this device unchanged: your progress, plans, family, children, recordings, and settings, and your guest use stays complete. Children profiles are local with no child accounts, so deleting the guardian account does not delete them; to delete local data, use "Delete all data" in Settings.',
+  'قبل الحذف يمكنك حفظ نسخة احتياطية محلية مشفرة من الإعدادات، وتصدير ملف العائلة المحمي بكلمة مرور من صفحة العائلة.': 'Before deleting, you can save an encrypted local backup from Settings and export the password-protected family file from the Family page.',
+  'حفظ نسخة احتياطية أولًا': 'Save a backup first',
+  'لتأكيد الحذف النهائي لحساب {0}، اكتب بريد الحساب وكلمة مرورك وفعّل الإقرار.': 'To confirm permanently deleting account {0}, type the account email and your password and turn on the acknowledgement.',
+  'بريد الحساب': 'Account email',
+  'أفهم أن حذف الحساب نهائي ولا يمكن التراجع عنه، وأن بياناتي المحلية ستبقى على هذا الجهاز.': 'I understand that deleting the account is permanent and cannot be undone, and that my local data will stay on this device.',
+  'لم يكتمل الحذف؛ حسابك وجلستك وبياناتك المحلية كما هي.': 'Deletion did not complete; your account, session, and local data are unchanged.',
+  'حُذف حسابك نهائيًا. بياناتك المحلية على هذا الجهاز كما هي، واستخدامك كضيف كامل ومجاني.': 'Your account was permanently deleted. Your local data on this device is unchanged, and your guest use is complete and free.',
+  'تعذّر مسح جلسة الحساب من مخزن هذا الجهاز الآمن؛ سجّل الخروج أو استخدم «حذف كل البيانات» في الإعدادات لمسحها.': 'The account session could not be cleared from this device secure storage; sign out or use "Delete all data" in Settings to clear it.',
+  'متابعة الحذف': 'Continue deletion',
+  'رجوع': 'Back',
+  'جارٍ حذف الحساب…': 'Deleting account…',
+  'حذف الحساب نهائيًا': 'Delete account permanently',
 };
 
 /// Indonesian renderings keyed by the same exact Arabic source text
@@ -6651,7 +6682,6 @@ const Map<String, String> kIndonesianUi = {
   'استخدامك كضيف كامل ومجاني دائمًا، وبياناتك على جهازك. الحساب اختياري فقط، وسيُستخدم لاحقًا لمزامنة تقدمك ومتابعة عائلتك بين أجهزتك؛ لا شيء في التطبيق محجوب خلفه.': 'Penggunaan tamu Anda selalu lengkap dan gratis, dan data Anda tetap di perangkat Anda. Akun hanya opsional, dan nanti akan digunakan untuk menyinkronkan kemajuan Anda dan mengikuti keluarga Anda di berbagai perangkat; tidak ada apa pun di aplikasi yang terkunci di baliknya.',
   'جارٍ التحقق من جلسة محفوظة على هذا الجهاز…':
       'Memeriksa sesi tersimpan di perangkat ini…',
-  'حدود حالية صريحة: لا مزامنة بعد، ولا استعادة كلمة مرور داخل التطبيق بعد، ولا حذف حساب داخل التطبيق بعد. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.': 'Batas saat ini, secara jelas: belum ada sinkronisasi, belum ada pemulihan kata sandi di aplikasi, dan belum ada penghapusan akun di aplikasi. Keluar akan menghapus sesi dari perangkat ini dan tidak menyentuh data lokal Anda.',
   'أنت مسجّل الدخول.': 'Anda sudah masuk.',
   'أنت مسجّل الدخول بـ{0}.': 'Anda masuk sebagai {0}.',
   'جلستك محفوظة في مخزن جهازك الآمن. المزامنة لم تُفعَّل بعد؛ تقدمك وعائلتك ما زالا على هذا الجهاز فقط.': 'Sesi Anda disimpan di penyimpanan aman perangkat Anda. Sinkronisasi belum diaktifkan; kemajuan dan keluarga Anda masih hanya di perangkat ini.',
@@ -6672,6 +6702,38 @@ const Map<String, String> kIndonesianUi = {
   'جلسة الحساب الاختياري': 'Sesi akun opsional',
   'محفوظة في مخزن جهازك الآمن (توكنا دخول فقط، بلا كلمة مرور)؛ تُمسح بتسجيل الخروج أو «حذف كل البيانات»، ولا تدخل النسخة الاحتياطية.': 'Disimpan di penyimpanan aman perangkat Anda (hanya token masuk, tanpa kata sandi); dihapus dengan keluar atau "Hapus semua data", dan tidak pernah masuk cadangan.',
   'لا جلسة حساب محفوظة على هذا الجهاز؛ الاستخدام كضيف كامل.': 'Tidak ada sesi akun tersimpan di perangkat ini; penggunaan tamu lengkap.',
+  'استعادة كلمة المرور وحذف الحساب غير مفعّلين في هذا البناء بعد؛ لم يُرسل بريد ولم يُحذف حساب. استخدامك كضيف كامل وبياناتك المحلية كما هي.': 'Pemulihan kata sandi dan penghapusan akun belum diaktifkan dalam build ini; tidak ada email yang dikirim dan tidak ada akun yang dihapus. Penggunaan tamu Anda lengkap dan data lokal Anda tidak berubah.',
+  'انتظر {0} ثانية قبل طلب رسالة أخرى.':
+      'Tunggu {0} detik sebelum meminta pesan lain.',
+  'أكمل التأكيد: اكتب بريد حسابك وكلمة مرورك وفعّل إقرار الحذف.': 'Lengkapi konfirmasi: ketik email akun dan kata sandi Anda lalu aktifkan pengakuan penghapusan.',
+  'كلمة المرور غير صحيحة؛ لم يُحذف حسابك.':
+      'Kata sandi salah; akun Anda tidak dihapus.',
+  'حدود حالية صريحة: لا مزامنة بعد؛ تقدمك وعائلتك على هذا الجهاز فقط. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.': 'Batas saat ini, secara jelas: belum ada sinkronisasi; kemajuan dan keluarga Anda tetap hanya di perangkat ini. Keluar akan menghapus sesi dari perangkat ini dan tidak menyentuh data lokal Anda.',
+  'حدود حالية صريحة: لا مزامنة بعد، واستعادة كلمة المرور وحذف الحساب غير مفعّلين في هذا البناء بعد فلا يُرسل بريد ولا يُحذف حساب فعليًا. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.': 'Batas saat ini, secara jelas: belum ada sinkronisasi, dan pemulihan kata sandi serta penghapusan akun belum diaktifkan dalam build ini, jadi tidak ada email yang dikirim dan tidak ada akun yang benar-benar dihapus. Keluar akan menghapus sesi dari perangkat ini dan tidak menyentuh data lokal Anda.',
+  'حذف الحساب': 'Hapus akun',
+  'حُذف حسابك. بياناتك المحلية على هذا الجهاز كما هي، واستخدامك كضيف كامل.': 'Akun Anda telah dihapus. Data lokal Anda di perangkat ini tidak berubah, dan penggunaan tamu Anda lengkap.',
+  'نسيت كلمة المرور؟': 'Lupa kata sandi Anda?',
+  'استعادة كلمة المرور': 'Pulihkan kata sandi',
+  'اكتب بريد حسابك وسنطلب من خادم الحساب إرسال رسالة لإعادة تعيين كلمة المرور. لن نؤكد هنا وجود حساب بهذا البريد من عدمه حمايةً لخصوصيتك.': 'Ketik email akun Anda dan kami akan meminta server akun mengirim pesan pengaturan ulang kata sandi. Kami tidak akan mengonfirmasi di sini apakah akun untuk email ini ada, demi melindungi privasi Anda.',
+  'إن كان لهذا البريد حساب في «إصغاء»، فستصلك رسالة لإعادة تعيين كلمة المرور. تحقق من بريدك ومجلد الرسائل غير المرغوبة، ولا تشارك رابط الرسالة مع أحد؛ الرابط مؤقت، وإن انتهت صلاحيته اطلب رسالة جديدة.': 'Jika akun Isghaa untuk email ini ada, Anda akan menerima pesan pengaturan ulang kata sandi. Periksa kotak masuk dan folder spam Anda, dan jangan bagikan tautan pesan kepada siapa pun; tautan itu sementara, dan jika kedaluwarsa, mintalah pesan baru.',
+  'يمكنك طلب رسالة أخرى بعد {0} ثانية.':
+      'Anda dapat meminta pesan lain dalam {0} detik.',
+  'إعادة إرسال الرسالة': 'Kirim ulang pesan',
+  'إرسال رسالة الاستعادة': 'Kirim pesan pemulihan',
+  'يُحذف خادميًا نهائيًا: حسابك وبريدك وجلستك وأي بيانات خادمية مرتبطة بالحساب. المزامنة لم تُفعَّل بعد، فلا تقدم ولا عائلة على الخادم حاليًا.': 'Dihapus permanen di server: akun, email, sesi, dan data server apa pun yang terhubung ke akun Anda. Sinkronisasi belum diaktifkan, jadi saat ini tidak ada data kemajuan atau keluarga di server.',
+  'يبقى على هذا الجهاز كما هو: تقدمك وخططك وعائلتك وأطفالك وتسجيلاتك وإعداداتك، ويستمر استخدامك كضيف كاملًا. ملفات الأطفال محلية بلا حسابات أطفال، فلا تُحذف بحذف حساب وليّ الأمر؛ لحذف البيانات المحلية استخدم «حذف كل البيانات» في الإعدادات.': 'Tetap di perangkat ini tanpa berubah: kemajuan, rencana, keluarga, anak, rekaman, dan pengaturan Anda, dan penggunaan tamu Anda tetap lengkap. Profil anak bersifat lokal tanpa akun anak, jadi menghapus akun wali tidak menghapusnya; untuk menghapus data lokal, gunakan "Hapus semua data" di Pengaturan.',
+  'قبل الحذف يمكنك حفظ نسخة احتياطية محلية مشفرة من الإعدادات، وتصدير ملف العائلة المحمي بكلمة مرور من صفحة العائلة.': 'Sebelum menghapus, Anda dapat menyimpan cadangan lokal terenkripsi dari Pengaturan dan mengekspor berkas keluarga terlindungi kata sandi dari halaman Keluarga.',
+  'حفظ نسخة احتياطية أولًا': 'Simpan cadangan terlebih dahulu',
+  'لتأكيد الحذف النهائي لحساب {0}، اكتب بريد الحساب وكلمة مرورك وفعّل الإقرار.': 'Untuk mengonfirmasi penghapusan permanen akun {0}, ketik email akun dan kata sandi Anda lalu aktifkan pengakuan.',
+  'بريد الحساب': 'Email akun',
+  'أفهم أن حذف الحساب نهائي ولا يمكن التراجع عنه، وأن بياناتي المحلية ستبقى على هذا الجهاز.': 'Saya memahami bahwa menghapus akun bersifat permanen dan tidak dapat dibatalkan, dan data lokal saya akan tetap di perangkat ini.',
+  'لم يكتمل الحذف؛ حسابك وجلستك وبياناتك المحلية كما هي.': 'Penghapusan tidak selesai; akun, sesi, dan data lokal Anda tidak berubah.',
+  'حُذف حسابك نهائيًا. بياناتك المحلية على هذا الجهاز كما هي، واستخدامك كضيف كامل ومجاني.': 'Akun Anda telah dihapus permanen. Data lokal Anda di perangkat ini tidak berubah, dan penggunaan tamu Anda lengkap dan gratis.',
+  'تعذّر مسح جلسة الحساب من مخزن هذا الجهاز الآمن؛ سجّل الخروج أو استخدم «حذف كل البيانات» في الإعدادات لمسحها.': 'Sesi akun tidak dapat dihapus dari penyimpanan aman perangkat ini; keluarlah atau gunakan "Hapus semua data" di Pengaturan untuk menghapusnya.',
+  'متابعة الحذف': 'Lanjutkan penghapusan',
+  'رجوع': 'Kembali',
+  'جارٍ حذف الحساب…': 'Menghapus akun…',
+  'حذف الحساب نهائيًا': 'Hapus akun permanen',
 };
 
 extension LocalizedSourceText on String {

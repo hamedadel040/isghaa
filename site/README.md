@@ -1,13 +1,15 @@
 # موقع «إصغاء» التعريفي — Isghaa website
 
 موقع ثابت عربي (RTL، الافتراضي) / إنجليزي (LTR) للتعريف بالمشروع،
-جاهز للنشر على Vercel. بلا JavaScript وبلا مكتبات أو خطوط خارجية
+جاهز للنشر على Vercel. بلا JavaScript تنفيذي (كتل JSON-LD وصفية فقط)
+وبلا مكتبات أو خطوط خارجية
 وبلا ملفات تعريف ارتباط أو تحليلات أو تتبّع من أي نوع؛ الرابط
 الخارجي الوحيد هو مستودع المشروع
 <https://github.com/hamedadel040/isghaa>.
 
 A static Arabic (RTL, default) / English (LTR) site introducing the
-project, ready to deploy on Vercel. No JavaScript, no external
+project, ready to deploy on Vercel. No executable JavaScript (only
+descriptive JSON-LD data blocks), no external
 libraries or fonts, no cookies, analytics, or tracking; the only
 external link is the project repository above.
 
@@ -23,9 +25,11 @@ site/
   en/terms.html     Terms of use (pre-launch draft, labelled)
   404.html          صفحة غير موجودة عربي/إنجليزي
   styles.css        كل التنسيق (وضع فاتح/داكن، تباين AA، reduced-motion)
-  logo-temp.webp    الشعار المؤقت (موسوم في الصفحات؛ نسخة مصغّرة 640px)
-  vercel.json       cleanUrls + ترويسات أمان (CSP بلا سكربتات إطلاقًا)
-  robots.txt
+  logo-temp.webp    الشعار المؤقت (موسوم في الصفحات؛ 640×640؛ وهو أيضًا
+                    صورة og:image/twitter:image مؤقتًا حتى الشعار النهائي)
+  vercel.json       cleanUrls + ترويسات أمان (CSP بلا سكربتات تنفيذية)
+  sitemap.xml       الصفحات الست القابلة للفهرسة فقط + hreflang
+  robots.txt        سماح كامل + مؤشر إلى sitemap.xml
   tests/check_site.py  فحص محلي بلا شبكة (انظر أدناه)
 ```
 
@@ -35,7 +39,7 @@ site/
 
 ## النشر على Vercel / Deploying to Vercel
 
-لم يُنشر الموقع بعد في هذه الطبقة؛ الخطوات عند قرار النشر:
+تعديلات SEO في هذه الطبقة ملفات جاهزة ولم تُنشر بعد؛ الخطوات عند قرار النشر:
 
 1. في مشروع Vercel المخصص للمشروع (`isghaa`): **Root Directory =
    `site`**، وFramework Preset = **Other**، وبلا Build Command وبلا
@@ -43,9 +47,15 @@ site/
 2. أو من الطرفية بعد تسجيل الدخول: `vercel --cwd site` للمعاينة،
    و`vercel --cwd site --prod` للإنتاج. لا أسرار ولا متغيرات بيئة
    يحتاجها الموقع.
-3. بعد ربط نطاق نهائي: أضف `canonical` وروابط `hreflang` مطلقة
-   و`og:url`/`og:image` مطلقة و`sitemap.xml` بالنطاق الحقيقي —
-   غير موجودة الآن عمدًا حتى لا ننشر عناوين مخترعة.
+3. النطاق المعتمد للروابط المطلقة هو `https://isghaa.vercel.app`:
+   `canonical` و`hreflang` (عربي/إنجليزي/`x-default`=العربية) ووسوم
+   Open Graph وTwitter card وJSON-LD محافظ (WebSite/WebPage فقط، بلا
+   تقييمات أو أسعار أو عروض) و`sitemap.xml` و`robots.txt` كلها جاهزة
+   بهذا النطاق. صورة المشاركة هي الشعار المؤقت `logo-temp.webp`
+   (640×640، موسومة كنص بديل مؤقت)؛ عند الشعار النهائي استبدلها —
+   ويُفضّل حينها PNG/JPG بمقاس 1200×630 لتوافق أوسع مع منصات المشاركة.
+   عند تغيير النطاق لاحقًا حدّث هذه الروابط كلها دفعة واحدة
+   (`check_site.py` يثبّت النطاق الحالي وسيُفشل الفحص عند أي انحراف).
 4. حدّث قسم «هذا الموقع» في صفحتي الخصوصية بتوثيق سجلات مضيف
    النشر الفعلي قبل الإعلان الرسمي.
 
@@ -61,7 +71,11 @@ python3 -m http.server 8765 --directory site   # معاينة محلية
 الفحص يتحقق من: doctype و`lang`/`dir` والعناوين والميتا، `h1`
 واحد وترتيب العناوين، `alt` وأبعاد الصور، سلامة الروابط الداخلية
 والأجزاء (`#features` إلخ)، أن الرابط الخارجي الوحيد هو GitHub
-المشروع، غياب أي `<script>`/نموذج/موارد خارجية/متعقّبات، وجود
+المشروع (عدا روابط canonical/hreflang لنطاق الموقع نفسه)، غياب أي
+سكربت تنفيذي/نموذج/موارد خارجية/متعقّبات مع تحليل JSON-LD ورفض أي
+تقييمات/أسعار/عروض فيه، تطابق canonical/hreflang/OG/Twitter لكل صفحة
+قابلة للفهرسة، أن `sitemap.xml` يدرج تلك الصفحات الست فقط وأن
+`robots.txt` لا يحجب شيئًا ويشير إليه، وجود
 عبارات الصدق الإلزامية (حفص فقط، شعار مؤقت، تنزيل قريبًا، لا
 اعتماد شرعي، أقسام غير مفعّلة)، غياب الادعاءات المحظورة في
 `docs/store-listing.md`، وتباين ألوان WCAG AA (≥4.5:1) في الوضعين

@@ -26,8 +26,10 @@
 /// - لا مزامنة بعد: هذه الطبقة هوية وجلسة فقط. لا تُرفع بيانات
 ///   تقدم/عائلة ولا تُنزَّل؛ طبقة المزامنة لاحقة وتحتاج جداول
 ///   وRLS خادمية لم تُبنَ بعد.
-/// - لا حذف حساب داخل التطبيق بعد، ولا استعادة كلمة مرور بعد:
-///   حدّان صريحان في الواجهة والوثائق، لا وعود صامتة.
+/// - استعادة كلمة المرور وحذف الحساب مبنيّان واجهةً ومنطقًا خلف
+///   منفذ في account_recovery.dart، لكن منفذهما الإنتاجي غير
+///   مفعّل بعد: لا بريد يُرسل ولا حساب يُحذف فعليًا في هذا
+///   البناء، والواجهة والوثائق تقول ذلك صراحةً، لا وعود صامتة.
 ///
 /// عقد GoTrue المستعمل (REST مباشرة):
 ///   POST {url}/auth/v1/signup            {email,password}
@@ -828,6 +830,7 @@ class AccountController extends ChangeNotifier {
   AccountAuthException? _error;
   String? _pendingConfirmationEmail;
   bool _sessionExpiredNotice = false;
+  bool _accountDeletedNotice = false;
   bool _restoreStarted = false;
   int _seenEpoch = accountSessionEpoch;
   bool _disposed = false;
@@ -856,6 +859,21 @@ class AccountController extends ChangeNotifier {
     if (!_sessionExpiredNotice) return;
     _sessionExpiredNotice = false;
     _notify();
+  }
+
+  /// حُذف الحساب خادميًا عبر تدفق الحذف (account_recovery.dart)
+  /// وعدنا ضيوفًا: إشعار يُعرض في قسم الحساب حتى عملية جديدة.
+  bool get hasAccountDeletedNotice => _accountDeletedNotice;
+
+  /// مسح الجلسة المحلية بعد حذف خادمي مؤكد فقط (يناديه تدفق
+  /// الحذف عند نجاح منفذه؛ أبدًا عند فشله). البيانات المحلية
+  /// الأخرى لا تُمسّ، والاستخدام كضيف كامل فورًا.
+  Future<void> handleAccountDeleted() async {
+    await _clearLocalSession();
+    _pendingConfirmationEmail = null;
+    _sessionExpiredNotice = false;
+    _accountDeletedNotice = true;
+    _setGuest();
   }
 
   /// استعادة كسولة عند فتح قسم الحساب: قراءة المخزن الآمن،
@@ -991,6 +1009,7 @@ class AccountController extends ChangeNotifier {
     }
     _error = null;
     _sessionExpiredNotice = false;
+    _accountDeletedNotice = false;
     _status = AccountStatus.busy;
     _notify();
     return true;

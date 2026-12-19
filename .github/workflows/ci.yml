@@ -1,13 +1,26 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Isghaa CI — runs on GitHub (hamedadel040/isghaa) on push and PRs.
+# Isghaa CI — runs on GitHub (hamedadel040/isghaa).
 # Nothing here deploys, publishes, or uploads artifacts; jobs only run
-# the same tools/ci/*.sh scripts used locally and print the summary.
+# the same tools/ci/*.sh scripts used locally (19 checks: static 9 incl.
+# static-packs manifest verify + pack/supabase/site suites, backend 5 incl. eval/kaggle
+# pytest, app 5) and print the summary.
 # Integration runs ONLY on manual dispatch with the input enabled,
-# against targets configured as repository secrets (ISGHAA_IT_*).
+# against targets configured as repository secrets (ISGHAA_IT_*);
+# it never runs on push/PR and no secret is used by the other jobs.
+#
+# Supply chain: every action is pinned to a full commit SHA (version
+# in the trailing comment); .github/dependabot.yml proposes updates.
+# Runner image is pinned too, so a GitHub image rollover cannot break
+# CI silently. Tool versions match local development: Flutter 3.50.3
+# (Dart 3.14.3, app/pubspec.yaml requires ^3.14.3), Python 3.12.
 name: CI
 
 on:
+  # Push runs only on main: branch pushes are covered by their PR,
+  # which avoids paying for the same commit twice (push + PR).
+  # Use workflow_dispatch to run CI manually on any branch.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -16,49 +29,67 @@ on:
         type: boolean
         default: false
 
+# Least privilege: jobs only read the checked-out code. Caches and the
+# step summary need no extra scopes.
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # event_name included so a manual dispatch never cancels a
+  # push/PR run on the same ref (and vice versa).
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   # CI runners may use the network for dependency fetch; local runs
   # default to offline (see tools/ci/README.md).
   CI_ALLOW_NETWORK: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_NO_INPUT: "1"
 
 jobs:
   static:
     name: Static / hygiene
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install PyYAML (workflow parse check)
-        run: pip install pyyaml
+        run: 'python -m pip install --no-cache-dir --only-binary=":all:" "pyyaml==6.0.5"'
       - name: Run static checks
+        env:
+          PYTHON_BIN: python
         run: bash tools/ci/check-static.sh
       - name: Summary
         if: always()
         run: |
           report="$(cat tools/ci/reports/LATEST.txt 2>/dev/null || true)"
-          [ -n "$report" ] && cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+          if [ -n "$report" ] && [ -f "$report/summary.md" ]; then
+            cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   backend:
     name: Backend (pytest)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements-dev.txt
+          cache-dependency-path: |
+            backend/requirements-dev.txt
+            backend/requirements.txt
       - name: Install backend dev dependencies
-        run: pip install -r backend/requirements-dev.txt
+        run: python -m pip install -r backend/requirements-dev.txt
       - name: Run backend checks
         env:
           PYTHON_BIN: python
@@ -67,19 +98,28 @@ jobs:
         if: always()
         run: |
           report="$(cat tools/ci/reports/LATEST.txt 2>/dev/null || true)"
-          [ -n "$report" ] && cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+          if [ -n "$report" ] && [ -f "$report/summary.md" ]; then
+            cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   app:
     name: Flutter app (analyze + test)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    # Local full run: flutter test alone took ~6 min; 30 leaves ample
+    # headroom for a cold SDK/pub cache without risking a 6h hang.
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           # Matches the local SDK this repo is developed with
           # (pubspec requires Dart ^3.14.3).
           flutter-version: "3.50.3"
           channel: stable
+          # Caches the Flutter SDK and (by default) the pub cache
+          # under the action's default keys.
           cache: true
       - name: Run app checks
         run: bash tools/ci/check-app.sh
@@ -87,21 +127,27 @@ jobs:
         if: always()
         run: |
           report="$(cat tools/ci/reports/LATEST.txt 2>/dev/null || true)"
-          [ -n "$report" ] && cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+          if [ -n "$report" ] && [ -f "$report/summary.md" ]; then
+            cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   integration:
     name: Integration (manual, opt-in)
     # Never on push/PR. Only when a maintainer dispatches manually
-    # AND ticks the integration input.
+    # AND ticks the integration input. Fails closed (exit 2) if
+    # dispatched with no ISGHAA_IT_* target configured.
     if: github.event_name == 'workflow_dispatch' && inputs.integration
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install store clients (redis/postgres checks)
-        run: pip install -r backend/requirements-store.txt
+        run: python -m pip install -r backend/requirements-store.txt
       - name: Run integration checks
         env:
           CI_INTEGRATION: "1"
@@ -116,4 +162,6 @@ jobs:
         if: always()
         run: |
           report="$(cat tools/ci/reports/LATEST.txt 2>/dev/null || true)"
-          [ -n "$report" ] && cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+          if [ -n "$report" ] && [ -f "$report/summary.md" ]; then
+            cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
