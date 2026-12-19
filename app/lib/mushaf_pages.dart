@@ -276,11 +276,19 @@ class MushafPagesSliver extends StatelessWidget {
           ),
         ),
         SliverGrid.builder(
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 4,
+          // حدّ أقصى لعرض البلاطة بدل 4 أعمدة ثابتة: على التابلت
+          // كانت البلاطة ~300dp، وعلى الهاتف تبقى 4 أعمدة كما
+          // كانت. الحدّ يكبر مع تكبير الخط حتى لا يفيض اسم
+          // السورة داخل بلاطة صغيرة عند 200%.
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent:
+                96 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
             mainAxisSpacing: 10,
             crossAxisSpacing: 10,
-            childAspectRatio: 0.92,
+            // ارتفاع صريح ينمو مع الخط: نسبة عرض ثابتة كانت تفيض
+            // بعمود البلاطة 34dp عند 200% (رقم+سورة+آية مكبّرة).
+            mainAxisExtent:
+                116 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
           ),
           itemCount: data.pageCount,
           itemBuilder: (context, index) {
@@ -343,6 +351,11 @@ class MushafPagesSliver extends StatelessWidget {
                           ),
                           Text(
                             s.fmt(s.ayahLabelTemplate, {'ayah': ayah}),
+                            // سطر واحد: الالتفاف في بلاطة ضيقة كان
+                            // يفيض بعمود البلاطة؛ التسمية الكاملة
+                            // لقارئ الشاشة في Semantics أعلاه.
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 11, color: p.muted),
                           ),
                         ],

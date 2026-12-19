@@ -8,11 +8,15 @@
 ///   أي فشل مزامنة، البيانات المحلية لا تُمسّ ولا يُحجب شيء.
 ///   المزامنة لا تبدأ إلا بطلب صريح ([ProgressSyncController.syncNow])
 ///   وجلسة صالحة من طبقة الحساب؛ لا شبكة في الخلفية هنا.
-/// - النطاق v1 هو تقدم صاحب الحساب نفسه فقط: الآيات المعلّمة
-///   محفوظة والإشارات المرجعية وآخر موضع قراءة (ما في
-///   [LocalState]). تقدم أعضاء العائلة (`member_progress`) وخطة
-///   الحفظ/التكرار والإحصاءات والإعدادات والأذكار خارج النطاق:
-///   لا جداول لها في المخطط الحالي، ولا تُرفع ضمنيًا أبدًا.
+/// - النطاق تقدم صاحب الحساب نفسه فقط: الآيات المعلّمة محفوظة
+///   والإشارات المرجعية وآخر موضع قراءة (ما في [LocalState])،
+///   ثم مرحلة موسّعة مستقلة الفشل لخطة الحفظ المنقّاة
+///   وإحصاءات نشاط يومية مجمّعة آمنة (plan_stats_sync.dart:
+///   لا إشارات AI ولا ملحوظات أخطاء ولا صوت). تقدم أعضاء
+///   العائلة (`member_progress`) وإعدادات التطبيق والأذكار
+///   والورد خارج النطاق ولا تُرفع ضمنيًا أبدًا. فشل المرحلة
+///   الموسّعة (جداولها غير مطبقة خادميًا بعد، أو خطة محلية
+///   تالفة) لا يفشل الأساسية ولا يُخفى: يُعلن في النتيجة.
 /// - لا أسرار ولا صوت: الحمولة أرقام سورة/آية ونوع علامة وموضع
 ///   وطوابع زمنية ومعرّف صاحب الحساب فقط. كلمة المرور والبريد
 ///   وتوكن التحديث والتسجيلات لا تدخل أي طلب؛ توكن الوصول في
@@ -49,6 +53,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account_auth.dart';
 import 'local_store.dart';
+import 'plan_stats_sync.dart';
 import 'safe_prefs.dart';
 
 /// نوع علامة آية كما في قيد `ayah_marks.kind` خادميًا.
@@ -309,6 +314,18 @@ enum ProgressSyncErrorKind {
   /// فشل حفظ محلي بعد دفع ناجح أو قبله: إعادة المزامنة تتقارب
   /// بأمان (الدفع idempotent والقاعدة القديمة لا تفقد تقدمًا).
   localStorage,
+
+  /// جداول الخطة/الإحصاءات غير موجودة خادميًا بعد (هجرتها لم
+  /// تُطبق): الأساسية نجحت والموسّعة معلّقة معلنة، لا فشل كلي.
+  planStatsUnavailable,
+
+  /// خطة الحفظ المحلية حاضرة لكن تالفة/مجهولة الشكل: جزء
+  /// الخطة وحده يفشل مغلقًا ولا يُرفع ولا يُدهس.
+  localPlanInvalid,
+
+  /// خطة محلية أكبر من سقف المزامنة المعلن: تبقى محلية كاملة
+  /// ولا تُزامَن حتى تصغر (حدّ في plan_stats_sync.dart).
+  planTooLarge,
 }
 
 class ProgressSyncException implements Exception {
@@ -330,6 +347,50 @@ abstract interface class ProgressSyncRemote {
   Future<RemoteProgress> fetch(ProgressSyncCredentials credentials);
 
   Future<void> push(ProgressSyncCredentials credentials, ProgressPush push);
+}
+
+/// ما على الخادم من خطة، بعد تحقق صارم في المحوّل.
+class RemotePlan {
+  const RemotePlan({
+    required this.hasRow,
+    required this.snapshot,
+    required this.clientUpdatedAt,
+  });
+
+  static const absent = RemotePlan(
+    hasRow: false,
+    snapshot: null,
+    clientUpdatedAt: null,
+  );
+
+  final bool hasRow;
+  final HifzPlanSyncSnapshot? snapshot;
+
+  /// طابع كاتب الخطة كما كتبه الجهاز الكاتب؛ لحسم تعارض
+  /// إعدادات غيّرها الطرفان فقط (ساعات أجهزة قد تنحرف).
+  final DateTime? clientUpdatedAt;
+}
+
+/// منفذ الخطة/الإحصاءات البعيد، منفصل عن الأساسي حتى يفشل
+/// جزؤه وحده (جداول غير مطبقة مثلًا) دون إسقاط مزامنة
+/// العلامات. التنفيذ الإنتاجي [SupabaseProgressSyncRemote]
+/// نفسه؛ الاختبارات وهمية. غياب الجدول يُرمى
+/// [ProgressSyncErrorKind.planStatsUnavailable] لا خطأ خادم عام.
+abstract interface class PlanStatsSyncRemote {
+  Future<RemotePlan> fetchPlan(ProgressSyncCredentials credentials);
+
+  /// دفع خطة مدمجة، أو حذف صفها إن كانت null (حذف منتشر).
+  Future<void> pushPlan(
+    ProgressSyncCredentials credentials,
+    HifzPlanSyncSnapshot? snapshot,
+  );
+
+  Future<SafeStatsSnapshot> fetchStats(ProgressSyncCredentials credentials);
+
+  Future<void> pushStats(
+    ProgressSyncCredentials credentials,
+    SafeStatsPush push,
+  );
 }
 
 /// منفذ التقدم المحلي الذي يقرأه المحرك ويكتبه عند الدمج.
@@ -357,6 +418,128 @@ class ControllerLocalProgressPort implements LocalProgressPort {
   Future<void> save(LocalState state) => _controller.replaceState(state);
 }
 
+/// قاعدة دمج المرحلة الموسّعة (خطة/إحصاءات) داخل حالة
+/// المزامنة. كل جزء يتقدم وحده عند نجاحه: فشل الخطة لا يجمّد
+/// قاعدة الإحصاءات والعكس. لا إشارات AI ولا ملحوظات أخطاء
+/// فيها أصلًا لأن لقطاتها منقّاة/مجمّعة (plan_stats_sync.dart).
+class ExtendedSyncBase {
+  const ExtendedSyncBase({
+    this.planSynced = false,
+    this.planBase,
+    this.statsBase,
+    this.observedPlanHash,
+    this.observedPlanAt,
+  });
+
+  /// هل نجحت مزامنة خطة مرة؟ يميّز «لا خطة متفق عليها» عن
+  /// «لم تُزامَن الخطة بعد» (أول مزامنة موسّعة).
+  final bool planSynced;
+  final HifzPlanSyncSnapshot? planBase;
+
+  /// قاعدة الإحصاءات؛ null = لم تُزامَن بعد.
+  final SafeStatsSnapshot? statsBase;
+
+  /// بصمة آخر خطة محلية مرصودة ووقت أول رصدها، تقدير حدّي
+  /// أعلى لوقت تغييرها لحسم تعارض إعدادات الطرفين.
+  final String? observedPlanHash;
+  final DateTime? observedPlanAt;
+
+  ExtendedSyncBase copyWith({
+    bool? planSynced,
+    HifzPlanSyncSnapshot? planBase,
+    bool clearPlanBase = false,
+    SafeStatsSnapshot? statsBase,
+    String? observedPlanHash,
+    bool clearObservedPlan = false,
+    DateTime? observedPlanAt,
+  }) => ExtendedSyncBase(
+    planSynced: planSynced ?? this.planSynced,
+    planBase: clearPlanBase ? null : (planBase ?? this.planBase),
+    statsBase: statsBase ?? this.statsBase,
+    observedPlanHash: clearObservedPlan
+        ? null
+        : (observedPlanHash ?? this.observedPlanHash),
+    observedPlanAt: clearObservedPlan
+        ? null
+        : (observedPlanAt ?? this.observedPlanAt),
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is ExtendedSyncBase &&
+      other.planSynced == planSynced &&
+      other.planBase == planBase &&
+      other.statsBase == statsBase &&
+      other.observedPlanHash == observedPlanHash &&
+      other.observedPlanAt == observedPlanAt;
+
+  @override
+  int get hashCode => Object.hash(
+    planSynced,
+    planBase,
+    statsBase,
+    observedPlanHash,
+    observedPlanAt,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'planSynced': planSynced,
+    'plan': planBase?.canonical,
+    'stats': statsBase?.toJson(),
+    'observedPlanHash': observedPlanHash,
+    'observedPlanAt': observedPlanAt?.toUtc().toIso8601String(),
+  };
+
+  static ExtendedSyncBase? fromJsonStrict(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    const allowed = {
+      'planSynced',
+      'plan',
+      'stats',
+      'observedPlanHash',
+      'observedPlanAt',
+    };
+    if (!raw.keys.every(allowed.contains)) return null;
+    final planSynced = raw['planSynced'];
+    if (planSynced is! bool) return null;
+    HifzPlanSyncSnapshot? planBase;
+    if (raw['plan'] != null) {
+      final canonical = raw['plan'];
+      if (canonical is! String || canonical.length > kPlanSyncMaxBytes) {
+        return null;
+      }
+      planBase = HifzPlanSyncSnapshot.fromLocalRaw(canonical);
+      // القاعدة قانونية بالبناء؛ أي انحراف عن القانوني تلف.
+      if (planBase == null || planBase.canonical != canonical) return null;
+      if (!planSynced) return null;
+    }
+    SafeStatsSnapshot? statsBase;
+    if (raw['stats'] != null) {
+      statsBase = SafeStatsSnapshot.fromJsonStrict(raw['stats']);
+      if (statsBase == null) return null;
+    }
+    final observedHash = raw['observedPlanHash'];
+    if (observedHash != null &&
+        (observedHash is! String ||
+            observedHash.isEmpty ||
+            observedHash.length > 32)) {
+      return null;
+    }
+    DateTime? observedAt;
+    if (raw['observedPlanAt'] != null) {
+      observedAt = _parseTimestamp(raw['observedPlanAt']);
+      if (observedAt == null) return null;
+    }
+    return ExtendedSyncBase(
+      planSynced: planSynced,
+      planBase: planBase,
+      statsBase: statsBase,
+      observedPlanHash: observedHash as String?,
+      observedPlanAt: observedAt,
+    );
+  }
+}
+
 /// حالة المزامنة المحلية الدائمة: ربط الحساب وقاعدة الدمج.
 /// لا أسرار فيها (معرّف حساب وتقدم وطوابع فقط).
 class ProgressSyncState {
@@ -367,9 +550,12 @@ class ProgressSyncState {
     required this.lastSyncAt,
     required this.observedPosition,
     required this.observedPositionAt,
+    this.extended,
   });
 
-  static const int currentVersion = 1;
+  /// v2 أضاف قاعدة الخطة/الإحصاءات؛ v1 يُقرأ ويُرقّى عند
+  /// أول حفظ، وغياب قاعدته الموسّعة = أول مزامنة موسّعة.
+  static const int currentVersion = 2;
 
   /// الحساب الذي تخصه القاعدة؛ اختلافه عن الجلسة = رفض كامل.
   final String ownerId;
@@ -389,6 +575,10 @@ class ProgressSyncState {
   final AyahPosition? observedPosition;
   final DateTime? observedPositionAt;
 
+  /// قاعدة المرحلة الموسّعة؛ null قبل أول مزامنة موسّعة ناجحة
+  /// جزئيًا على الأقل (أو حالة v1 لم تُرقَّ بعد).
+  final ExtendedSyncBase? extended;
+
   String encode() => jsonEncode({
     'v': currentVersion,
     'ownerId': ownerId,
@@ -402,17 +592,20 @@ class ProgressSyncState {
     'lastSyncAt': lastSyncAt.toUtc().toIso8601String(),
     'observedPosition': observedPosition?.toJson(),
     'observedPositionAt': observedPositionAt?.toUtc().toIso8601String(),
+    if (extended != null) 'extended': extended!.toJson(),
   });
 
-  /// فك صارم: إصدار غير معروف أو أي انحراف = null.
+  /// فك صارم: إصدار غير معروف أو أي انحراف = null. v1 وv2
+  /// مقبولان؛ ما عداهما فشل مغلق كالمعتاد.
   static ProgressSyncState? decodeStrict(String? raw) {
-    if (raw == null || raw.isEmpty || raw.length > 2 * 1024 * 1024) {
+    if (raw == null || raw.isEmpty || raw.length > 12 * 1024 * 1024) {
       return null;
     }
     try {
       final json = jsonDecode(raw);
       if (json is! Map<String, dynamic>) return null;
-      if (json['v'] != currentVersion) return null;
+      if (json['v'] != 1 && json['v'] != currentVersion) return null;
+      if (json['v'] == 1 && json.containsKey('extended')) return null;
       final ownerId = json['ownerId'];
       if (ownerId is! String ||
           ownerId.isEmpty ||
@@ -445,6 +638,11 @@ class ProgressSyncState {
         observedPositionAt = _parseTimestamp(json['observedPositionAt']);
         if (observedPositionAt == null) return null;
       }
+      ExtendedSyncBase? extended;
+      if (json['extended'] != null) {
+        extended = ExtendedSyncBase.fromJsonStrict(json['extended']);
+        if (extended == null) return null;
+      }
       return ProgressSyncState(
         ownerId: ownerId,
         base: base,
@@ -452,6 +650,7 @@ class ProgressSyncState {
         lastSyncAt: lastSyncAt,
         observedPosition: observedPosition,
         observedPositionAt: observedPositionAt,
+        extended: extended,
       );
     } catch (_) {
       return null;
@@ -778,6 +977,34 @@ ProgressMergeResult mergeProgress({
 }
 
 /// نتيجة مزامنة ناجحة (عدّات وحالة فقط، بلا محتوى تقدم).
+/// نتيجة المرحلة الموسّعة (خطة/إحصاءات) داخل مزامنة نجحت
+/// أساسيتها. كل جزء خطؤه المصنّف وحده؛ null خطأ = نجح الجزء.
+/// عدّات وحالة فقط، بلا محتوى خطة أو إحصاءات.
+class PlanStatsSyncOutcome {
+  const PlanStatsSyncOutcome({
+    this.planError,
+    this.statsError,
+    this.planPushed = false,
+    this.planPulled = false,
+    this.planSettingsSource,
+    this.statsRowsPushed = 0,
+    this.statsRowsPulled = 0,
+  });
+
+  final ProgressSyncErrorKind? planError;
+  final ProgressSyncErrorKind? statsError;
+  final bool planPushed;
+  final bool planPulled;
+  final PlanSettingsSource? planSettingsSource;
+  final int statsRowsPushed;
+  final int statsRowsPulled;
+
+  bool get hasFailure => planError != null || statsError != null;
+
+  /// أول خطأ للعرض المختصر؛ التفصيل في الحقلين.
+  ProgressSyncErrorKind? get firstError => planError ?? statsError;
+}
+
 class ProgressSyncOutcome {
   const ProgressSyncOutcome({
     required this.ownerId,
@@ -785,6 +1012,7 @@ class ProgressSyncOutcome {
     required this.syncedAt,
     required this.localEditPreserved,
     required this.firstSync,
+    this.extended,
   });
 
   /// صاحب الحساب الذي تخصه النتيجة؛ لا يُعرض، ويستعمل فقط حتى
@@ -799,6 +1027,11 @@ class ProgressSyncOutcome {
   final bool localEditPreserved;
 
   final bool firstSync;
+
+  /// نتيجة الخطة/الإحصاءات؛ null إن لم يُربط المحرك بمنفذيها
+  /// (اختبارات الأساسية وحدها). فشلها لا يلغي نجاح الأساسية
+  /// ولا يُخفى عن الواجهة.
+  final PlanStatsSyncOutcome? extended;
 }
 
 /// محرك المزامنة: جلب -> دمج -> دفع -> حفظ محلي وقاعدة.
@@ -813,12 +1046,19 @@ class ProgressSyncEngine {
     required this._local,
     required this._stateStore,
     required this._credentialsProvider,
+    this._extendedRemote,
+    this._extendedLocal,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
   final ProgressSyncRemote _remote;
   final LocalProgressPort _local;
   final ProgressSyncStateStore _stateStore;
+
+  /// منفذا المرحلة الموسّعة؛ غياب أحدهما = أساسية فقط كما
+  /// قبل التوسيع (لا ادعاء مزامنة خطة/إحصاءات بلا ربط).
+  final PlanStatsSyncRemote? _extendedRemote;
+  final LocalPlanStatsPort? _extendedLocal;
   final Future<ProgressSyncCredentials?> Function() _credentialsProvider;
   final DateTime Function() _clock;
 
@@ -947,10 +1187,59 @@ class ProgressSyncEngine {
           lastSyncAt: now,
           observedPosition: _observedPosition,
           observedPositionAt: _observedPositionAt,
+          extended: state?.extended,
         ),
       );
     } catch (_) {
       throw const ProgressSyncException(ProgressSyncErrorKind.localStorage);
+    }
+
+    // المرحلة الموسّعة بعد نجاح الأساسية وحفظ قاعدتها، وبفشل
+    // مستقل معلن: غياب جداولها خادميًا أو تلف خطة محلية لا
+    // يلغي مزامنة العلامات ولا يُخفى عن الواجهة.
+    PlanStatsSyncOutcome? extendedOutcome;
+    final extendedRemote = _extendedRemote;
+    final extendedLocal = _extendedLocal;
+    if (extendedRemote != null && extendedLocal != null) {
+      final result = await _syncExtended(
+        credentials: credentials,
+        remote: extendedRemote,
+        localPort: extendedLocal,
+        base: state?.extended ?? const ExtendedSyncBase(),
+        now: now,
+      );
+      extendedOutcome = result.outcome;
+      if (result.baseChanged) {
+        try {
+          await _stateStore.save(
+            ProgressSyncState(
+              ownerId: credentials.userId,
+              base: merge.merged,
+              knownTombstones: merge.knownTombstonesAfter,
+              lastSyncAt: now,
+              observedPosition: _observedPosition,
+              observedPositionAt: _observedPositionAt,
+              extended: result.base,
+            ),
+          );
+        } catch (_) {
+          // الدفع والحفظ المحلي تمّا والقاعدة وحدها تأخرت؛
+          // إعادة المحاولة تتقارب (اتحاد خطة وأكبر إحصاءات لا
+          // يضاعفان). يُعلن فشل حفظ للجزأين الناجحين.
+          extendedOutcome = PlanStatsSyncOutcome(
+            planError:
+                extendedOutcome.planError ?? ProgressSyncErrorKind.localStorage,
+            statsError:
+                extendedOutcome.statsError ??
+                ProgressSyncErrorKind.localStorage,
+            planPushed: extendedOutcome.planPushed,
+            planPulled: extendedOutcome.planPulled,
+            planSettingsSource: extendedOutcome.planSettingsSource,
+            statsRowsPushed: extendedOutcome.statsRowsPushed,
+            statsRowsPulled: extendedOutcome.statsRowsPulled,
+          );
+        }
+      }
     }
 
     return ProgressSyncOutcome(
@@ -959,6 +1248,215 @@ class ProgressSyncEngine {
       syncedAt: now,
       localEditPreserved: localEditPreserved,
       firstSync: state == null,
+      extended: extendedOutcome,
+    );
+  }
+
+  /// مرحلة الخطة/الإحصاءات: كل جزء جلب ← دمج ← دفع ← حفظ
+  /// محلي، وخطؤه وحده. لا ترمي أبدًا؛ الأساسية نجحت قبلها.
+  Future<
+    ({PlanStatsSyncOutcome outcome, ExtendedSyncBase base, bool baseChanged})
+  >
+  _syncExtended({
+    required ProgressSyncCredentials credentials,
+    required PlanStatsSyncRemote remote,
+    required LocalPlanStatsPort localPort,
+    required ExtendedSyncBase base,
+    required DateTime now,
+  }) async {
+    final LocalPlanStatsData localData;
+    try {
+      localData = await localPort.load();
+    } catch (_) {
+      return (
+        outcome: const PlanStatsSyncOutcome(
+          planError: ProgressSyncErrorKind.localStorage,
+          statsError: ProgressSyncErrorKind.localStorage,
+        ),
+        base: base,
+        baseChanged: false,
+      );
+    }
+
+    var currentBase = base;
+    var baseChanged = false;
+
+    // --- جزء الخطة ---
+    ProgressSyncErrorKind? planError;
+    var planPushed = false;
+    var planPulled = false;
+    PlanSettingsSource? planSettingsSource;
+    try {
+      final localPlan = HifzPlanSyncSnapshot.fromLocalRaw(localData.planRaw);
+      if (localData.planPresent && localPlan == null) {
+        throw const ProgressSyncException(
+          ProgressSyncErrorKind.localPlanInvalid,
+        );
+      }
+      if (localPlan != null && localPlan.isTooLarge) {
+        throw const ProgressSyncException(ProgressSyncErrorKind.planTooLarge);
+      }
+      var observedHash = currentBase.observedPlanHash;
+      var observedAt = currentBase.observedPlanAt;
+      if (localPlan != null && observedHash != localPlan.observationHash) {
+        observedHash = localPlan.observationHash;
+        observedAt = now;
+      }
+      final remotePlan = await remote.fetchPlan(credentials);
+      final merge = mergeHifzPlan(
+        base: currentBase.planSynced ? currentBase.planBase : null,
+        local: localPlan,
+        remote: remotePlan.snapshot,
+        localChangedAt: localPlan == currentBase.planBase ? null : observedAt,
+        remoteClientUpdatedAt: remotePlan.clientUpdatedAt,
+      );
+      final merged = merge.merged;
+      if (merged != null && merged.isTooLarge) {
+        throw const ProgressSyncException(ProgressSyncErrorKind.planTooLarge);
+      }
+      planSettingsSource = merge.settingsSource;
+      final needsPush = merged != remotePlan.snapshot;
+      planPulled = merged != localPlan;
+      if (needsPush) {
+        await remote.pushPlan(credentials, merged);
+        planPushed = true;
+      }
+      // حماية تعديل خطة أثناء الجلب/الدفع كالأساسية: المدمج
+      // يُدمج فوق الحالي بقاعدة اللقطة، والقاعدة المحفوظة هي
+      // ما على الخادم (merged) فيبقى التعديل فرقًا للمزامنة
+      // التالية. إشارات AI المحلية تُعاد كما هي عند الكتابة.
+      final LocalPlanStatsData currentData;
+      try {
+        currentData = await localPort.load();
+      } catch (_) {
+        throw const ProgressSyncException(ProgressSyncErrorKind.localStorage);
+      }
+      if (currentData.planRaw != localData.planRaw) {
+        final currentPlan = HifzPlanSyncSnapshot.fromLocalRaw(
+          currentData.planRaw,
+        );
+        if (currentData.planPresent && currentPlan == null) {
+          throw const ProgressSyncException(
+            ProgressSyncErrorKind.localPlanInvalid,
+          );
+        }
+        final applied = mergeHifzPlan(
+          base: localPlan,
+          local: currentPlan,
+          remote: merged,
+          localChangedAt: now,
+          remoteClientUpdatedAt: now,
+        ).merged;
+        try {
+          await localPort.savePlanRaw(
+            applied?.encodeForLocalWrite(currentData.planRaw),
+          );
+        } catch (_) {
+          throw const ProgressSyncException(ProgressSyncErrorKind.localStorage);
+        }
+        observedHash = applied?.observationHash;
+        observedAt = now;
+      } else if (planPulled) {
+        try {
+          await localPort.savePlanRaw(
+            merged?.encodeForLocalWrite(localData.planRaw),
+          );
+        } catch (_) {
+          throw const ProgressSyncException(ProgressSyncErrorKind.localStorage);
+        }
+        observedHash = merged?.observationHash;
+        observedAt = now;
+      }
+      final nextBase = currentBase.copyWith(
+        planSynced: true,
+        planBase: merged,
+        clearPlanBase: merged == null,
+        observedPlanHash: observedHash,
+        clearObservedPlan: observedHash == null,
+        observedPlanAt: observedAt,
+      );
+      if (nextBase != currentBase) baseChanged = true;
+      currentBase = nextBase;
+    } on ProgressSyncException catch (e) {
+      planError = e.kind;
+    } catch (_) {
+      planError = ProgressSyncErrorKind.server;
+    }
+
+    // --- جزء الإحصاءات الآمنة ---
+    ProgressSyncErrorKind? statsError;
+    var statsRowsPushed = 0;
+    var statsRowsPulled = 0;
+    try {
+      final aggregated = SafeStatsSnapshot.aggregate(
+        localData.statsEntries,
+        today: now,
+      );
+      final remoteStats = await remote.fetchStats(credentials);
+      final merge = mergeSafeStats(
+        base: currentBase.statsBase,
+        local: aggregated.snapshot,
+        remote: remoteStats,
+      );
+      statsRowsPulled = merge.pulledRows;
+      if (!merge.push.isEmpty) {
+        await remote.pushStats(credentials, merge.push);
+        statsRowsPushed = merge.pushedRows;
+      }
+      // تعديل إحصاءات أثناء المزامنة يبقى فرقًا عن القاعدة
+      // الجديدة بالدمج فوق الحالي، كالخطة والأساسية.
+      final LocalPlanStatsData currentData;
+      try {
+        currentData = await localPort.load();
+      } catch (_) {
+        throw const ProgressSyncException(ProgressSyncErrorKind.localStorage);
+      }
+      final currentAggregated = SafeStatsSnapshot.aggregate(
+        currentData.statsEntries,
+        today: now,
+      );
+      final appliedStats = currentAggregated.snapshot == aggregated.snapshot
+          ? merge.merged
+          : mergeSafeStats(
+              base: aggregated.snapshot,
+              local: currentAggregated.snapshot,
+              remote: merge.merged,
+            ).merged;
+      final nextEntries = [
+        ...currentAggregated.preserved,
+        for (final day in appliedStats.sortedDays) day.toStatsEvent(),
+      ];
+      final unchanged =
+          jsonEncode([for (final e in currentData.statsEntries) e.toJson()]) ==
+          jsonEncode([for (final e in nextEntries) e.toJson()]);
+      if (!unchanged) {
+        try {
+          await localPort.saveStatsEntries(nextEntries);
+        } catch (_) {
+          throw const ProgressSyncException(ProgressSyncErrorKind.localStorage);
+        }
+      }
+      final nextBase = currentBase.copyWith(statsBase: merge.merged);
+      if (nextBase != currentBase) baseChanged = true;
+      currentBase = nextBase;
+    } on ProgressSyncException catch (e) {
+      statsError = e.kind;
+    } catch (_) {
+      statsError = ProgressSyncErrorKind.server;
+    }
+
+    return (
+      outcome: PlanStatsSyncOutcome(
+        planError: planError,
+        statsError: statsError,
+        planPushed: planPushed,
+        planPulled: planPulled,
+        planSettingsSource: planSettingsSource,
+        statsRowsPushed: statsRowsPushed,
+        statsRowsPulled: statsRowsPulled,
+      ),
+      base: currentBase,
+      baseChanged: baseChanged,
     );
   }
 
@@ -1030,12 +1528,18 @@ class ProgressSyncController extends ChangeNotifier {
     required SupabaseAuthConfig config,
     http.Client? httpClient,
   }) {
+    final remote = SupabaseProgressSyncRemote(
+      config: config,
+      httpClient: httpClient,
+    );
     return ProgressSyncController(
       ProgressSyncEngine(
-        remote: SupabaseProgressSyncRemote(
-          config: config,
-          httpClient: httpClient,
-        ),
+        remote: remote,
+        // المرحلة الموسّعة بالمحوّل نفسه وبمفاتيح الخطة/سجل
+        // النشاط القائمة؛ غياب جداولها خادميًا يفشل جزؤها وحده
+        // معلنًا ولا يكسر الأساسية (انظر _syncExtended).
+        extendedRemote: remote,
+        extendedLocal: SharedPrefsLocalPlanStatsPort(),
         local: ControllerLocalProgressPort(LocalStateController.instance),
         stateStore: SharedPrefsProgressSyncStateStore(),
         credentialsProvider: () async {
@@ -1217,7 +1721,8 @@ class ProgressSyncController extends ChangeNotifier {
 /// (1000 صف غالبًا) بصمت، وقطع صامت هنا يعني حذف تقدم عند
 /// الدمج؛ لذا limit/offset بترتيب ثابت حتى صفحة ناقصة، بسقف
 /// كلي يساوي أقصى علامات ممكنة (6236×2).
-class SupabaseProgressSyncRemote implements ProgressSyncRemote {
+class SupabaseProgressSyncRemote
+    implements ProgressSyncRemote, PlanStatsSyncRemote {
   SupabaseProgressSyncRemote({
     required this.config,
     this._httpClient,
@@ -1232,7 +1737,8 @@ class SupabaseProgressSyncRemote implements ProgressSyncRemote {
 
   static const int _pageSize = 1000;
   static const int _maxMarkRows = LocalState.totalAyahs * 2;
-  static const int _maxResponseBytes = 4 * 1024 * 1024;
+  // يتسع لخطة بحدّها المعلن (٤MB) وغلاف صفها، لا أكثر.
+  static const int _maxResponseBytes = 6 * 1024 * 1024;
   static const int _upsertChunk = 500;
   static const int _deleteChunk = 100;
 
@@ -1498,6 +2004,187 @@ class SupabaseProgressSyncRemote implements ProgressSyncRemote {
     }
   }
 
+  @override
+  Future<RemotePlan> fetchPlan(ProgressSyncCredentials credentials) async {
+    _requireConfigured();
+    final rows = await _getJsonList(
+      _endpoint('hifz_plan_state', {
+        'select': 'owner_id,plan,client_updated_at',
+        'owner_id': 'eq.${credentials.userId}',
+      }),
+      credentials,
+      extendedTable: true,
+    );
+    if (rows.length > 1) {
+      throw const ProgressSyncException(
+        ProgressSyncErrorKind.invalidServerData,
+      );
+    }
+    if (rows.isEmpty) return RemotePlan.absent;
+    final row = rows.single;
+    _requireOwner(row, credentials);
+    // خطة خادمية تُفك بنفس صرامة المحلية: مفتاح مجهول أو
+    // إشارات AI فيها (لا يجب أن توجد أصلًا) أو حجم مفرط =
+    // رفض كامل لجزء الخطة، والمحلي لا يُمسّ.
+    final snapshot = HifzPlanSyncSnapshot.fromJson(row['plan']);
+    if (snapshot == null || snapshot.isTooLarge) {
+      throw const ProgressSyncException(
+        ProgressSyncErrorKind.invalidServerData,
+      );
+    }
+    DateTime? clientUpdatedAt;
+    if (row['client_updated_at'] != null) {
+      clientUpdatedAt = _parseTimestamp(row['client_updated_at']);
+      if (clientUpdatedAt == null) {
+        throw const ProgressSyncException(
+          ProgressSyncErrorKind.invalidServerData,
+        );
+      }
+    }
+    return RemotePlan(
+      hasRow: true,
+      snapshot: snapshot,
+      clientUpdatedAt: clientUpdatedAt,
+    );
+  }
+
+  @override
+  Future<void> pushPlan(
+    ProgressSyncCredentials credentials,
+    HifzPlanSyncSnapshot? snapshot,
+  ) async {
+    _requireConfigured();
+    if (snapshot == null) {
+      await _send(
+        credentials,
+        (client) => client.delete(
+          _endpoint('hifz_plan_state', {
+            'owner_id': 'eq.${credentials.userId}',
+          }),
+          headers: _headers(credentials, prefer: 'return=minimal'),
+        ),
+        extendedTable: true,
+      );
+      return;
+    }
+    await _send(
+      credentials,
+      (client) => client.post(
+        _endpoint('hifz_plan_state'),
+        headers: _headers(
+          credentials,
+          prefer: 'resolution=merge-duplicates,return=minimal',
+        ),
+        body: jsonEncode({
+          'owner_id': credentials.userId,
+          'plan': snapshot.toJson(),
+          'client_updated_at': _clock().toUtc().toIso8601String(),
+        }),
+      ),
+      extendedTable: true,
+    );
+  }
+
+  @override
+  Future<SafeStatsSnapshot> fetchStats(
+    ProgressSyncCredentials credentials,
+  ) async {
+    _requireConfigured();
+    final rows = await _fetchAllPages(
+      'stats_daily',
+      credentials,
+      select: 'owner_id,day,kind,ayahs,event_count,minutes',
+      order: 'day.asc,kind.asc',
+      maxRows: kSafeStatsMaxRows,
+      extendedTable: true,
+    );
+    final days = <SafeStatsDay>[];
+    final seen = <String>{};
+    for (final row in rows) {
+      _requireOwner(row, credentials);
+      final day = SafeStatsDay.fromJsonStrict({
+        'date': row['day'],
+        'kind': row['kind'],
+        'ayahs': row['ayahs'],
+        'count': row['event_count'],
+        'minutes': row['minutes'],
+      });
+      if (day == null || day.isZero || !seen.add(day.key)) {
+        throw const ProgressSyncException(
+          ProgressSyncErrorKind.invalidServerData,
+        );
+      }
+      days.add(day);
+    }
+    return SafeStatsSnapshot(days);
+  }
+
+  @override
+  Future<void> pushStats(
+    ProgressSyncCredentials credentials,
+    SafeStatsPush push,
+  ) async {
+    _requireConfigured();
+    final nowIso = _clock().toUtc().toIso8601String();
+    final sortedUpserts = [...push.upsertDays]
+      ..sort((a, b) => a.key.compareTo(b.key));
+    for (var i = 0; i < sortedUpserts.length; i += _upsertChunk) {
+      final chunk = sortedUpserts.sublist(
+        i,
+        i + _upsertChunk > sortedUpserts.length
+            ? sortedUpserts.length
+            : i + _upsertChunk,
+      );
+      await _send(
+        credentials,
+        (client) => client.post(
+          _endpoint('stats_daily'),
+          headers: _headers(
+            credentials,
+            prefer: 'resolution=merge-duplicates,return=minimal',
+          ),
+          body: jsonEncode([
+            for (final day in chunk)
+              {
+                'owner_id': credentials.userId,
+                'day': day.toJson()['date'],
+                'kind': day.kind.name,
+                'ayahs': day.ayahs,
+                'event_count': day.count,
+                'minutes': day.minutes,
+                'client_updated_at': nowIso,
+              },
+          ]),
+        ),
+        extendedTable: true,
+      );
+    }
+    final sortedDeletes = push.deleteKeys.toList()..sort();
+    for (var i = 0; i < sortedDeletes.length; i += _deleteChunk) {
+      final chunk = sortedDeletes.sublist(
+        i,
+        i + _deleteChunk > sortedDeletes.length
+            ? sortedDeletes.length
+            : i + _deleteChunk,
+      );
+      await _send(
+        credentials,
+        (client) => client.delete(
+          _endpoint('stats_daily', {
+            'owner_id': 'eq.${credentials.userId}',
+            'or':
+                '(${chunk.map((key) {
+                  final split = key.lastIndexOf(':');
+                  return 'and(day.eq.${key.substring(0, split)},kind.eq.${key.substring(split + 1)})';
+                }).join(',')})',
+          }),
+          headers: _headers(credentials, prefer: 'return=minimal'),
+        ),
+        extendedTable: true,
+      );
+    }
+  }
+
   void _requireOwner(
     Map<String, dynamic> row,
     ProgressSyncCredentials credentials,
@@ -1517,6 +2204,7 @@ class SupabaseProgressSyncRemote implements ProgressSyncRemote {
     required String select,
     required String order,
     required int maxRows,
+    bool extendedTable = false,
   }) async {
     final rows = <Map<String, dynamic>>[];
     while (true) {
@@ -1529,6 +2217,7 @@ class SupabaseProgressSyncRemote implements ProgressSyncRemote {
           'offset': '${rows.length}',
         }),
         credentials,
+        extendedTable: extendedTable,
       );
       rows.addAll(page);
       if (rows.length > maxRows) {
@@ -1542,11 +2231,13 @@ class SupabaseProgressSyncRemote implements ProgressSyncRemote {
 
   Future<List<Map<String, dynamic>>> _getJsonList(
     Uri uri,
-    ProgressSyncCredentials credentials,
-  ) async {
+    ProgressSyncCredentials credentials, {
+    bool extendedTable = false,
+  }) async {
     final response = await _send(
       credentials,
       (client) => client.get(uri, headers: _headers(credentials)),
+      extendedTable: extendedTable,
     );
     Object? decoded;
     try {
@@ -1574,8 +2265,9 @@ class SupabaseProgressSyncRemote implements ProgressSyncRemote {
   /// إرسال واحد بمهلة وتصنيف فشل؛ لا يُعاد نص الخادم الخام أبدًا.
   Future<http.Response> _send(
     ProgressSyncCredentials credentials,
-    Future<http.Response> Function(http.Client client) run,
-  ) async {
+    Future<http.Response> Function(http.Client client) run, {
+    bool extendedTable = false,
+  }) async {
     final http.Response response;
     try {
       final injected = _httpClient;
@@ -1604,6 +2296,17 @@ class SupabaseProgressSyncRemote implements ProgressSyncRemote {
     }
     final status = response.statusCode;
     if (status >= 200 && status < 300) return response;
+    // جدول موسّع غائب (هجرة غير مطبقة): PostgREST يرد 404
+    // برمز مخطط معروف. يُصنّف تعذّرًا معلنًا للجزء وحده، ولا
+    // يُسرَّب نص الخادم. غياب جدول أساسي يبقى خطأ خادم.
+    if (extendedTable &&
+        status == 404 &&
+        (response.body.contains('PGRST205') ||
+            response.body.contains('42P01'))) {
+      throw const ProgressSyncException(
+        ProgressSyncErrorKind.planStatsUnavailable,
+      );
+    }
     throw ProgressSyncException(switch (status) {
       401 || 403 => ProgressSyncErrorKind.unauthorized,
       429 => ProgressSyncErrorKind.rateLimited,

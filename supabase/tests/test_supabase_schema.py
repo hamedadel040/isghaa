@@ -40,6 +40,8 @@ EXPECTED_TABLES = {
     "reading_state",
     "sync_tombstones",
     "family_invites",
+    "hifz_plan_state",
+    "stats_daily",
 }
 
 # Exact policy matrix: table -> set of commands with a policy.
@@ -54,6 +56,8 @@ EXPECTED_POLICIES = {
     "reading_state": {"all"},
     "sync_tombstones": {"all"},
     "family_invites": {"select", "insert", "update", "delete"},
+    "hifz_plan_state": {"all"},
+    "stats_daily": {"all"},
 }
 
 # Exact table grants to authenticated (RLS is the second gate).
@@ -66,6 +70,8 @@ EXPECTED_GRANTS = {
     "reading_state": {"select", "insert", "update", "delete"},
     "sync_tombstones": {"select", "insert", "update", "delete"},
     "family_invites": {"select", "insert", "update", "delete"},
+    "hifz_plan_state": {"select", "insert", "update", "delete"},
+    "stats_daily": {"select", "insert", "update", "delete"},
 }
 
 

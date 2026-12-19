@@ -19,7 +19,7 @@
 
 ## العربية
 
-### 1. مجاني ومفتوح المصدر
+### 1. مجاني ورخصة الكود
 
 إصغاء مجاني للمستخدم بلا إعلانات وبلا اشتراكات في الكود الحالي،
 وكود التطبيق والباك إند برخصة AGPL-3.0-or-later (النص الرسمي في
@@ -112,7 +112,7 @@
 
 ## English
 
-### 1. Free and open source
+### 1. Free; code licence
 
 Isghaa is free for users, with no ads and no subscriptions in the
 current code, and the app and backend code are under

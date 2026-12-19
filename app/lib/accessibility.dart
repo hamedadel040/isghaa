@@ -41,6 +41,44 @@ abstract final class A11y {
     minWidth: minTouchTarget,
     minHeight: minTouchTarget,
   );
+
+  /// من هذا العرض (dp) الشاشة «واسعة» (تابلت أفقي/نافذة كبيرة):
+  /// تنقّل جانبي بدل السفلي الممتد بعرض الشاشة كله.
+  static const double wideBreakpoint = 840;
+
+  /// أقصى عرض لعمود المحتوى المقروء (dp). بلا حدّ يتمدد السطر
+  /// إلى 1280dp على تابلت أفقي فيصعب تتبّع أوله، وتكبر البطاقات
+  /// بلا فائدة؛ 880 يبقي السطر مقروءًا ويترك هامشًا جانبيًا.
+  static const double maxContentWidth = 880;
+}
+
+/// هل عرض النافذة الحالي واسع (تابلت/عرض كبير)؟
+bool isWideScreen(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >= A11y.wideBreakpoint;
+
+/// يوسّط [child] ويقصّ عرضه عند [A11y.maxContentWidth] على الشاشات
+/// الواسعة، ولا يغيّر شيئًا على الهاتف (العرض أقل من الحد أصلًا).
+/// يُستخدم حول قوائم الصفحات وقارئ السورة حتى لا يتمدد طول السطر
+/// وهدف اللمس بلا حدّ على التابلت.
+class ResponsiveContent extends StatelessWidget {
+  const ResponsiveContent({
+    super.key,
+    required this.child,
+    this.maxWidth = A11y.maxContentWidth,
+  });
+
+  final Widget child;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: child,
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -348,6 +386,28 @@ ThemeData accessibleTheme(
               : palette.muted,
         ),
       ),
+    ),
+    // التنقل الجانبي على الشاشات الواسعة: نفس ألوان الشريط السفلي
+    // ونسبها المختبرة (مختار text عريض على مؤشر accent الشفاف،
+    // وغير مختار muted)، حتى لا يولّد seed ألوانًا أضعف على التابلت.
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: palette.surface,
+      elevation: highContrast ? 4 : null,
+      indicatorColor: palette.accent.withValues(alpha: 0.22),
+      selectedLabelTextStyle: TextStyle(
+        fontSize: 12,
+        height: 1.33,
+        color: palette.text,
+        fontWeight: FontWeight.w700,
+      ),
+      unselectedLabelTextStyle: TextStyle(
+        fontSize: 12,
+        height: 1.33,
+        color: palette.muted,
+        fontWeight: FontWeight.w500,
+      ),
+      selectedIconTheme: IconThemeData(color: palette.primary),
+      unselectedIconTheme: IconThemeData(color: palette.muted),
     ),
     // مؤشرات التقدم الافتراضية بلون accent آمن كنص/رسم فوق السطح،
     // لا accent الخام الذي يهبط في dawn إلى ~3.1:1.

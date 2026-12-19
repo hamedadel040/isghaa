@@ -462,6 +462,34 @@ class _HomeShellState extends State<HomeShell> {
       ),
     ];
 
+    // شاشة واسعة (تابلت أفقي/نافذة كبيرة): تنقّل جانبي عند حافة
+    // البدء بدل شريط سفلي ممتد 1280dp، والمحتوى مقصوص العرض
+    // وموسّط. على الهاتف لا يتغير شيء.
+    final wide = isWideScreen(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final destinations = <(IconData, IconData, String)>[
+      (Icons.home_outlined, Icons.home, context.strings.navHome),
+      (Icons.menu_book_outlined, Icons.menu_book, context.strings.navMushaf),
+      (Icons.mic_none_outlined, Icons.mic, context.strings.navTasmee),
+      (Icons.insights_outlined, Icons.insights, context.strings.navProgress),
+      (Icons.nightlight_outlined, Icons.nightlight, context.strings.navWorship),
+    ];
+    final stack = ResponsiveContent(
+      child: IndexedStack(
+        index: _index,
+        children: [
+          for (var i = 0; i < pages.length; i++)
+            // TickerMode يوقف أنيميشن القسم المخفي؛ مؤقتا مواقيت
+            // الصلاة والتسميع يتخطيان إعادة البناء وهما مخفيان
+            // (الوقت المنقضي محسوب من الساعة فلا يضيع شيء).
+            TickerMode(
+              enabled: i == _index,
+              child: _visited.contains(i) ? pages[i] : const SizedBox.shrink(),
+            ),
+        ],
+      ),
+    );
+
     return PopScope(
       // زر الرجوع من أي قسم غير الرئيسية يعود للرئيسية أولًا بدل
       // الخروج من التطبيق وفقدان سياق الرحلة؛ ومن الرئيسية يخرج
@@ -491,58 +519,50 @@ class _HomeShellState extends State<HomeShell> {
           mode: widget.mode,
           onThemeChanged: widget.onThemeChanged,
         ),
-        body: IndexedStack(
-          index: _index,
-          children: [
-            for (var i = 0; i < pages.length; i++)
-              // TickerMode يوقف أنيميشن القسم المخفي؛ مؤقتا مواقيت
-              // الصلاة والتسميع يتخطيان إعادة البناء وهما مخفيان
-              // (الوقت المنقضي محسوب من الساعة فلا يضيع شيء).
-              TickerMode(
-                enabled: i == _index,
-                child: _visited.contains(i)
-                    ? pages[i]
-                    : const SizedBox.shrink(),
+        body: wide
+            ? Row(
+                children: [
+                  NavigationRail(
+                    // عرض أوسع عند خط كبير حتى لا تُقصّ التسميات
+                    // («التسميع»/Recitation) عند 200%.
+                    minWidth: textScale >= A11y.largeTextThreshold ? 112 : 88,
+                    labelType: NavigationRailLabelType.all,
+                    selectedIndex: _index,
+                    onDestinationSelected: _go,
+                    backgroundColor: p.surface,
+                    indicatorColor: p.accent.withValues(alpha: 0.22),
+                    destinations: [
+                      for (final d in destinations)
+                        NavigationRailDestination(
+                          icon: Icon(d.$1),
+                          selectedIcon: Icon(d.$2),
+                          label: Text(d.$3),
+                        ),
+                    ],
+                  ),
+                  const VerticalDivider(width: 1, thickness: 1),
+                  Expanded(child: stack),
+                ],
+              )
+            : stack,
+        bottomNavigationBar: wide
+            ? null
+            : NavigationBar(
+                // ارتفاع ينمو مع تكبير الخط حتى لا تُقصّ التسميات عند 200%.
+                height: navigationBarHeightFor(textScale),
+                selectedIndex: _index,
+                onDestinationSelected: _go,
+                backgroundColor: p.surface,
+                indicatorColor: p.accent.withValues(alpha: 0.22),
+                destinations: [
+                  for (final d in destinations)
+                    NavigationDestination(
+                      icon: Icon(d.$1),
+                      selectedIcon: Icon(d.$2),
+                      label: d.$3,
+                    ),
+                ],
               ),
-          ],
-        ),
-        bottomNavigationBar: NavigationBar(
-          // ارتفاع ينمو مع تكبير الخط حتى لا تُقصّ التسميات عند 200%.
-          height: navigationBarHeightFor(
-            MediaQuery.textScalerOf(context).scale(1),
-          ),
-          selectedIndex: _index,
-          onDestinationSelected: _go,
-          backgroundColor: p.surface,
-          indicatorColor: p.accent.withValues(alpha: 0.22),
-          destinations: [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
-              label: context.strings.navHome,
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.menu_book_outlined),
-              selectedIcon: Icon(Icons.menu_book),
-              label: context.strings.navMushaf,
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.mic_none_outlined),
-              selectedIcon: Icon(Icons.mic),
-              label: context.strings.navTasmee,
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.insights_outlined),
-              selectedIcon: Icon(Icons.insights),
-              label: context.strings.navProgress,
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.nightlight_outlined),
-              selectedIcon: Icon(Icons.nightlight),
-              label: context.strings.navWorship,
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -565,22 +585,27 @@ class PageShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-        children: [
-          AccessibleHeading(
-            title,
-            style: TextStyle(
-              fontSize: 30,
-              fontWeight: FontWeight.w800,
-              color: palette.text,
+      child: ResponsiveContent(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+          children: [
+            AccessibleHeading(
+              title,
+              style: TextStyle(
+                fontSize: 30,
+                fontWeight: FontWeight.w800,
+                color: palette.text,
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(subtitle, style: TextStyle(fontSize: 15, color: palette.muted)),
-          const SizedBox(height: 20),
-          ...children,
-        ],
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              style: TextStyle(fontSize: 15, color: palette.muted),
+            ),
+            const SizedBox(height: 20),
+            ...children,
+          ],
+        ),
       ),
     );
   }
@@ -1717,194 +1742,207 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
       ),
       // قائمة كسولة: يُبنى المرئي من الآيات فقط مهما طالت
       // السورة؛ مظهر البطاقة الواحدة محفوظ بقطع متصلة
-      // (سطح وحدود جانبية وزوايا عند الطرفين فقط).
-      body: CustomScrollView(
-        controller: _scrollController,
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-            sliver: SliverToBoxAdapter(
-              child: Text(
-                s.readerMeta(
-                  surah.isMeccan ? s.mushafMeccan : s.mushafMedinan,
-                  surah.ayahCount,
-                  widget.data.juzOf(surah.number, 1),
-                  widget.data.pageOf(surah.number, 1),
+      // (سطح وحدود جانبية وزوايا عند الطرفين فقط). العرض
+      // مقصوص على الشاشات الواسعة حتى لا يطول سطر الآية.
+      body: ResponsiveContent(
+        child: CustomScrollView(
+          controller: _scrollController,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              sliver: SliverToBoxAdapter(
+                child: Text(
+                  s.readerMeta(
+                    surah.isMeccan ? s.mushafMeccan : s.mushafMedinan,
+                    surah.ayahCount,
+                    widget.data.juzOf(surah.number, 1),
+                    widget.data.pageOf(surah.number, 1),
+                  ),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: p.muted),
                 ),
-                textAlign: TextAlign.center,
-                style: TextStyle(color: p.muted),
               ),
             ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-            sliver: SliverList.builder(
-              itemCount: surah.verses.length,
-              itemBuilder: (context, i) {
-                // مفاتيح الصفوف لا تتراكم مع تمرير سورة طويلة
-                // كاملة: ما خرج من الشجرة يُقلم، فيبقى المحتجز
-                // بحدود المرئي ومحيطه لا بعدد آيات السورة.
-                if (_rowKeys.length > 80) {
-                  _rowKeys.removeWhere((_, key) => key.currentContext == null);
-                }
-                final isFirst = i == 0;
-                final isLast = i == surah.verses.length - 1;
-                final borderColor = p.background == p.surface
-                    ? p.text
-                    : p.accent.withValues(alpha: 0.18);
-                final borderWidth = p.background == p.surface ? 2.0 : 1.0;
-                return Container(
-                  key: _highlight == i + 1
-                      ? _highlightKey
-                      : _rowKeys.putIfAbsent(i, GlobalKey.new),
-                  padding: EdgeInsets.fromLTRB(
-                    18,
-                    isFirst ? 18 : 0,
-                    18,
-                    isLast ? 18 : 0,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    border: Border(
-                      left: BorderSide(color: borderColor, width: borderWidth),
-                      right: BorderSide(color: borderColor, width: borderWidth),
-                      top: isFirst
-                          ? BorderSide(color: borderColor, width: borderWidth)
-                          : BorderSide.none,
-                      bottom: isLast
-                          ? BorderSide(color: borderColor, width: borderWidth)
-                          : BorderSide.none,
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              sliver: SliverList.builder(
+                itemCount: surah.verses.length,
+                itemBuilder: (context, i) {
+                  // مفاتيح الصفوف لا تتراكم مع تمرير سورة طويلة
+                  // كاملة: ما خرج من الشجرة يُقلم، فيبقى المحتجز
+                  // بحدود المرئي ومحيطه لا بعدد آيات السورة.
+                  if (_rowKeys.length > 80) {
+                    _rowKeys.removeWhere(
+                      (_, key) => key.currentContext == null,
+                    );
+                  }
+                  final isFirst = i == 0;
+                  final isLast = i == surah.verses.length - 1;
+                  final borderColor = p.background == p.surface
+                      ? p.text
+                      : p.accent.withValues(alpha: 0.18);
+                  final borderWidth = p.background == p.surface ? 2.0 : 1.0;
+                  return Container(
+                    key: _highlight == i + 1
+                        ? _highlightKey
+                        : _rowKeys.putIfAbsent(i, GlobalKey.new),
+                    padding: EdgeInsets.fromLTRB(
+                      18,
+                      isFirst ? 18 : 0,
+                      18,
+                      isLast ? 18 : 0,
                     ),
-                    borderRadius: BorderRadius.vertical(
-                      top: isFirst ? const Radius.circular(24) : Radius.zero,
-                      bottom: isLast ? const Radius.circular(24) : Radius.zero,
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      border: Border(
+                        left: BorderSide(
+                          color: borderColor,
+                          width: borderWidth,
+                        ),
+                        right: BorderSide(
+                          color: borderColor,
+                          width: borderWidth,
+                        ),
+                        top: isFirst
+                            ? BorderSide(color: borderColor, width: borderWidth)
+                            : BorderSide.none,
+                        bottom: isLast
+                            ? BorderSide(color: borderColor, width: borderWidth)
+                            : BorderSide.none,
+                      ),
+                      borderRadius: BorderRadius.vertical(
+                        top: isFirst ? const Radius.circular(24) : Radius.zero,
+                        bottom: isLast
+                            ? const Radius.circular(24)
+                            : Radius.zero,
+                      ),
                     ),
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: _highlight == i + 1
-                        ? BoxDecoration(
-                            color: p.accent.withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(12),
-                          )
-                        : null,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Semantics(
-                            container: true,
-                            button: true,
-                            hint: s.mushafAyahTapHint,
-                            child: MergeSemantics(
-                              child: InkWell(
-                                onTap: () =>
-                                    _local.setLastPosition(_position(i + 1)),
-                                onLongPress: () => showTafsirSheet(
-                                  context,
-                                  surah: surah.number,
-                                  ayah: i + 1,
-                                  surahName: surah.name,
-                                  ayahText: surah.verses[i],
-                                ),
-                                child: Directionality(
-                                  textDirection: TextDirection.rtl,
-                                  child: Text(
-                                    '${surah.verses[i]}  ۝${i + 1}',
-                                    style: _text.ayahTextStyle(color: p.text),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: _highlight == i + 1
+                          ? BoxDecoration(
+                              color: p.accent.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(12),
+                            )
+                          : null,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              container: true,
+                              button: true,
+                              hint: s.mushafAyahTapHint,
+                              child: MergeSemantics(
+                                child: InkWell(
+                                  onTap: () =>
+                                      _local.setLastPosition(_position(i + 1)),
+                                  onLongPress: () => showTafsirSheet(
+                                    context,
+                                    surah: surah.number,
+                                    ayah: i + 1,
+                                    surahName: surah.name,
+                                    ayahText: surah.verses[i],
+                                  ),
+                                  child: Directionality(
+                                    textDirection: TextDirection.rtl,
+                                    child: Text(
+                                      '${surah.verses[i]}  ۝${i + 1}',
+                                      style: _text.ayahTextStyle(color: p.text),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        AccessibleIconButton(
-                          label:
-                              '${s.mushafBookmarkTooltip} — ${s.ayahLabel(i + 1)}',
-                          tooltip: s.mushafBookmarkTooltip,
-                          selected: _local.isBookmarked(_position(i + 1)),
-                          icon: _local.isBookmarked(_position(i + 1))
-                              ? Icons.bookmark
-                              : Icons.bookmark_border,
-                          color: ensureContrast(p.accent, p.surface),
-                          onPressed: () async {
-                            await _local.toggleBookmark(_position(i + 1));
-                            if (mounted) setState(() {});
-                          },
-                        ),
-                        AccessibleIconButton(
-                          label:
-                              '${s.mushafMemorizedTooltip} — ${s.ayahLabel(i + 1)}',
-                          tooltip: s.mushafMemorizedTooltip,
-                          selected: _local.isMemorized(_position(i + 1)),
-                          icon: _local.isMemorized(_position(i + 1))
-                              ? Icons.check_circle
-                              : Icons.check_circle_outline,
-                          color: p.primary,
-                          onPressed: () async {
-                            await _local.toggleMemorized(_position(i + 1));
-                            if (mounted) setState(() {});
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          // نهاية السورة تقود للتالية مباشرة (والسابقة تحتها)
-          // بدل الرجوع للفهرس؛ الأسماء ظاهرة حتى يعرف القارئ
-          // وجهته قبل الضغط، وعند الطرفين تُحذف غير الموجودة.
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (surah.number < widget.data.surahs.length)
-                    FilledButton.icon(
-                      key: const ValueKey('surah-footer-next'),
-                      onPressed: () => _goToSurah(surah.number + 1),
-                      icon: Icon(context.language.forwardChevron),
-                      label: Text(
-                        '${'السورة التالية'.tr(context.language)}: '
-                        '${s.surahLabel(context.language.surahName(surah.number + 1, widget.data.surah(surah.number + 1).name, widget.data.surah(surah.number + 1).englishName))}',
-                        // بلا قصّ: اسم السورة يلفّ عند خط كبير/عرض ضيق.
-                        textAlign: TextAlign.center,
-                      ),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: p.primary,
-                        foregroundColor: p.background,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
+                          AccessibleIconButton(
+                            label:
+                                '${s.mushafBookmarkTooltip} — ${s.ayahLabel(i + 1)}',
+                            tooltip: s.mushafBookmarkTooltip,
+                            selected: _local.isBookmarked(_position(i + 1)),
+                            icon: _local.isBookmarked(_position(i + 1))
+                                ? Icons.bookmark
+                                : Icons.bookmark_border,
+                            color: ensureContrast(p.accent, p.surface),
+                            onPressed: () async {
+                              await _local.toggleBookmark(_position(i + 1));
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                          AccessibleIconButton(
+                            label:
+                                '${s.mushafMemorizedTooltip} — ${s.ayahLabel(i + 1)}',
+                            tooltip: s.mushafMemorizedTooltip,
+                            selected: _local.isMemorized(_position(i + 1)),
+                            icon: _local.isMemorized(_position(i + 1))
+                                ? Icons.check_circle
+                                : Icons.check_circle_outline,
+                            color: p.primary,
+                            onPressed: () async {
+                              await _local.toggleMemorized(_position(i + 1));
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                        ],
                       ),
                     ),
-                  if (surah.number > 1) ...[
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      key: const ValueKey('surah-footer-previous'),
-                      onPressed: () => _goToSurah(surah.number - 1),
-                      icon: Icon(context.language.backChevron),
-                      label: Text(
-                        '${'السورة السابقة'.tr(context.language)}: '
-                        '${s.surahLabel(context.language.surahName(surah.number - 1, widget.data.surah(surah.number - 1).name, widget.data.surah(surah.number - 1).englishName))}',
-                        // بلا قصّ: اسم السورة يلفّ عند خط كبير/عرض ضيق.
-                        textAlign: TextAlign.center,
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: p.primary,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                    ),
-                  ],
-                ],
+                  );
+                },
               ),
             ),
-          ),
-        ],
+            // نهاية السورة تقود للتالية مباشرة (والسابقة تحتها)
+            // بدل الرجوع للفهرس؛ الأسماء ظاهرة حتى يعرف القارئ
+            // وجهته قبل الضغط، وعند الطرفين تُحذف غير الموجودة.
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (surah.number < widget.data.surahs.length)
+                      FilledButton.icon(
+                        key: const ValueKey('surah-footer-next'),
+                        onPressed: () => _goToSurah(surah.number + 1),
+                        icon: Icon(context.language.forwardChevron),
+                        label: Text(
+                          '${'السورة التالية'.tr(context.language)}: '
+                          '${s.surahLabel(context.language.surahName(surah.number + 1, widget.data.surah(surah.number + 1).name, widget.data.surah(surah.number + 1).englishName))}',
+                          // بلا قصّ: اسم السورة يلفّ عند خط كبير/عرض ضيق.
+                          textAlign: TextAlign.center,
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.primary,
+                          foregroundColor: p.background,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    if (surah.number > 1) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        key: const ValueKey('surah-footer-previous'),
+                        onPressed: () => _goToSurah(surah.number - 1),
+                        icon: Icon(context.language.backChevron),
+                        label: Text(
+                          '${'السورة السابقة'.tr(context.language)}: '
+                          '${s.surahLabel(context.language.surahName(surah.number - 1, widget.data.surah(surah.number - 1).name, widget.data.surah(surah.number - 1).englishName))}',
+                          // بلا قصّ: اسم السورة يلفّ عند خط كبير/عرض ضيق.
+                          textAlign: TextAlign.center,
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: p.primary,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2306,7 +2344,11 @@ class _WorshipPageState extends State<WorshipPage> {
             final scale = MediaQuery.textScalerOf(context).scale(1);
             final singleColumn = constraints.maxWidth < 340 || scale >= 1.3;
             return GridView.count(
-              crossAxisCount: singleColumn ? 1 : 2,
+              // واسعًا ثلاث خلايا بدل خليتين عملاقتين؛ الخط الكبير
+              // يبقى عمودًا واحدًا كما كان.
+              crossAxisCount: singleColumn
+                  ? 1
+                  : (constraints.maxWidth >= 700 ? 3 : 2),
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               mainAxisSpacing: 12,

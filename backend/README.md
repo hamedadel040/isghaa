@@ -91,6 +91,16 @@ python3 -m venv .venv
 الأخطاء وطلبات HTTP. العدّادات لكل عملية وتتصفّر مع إعادة التشغيل
 (دلالة Prometheus المعتادة)؛ مع نسخ متعددة اجمع عند الكاشط.
 
+تنبيهات محلية بلا إرسال لأي جهة: مقيّم `app/alerts.py` يعرض
+حالة `alerts` في اللوحة والـJSON (مخزن واقع، موديل غير جاهز،
+موديل وهمي كملحوظة دائمة، تشبع طابور 70/90%، نسبة فشل ورفض
+`QUEUE_FULL`/`RATE_LIMITED` كفروق داخل نافذة منزلقة 5 دقائق)،
+وفاحص `scripts/check_alerts.py` بكود خروج للـcron/systemd على
+الجهاز نفسه، وقواعد `ops/prometheus-alerts.yml` لكاشط ذاتي
+الاستضافة. العتبات والحدود الصريحة (لا إرسال/Sentry بعد،
+القواعد لم تُشغَّل على Prometheus حقيقي) في
+[`docs/alerting.md`](docs/alerting.md).
+
 ### `POST /v1/devices/register` — هوية جهاز مجهولة → `201`
 بدون حسابات ولا بيانات شخصية: الخادم يولّد `device_id` عشوائيًا
 ويعيد توكنًا موقّعًا HMAC بسر `ISGHAA_DEVICE_TOKEN_SECRET` (≥32 حرفًا؛
@@ -396,7 +406,10 @@ ISGHAA_MODEL_PATH=../models/muaalem-model-v3_2 \
 حقيقي على loopback في عملية منفصلة، بموديل وهمي موسوم
 `is_fake=true` سريع وآخر بنوم مضبوط (0.2s) بدل الاستدلال، زائد
 خط أساس تسلسلي وسيناريوهات حصة (أولوية منخفضة بلا رفض) وامتلاء
-طابور (`503 QUEUE_FULL`) وحد معدل (`429`). يقيس زمن الإرسال
+طابور (`503 QUEUE_FULL`) وحد معدل (`429`) ومعدل مستدام مُيقَّع
+open-loop تحت معدل تصريف الوهمي النائم وفوقه (قبول كامل مقابل
+تخفيف صريح بـ`QUEUE_FULL`، مع قياس انحراف الإيقاع والمعدل
+المحقق). يقيس زمن الإرسال
 والانتظار والتحليل ونهاية-لنهاية (p50/p95)، وعمق الطابور
 المعيّن، والقبول/الرفض، والأخطاء، وRSS عملية الخادم تقريبًا،
 ويتحقق أن كل نتيجة موسومة وهمية والصوت محذوف بلا بقايا. التقرير
@@ -425,6 +438,7 @@ backend/
     compute_device.py  # auto/cpu/cuda[:N] + safe dtype per GPU capability
     metrics.py         # Prometheus-text metrics + warmup readiness state
     monitor.py         # local dashboard HTML/JSON + metrics access gate
+    alerts.py          # local alert evaluator (rolling window, no sending)
     muaalem_adapter.py # backward-compatible re-export shim
     jobs.py            # asyncio priority queue + anti-starvation
     quota.py           # daily analysed-minutes quota
@@ -439,8 +453,11 @@ backend/
   docs/production-runbook.md  # written-only ops guide; nothing deployed from it yet
   docs/scaling-redis-postgres.md  # durable store design + operation + limits
   docs/device-revocation-and-proxy.md  # revoke one device + trusted-proxy IP
+  docs/alerting.md     # local alerts: evaluator + checker + Prometheus rules
+  ops/prometheus-alerts.yml  # alert rules for a self-hosted Prometheus scrape
   scripts/benchmark_muaalem.py  # CPU/GPU timing/memory benchmark (no accuracy)
   scripts/load_test.py  # local fake-model load test -> docs/load-test-report.md
+  scripts/check_alerts.py  # local alert check CLI (exit code, sends nothing)
   scripts/revoke_device.py  # admin CLI: revoke/unrevoke/check/list one device
   scripts/verify_transcript_vs_tanzil.py  # reference-text consistency check
   tests/               # pytest (API, model contract, device security, ports, store backends)

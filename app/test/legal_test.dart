@@ -36,7 +36,12 @@ void main() {
       expect(ar, contains('خامل تمامًا ما لم'));
       expect(ar, contains('مزامنة التقدم بزر صريح فقط'));
       expect(ar, contains('لا مزامنة تلقائية أبدًا'));
-      expect(ar, contains('مخطط الخادم مطبقًا على المشروع الحي'));
+      expect(ar, contains('جدولا الخطة/الإحصاءات غير مطبقين'));
+      expect(ar, contains('خطة حفظك منقّاة من إشارات تسميع'));
+      expect(ar, contains('إحصاءات نشاطك اليومية المجمّعة'));
+      expect(ar, contains('ولا تُزامَن العائلة أو إعدادات التطبيق'));
+      expect(en, contains('plan/statistics tables are not applied'));
+      expect(en, contains('stripped of AI tasmee signals'));
       expect(en, contains('Guest use on the device is always complete'));
       expect(en, contains('fully'));
       expect(en, contains('inactive unless the build is configured'));

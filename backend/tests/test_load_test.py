@@ -98,6 +98,29 @@ def test_tiny_queue_full_scenario():
     assert result["leftover_audio_files"] == []
 
 
+def test_tiny_sustained_scenario_paces_submissions():
+    """12 submissions paced at 20/s against a fast fake: all
+    accepted/succeeded, achieved start rate near target (a burst
+    would be far above it), drift recorded."""
+    result = asyncio.run(load_test.run_scenario(
+        name="pytest-sustained", n=12, delay_seconds=0.01,
+        sustained_rate_per_second=20.0,
+    ))
+    assert result["accepted"] == 12
+    assert result["succeeded"] == 12
+    assert result["fake_results_verified"] == 12
+    assert result["leftover_audio_files"] == []
+    achieved = result["sustained_achieved_rate_per_s"]
+    assert achieved is not None and 10.0 <= achieved <= 30.0
+    assert result["pace_drift"]["count"] == 12
+    checks = load_test.check_invariants([result])
+    assert all(c["ok"] for c in checks), checks
+    with pytest.raises(ValueError):
+        asyncio.run(load_test.run_scenario(
+            name="bad", n=1, delay_seconds=0.0,
+            sustained_rate_per_second=0.0))
+
+
 def test_check_invariants_flags_broken_results():
     broken = {
         "name": "fast-1", "n": 2, "accepted": 2, "rejected": 0,

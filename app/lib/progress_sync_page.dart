@@ -16,8 +16,10 @@
 ///   ولا محتوى تقدم؛ عدّات علامات ووقت فقط. نتيجة/وقت حساب
 ///   سابق لا يظهران لحساب آخر على الجهاز نفسه.
 /// - النطاق معلن قبل الضغط: آيات محفوظة وعلامات مرجعية وآخر
-///   موضع قراءة فقط؛ العائلة والخطة والإحصاءات والإعدادات
-///   والأذكار والتسجيلات لا تُزامَن.
+///   موضع قراءة وخطة حفظ منقّاة وإحصاءات نشاط يومية مجمّعة؛
+///   العائلة وإعدادات التطبيق والأذكار وملحوظات الأخطاء
+///   والتسجيلات وإشارات AI لا تُزامَن. فشل الخطة/الإحصاءات
+///   وحده يظهر تعذّرًا جزئيًا معلنًا لا نجاحًا كاملًا صامتًا.
 ///
 /// حدّ صريح: لم تُختبر المزامنة ضد Supabase حي والمخطط غير
 /// مطبق على المشروع الحي بعد (docs/progress-sync.md)؛ الاختبارات
@@ -82,6 +84,15 @@ extension ProgressSyncErrorMessage on ProgressSyncErrorKind {
           .tr(language),
     ProgressSyncErrorKind.localStorage =>
       'تعذّر حفظ حالة المزامنة على هذا الجهاز؛ أعد المحاولة وستتقارب المزامنة بأمان دون فقدان تقدمك.'
+          .tr(language),
+    ProgressSyncErrorKind.planStatsUnavailable =>
+      'مزامنة خطة الحفظ والإحصاءات غير مفعّلة على الخادم بعد؛ زومنت آياتك وموضعك فقط، وخطتك وإحصاءاتك على جهازك كما هي.'
+          .tr(language),
+    ProgressSyncErrorKind.localPlanInvalid =>
+      'خطة الحفظ على هذا الجهاز تالفة أو من إصدار غير معروف، فلم تُزامَن ولم تُمسّ؛ زومنت آياتك وموضعك وإحصاءاتك.'
+          .tr(language),
+    ProgressSyncErrorKind.planTooLarge =>
+      'خطة الحفظ على هذا الجهاز أكبر من حدّ المزامنة، فبقيت محلية كاملة ولم تُزامَن؛ زومنت آياتك وموضعك وإحصاءاتك.'
           .tr(language),
   };
 }
@@ -327,7 +338,7 @@ class _ProgressSyncSectionState extends State<ProgressSyncSection> {
               ),
               const SizedBox(height: 8),
               Text(
-                'تُزامَن فقط الآيات المحفوظة والإشارات المرجعية وآخر موضع قراءة لحسابك، ولا تُزامَن العائلة أو خطة الحفظ أو الإحصاءات أو الإعدادات أو الأذكار أو التسجيلات.'
+                'تُزامَن فقط الآيات المحفوظة والإشارات المرجعية وآخر موضع قراءة وخطة الحفظ وإحصاءات نشاط يومية مجمّعة لحسابك، ولا تُزامَن العائلة أو إعدادات التطبيق أو الأذكار أو ملحوظات الأخطاء أو التسجيلات أو إشارات تسميع الذكاء الاصطناعي.'
                     .tr(lang),
                 style: TextStyle(color: p.muted, height: 1.6),
               ),
@@ -409,6 +420,25 @@ class _ProgressSyncSectionState extends State<ProgressSyncSection> {
                         .tr(lang),
                     style: TextStyle(color: p.muted, height: 1.6),
                   ),
+                ],
+                if (outcome.extended case final extended?) ...[
+                  const SizedBox(height: 4),
+                  if (extended.hasFailure)
+                    Text(
+                      extended.firstError!.messageFor(lang),
+                      key: const ValueKey('progress-sync-extended-error'),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                        height: 1.6,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    )
+                  else
+                    Text(
+                      'زومنت خطة الحفظ وإحصاءات النشاط اليومية أيضًا.'.tr(lang),
+                      key: const ValueKey('progress-sync-extended-ok'),
+                      style: TextStyle(color: p.muted, height: 1.6),
+                    ),
                 ],
               ],
               const SizedBox(height: 14),

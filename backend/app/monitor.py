@@ -98,6 +98,7 @@ def build_monitor_payload(
     max_concurrency: int,
     queue_max_size: int,
     daily_quota_minutes: float,
+    alerts: dict | None = None,
 ) -> dict:
     """Aggregate JSON for the dashboard (and any local tooling)."""
     jobs = snapshot["jobs"]
@@ -137,6 +138,10 @@ def build_monitor_payload(
             **snapshot["quota"],
             "daily_limit_minutes": daily_quota_minutes,
         },
+        # Local alert state (app/alerts.py): fixed codes + numbers
+        # only, evaluated on this poll over a rolling window.
+        # None only for callers that do not evaluate alerts.
+        "alerts": alerts,
         "analysis_duration_seconds": {
             "count": duration["count"],
             "mean": (round(duration["mean"], 3)
@@ -174,6 +179,7 @@ MONITOR_HTML = """<!DOCTYPE html>
 تحديث تلقائي كل ٥ ثوانٍ. <span id="updated"></span>
 <button id="refresh" type="button">تحديث الآن</button></p>
 <div class="grid" id="cards"></div>
+<h2>التنبيهات المحلية</h2><table id="alerts"></table>
 <h2>الأخطاء حسب النوع</h2><table id="errors"></table>
 <h2>طلبات HTTP حسب المسار</h2><table id="http"></table>
 <script>
@@ -215,6 +221,14 @@ async function load(){
     card(cards,"دقائق محجوزة صافية", d.quota.net_reserved_minutes);
     card(cards,"دقائق مستردة", d.quota.refunded_minutes);
     card(cards,"زمن التشغيل (ث)", Math.round(d.uptime_seconds));
+    const alerts = d.alerts || {overall:"—", active:[]};
+    card(cards,"حالة التنبيهات", alerts.overall,
+         alerts.overall === "critical" || alerts.overall === "warning"
+           ? "bad" : alerts.overall === "ok" ? "good" : "");
+    card(cards,"الموديل وهمي؟", d.model.is_fake ? "نعم — ليست سعة إنتاج" : "لا",
+         d.model.is_fake ? "bad" : "good");
+    table("alerts", (alerts.checks || []).map(c =>
+      [c.code, c.status, c.value, c.threshold]));
     table("errors", Object.entries(d.errors).filter(([,n])=>n>0)
       .sort((a,b)=>b[1]-a[1]));
     table("http", d.http_requests.map(h =>

@@ -1,0 +1,171 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Local alert check: poll /admin/monitor.json, print, exit by severity.
+
+For a deployment without Prometheus: run from cron or a systemd
+timer on the same box. It sends nothing anywhere — the only
+network call is the GET to the backend being checked, loopback
+by default. A remote URL requires ``--allow-remote`` *and* https,
+because the metrics token (read from ``ISGHAA_METRICS_TOKEN``,
+never printed, never taken as a CLI argument where ``ps`` would
+show it) travels in the Authorization header.
+
+Exit codes: 0 = ok/notice, 1 = warning, 2 = critical,
+3 = unreachable / malformed / unknown state (never silently ok).
+Alert state itself is computed by the backend (app/alerts.py)
+over its rolling window; this script only reports it, so a
+single run right after startup may show counter checks still
+``warming_up`` — that is printed, not hidden.
+"""
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+EXIT_BY_OVERALL = {"ok": 0, "notice": 0, "warning": 1, "critical": 2}
+EXIT_UNKNOWN = 3
+
+
+def validate_url(url: str, *, allow_remote: bool) -> str:
+    """Return the monitor.json URL or raise ValueError.
+
+    Accepts a base URL (``http://127.0.0.1:8000``) or the full
+    ``.../admin/monitor.json`` path. Loopback http is fine (same
+    box); anything else needs --allow-remote and https so the
+    metrics token is never sent in cleartext to another host.
+    """
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"invalid URL: {url!r}")
+    if parsed.username or parsed.password:
+        raise ValueError("URL must not embed credentials")
+    host = parsed.hostname
+    is_loopback = host == "localhost"
+    if not is_loopback:
+        try:
+            is_loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            is_loopback = False
+    if not is_loopback:
+        if not allow_remote:
+            raise ValueError(
+                "non-loopback URL requires --allow-remote "
+                "(the metrics token would leave this box)")
+        if parsed.scheme != "https":
+            raise ValueError("remote URL must be https")
+    path = parsed.path.rstrip("/")
+    if not path.endswith("/admin/monitor.json"):
+        path = f"{path}/admin/monitor.json"
+    return urllib.parse.urlunparse(
+        (parsed.scheme, parsed.netloc, path, "", "", ""))
+
+
+def evaluate_payload(payload: object) -> tuple[int, list[str]]:
+    """(exit_code, report lines) for a monitor.json payload.
+
+    Anything unexpected — missing alerts block, unknown overall,
+    malformed active entries — is exit 3, never ok: a checker
+    that goes green on garbage is worse than no checker.
+    """
+    if not isinstance(payload, dict):
+        return EXIT_UNKNOWN, ["UNKNOWN: payload is not a JSON object"]
+    alerts = payload.get("alerts")
+    if not isinstance(alerts, dict):
+        return EXIT_UNKNOWN, [
+            "UNKNOWN: no alerts block (old backend or metrics off?)"]
+    overall = alerts.get("overall")
+    if overall not in EXIT_BY_OVERALL:
+        return EXIT_UNKNOWN, [f"UNKNOWN: overall={overall!r}"]
+    active = alerts.get("active")
+    if not isinstance(active, list):
+        return EXIT_UNKNOWN, ["UNKNOWN: alerts.active is not a list"]
+    lines = [
+        f"overall={overall} "
+        f"window_span_seconds={alerts.get('window_span_seconds')} "
+        f"is_fake_model={(payload.get('model') or {}).get('is_fake')}"
+    ]
+    for entry in active:
+        if not isinstance(entry, dict) or "code" not in entry \
+                or "status" not in entry:
+            return EXIT_UNKNOWN, lines + [
+                f"UNKNOWN: malformed active entry {entry!r}"]
+        lines.append(
+            f"{entry['status'].upper()}: {entry['code']} "
+            f"value={entry.get('value')} "
+            f"threshold={entry.get('threshold')}")
+    checks = alerts.get("checks")
+    if isinstance(checks, list):
+        warming = [c.get("code") for c in checks
+                   if isinstance(c, dict)
+                   and c.get("status") == "warming_up"]
+        if warming:
+            lines.append(
+                "warming_up (counter window too short yet): "
+                + ", ".join(str(c) for c in warming))
+    return EXIT_BY_OVERALL[overall], lines
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """monitor.json must answer directly: following a redirect
+    could carry the metrics token to a host the operator never
+    approved (and a login-page redirect is not a payload)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def fetch_payload(url: str, *, token: str | None,
+                  timeout_seconds: float) -> object:
+    request = urllib.request.Request(url, method="GET")
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    # No proxies: a loopback check must never route via env proxy
+    # settings, and a remote check is explicit already.
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _NoRedirect())
+    with opener.open(request, timeout=timeout_seconds) as response:
+        body = response.read(1_000_000)
+    return json.loads(body.decode("utf-8"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--url", default="http://127.0.0.1:8000",
+        help="backend base URL or full /admin/monitor.json URL "
+             "(default loopback :8000)")
+    parser.add_argument("--allow-remote", action="store_true",
+                        help="allow a non-loopback https URL")
+    parser.add_argument("--timeout", type=float, default=5.0)
+    args = parser.parse_args(argv)
+    if args.timeout <= 0:
+        parser.error("--timeout must be positive")
+    try:
+        url = validate_url(args.url, allow_remote=args.allow_remote)
+    except ValueError as exc:
+        print(f"UNKNOWN: {exc}", file=sys.stderr)
+        return EXIT_UNKNOWN
+    token = os.getenv("ISGHAA_METRICS_TOKEN") or None
+    try:
+        payload = fetch_payload(
+            url, token=token, timeout_seconds=args.timeout)
+    except (urllib.error.URLError, TimeoutError, ValueError,
+            OSError) as exc:
+        # Type only: the message can carry the URL; never the token,
+        # but keep stderr minimal for journald anyway.
+        print(f"UNKNOWN: cannot read monitor payload "
+              f"({type(exc).__name__})", file=sys.stderr)
+        return EXIT_UNKNOWN
+    code, lines = evaluate_payload(payload)
+    for line in lines:
+        print(line)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

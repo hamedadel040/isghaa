@@ -37,6 +37,8 @@ end $$;
 drop trigger if exists on_auth_user_created on auth.users;
 
 -- Children before parents so plain RESTRICT drops succeed.
+drop table if exists public.stats_daily;
+drop table if exists public.hifz_plan_state;
 drop table if exists public.family_invites;
 drop table if exists public.sync_tombstones;
 drop table if exists public.reading_state;

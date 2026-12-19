@@ -15,7 +15,11 @@ What this measures (and only this):
     sampled queue depth / running jobs (GET /health), quota
     classification (normal vs low priority — quota never rejects),
     capacity rejection (503 QUEUE_FULL), rate limiting (429),
-    error mix, and approximate RSS of this process.
+    error mix, and approximate RSS of this process. Besides
+    one-shot bursts there are short sustained-rate scenarios
+    (open-loop pacing at a target submissions/second, under and
+    over the fake workers' drain rate) — still seconds long on
+    one box, not a soak test and not production capacity.
 
 Honest limits, by construction:
   - Client and server are separate processes on one box /
@@ -240,16 +244,29 @@ async def run_scenario(
     rate_limit_per_minute: int = 1_000_000,
     single_identity: bool = False,
     sequential: bool = False,
+    sustained_rate_per_second: float | None = None,
     audio_seconds: float = 1.0,
     drain_timeout_seconds: float | None = None,
 ) -> dict:
-    """One burst of ``n`` concurrent submissions against a fresh app.
+    """One burst (or paced sustained run) against a fresh app.
 
     Fresh app per scenario: quota, queue, metrics, and job store all
     start empty, so scenarios never contaminate each other.
+    ``sustained_rate_per_second`` paces submission *starts*
+    open-loop (submission i is scheduled at i/rate seconds,
+    regardless of earlier responses); pacing drift and the
+    achieved start rate are reported so a client that cannot
+    keep up is visible instead of masquerading as server latency.
     """
     if n <= 0:
         raise ValueError("n must be positive")
+    if sustained_rate_per_second is not None and (
+        not math.isfinite(sustained_rate_per_second)
+        or sustained_rate_per_second <= 0
+    ):
+        raise ValueError("sustained_rate_per_second must be positive")
+    if sequential and sustained_rate_per_second is not None:
+        raise ValueError("sequential and sustained pacing conflict")
     if drain_timeout_seconds is None:
         # Generous ceiling: serial drain at the configured delay,
         # plus slack for the fast path and slow CI machines.
@@ -327,12 +344,29 @@ async def run_scenario(
 
                 sampler_task = asyncio.create_task(sampler())
 
+                pace_started_at: float | None = None
+
                 async def submit(i: int) -> dict:
                     identity = (
                         "load-single" if single_identity
                         else f"load-{name}-{i}"
                     )
+                    scheduled_offset = (
+                        i / sustained_rate_per_second
+                        if sustained_rate_per_second else None
+                    )
+                    if scheduled_offset is not None:
+                        assert pace_started_at is not None
+                        wait = (pace_started_at + scheduled_offset
+                                - time.perf_counter())
+                        if wait > 0:
+                            await asyncio.sleep(wait)
                     started = time.perf_counter()
+                    pace_drift = (
+                        started - pace_started_at - scheduled_offset
+                        if scheduled_offset is not None
+                        and pace_started_at is not None else None
+                    )
                     try:
                         resp = await client.post(
                             "/v1/analyze",
@@ -347,6 +381,11 @@ async def run_scenario(
                             "identity": identity, "status_code": None,
                             "error_code": f"TRANSPORT:{type(exc).__name__}",
                             "latency_s": time.perf_counter() - started,
+                            "pace_drift_s": pace_drift,
+                            "started_offset_s": (
+                                started - pace_started_at
+                                if pace_started_at is not None else None
+                            ),
                         }
                     latency = time.perf_counter() - started
                     try:
@@ -367,6 +406,11 @@ async def run_scenario(
                             if isinstance(detail, dict) else None
                         ),
                         "retry_after": resp.headers.get("retry-after"),
+                        "pace_drift_s": pace_drift,
+                        "started_offset_s": (
+                            started - pace_started_at
+                            if pace_started_at is not None else None
+                        ),
                     }
 
                 # One warmup job (distinct identity, excluded from
@@ -396,6 +440,7 @@ async def run_scenario(
                 rss_before = rss_mib(proc.pid)
                 samples["rss_peak_mib"] = rss_before
                 wall_started = time.perf_counter()
+                pace_started_at = wall_started
                 if sequential:
                     # Baseline: per-request cost with no concurrency,
                     # to separate API cost from burst queueing.
@@ -431,10 +476,21 @@ async def run_scenario(
 
                 async def fetch(sub: dict) -> dict:
                     async with fetch_sem:
-                        resp = await client.get(
-                            f"/v1/jobs/{sub['job_id']}",
-                            headers={"X-Client-Id": sub["identity"]},
-                        )
+                        try:
+                            resp = await client.get(
+                                f"/v1/jobs/{sub['job_id']}",
+                                headers={"X-Client-Id": sub["identity"]},
+                            )
+                        except Exception as exc:
+                            # A transport failure here (server child
+                            # died/reset under load) must fail the
+                            # invariants and still produce the
+                            # report — not crash the whole run and
+                            # lose every other scenario's evidence.
+                            return {
+                                "http_status": None,
+                                "transport_error": type(exc).__name__,
+                            }
                         body = resp.json() if resp.status_code == 200 else {}
                         return {"http_status": resp.status_code, **body}
 
@@ -499,6 +555,20 @@ async def run_scenario(
         "rate_limit_per_minute": rate_limit_per_minute,
         "single_identity": single_identity,
         "sequential": sequential,
+        "sustained_target_rate_per_s": sustained_rate_per_second,
+        "sustained_achieved_rate_per_s": (
+            (len(submissions) - 1)
+            / (max(s["started_offset_s"] for s in submissions)
+               - min(s["started_offset_s"] for s in submissions))
+            if sustained_rate_per_second and len(submissions) > 1
+            and max(s["started_offset_s"] for s in submissions)
+            > min(s["started_offset_s"] for s in submissions)
+            else None
+        ),
+        "pace_drift": latency_stats(
+            [s["pace_drift_s"] for s in submissions
+             if s.get("pace_drift_s") is not None]
+        ),
         "audio_seconds": audio_seconds,
         "audio_bytes": len(wav),
         "submit_wall_s": submit_wall,
@@ -529,6 +599,9 @@ async def run_scenario(
             (s["queue_position"] or 0 for s in accepted), default=0
         ),
         "job_status_counts": dict(sorted(job_status.items())),
+        "job_fetch_transport_errors": sum(
+            1 for j in jobs if j.get("transport_error")
+        ),
         "succeeded": succeeded,
         "failed": job_status.get("failed", 0),
         "fake_results_verified": sum(
@@ -554,8 +627,9 @@ async def run_suite(
     sizes: list[int],
     slow_delay: float,
     max_concurrency: int = 2,
+    quick: bool = False,
 ) -> list[dict]:
-    """Graduated bursts (fast + slow fake) + quota/queue/rate probes."""
+    """Graduated bursts + sustained-rate + quota/queue/rate probes."""
     results: list[dict] = []
     results.append(await run_scenario(
         name="sequential-baseline", n=20, delay_seconds=0.0,
@@ -589,6 +663,36 @@ async def run_suite(
         max_concurrency=max_concurrency,
         rate_limit_per_minute=5, single_identity=True,
     ))
+    # Sustained-rate probes (open-loop pacing). Fake drain rate is
+    # max_concurrency/delay jobs/s (sleep only, no compute): the
+    # under-capacity run arrives at half that rate and must be
+    # accepted whole with a shallow queue; the over-capacity run
+    # arrives at twice that rate against a small waiting queue and
+    # must shed load explicitly (QUEUE_FULL + Retry-After) while
+    # every accepted job still succeeds. Seconds-long, one box:
+    # this proves pacing/backpressure behaviour, not capacity.
+    if quick:
+        results.append(await run_scenario(
+            name="sustained-under-capacity", n=20, delay_seconds=0.05,
+            max_concurrency=max_concurrency,
+            sustained_rate_per_second=10.0,
+        ))
+        results.append(await run_scenario(
+            name="sustained-over-capacity", n=30, delay_seconds=0.1,
+            max_concurrency=max_concurrency, queue_max_size=5,
+            sustained_rate_per_second=30.0,
+        ))
+    else:
+        results.append(await run_scenario(
+            name="sustained-under-capacity", n=50, delay_seconds=0.2,
+            max_concurrency=max_concurrency,
+            sustained_rate_per_second=5.0,
+        ))
+        results.append(await run_scenario(
+            name="sustained-over-capacity", n=60, delay_seconds=0.2,
+            max_concurrency=max_concurrency, queue_max_size=10,
+            sustained_rate_per_second=20.0,
+        ))
     return results
 
 
@@ -627,6 +731,9 @@ def check_invariants(results: list[dict]) -> list[dict]:
             r["health_sample_errors"] == 0,
             f"errors={r['health_sample_errors']} "
             f"samples={r['health_samples']}")
+        add(f"{r['name']}: job fetches had no transport errors",
+            r.get("job_fetch_transport_errors", 0) == 0,
+            f"errors={r.get('job_fetch_transport_errors', 0)}")
 
     by_name = {r["name"]: r for r in results}
     quota = by_name.get("quota-single-identity")
@@ -651,6 +758,34 @@ def check_invariants(results: list[dict]) -> list[dict]:
             rate["error_code_counts"].get("RATE_LIMITED", 0) > 0,
             f"errors={rate['error_code_counts']} "
             f"accepted={rate['accepted']}")
+    for r in results:
+        target = r.get("sustained_target_rate_per_s")
+        if not target:
+            continue
+        achieved = r.get("sustained_achieved_rate_per_s")
+        # Generous band: a loaded shared box drifts, but a broken
+        # pacer (burst instead of pacing) lands far outside it.
+        add(f"{r['name']}: pacing achieved ~target rate",
+            achieved is not None
+            and 0.5 * target <= achieved <= 1.5 * target,
+            f"target={target}/s achieved={achieved}/s "
+            f"drift_p95={r['pace_drift']['p95_s']}s")
+    under = by_name.get("sustained-under-capacity")
+    if under:
+        add("sustained-under: nothing rejected below drain rate",
+            under["rejected"] == 0
+            and under["succeeded"] == under["n"],
+            f"accepted={under['accepted']} rejected={under['rejected']} "
+            f"max_queue_sampled={under['max_queue_depth_sampled']}")
+    over = by_name.get("sustained-over-capacity")
+    if over:
+        add("sustained-over: excess shed as QUEUE_FULL + Retry-After",
+            over["error_code_counts"].get("QUEUE_FULL", 0) > 0
+            and over["queue_full_with_retry_after"]
+            == over["error_code_counts"].get("QUEUE_FULL", 0)
+            and over["succeeded"] == over["accepted"],
+            f"errors={over['error_code_counts']} "
+            f"accepted={over['accepted']} succeeded={over['succeeded']}")
     return checks
 
 
@@ -719,7 +854,10 @@ def render_report(results: list[dict], checks: list[dict],
         "uvicorn حقيقي على `127.0.0.1` بمنفذ مؤقت في عملية "
         "منفصلة عن العميل، يسبقه طلب إحماء واحد مستبعد من "
         "الإحصاء، ثم دفعة طلبات "
-        "متزامنة واحدة (`POST /v1/analyze`) بهويات متميزة وحصة "
+        "متزامنة واحدة (`POST /v1/analyze`) — أو إرسال مُيقَّع "
+        "بمعدل مستدام مستهدف في سيناريوهي sustained (بدايات "
+        "مجدولة open-loop، ويُقاس الانحراف والمعدل المحقق) — "
+        "بهويات متميزة وحصة "
         "واسعة ما لم يُذكر غير ذلك. زمن الإرسال مقاس عند العميل؛ "
         "زمن الانتظار/التحليل/النهاية-لنهاية من طوابع الخادم "
         "(`created_at/started_at/finished_at`) في سجل المهمة. "
@@ -780,12 +918,23 @@ def render_report(results: list[dict], checks: list[dict],
         "انتظار طابور التحليل."
     )
     lines.append("")
-    lines.append("## الحصة والسعة وحد المعدل / Quota, capacity, rate limit")
+    lines.append("## الحصة والسعة وحد المعدل والحمل المستدام / "
+                 "Quota, capacity, rate limit, sustained rate")
     lines.append("")
     for r in probes:
+        sustained = (
+            f"، معدل مستدام مستهدف "
+            f"{r['sustained_target_rate_per_s']}/s ومحقق "
+            f"{_fmt(r.get('sustained_achieved_rate_per_s'), 2)}/s "
+            f"(انحراف إيقاع p95 "
+            f"{_fmt(r['pace_drift']['p95_s'])}s؛ معدل تصريف الوهمي "
+            f"النائم = التزامن/التأخير، بلا حساب)"
+            if r.get("sustained_target_rate_per_s") else ""
+        )
         lines.append(
             f"- **{r['name']}** (n={r['n']}"
-            f"{'، تسلسلي واحدًا تلو الآخر' if r.get('sequential') else '، دفعة متزامنة'}"
+            f"{'، تسلسلي واحدًا تلو الآخر' if r.get('sequential') else '، إرسال مُيقَّع' if r.get('sustained_target_rate_per_s') else '، دفعة متزامنة'}"
+            f"{sustained}"
             f"، تأخير وهمي "
             f"{r['delay_seconds']:.2f}s، هوية "
             f"{'واحدة' if r['single_identity'] else 'متميزة'}، "
@@ -843,7 +992,8 @@ def render_report(results: list[dict], checks: list[dict],
         "ذاكرة عملية واحدة كما في الإعداد الافتراضي."
     )
     lines.append(
-        "- **حمل دفعي قصير** بصوت 1s صامت، لا حمل ثابت طويل ولا "
+        "- **حمل قصير** (دفعات + معدل مستدام لثوانٍ) بصوت 1s "
+        "صامت، لا soak طويل ولا "
         "مزيج واقعي (مدد/صيغ/أحجام مختلفة، إعادة محاولات، "
         "polling من التطبيق لكل مهمة أثناء الانتظار). أزمنة "
         "الإرسال عند n الكبير تشمل تنافس العميل نفسه."
@@ -962,7 +1112,8 @@ def main(argv: list[str] | None = None) -> int:
 
     loadavg_start = os.getloadavg()[0] if hasattr(os, "getloadavg") else None
     results = asyncio.run(run_suite(sizes, slow_delay,
-                                    args.max_concurrency))
+                                    args.max_concurrency,
+                                    quick=args.quick))
     checks = check_invariants(results)
     report = render_report(
         results, checks, command=command,

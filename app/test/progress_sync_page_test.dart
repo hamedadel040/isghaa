@@ -402,6 +402,7 @@ void main() {
     await tester.ensureVisible(
       find.byKey(const ValueKey('progress-sync-button')),
     );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('progress-sync-button')));
     await tester.pump();
     final signOut = tester.widget<OutlinedButton>(

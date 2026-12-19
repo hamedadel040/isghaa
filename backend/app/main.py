@@ -68,6 +68,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .alerts import AlertEvaluator
 from .audio import ALLOWED_SUFFIXES, matches_magic, wav_duration_seconds
 from .client_ip import parse_trusted_proxies, resolve_client_ip
 from .config import Settings
@@ -625,6 +626,10 @@ def create_app(
     model = model or _build_model(settings)
     metrics = MetricsRegistry()
     readiness = ReadinessState(warmup_enabled=settings.model_warmup)
+    # Local alert state for the dashboard/checker (app/alerts.py);
+    # sends nothing anywhere. Continuous alerting is the
+    # Prometheus rules in ops/prometheus-alerts.yml.
+    alert_evaluator = AlertEvaluator()
     # Revocation deny-list: injected (tests) or built from the
     # configured file (missing/corrupt file = startup error).
     # NB: `is not None`, not `or` — an empty registry is falsy via
@@ -1140,6 +1145,7 @@ def create_app(
     app.state.store_backend = settings.store_backend
     app.state.metrics = metrics
     app.state.readiness = readiness
+    app.state.alert_evaluator = alert_evaluator
     app.state.device_revocation = revocation
 
     _queue_snapshot_last_log = [0.0]
@@ -1260,12 +1266,16 @@ def create_app(
         histogram, queue/running gauges, model readiness. No
         identities, job ids, paths, or configuration values."""
         require_metrics_access(request)
-        queue_depth, running_jobs, _store_ok = _queue_snapshot()
+        queue_depth, running_jobs, store_ok = _queue_snapshot()
         return PlainTextResponse(
             metrics.render_prometheus(
                 queue_depth=queue_depth,
                 running_jobs=running_jobs,
                 model_ready=readiness.model_ready,
+                queue_capacity=settings.queue_max_size,
+                max_concurrency=settings.max_concurrency,
+                store_ok=store_ok,
+                is_fake_model=model.is_fake,
             ),
             media_type="text/plain; version=0.0.4; charset=utf-8",
         )
@@ -1276,9 +1286,11 @@ def create_app(
         gate and same privacy contract as /metrics."""
         require_metrics_access(request)
         queue_depth, running_jobs, store_ok = _queue_snapshot()
+        snapshot = metrics.snapshot()
+        readiness_snapshot = readiness.snapshot()
         return build_monitor_payload(
-            snapshot=metrics.snapshot(),
-            readiness=readiness.snapshot(),
+            snapshot=snapshot,
+            readiness=readiness_snapshot,
             queue_depth=queue_depth,
             running_jobs=running_jobs,
             store_ok=store_ok,
@@ -1288,6 +1300,16 @@ def create_app(
             max_concurrency=settings.max_concurrency,
             queue_max_size=settings.queue_max_size,
             daily_quota_minutes=settings.daily_quota_minutes,
+            alerts=alert_evaluator.evaluate(
+                snapshot=snapshot,
+                readiness=readiness_snapshot,
+                queue_depth=queue_depth,
+                running_jobs=running_jobs,
+                store_ok=store_ok,
+                is_fake_model=model.is_fake,
+                max_concurrency=settings.max_concurrency,
+                queue_max_size=settings.queue_max_size,
+            ),
         )
 
     @app.get("/admin/monitor")

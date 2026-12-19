@@ -197,7 +197,7 @@ class PreflightTest(unittest.TestCase):
                     sa.load_migrations(d)
 
     def test_real_migrations_pass_preflight_in_order(self):
-        self.assertEqual(len(MIGRATIONS), 3)
+        self.assertEqual(len(MIGRATIONS), 4)
         versions = [m.version for m in MIGRATIONS]
         self.assertEqual(versions, sorted(versions))
         for m in MIGRATIONS:
@@ -382,8 +382,8 @@ class VerifyTest(unittest.TestCase):
                        "has_function_privilege('anon'",
                        "on_auth_user_created", "SET NULL"):
             self.assertIn(needle, sql)
-        self.assertEqual(len(sa.EXPECTED_POLICIES), 21)
-        self.assertEqual(len(sa.EXPECTED_GRANTS), 30)
+        self.assertEqual(len(sa.EXPECTED_POLICIES), 23)
+        self.assertEqual(len(sa.EXPECTED_GRANTS), 38)
         # Verify compares array_agg(... order by ...) to these
         # literals, so both must already be in sorted order.
         self.assertEqual(sa.EXPECTED_POLICIES,
@@ -399,12 +399,13 @@ class VerifyTest(unittest.TestCase):
 
 
 class ConstantsMatchMigrationsTest(unittest.TestCase):
-    """The verify constants must not drift from migration 2."""
+    """The verify constants must not drift from migrations 2+4."""
 
-    def test_policies_and_grants_match_migration_2(self):
-        sql = (SUPABASE / "migrations"
-               / "20261219150200_rls_policies.sql") \
-            .read_text(encoding="utf-8")
+    def test_policies_and_grants_match_migrations_2_and_4(self):
+        sql = "\n".join(
+            (SUPABASE / "migrations" / name).read_text(encoding="utf-8")
+            for name in ("20261219150200_rls_policies.sql",
+                         "20261219210000_plan_stats_sync.sql"))
         policies = {
             f"{table}:{name}:{cmd.upper()}"
             for name, table, cmd in re.findall(

@@ -214,6 +214,10 @@ class MetricsRegistry:
         queue_depth: int | None,
         running_jobs: int | None,
         model_ready: bool,
+        queue_capacity: int | None = None,
+        max_concurrency: int | None = None,
+        store_ok: bool | None = None,
+        is_fake_model: bool | None = None,
     ) -> str:
         """Prometheus text exposition. Gauges whose source is
         unavailable (durable store unreachable) are omitted rather
@@ -352,6 +356,33 @@ class MetricsRegistry:
             )
             lines.append("# TYPE isghaa_running_jobs gauge")
             lines.append(f"isghaa_running_jobs {running_jobs}")
+
+        # Capacity/health gauges the alert rules divide by or fire
+        # on (ops/prometheus-alerts.yml). Config *sizes* only —
+        # never paths, names, or secret-bearing values. Omitted
+        # when the caller does not supply them, like the queue
+        # gauges above, rather than rendered as a fabricated 0.
+        for name, help_text, value in (
+            ("isghaa_queue_capacity",
+             "Waiting-job capacity of the analysis queue "
+             "(ISGHAA_QUEUE_MAX_SIZE).", queue_capacity),
+            ("isghaa_max_concurrency",
+             "Concurrent analyses this process runs "
+             "(ISGHAA_MAX_CONCURRENCY).", max_concurrency),
+            ("isghaa_store_ok",
+             "1 when the job/quota store answered, else 0.",
+             None if store_ok is None else (1 if store_ok else 0)),
+            ("isghaa_fake_model",
+             "1 when the labelled fake model is serving (dev/tests "
+             "only; must be 0 in production).",
+             None if is_fake_model is None
+             else (1 if is_fake_model else 0)),
+        ):
+            if value is None:
+                continue
+            lines.append(f"# HELP {name} {help_text}")
+            lines.append(f"# TYPE {name} gauge")
+            lines.append(f"{name} {value}")
 
         lines.append(
             "# HELP isghaa_model_ready 1 when model warmup succeeded "

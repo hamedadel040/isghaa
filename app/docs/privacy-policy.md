@@ -35,18 +35,30 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 مزامنة التقدم بزر صريح فقط داخل قسم الحساب ولا مزامنة تلقائية
 أبدًا (`lib/progress_sync.dart` + `lib/progress_sync_page.dart`):
 عند ضغط المستخدم الزر وهو مسجّل تُرفع وتُنزَّل آياته المحفوظة
-وعلاماته المرجعية وآخر موضع قراءة لحسابه فقط؛ العائلة والخطة
-والإحصاءات والإعدادات والأذكار والتسجيلات لا تُزامَن. لم
-تُختبر المزامنة ضد خادم حي بعد، وإن كان مخطط الخادم مطبقًا
-على المشروع الحي (٨ جداول)، فالحساب غير مفعّل لمستخدمين بعد.
+وعلاماته المرجعية وآخر موضع قراءة وخطة حفظه منقّاة من إشارات
+تسميع الذكاء الاصطناعي (معرّفات طلبات التحليل لا تغادر الجهاز)
+وإحصاءات نشاطه اليومية المجمّعة لحسابه فقط؛ العائلة وإعدادات
+التطبيق والأذكار وملحوظات الأخطاء والتسجيلات لا تُزامَن. لم
+تُختبر المزامنة ضد خادم حي بعد، وجدولا الخطة/الإحصاءات
+(`hifz_plan_state`/`stats_daily`) غير مطبقين على المشروع الحي
+بعد فتعلن الواجهة تعذّرهما جزئيًا دون كسر باقي المزامنة، وإن
+كان باقي مخطط الخادم مطبقًا (٨ جداول)، فالحساب غير مفعّل
+لمستخدمين بعد.
 وملفات
 العائلة والأطفال والحلقات والمعلمين المتطوعين سجلات محلية على هذا
-الجهاز فقط ولا تُرسل لأي خادم. واجهة استعادة كلمة المرور وحذف
-الحساب ومنطقهما مبنيّان داخل التطبيق خلف منفذ غير مفعّل في هذا
-البناء (`lib/account_recovery.dart`): لا يُرسل بريد استعادة ولا
-يُحذف حساب فعليًا بعد والواجهة تعلن ذلك؛ عند تفعيلهما خادميًا
-سيحذف حذف الحساب الحساب وبياناته الخادمية فقط وتبقى البيانات
-المحلية على الجهاز. ولم يُختبر العميل ضد خادم حي بعد؛ قبل تفعيل
+الجهاز فقط ولا تُرسل لأي خادم. استعادة كلمة المرور وحذف الحساب
+مبنيّان بتنفيذ إنتاجي (`lib/account_recovery.dart` +
+`lib/account_recovery_client.dart`) لكنهما خاملان تمامًا ما لم
+يُهيَّأ البناء بعنوان/مفتاح خادم الحساب وقت البناء (والاستعادة
+تحتاج فوق ذلك رابط عودة HTTPS مضبوطًا وقت البناء): في بناء غير
+مهيأ لا يُرسل بريد استعادة ولا يُحذف حساب والواجهة تعلن ذلك.
+في بناء مهيأ وبفعل صريح منك: يُرسل بريدك لطلب الاستعادة إلى
+خادم الحساب، ويُحفظ مُتحقق PKCE مؤقت في مخزن المنصة الآمن
+(`isghaa.password_reset_pkce.v1`، عمره ساعتان، يظهر في جرد
+الخصوصية ويشمله «حذف كل البيانات» ولا يدخل النسخة الاحتياطية)
+ولا يُرسل منه إلا تحدّيه؛ وحذف الحساب يعيد مصادقتك بكلمة
+المرور ثم يحذف الحساب وبياناته الخادمية فقط وتبقى البيانات
+المحلية على الجهاز. ولم يُختبر أيٌّ من ذلك ضد خادم حي بعد؛ قبل تفعيل
 الحساب لمستخدمين تُحدَّث هذه السياسة بالمضيف الفعلي وبلد
 الاستضافة وما يُجمع وحقوق الحذف، وتُراجع قانونيًا.
 
@@ -77,17 +89,18 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
   مستعار اختياري، عمر تقريبي اختياري، نجوم وتقدم، وبصمة مملّحة
   لرقم قفل الوالدين — لا الرقم نفسه)، حلقات الحفظ المحلية (أسماء
   وأعضاء وسجل إنجاز)، والمعلمون المتطوعون والحجوزات المحلية.
-- عنوان ومفتاح نفق التطوير المؤقت إن أدخلتهما بنفسك (القسم 4)؛
-  مصنّفان سرّيين ولا يدخلان النسخة الاحتياطية أبدًا، لكنهما
-  محفوظان في SharedPreferences العادية لا في مخزن أسرار نظام
-  التشغيل — حدٌّ معروف يجب إغلاقه أو إزالة الميزة قبل الإطلاق
-  العام.
+- عنوان ومفتاح نفق التطوير المؤقت إن أدخلتهما بنفسك في بناء
+  debug فقط (القسم 4)؛ مصنّفان سرّيين ولا يدخلان النسخة
+  الاحتياطية أبدًا، لكنهما في debug محفوظان في
+  SharedPreferences العادية لا في مخزن أسرار نظام التشغيل.
+  في بناء profile/release لا توجد شاشة نفق أصلًا، وأي عنوان/
+  مفتاح تركه تثبيت debug سابق يُمسح تلقائيًا.
 - ملفات صوت: تسجيلاتك في مجلد `recordings/`، وملفات اخترتها
   للمشغل المحلي منسوخة إلى `audio/`، ودروس محلية في `lessons/`
   إن وُجدت (القسم 3).
 - حزم محتوى اختيارية (ترجمات معاني/روايات) في `content_packs/` مع
   ملف مانيفست يسجل الحزمة المثبتة وإصدارها وتثبيتها وآخر استخدام
-  لها؛ التنزيل غير مفعّل حاليًا (القسم 8)، ولا تدخل الحزم ولا
+  لها؛ التنزيل اختياري بضغطتك من صفحة الحزم فقط (القسم 8)، ولا تدخل الحزم ولا
   المانيفست النسخة الاحتياطية، ويشملها «حذف كل البيانات».
 
 قد تشمل نسخةُ جهازك الاحتياطية (Android/iOS) بعض هذه البيانات
@@ -147,13 +160,13 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
   عميل التحليل في الذاكرة.
 
 لا يُرسل موقعك ولا تقدمك ولا بيانات عائلتك/أطفالك مع طلب التحليل.
-العنوان الافتراضي في الكود محلي للتطوير (`10.0.2.2:8000`)؛ لا خدمة
+العنوان الافتراضي في الكود محلي للتطوير في debug فقط (`10.0.2.2:8000`)؛ لا خدمة
 إنتاج مضبوطة بعد؛ خارج debug يفرض الكود HTTPS لعنوان الباك إند
 ويرفض غيره محليًا قبل أي رفع، ويجب توثيق عنوان الإنتاج هنا قبل
 الإطلاق.
 
-إن أدخلت بنفسك عنوان نفق تطوير مؤقت (مثل جلسة Kaggle) ومفتاحه في
-إعدادات التطوير، يُحفظان على جهازك فقط ويُرسل الصوت + نطاق الآيات
+في بناء debug فقط، إن أدخلت بنفسك عنوان نفق تطوير مؤقت (مثل
+جلسة Kaggle) ومفتاحه في إعدادات التطوير، يُحفظان على جهازك فقط ويُرسل الصوت + نطاق الآيات
 إلى ذلك العنوان الذي اخترته أنت، بمفتاح `X-API-Key`، عبر HTTPS
 فقط. هذه ليست خدمة إنتاج ولا يجوز تقديمها للمستخدمين كذلك.
 
@@ -273,7 +286,7 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
   مربوطًا بهذه الشاشة، مع تقرير صادق بما نجح وفشل وما لم يُربط.
 - **حدود الحذف الحالية:** لا يشمل نسخًا صنعتها خارج التطبيق،
   ولا نسخة نظام التشغيل الاحتياطية. حذف التطبيق يخضع لسلوك نظام
-  التشغيل. «حذف كل البيانات» يمسح جلسة الحساب محليًا لكنه لا يحذف الحساب نفسه على الخادم (تدفق حذف الحساب مبني لكنه غير مفعّل في هذا البناء)؛ بيانات خادم التحليل
+  التشغيل. «حذف كل البيانات» يمسح جلسة الحساب ومُتحقق الاستعادة محليًا لكنه لا يحذف الحساب نفسه على الخادم (حذف الحساب تدفق مستقل في قسم الحساب، خامل في بناء غير مهيأ بخادم حساب)؛ بيانات خادم التحليل
   تنتهي بمدد القسم 5، ولا توجد آلية طلب حذف خادمية بعد — تُبنى
   قبل الإطلاق إن بقي أي احتفاظ خادمي أطول.
 
@@ -299,7 +312,7 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 
 | الادعاء | مصدره في الكود |
 |---|---|
-| حساب اختياري ومزامنة تقدم بزر صريح خاملان بلا إعداد، لا مزامنة تلقائية/تحليلات/إعلانات | `lib/account_auth.dart` (dart-define فقط، بلا حزمة جديدة)؛ `local_store.dart`/`family.dart`/`kids.dart`/`circles.dart`/`volunteers.dart` محلية |
+| حساب اختياري ومزامنة تقدم بزر صريح واستعادة/حذف حساب خاملة بلا إعداد بناء، لا مزامنة تلقائية/تحليلات/إعلانات | `lib/account_auth.dart` + `lib/account_recovery_client.dart` (dart-define فقط، PKCE في مخزن آمن ساعتين)؛ `local_store.dart`/`family.dart`/`kids.dart`/`circles.dart`/`volunteers.dart` محلية |
 | التخزين المحلي وجرده | `kLocalDataRegistry` في `lib/settings.dart` |
 | التسجيل محلي ولا يُحذف تلقائيًا | `lib/recording.dart` (`recordings/`، حذف يدوي)؛ لا حذف بعد `analyzeRecording` |
 | رفع التحليل وحقوله | `lib/analysis_client.dart` (`/v1/analyze`، `X-Client-Id` اختياري) |
@@ -343,21 +356,36 @@ included in the backup. Progress sync is by explicit button only
 inside the account section, never automatic
 (`lib/progress_sync.dart` + `lib/progress_sync_page.dart`): when
 the signed-in user taps it, only their memorized ayahs, bookmarks,
-and last reading position for their account are uploaded and
-downloaded; family, plan, statistics, settings, adhkar, and
-recordings are not synced. Sync has not been tested against a
-live server yet; although the server schema is applied to the
-live project (8 tables), accounts are not enabled for users yet.
+last reading position, their memorization plan stripped of AI
+tasmee signals (analysis job ids never leave the device), and
+their daily aggregated activity statistics for their account are
+uploaded and downloaded; family, app settings, adhkar, error
+notes, and recordings are not synced. Sync has not been tested
+against a live server yet, and the plan/statistics tables
+(`hifz_plan_state`/`stats_daily`) are not applied to the live
+project yet, so the interface declares that part unavailable
+without breaking the rest of sync; although the rest of the
+server schema is applied (8 tables), accounts are not enabled
+for users yet.
 Family, kids, circles,
 and volunteer-teacher records are local records on this device
-only and are not sent to any server. The in-app password-recovery
-and account-deletion interface and logic are built behind a port
-that is not enabled in this build (`lib/account_recovery.dart`):
-no recovery email is sent and no account is actually deleted yet,
-and the interface says so; once enabled server-side, account
-deletion will delete only the account and its server data while
-local data stays on the device. The client has not been tested
-against a live server yet; before the account is enabled
+only and are not sent to any server. Password recovery and account deletion are built with a
+production implementation (`lib/account_recovery.dart` +
+`lib/account_recovery_client.dart`) but are fully inactive
+unless the build is configured with the account server URL/key
+at build time (recovery additionally needs a build-time HTTPS
+return link): in an unconfigured build no recovery email is
+sent, no account is deleted, and the interface says so. In a
+configured build, by your explicit action only: your email is
+sent to the account server for the recovery request, and a
+temporary PKCE verifier is kept in platform secure storage
+(`isghaa.password_reset_pkce.v1`, two-hour lifetime, listed in
+the privacy inventory, covered by "Delete all data", never in
+backups) of which only its challenge is sent; account deletion
+re-authenticates you with your password, then deletes only the
+account and its server data while local data stays on the
+device. None of this has been tested against a live server
+yet; before the account is enabled
 for users, this policy will be updated with the actual host,
 hosting country, what is collected, and deletion rights, and
 reviewed legally.
@@ -393,17 +421,17 @@ app documents, listed in the privacy inventory in Settings
   members, achievement log), and local volunteer teachers and
   bookings.
 - A development-tunnel address and key if you enter them
-  yourself (section 4); classified secret and never in backups,
-  but stored in plain SharedPreferences, not an OS secret store
-  — a known limit to close, or remove the feature, before
-  public launch.
+  yourself in a debug build only (section 4); classified
+  secret and never in backups, but in debug stored in plain
+  SharedPreferences, not an OS secret store. Profile/release
+  builds have no tunnel screen at all, and any address/key left
+  by an earlier debug install is wiped automatically.
 - Audio files: your recordings in `recordings/`, files you
   picked for the local player copied into `audio/`, and local
   lessons in `lessons/` if present (section 3).
 - Optional content packs (meaning translations / riwayat) in
   `content_packs/` with a manifest recording the installed pack,
-  its version, pin state, and last use; downloading is not
-  enabled today (section 8), packs and manifest never enter
+  its version, pin state, and last use; downloading is optional, at your tap from the packs page only (section 8), packs and manifest never enter
   backups, and "Delete all data" covers them.
 
 On Android the OS automatic backup is disabled for this app
@@ -481,8 +509,9 @@ HTTPS backend address and refuses anything else locally before any
 upload; the production address must be documented here before
 launch.
 
-If you enter a temporary development-tunnel address (such as a
-Kaggle session) and its key in developer settings yourself, they
+In a debug build only, if you enter a temporary
+development-tunnel address (such as a Kaggle session) and its
+key in developer settings yourself, they
 are stored only on your device and audio plus ayah range go to
 the address you chose, with an `X-API-Key`, over HTTPS only.
 That is not a production service and must not be presented to
@@ -626,7 +655,7 @@ links on its own.
   connected.
 - **Current deletion limits:** it does not cover copies you made
   outside the app, or your OS backup. Deleting the app follows OS behavior.
-  "Delete all data" clears the account session locally but does not delete the account itself on the server (the account-deletion flow is built but not enabled in this build); analysis-server
+  "Delete all data" clears the account session and recovery verifier locally but does not delete the account itself on the server (account deletion is a separate flow in the account section, inactive in a build not configured with an account server); analysis-server
   data expires per section 5, and there is no server deletion-
   request mechanism yet — to be built before launch if any longer
   server retention remains.

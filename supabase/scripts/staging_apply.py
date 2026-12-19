@@ -54,9 +54,10 @@ ADVISORY_LOCK_KEY = "isghaa-staging-migrations"
 EXPECTED_TABLES = (
     "profiles", "families", "family_members", "member_progress",
     "ayah_marks", "reading_state", "sync_tombstones", "family_invites",
+    "hifz_plan_state", "stats_daily",
 )
 
-# Exact policy inventory from migration 2: table:policy:CMD (21).
+# Exact policy inventory from migrations 2+4: table:policy:CMD (23).
 EXPECTED_POLICIES = (
     "ayah_marks:ayah_marks_all_own:ALL",
     "families:families_delete_guardian:DELETE",
@@ -70,6 +71,7 @@ EXPECTED_POLICIES = (
     "family_members:family_members_insert_guardian:INSERT",
     "family_members:family_members_select:SELECT",
     "family_members:family_members_update_guardian:UPDATE",
+    "hifz_plan_state:hifz_plan_state_all_own:ALL",
     "member_progress:member_progress_delete:DELETE",
     "member_progress:member_progress_insert:INSERT",
     "member_progress:member_progress_select:SELECT",
@@ -78,10 +80,11 @@ EXPECTED_POLICIES = (
     "profiles:profiles_select_own:SELECT",
     "profiles:profiles_update_own:UPDATE",
     "reading_state:reading_state_all_own:ALL",
+    "stats_daily:stats_daily_all_own:ALL",
     "sync_tombstones:sync_tombstones_all_own:ALL",
 )
 
-# Exact authenticated table grants from migration 2 (30 rows).
+# Exact authenticated table grants from migrations 2+4 (38 rows).
 EXPECTED_GRANTS = tuple(sorted(
     [f"{t}:{p}" for t in EXPECTED_TABLES
      for p in ("SELECT", "INSERT", "UPDATE", "DELETE")
@@ -101,6 +104,7 @@ EXPECTED_TRIGGERS = (
     "profiles_set_updated_at", "families_set_updated_at",
     "family_members_set_updated_at", "member_progress_set_updated_at",
     "ayah_marks_set_updated_at", "reading_state_set_updated_at",
+    "hifz_plan_state_set_updated_at", "stats_daily_set_updated_at",
     "on_auth_user_created", "family_members_guard_insert",
     "family_members_guard_update", "family_members_guard_last_guardian",
     "member_progress_guard", "families_guard_update",

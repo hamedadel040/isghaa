@@ -4,7 +4,7 @@
 -- changes data. Expected results are noted above each query.
 
 -- 1) Every public table in this schema has RLS enabled.
---    Expected: 8 rows, all rls_enabled = true.
+--    Expected: 10 rows after migration 4 (8 before it), all true.
 select c.relname as table_name, c.relrowsecurity as rls_enabled
 from pg_class c
 join pg_namespace n on n.oid = c.relnamespace
@@ -12,7 +12,8 @@ where n.nspname = 'public'
   and c.relkind = 'r'
   and c.relname in (
     'profiles', 'families', 'family_members', 'member_progress',
-    'ayah_marks', 'reading_state', 'sync_tombstones', 'family_invites'
+    'ayah_marks', 'reading_state', 'sync_tombstones', 'family_invites',
+    'hifz_plan_state', 'stats_daily'
   )
 order by c.relname;
 
@@ -29,7 +30,7 @@ where schemaname = 'public'
   );
 
 -- 3) Policy inventory for eyeballing against README's matrix.
---    Expected: 21 rows, all roles = {authenticated}.
+--    Expected: 23 rows after migration 4 (21 before it), all {authenticated}.
 select tablename, policyname, cmd, roles
 from pg_policies
 where schemaname = 'public'

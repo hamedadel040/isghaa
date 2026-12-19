@@ -10,6 +10,12 @@ Stdlib-only, read-only. Measures, with actual bytes:
 * exact duplicates (same SHA-256) across assets + lib,
 * whether each asset path is referenced from ``lib/`` or ``test/``,
 * JSON minification headroom (parsed-equality preserving) for bundled JSON,
+* downloadable content-pack accounting: the catalog parsed from
+  ``lib/content_packs.dart`` (per-pack raw + gzip-9 bytes), each pack
+  file matched to its bundled asset by unique basename and checked for
+  exact size + SHA-256 agreement, the duplicated bundled bytes, and
+  the projected bundled remainder if every catalog file left pubspec
+  (``--check`` exits 1 on any catalog/asset mismatch),
 * a logical benchmark of mushaf data loading that mirrors
   ``QuranData.load``/``QuranData.parse`` in ``lib/quran_data.dart``:
   read file -> UTF-8 decode -> jsonDecode -> build surah/offset/juz/page
@@ -18,6 +24,14 @@ Stdlib-only, read-only. Measures, with actual bytes:
 Usage:
     python3 tools/audit_size.py [--root DIR] [--format text|md|json]
                                 [--top N] [--bench-runs N] [--no-bench]
+                                [--check]
+
+``--check`` still prints the report, then exits 1 if any catalog pack
+file is missing from assets, ambiguous by basename, or disagrees with
+its asset on size/SHA-256. Sizes are raw stored bytes; gzip-9 is a
+package-compression estimate, NOT a promised download wire size (the
+pack fetcher resumes by raw byte Range and verifies the raw hash, so
+transport compression is the host's unverified choice).
 """
 
 from __future__ import annotations
@@ -76,6 +90,112 @@ def bundled_assets(root: Path) -> set[str]:
         if m:
             found.add(m.group(1))
     return found
+
+
+def pack_catalog(root: Path) -> list[dict]:
+    """Parse kContentPackCatalog from lib/content_packs.dart.
+
+    Same deliberate line/regex parsing as bundled_assets(): the catalog
+    is a const list of ContentPack(id:, kind:, version:, files: [...])
+    with PackFile(name:, sizeBytes:, sha256:) entries. Returns [] when
+    the file or catalog is absent (synthetic roots in tests may omit
+    it); a present-but-unparseable catalog yields packs with no files,
+    which pack_accounting reports as a mismatch rather than hiding.
+    """
+    source = root / "lib" / "content_packs.dart"
+    if not source.exists():
+        return []
+    text = source.read_text(encoding="utf-8", errors="ignore")
+    packs = []
+    for m in re.finditer(
+            r"ContentPack\(\s*id:\s*'([^']+)',\s*kind:\s*PackKind\.(\w+),"
+            r"(.*?)files:\s*\[(.*?)\n\s*\],", text, re.S):
+        pack_id, kind, head, files_block = m.groups()
+        version = re.search(r"version:\s*'([^']+)'", head)
+        files = [
+            {"name": name, "size_bytes": int(size), "sha256": sha}
+            for name, size, sha in re.findall(
+                r"name:\s*'([^']+)',\s*sizeBytes:\s*(\d+),\s*"
+                r"sha256:\s*'([0-9a-f]{64})'", files_block)
+        ]
+        packs.append({
+            "id": pack_id,
+            "kind": kind,
+            "version": version.group(1) if version else None,
+            "files": files,
+            "bytes": sum(f["size_bytes"] for f in files),
+        })
+    return packs
+
+
+def pack_accounting(root: Path, files: list[dict]) -> dict:
+    """Match catalog pack files to bundled assets; project removal.
+
+    A pack file matches the unique asset with its basename (the same
+    convention tools/packs/build_packs.py enforces for publishing).
+    ``duplicated_bundled_bytes`` is what the install carries twice in
+    effect today: downloadable as a pack AND still bundled. The
+    projection subtracts only matched, currently-bundled catalog files
+    from the bundled total, so it stays honest if a file was already
+    unbundled. Bundled files in no pack are listed largest-first:
+    they are the true floor (and next candidates) after migration.
+    """
+    assets = [f for f in files if f["path"].startswith("assets/")]
+    by_basename: dict[str, list[dict]] = {}
+    for f in assets:
+        by_basename.setdefault(Path(f["path"]).name, []).append(f)
+    bundled_bytes = sum(f["bytes"] for f in assets if f["bundled"])
+    bundled_gzip = sum(f["gzip9_bytes"] for f in assets if f["bundled"])
+
+    packs, problems = [], []
+    catalog_paths: set[str] = set()
+    duplicated = duplicated_gzip = 0
+    for pack in pack_catalog(root):
+        entry = {**pack, "gzip9_bytes": 0, "matched_files": 0}
+        if not pack["files"]:
+            problems.append(f"{pack['id']}: no PackFile entries parsed")
+        for pf in pack["files"]:
+            candidates = by_basename.get(pf["name"], [])
+            if len(candidates) != 1:
+                problems.append(
+                    f"{pack['id']}/{pf['name']}: {len(candidates)} assets "
+                    "with this basename (need exactly 1)")
+                continue
+            asset = candidates[0]
+            catalog_paths.add(asset["path"])
+            entry["matched_files"] += 1
+            entry["gzip9_bytes"] += asset["gzip9_bytes"]
+            if asset["bytes"] != pf["size_bytes"]:
+                problems.append(
+                    f"{pack['id']}/{pf['name']}: catalog size "
+                    f"{pf['size_bytes']} != asset {asset['bytes']}")
+            if asset["sha256"] != pf["sha256"]:
+                problems.append(
+                    f"{pack['id']}/{pf['name']}: catalog sha256 != asset "
+                    f"{asset['path']}")
+            if asset["bundled"]:
+                duplicated += asset["bytes"]
+                duplicated_gzip += asset["gzip9_bytes"]
+        packs.append(entry)
+
+    remaining = sorted(
+        (f for f in assets
+         if f["bundled"] and f["path"] not in catalog_paths),
+        key=lambda f: -f["bytes"])
+    return {
+        "packs": packs,
+        "pack_count": len(packs),
+        "catalog_bytes": sum(p["bytes"] for p in packs),
+        "catalog_gzip9_bytes": sum(p["gzip9_bytes"] for p in packs),
+        "duplicated_bundled_bytes": duplicated,
+        "duplicated_bundled_gzip9_bytes": duplicated_gzip,
+        "projected_bundled_bytes": bundled_bytes - duplicated,
+        "projected_bundled_gzip9_bytes": bundled_gzip - duplicated_gzip,
+        "remaining_bundled": [
+            {"path": f["path"], "bytes": f["bytes"],
+             "gzip9_bytes": f["gzip9_bytes"]} for f in remaining],
+        "problems": problems,
+    }
 
 
 def reference_corpus(root: Path) -> str:
@@ -161,6 +281,7 @@ def scan(root: Path) -> dict:
     assets = [f for f in files if f["path"].startswith("assets/")]
     return {
         "root": str(root),
+        "packs": pack_accounting(root, files),
         "files": sorted(files, key=lambda f: -f["bytes"]),
         "directories": sorted(dirs.values(), key=lambda d: -d["bytes"]),
         "duplicates": duplicates,
@@ -279,6 +400,36 @@ def render_text(report: dict, top: int) -> str:
                 f"  {f['path']:<45} raw saving "
                 f"{human(f['json_minify_saving_bytes'])}, gzip saving "
                 f"{human(f['json_minify_gzip_saving_bytes'])}")
+    packs = report.get("packs") or {}
+    if packs.get("pack_count"):
+        lines += ["", "Downloadable content packs (catalog in "
+                  "lib/content_packs.dart):",
+                  "  raw = stored/downloaded bytes; gzip9 = package-"
+                  "compression estimate, not wire size"]
+        for p in packs["packs"]:
+            lines.append(
+                f"  {p['id']:<18} v{p['version'] or '?':<8} "
+                f"{len(p['files'])} file(s)  raw {human(p['bytes']):>10}  "
+                f"gzip9 {human(p['gzip9_bytes']):>10}")
+        lines += [
+            f"  catalog total: {human(packs['catalog_bytes'])} raw, "
+            f"gzip9 {human(packs['catalog_gzip9_bytes'])}",
+            f"  still bundled too (duplicated): "
+            f"{human(packs['duplicated_bundled_bytes'])} raw, "
+            f"gzip9 {human(packs['duplicated_bundled_gzip9_bytes'])}",
+            f"  projected bundled after removing catalog files: "
+            f"{human(packs['projected_bundled_bytes'])} raw, "
+            f"gzip9 {human(packs['projected_bundled_gzip9_bytes'])}",
+            "  remaining bundled (in no pack), largest first:",
+        ]
+        for f in packs["remaining_bundled"]:
+            lines.append(f"    {f['path']:<55} {human(f['bytes']):>10}  "
+                         f"gzip9 {human(f['gzip9_bytes']):>10}")
+        if packs["problems"]:
+            lines.append("  CATALOG/ASSET MISMATCHES:")
+            lines += [f"    {p}" for p in packs["problems"]]
+        else:
+            lines.append("  catalog size+sha256 match assets: OK")
     bench = report.get("quran_bench")
     if bench:
         lines += ["", f"Quran load bench ({bench['file']}, "
@@ -298,6 +449,9 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--top", type=int, default=20)
     ap.add_argument("--bench-runs", type=int, default=30)
     ap.add_argument("--no-bench", action="store_true")
+    ap.add_argument("--check", action="store_true",
+                    help="exit 1 on any catalog/asset size or sha256 "
+                         "mismatch (report still printed)")
     args = ap.parse_args(argv)
     if args.top < 0:
         ap.error("--top must be >= 0")
@@ -313,6 +467,10 @@ def main(argv: list[str]) -> int:
     else:  # text and md share the plain rendering; md wraps in a fence
         body = render_text(report, args.top)
         print(f"```text\n{body}\n```" if args.format == "md" else body)
+    if args.check and report["packs"]["problems"]:
+        print("CHECK FAILED: catalog/asset mismatches above",
+              file=sys.stderr)
+        return 1
     return 0
 
 

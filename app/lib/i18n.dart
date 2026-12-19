@@ -5384,7 +5384,12 @@ const Map<String, String> kEnglishUi = {
   'نجحت المزامنة في {0}.': 'Sync succeeded at {0}.',
   'جاهز للمزامنة. لن يحدث شيء حتى تضغط الزر؛ لا مزامنة تلقائية.': 'Ready to sync. Nothing happens until you tap the button; there is no automatic sync.',
   'مزامنة تقدمي': 'Sync my progress',
-  'تُزامَن فقط الآيات المحفوظة والإشارات المرجعية وآخر موضع قراءة لحسابك، ولا تُزامَن العائلة أو خطة الحفظ أو الإحصاءات أو الإعدادات أو الأذكار أو التسجيلات.': 'Only your memorized ayahs, bookmarks, and last reading position are synced for your account. Family, memorization plan, statistics, settings, adhkar, and recordings are not synced.',
+  'تُزامَن فقط الآيات المحفوظة والإشارات المرجعية وآخر موضع قراءة وخطة الحفظ وإحصاءات نشاط يومية مجمّعة لحسابك، ولا تُزامَن العائلة أو إعدادات التطبيق أو الأذكار أو ملحوظات الأخطاء أو التسجيلات أو إشارات تسميع الذكاء الاصطناعي.': 'Only your memorized ayahs, bookmarks, last reading position, memorization plan, and daily aggregated activity statistics are synced for your account. Family, app settings, adhkar, error notes, recordings, and AI tasmee signals are not synced.',
+  'مزامنة خطة الحفظ والإحصاءات غير مفعّلة على الخادم بعد؛ زومنت آياتك وموضعك فقط، وخطتك وإحصاءاتك على جهازك كما هي.': 'Memorization-plan and statistics sync is not enabled on the server yet; only your ayahs and position were synced, and your plan and statistics stay on your device as they are.',
+  'خطة الحفظ على هذا الجهاز تالفة أو من إصدار غير معروف، فلم تُزامَن ولم تُمسّ؛ زومنت آياتك وموضعك وإحصاءاتك.': 'The memorization plan on this device is damaged or from an unknown version, so it was not synced or touched; your ayahs, position, and statistics were synced.',
+  'خطة الحفظ على هذا الجهاز أكبر من حدّ المزامنة، فبقيت محلية كاملة ولم تُزامَن؛ زومنت آياتك وموضعك وإحصاءاتك.': 'The memorization plan on this device is larger than the sync limit, so it stayed fully local and was not synced; your ayahs, position, and statistics were synced.',
+  'زومنت خطة الحفظ وإحصاءات النشاط اليومية أيضًا.':
+      'Your memorization plan and daily activity statistics were synced too.',
   'آخر مزامنة ناجحة: {0}': 'Last successful sync: {0}',
   'رُفعت {0} علامة ونُزّلت {1} علامة.':
       '{0} marks uploaded and {1} marks downloaded.',
@@ -6817,7 +6822,11 @@ const Map<String, String> kIndonesianUi = {
   'نجحت المزامنة في {0}.': 'Sinkronisasi berhasil pada {0}.',
   'جاهز للمزامنة. لن يحدث شيء حتى تضغط الزر؛ لا مزامنة تلقائية.': 'Siap menyinkronkan. Tidak ada yang terjadi sampai Anda mengetuk tombol; tidak ada sinkronisasi otomatis.',
   'مزامنة تقدمي': 'Sinkronkan kemajuan saya',
-  'تُزامَن فقط الآيات المحفوظة والإشارات المرجعية وآخر موضع قراءة لحسابك، ولا تُزامَن العائلة أو خطة الحفظ أو الإحصاءات أو الإعدادات أو الأذكار أو التسجيلات.': 'Hanya ayat yang dihafal, penanda, dan posisi bacaan terakhir akun Anda yang disinkronkan. Keluarga, rencana hafalan, statistik, pengaturan, zikir, dan rekaman tidak disinkronkan.',
+  'تُزامَن فقط الآيات المحفوظة والإشارات المرجعية وآخر موضع قراءة وخطة الحفظ وإحصاءات نشاط يومية مجمّعة لحسابك، ولا تُزامَن العائلة أو إعدادات التطبيق أو الأذكار أو ملحوظات الأخطاء أو التسجيلات أو إشارات تسميع الذكاء الاصطناعي.': 'Hanya ayat yang dihafal, penanda, posisi bacaan terakhir, rencana hafalan, dan statistik aktivitas harian teragregasi akun Anda yang disinkronkan. Keluarga, pengaturan aplikasi, zikir, catatan kesalahan, rekaman, dan sinyal setoran AI tidak disinkronkan.',
+  'مزامنة خطة الحفظ والإحصاءات غير مفعّلة على الخادم بعد؛ زومنت آياتك وموضعك فقط، وخطتك وإحصاءاتك على جهازك كما هي.': 'Sinkronisasi rencana hafalan dan statistik belum diaktifkan di server; hanya ayat dan posisi Anda yang disinkronkan, dan rencana serta statistik Anda tetap di perangkat sebagaimana adanya.',
+  'خطة الحفظ على هذا الجهاز تالفة أو من إصدار غير معروف، فلم تُزامَن ولم تُمسّ؛ زومنت آياتك وموضعك وإحصاءاتك.': 'Rencana hafalan di perangkat ini rusak atau dari versi yang tidak dikenal, jadi tidak disinkronkan dan tidak disentuh; ayat, posisi, dan statistik Anda telah disinkronkan.',
+  'خطة الحفظ على هذا الجهاز أكبر من حدّ المزامنة، فبقيت محلية كاملة ولم تُزامَن؛ زومنت آياتك وموضعك وإحصاءاتك.': 'Rencana hafalan di perangkat ini lebih besar dari batas sinkronisasi, jadi tetap sepenuhnya lokal dan tidak disinkronkan; ayat, posisi, dan statistik Anda telah disinkronkan.',
+  'زومنت خطة الحفظ وإحصاءات النشاط اليومية أيضًا.': 'Rencana hafalan dan statistik aktivitas harian Anda juga telah disinkronkan.',
   'آخر مزامنة ناجحة: {0}': 'Sinkronisasi berhasil terakhir: {0}',
   'رُفعت {0} علامة ونُزّلت {1} علامة.':
       '{0} tanda diunggah dan {1} tanda diunduh.',

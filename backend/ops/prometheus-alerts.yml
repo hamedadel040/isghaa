@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Isghaa backend alert rules for a self-hosted (free) Prometheus
+# scraping GET /metrics. Mirror of the local evaluator thresholds
+# in app/alerts.py; tune from the first real production baseline —
+# these are starting points, not measured production truth.
+#
+# Load ONLY against a production scrape target: IsghaaFakeModel
+# fires by design wherever the labelled fake model serves
+# (dev/tests), which is the point in production and noise locally.
+# Assumes the scrape job is named "isghaa" (only IsghaaTargetDown
+# depends on it). Validate before loading, where promtool exists:
+#   promtool check rules ops/prometheus-alerts.yml
+# (No promtool in the dev environment; the test suite parses this
+# file and checks every referenced metric exists in /metrics.)
+groups:
+  - name: isghaa-backend
+    rules:
+      - alert: IsghaaTargetDown
+        expr: up{job="isghaa"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Isghaa backend scrape target is down"
+          description: "Prometheus cannot scrape /metrics for 2m; check the process and proxy before trusting any other signal."
+
+      - alert: IsghaaModelNotReady
+        expr: isghaa_model_ready == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Isghaa model is not ready"
+          description: "Warmup pending/failed for 3m (grace covers normal model load; lengthen it if CPU warmup legitimately takes longer). /v1/analyze fails fast while this fires."
+
+      - alert: IsghaaStoreUnavailable
+        expr: isghaa_store_ok == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Isghaa job/quota store is unavailable"
+          description: "Queue depth is unreadable and submissions are refused rather than accepted with unknown quota. Check Redis/Postgres (or the process, for the memory store)."
+
+      - alert: IsghaaFakeModel
+        expr: isghaa_fake_model == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Isghaa FAKE model is serving"
+          description: "The labelled fake model must never serve production. Fix ISGHAA_MODEL_BACKEND/model path; do not silence this in production."
+
+      - alert: IsghaaQueueSaturationWarning
+        expr: isghaa_queue_depth / isghaa_queue_capacity > 0.70
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Isghaa analysis queue above 70% of waiting capacity"
+          description: "Queue wait is growing; capacity is replicas/hardware, not blindly raising ISGHAA_MAX_CONCURRENCY."
+
+      - alert: IsghaaQueueSaturationCritical
+        expr: isghaa_queue_depth / isghaa_queue_capacity > 0.90
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Isghaa analysis queue above 90% of waiting capacity"
+          description: "QUEUE_FULL rejections are imminent or happening; users are being turned away with Retry-After."
+
+      - alert: IsghaaQueueFullRejections
+        expr: sum(increase(isghaa_analysis_requests_total{outcome="queue_full"}[5m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Isghaa is rejecting submissions: queue full"
+          description: "At least one 503 QUEUE_FULL in 5m. Sustained rejections mean real capacity is short, whatever the queue ratio says."
+
+      - alert: IsghaaQueueFullRejectionsCritical
+        expr: sum(increase(isghaa_analysis_requests_total{outcome="queue_full"}[5m])) >= 10
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Isghaa queue-full rejections are frequent"
+          description: "10+ QUEUE_FULL rejections in 5m; add capacity or shed load deliberately, do not just enlarge the queue (disk + wait time)."
+
+      - alert: IsghaaConcurrencySaturated
+        expr: isghaa_running_jobs >= isghaa_max_concurrency and isghaa_queue_depth > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Isghaa workers saturated with work waiting"
+          description: "All analysis slots busy and a queue behind them for 2m. Normal at peak only if queue wait stays acceptable; otherwise add replicas."
+
+      - alert: IsghaaJobFailureRateWarning
+        expr: |
+          (
+            sum(rate(isghaa_analysis_jobs_total{outcome=~"failed|timeout"}[5m]))
+            /
+            sum(rate(isghaa_analysis_jobs_total[5m]))
+          ) > 0.10
+          and sum(increase(isghaa_analysis_jobs_total[5m])) >= 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Isghaa analysis failure rate above 10%"
+          description: "Failed+timeout share of finished jobs (min 10 finished in 5m, so one failure cannot page). Check model/ffmpeg/weights and store logs."
+
+      - alert: IsghaaJobFailureRateCritical
+        expr: |
+          (
+            sum(rate(isghaa_analysis_jobs_total{outcome=~"failed|timeout"}[5m]))
+            /
+            sum(rate(isghaa_analysis_jobs_total[5m]))
+          ) > 0.50
+          and sum(increase(isghaa_analysis_jobs_total[5m])) >= 10
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Isghaa analysis failure rate above 50%"
+          description: "Most finished jobs are failing or timing out; treat as model/host outage until proven otherwise. Quota is refunded automatically."
+
+      - alert: IsghaaRateLimitedSpike
+        expr: sum(increase(isghaa_errors_total{type="rate_limited"}[5m])) >= 30
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Isghaa rate-limit rejections spiking"
+          description: "30+ RATE_LIMITED in 5m: abuse/identity farming, a misbehaving client, or limits set too tight for real reciters. Identify which before changing limits."
+
+      - alert: IsghaaAnalysisDurationP95High
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(isghaa_analysis_duration_seconds_bucket[10m])) by (le)
+          ) > 120
+          and sum(increase(isghaa_analysis_duration_seconds_count[10m])) >= 10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Isghaa analysis p95 above 120s"
+          description: "Placeholder threshold: CPU and GPU baselines differ by ~40x, so retune from the target hardware benchmark before relying on this. Queue wait is excluded; see queue alerts for that."
