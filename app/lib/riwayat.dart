@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
+import 'pack_content.dart';
+
 // طبقة بيانات روايات ورش وقالون عن نافع والدوري عن أبي عمرو
 // (قراءة يدوية فقط): نص مجمع الملك فهد لطباعة المصحف الشريف
 // (KFGQPC) Uthmanic Data وخطوطه، دون أي تعديل — ورش وقالون
@@ -16,7 +18,9 @@ import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 // وقالون 6214 آية، والدوري 6217) ويختلف عن ترقيم حفص في مواضع،
 // فلا يُربط رقم آية هنا برقمها في حفص ولا برقمها في رواية أخرى.
 //
-// الـassets والخطوط مسجلة في pubspec.yaml.
+// الـassets والخطوط مسجلة في pubspec.yaml. القراءة من حزمة
+// الرواية المنزلة إن وُجدت مثبتة سليمة بإصدار الكتالوج (نصًا
+// وخطًا)، وإلا من الـasset المضمّن (انظر pack_content.dart).
 
 /// الروايات المتاحة للقراءة اليدوية في هذه الطبقة.
 enum Riwaya {
@@ -58,6 +62,13 @@ enum Riwaya {
   final String englishLabel;
   final String indonesianLabel;
   final String assetPath;
+
+  /// حزمة المحتوى المنزلة المقابلة لهذه الرواية في الكتالوج
+  /// (riwaya-<الاسم>)، واسم ملف نصها داخل الحزمة هو اسم ملف
+  /// الـasset نفسه. اختبار ربط يتحقق أن كل رواية تقابل حزمة
+  /// موجودة بملف وخط مطابقين.
+  String get packId => 'riwaya-$name';
+  String get packFileName => assetPath.split('/').last;
 
   /// اسم الرواية بلغة الواجهة (كود نصي حتى يبقى ملف البيانات بلا i18n).
   String labelForCode(String code) => switch (code) {
@@ -132,22 +143,59 @@ class RiwayaSurah {
 /// نص رواية كاملة مربوطًا بالسورة والآية بترقيم الرواية نفسها
 /// (1-based).
 class RiwayaData {
-  RiwayaData._(this.riwaya, this.source, this.surahs);
+  RiwayaData._(this.riwaya, this.source, this.surahs, this.origin);
 
   final Riwaya riwaya;
   final RiwayaSource source;
+
+  /// من أين قُرئت هذه النسخة فعلًا: حزمة منزلة متحقق منها أم
+  /// الـasset المضمّن (غياب/تلف/إصدار أقدم من الحزمة).
+  final ContentOrigin origin;
   final List<RiwayaSurah> surahs;
 
   static final Map<Riwaya, RiwayaData> _cache = {};
 
-  /// تحميل كسول لرواية واحدة عند فتحها فقط. الكاش يحتفظ بأحدث
+  /// تحميل كسول لرواية واحدة عند فتحها فقط: من حزمتها المنزلة
+  /// إن وُجدت مثبتة سليمة بإصدار الكتالوج (بصمة متحقق منها وخط
+  /// الرواية محمّل من الحزمة)، وإلا رجوع آمن للـasset المضمّن
+  /// عند غياب الحزمة أو تلفها أو فشل تحليل نصها — ولا يُعرض
+  /// نص حفص أو رواية أخرى بديلًا أبدًا. الكاش يحتفظ بأحدث
   /// رواية محللة فقط (كل رواية نحو 1.5MB خامًا): التنقل بين
-  /// الروايات الثلاث لا يراكمها كلها في الذاكرة، والصفحة المفتوحة
-  /// تحتفظ بمرجعها فلا تتأثر بإخلاء الكاش. إعادة فتح رواية
-  /// مُخلاة تعيد قراءتها وتحليلها من الـasset.
-  static Future<RiwayaData> load(Riwaya riwaya, {AssetBundle? bundle}) async {
+  /// الروايات الثلاث لا يراكمها كلها في الذاكرة، والصفحة
+  /// المفتوحة تحتفظ بمرجعها فلا تتأثر بإخلاء الكاش. [bundle]
+  /// محقون يعني بيئة اختبار/معاينة فلا تُقرأ حزمة إلا إن حُقن
+  /// [packSource] صراحة معه.
+  static Future<RiwayaData> load(
+    Riwaya riwaya, {
+    AssetBundle? bundle,
+    PackContentSource? packSource,
+  }) async {
     final cached = _cache[riwaya];
     if (cached != null) return cached;
+    final source =
+        packSource ?? (bundle == null ? PackContentSource.shared : null);
+    if (source != null) {
+      final packText = await source.readPackText(
+        riwaya.packId,
+        riwaya.packFileName,
+      );
+      if (packText != null) {
+        try {
+          final data = parse(
+            riwaya,
+            packText,
+            origin: ContentOrigin.downloadedPack,
+          );
+          _cache
+            ..clear()
+            ..[riwaya] = data;
+          return data;
+        } catch (_) {
+          // نص حزمة لا يصلح للعرض رغم بصمته: رجوع للمضمّن من
+          // الرواية نفسها بدل صفحة خطأ أو نص رواية أخرى.
+        }
+      }
+    }
     final assets = bundle ?? rootBundle;
     final raw = await assets.loadString(riwaya.assetPath);
     try {
@@ -174,7 +222,11 @@ class RiwayaData {
   /// يحلّل ملف البيانات ويتحقق من سلامته: 114 سورة مرقمة بالتتابع،
   /// مجموع آياتها [Riwaya.expectedAyahs] بعدّ الرواية نفسها في
   /// بيانات المجمع، ولا آية فارغة. يرمي [FormatException] عند أي خلل.
-  static RiwayaData parse(Riwaya riwaya, String raw) {
+  static RiwayaData parse(
+    Riwaya riwaya,
+    String raw, {
+    ContentOrigin origin = ContentOrigin.bundled,
+  }) {
     final json = jsonDecode(raw) as Map<String, dynamic>;
     final source = RiwayaSource.fromJson(
       json['source'] as Map<String, dynamic>,
@@ -219,7 +271,7 @@ class RiwayaData {
         'ayahs, found $total',
       );
     }
-    return RiwayaData._(riwaya, source, List.unmodifiable(surahs));
+    return RiwayaData._(riwaya, source, List.unmodifiable(surahs), origin);
   }
 
   int get totalAyahs => surahs.fold(0, (sum, s) => sum + s.ayahCount);

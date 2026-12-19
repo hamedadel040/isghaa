@@ -15,7 +15,10 @@
 ///   صريحة في الواجهة. المفتاح العام ليس سرًا (حمايته RLS
 ///   خادميًا)، لكنه لا يُكتب في المصدر حتى لا يرتبط البناء
 ///   المفتوح بمشروع بعينه؛ ومفتاح service_role ممنوع هنا منعًا
-///   باتًا — لا يصل التطبيق أبدًا.
+///   باتًا — لا يصل التطبيق أبدًا، ولو ضُبط خطأً مكان المفتاح
+///   العام يرفضه [SupabaseAuthConfig.isConfigured] قبل أي طلب
+///   (JWT بدور غير anon، أو مفتاح sb_secret_، أو مفتاح مشروع
+///   آخر) فتفشل الطبقة مغلقة بدل شحن مفتاح يتجاوز RLS.
 /// - كلمة المرور لا تُحفظ ولا تُطبع ولا تدخل رسائل الأخطاء؛
 ///   تُرسل HTTPS فقط إلى عنوان المشروع المضبوط عند فعل المستخدم
 ///   الصريح (تسجيل/دخول)، ثم تُنسى من الذاكرة بقدر ما يسمح Dart.
@@ -25,8 +28,10 @@
 ///   «حذف كل البيانات» يمسحهما (settings.dart).
 /// - هذه الطبقة هوية وجلسة فقط؛ مزامنة التقدم طبقة منفصلة
 ///   (progress_sync.dart) بزر صريح فقط داخل قسم الحساب،
-///   والعائلة لا تُزامَن. المخطط/RLS جاهزان في supabase/ لكن
-///   غير مطبقين حيًا ولم تُختبر المزامنة ضد خادم حي بعد.
+///   والعائلة لا تُزامَن. مخطط Supabase/RLS (٨ جداول) مطبق على
+///   المشروع الحي، لكن هذا العميل والمزامنة لم يُختبرا ضد خادم
+///   حي بعد، واختبار RLS بمستخدمين حقيقيين جاهز ولم يُشغَّل
+///   (supabase/RLS-REAL-USERS.md).
 /// - استعادة كلمة المرور وحذف الحساب خلف منفذ في
 ///   account_recovery.dart وتنفيذهما الإنتاجي في
 ///   account_recovery_client.dart، مشروطين بإعداد وقت البناء
@@ -121,11 +126,50 @@ class SupabaseAuthConfig {
     return null;
   }
 
-  bool get isConfigured =>
-      baseUri != null &&
-      anonKey.trim().length >= 20 &&
-      anonKey.trim().length <= 4096 &&
-      !anonKey.contains(RegExp(r'\s'));
+  bool get isConfigured {
+    final base = baseUri;
+    final key = anonKey.trim();
+    if (base == null ||
+        key.length < 20 ||
+        key.length > 4096 ||
+        key.contains(RegExp(r'\s'))) {
+      return false;
+    }
+    return _isPublicKeyFor(key, base);
+  }
+
+  /// المفتاح العام وحده مقبول: `sb_publishable_…` الحديث، أو JWT
+  /// قديم بدور `anon` حصرًا. أي JWT بدور آخر (service_role
+  /// خصوصًا — يتجاوز RLS) أو `sb_secret_…` أو JWT مشوّه يُرفض،
+  /// فلا يتحول خطأ ضبط وقت البناء إلى مفتاح مميز داخل التطبيق.
+  /// المفتاح المبهم غير JWT مقبول (وكيل/استضافة ذاتية) ما دام
+  /// ليس بصيغة سرية معروفة. وإن حمل JWT حقل `ref` وكان المضيف
+  /// `<ref>.supabase.co` وجب تطابقهما: مفتاح مشروع آخر خطأ ضبط
+  /// يفشل مغلقًا بدل أخطاء خادمية غامضة. فك الحمولة قراءة فقط
+  /// بلا تحقق توقيع — الغرض رفض المميز، والخادم وحده يتحقق.
+  static bool _isPublicKeyFor(String key, Uri base) {
+    if (key.startsWith('sb_secret_')) return false;
+    if (key.startsWith('sb_publishable_')) return key.length >= 30;
+    final parts = key.split('.');
+    if (parts.length != 3) return true;
+    try {
+      var payload = parts[1].replaceAll('-', '+').replaceAll('_', '/');
+      payload = payload.padRight((payload.length + 3) ~/ 4 * 4, '=');
+      final decoded = jsonDecode(utf8.decode(base64Decode(payload)));
+      if (decoded is! Map<String, dynamic>) return false;
+      if (decoded['role'] != 'anon') return false;
+      final ref = decoded['ref'];
+      if (ref is String &&
+          ref.isNotEmpty &&
+          base.host.endsWith('.supabase.co') &&
+          base.host.split('.').first != ref) {
+        return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   String toString() =>

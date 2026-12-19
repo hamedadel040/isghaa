@@ -301,6 +301,13 @@ for job_id, script in EXPECTED_JOBS.items():
                     not re.search(r"pyyaml==\d+\.\d+\.\d+", run.lower()):
                 problem(f"job {job_id} step {name}: PyYAML install must "
                         "be exact-pinned (pyyaml==X.Y.Z)")
+            # Backend deps must resolve through the exact-pinned CI
+            # constraints, not the >= floors alone (untested newer
+            # releases on a fresh runner would drift from local).
+            if job_id == "backend" and "pip install" in run and \
+                    "-c backend/requirements-ci-constraints.txt" not in run:
+                problem(f"job {job_id} step {name}: pip install must "
+                        "use -c backend/requirements-ci-constraints.txt")
             # Expressions must balance; bash -n the rest. GitHub
             # expressions are not shell, so blank them out first.
             if run.count("${{") != run.count("}}"):
@@ -334,6 +341,14 @@ for job_id, script in EXPECTED_JOBS.items():
         problem(f"job {job_id}: never runs {script}")
     if not has_summary:
         problem(f"job {job_id}: missing 'Summary' step with if: always()")
+
+# The app suite must enforce the committed pubspec.lock on every
+# pub get, so remote CI tests the locally verified resolution.
+app_script = ROOT / "tools" / "ci" / "check-app.sh"
+if app_script.is_file() and \
+        "--enforce-lockfile" not in app_script.read_text(encoding="utf-8"):
+    problem("tools/ci/check-app.sh: flutter pub get must use "
+            "--enforce-lockfile (committed pubspec.lock only)")
 
 print(f"\nworkflow structure: {len(problems)} problem(s)")
 sys.exit(1 if problems else 0)

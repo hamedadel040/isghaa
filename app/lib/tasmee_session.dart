@@ -726,6 +726,20 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView> {
   TasmeeSummary? _summary;
   Timer? _ticker;
 
+  /// القسم مخفي خلف تبويب آخر (TickerMode مطفأ): الجلسة ومؤقتها
+  /// يبقيان حيّين (المنقضي من الساعة)، بلا إعادة بناء كل نصف
+  /// ثانية لشاشة لا يراها أحد.
+  bool _visible = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _visible = TickerMode.valuesOf(context).enabled;
+    // إلغاء المؤقت مخفيًا وإعادته عند العودة إن الجلسة جارية؛
+    // زمن الجلسة نفسه من الساعة فلا يتأثر.
+    _syncTicker();
+  }
+
   bool _recording = false;
   String? _lastRecordingPath;
   String? _recorderMessage;
@@ -1150,10 +1164,10 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView> {
 
   void _syncTicker() {
     final shouldTick =
-        _phase == _Phase.session && (_session?.isRunning ?? false);
+        _visible && _phase == _Phase.session && (_session?.isRunning ?? false);
     if (shouldTick && _ticker == null) {
       _ticker = Timer.periodic(const Duration(milliseconds: 500), (_) {
-        if (mounted) setState(() {});
+        if (mounted && _visible) setState(() {});
       });
     } else if (!shouldTick) {
       _ticker?.cancel();

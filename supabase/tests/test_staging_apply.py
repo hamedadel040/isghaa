@@ -519,7 +519,7 @@ class DocsTest(unittest.TestCase):
         for needle in ("dry-run", "--check-db", "--apply",
                        "ISGHAA_TARGET_ENV=staging", "fingerprint",
                        "rls_isolation.sql", "staging_rollback.sql",
-                       "لم يُطبَّق", "PGPASSWORD"):
+                       "مطبق على مشروع", "RLS-REAL-USERS.md", "PGPASSWORD"):
             self.assertIn(needle, doc)
 
 

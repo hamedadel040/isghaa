@@ -37,8 +37,9 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 عند ضغط المستخدم الزر وهو مسجّل تُرفع وتُنزَّل آياته المحفوظة
 وعلاماته المرجعية وآخر موضع قراءة لحسابه فقط؛ العائلة والخطة
 والإحصاءات والإعدادات والأذكار والتسجيلات لا تُزامَن. لم
-تُختبر المزامنة ضد خادم حي والمخطط غير مطبق على المشروع الحي
-بعد. وملفات
+تُختبر المزامنة ضد خادم حي بعد، وإن كان مخطط الخادم مطبقًا
+على المشروع الحي (٨ جداول)، فالحساب غير مفعّل لمستخدمين بعد.
+وملفات
 العائلة والأطفال والحلقات والمعلمين المتطوعين سجلات محلية على هذا
 الجهاز فقط ولا تُرسل لأي خادم. واجهة استعادة كلمة المرور وحذف
 الحساب ومنطقهما مبنيّان داخل التطبيق خلف منفذ غير مفعّل في هذا
@@ -345,8 +346,9 @@ the signed-in user taps it, only their memorized ayahs, bookmarks,
 and last reading position for their account are uploaded and
 downloaded; family, plan, statistics, settings, adhkar, and
 recordings are not synced. Sync has not been tested against a
-live server and the schema is not applied to the live project
-yet. Family, kids, circles,
+live server yet; although the server schema is applied to the
+live project (8 tables), accounts are not enabled for users yet.
+Family, kids, circles,
 and volunteer-teacher records are local records on this device
 only and are not sent to any server. The in-app password-recovery
 and account-deletion interface and logic are built behind a port

@@ -4,12 +4,15 @@
 /// الهاتف قبل التنزيل الكبير.
 ///
 /// الربط: درج «المجمع» يفتح [ContentPacksRoutePage] التي تستخدم
-/// مديرًا إنتاجيًا واحدًا مشتركًا يعيش مع التطبيق على مجلد
-/// مستندات التطبيق ومفعّلًا على `https://isghaa.vercel.app/packs/`
-/// ببصمات SHA-256، فلا يتنافس مديران على نفس الأجزاء عند التنقل
-/// من الصفحة وإليها أثناء تنزيل. الأصول ما تزال مضمّنة في
-/// التطبيق وتُقرأ منها، فالتنزيل اختياري الآن ولا يقلّل حجم
-/// التثبيت الحالي — تقولها الصفحة صراحة. إن تعذّر الوصول لمجلد
+/// المدير الإنتاجي الواحد المشترك مع قراءة المحتوى
+/// ([sharedContentPackManager]) على مجلد مستندات التطبيق
+/// ومفعّلًا على `https://isghaa.vercel.app/packs/` ببصمات
+/// SHA-256، فلا يتنافس مديران على نفس الأجزاء عند التنقل من
+/// الصفحة وإليها أثناء تنزيل. الترجمة/الرواية المنزلة تُقرأ
+/// من حزمتها بعد التحقق من بصمتها، وعند غيابها أو تلفها يرجع
+/// التطبيق للمضمّن تلقائيًا؛ والأصول ما تزال مضمّنة أيضًا
+/// فالتنزيل اختياري ولا يقلّل حجم التثبيت الحالي بعد — تقولها
+/// الصفحة صراحة. إن تعذّر الوصول لمجلد
 /// التخزين تُعرض الصفحة بتنزيل معطّل ورسالة صريحة بدل تنزيل
 /// يتبخر عند إعادة التشغيل. نصوص الصفحة ثلاثية محليًا
 /// (عربي/إنجليزي/إندونيسي)؛ عنوان الدرج نفسه في AppStrings.
@@ -18,19 +21,19 @@ library;
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
 
 import 'content_packs.dart';
+import 'pack_content.dart';
 import 'i18n.dart';
 
 /// رسالة المصدر الصريحة ما دام التنزيل مفعّلًا: من أين، وبأي
 /// تحقق، وماذا يرى المضيف، وأن المحتوى مضمّن حاليًا أيضًا.
 const String kContentPacksSourceMessageAr =
-    'تُنزَّل الحزم عند طلبك فقط من isghaa.vercel.app/packs عبر HTTPS، وتُتحقق بصمة SHA-256 لكل ملف قبل تثبيته. الترجمات والروايات مضمّنة في التطبيق حاليًا أيضًا، فالتنزيل اختياري ولا يقلّل حجم التثبيت الحالي. عند التنزيل يرى مضيف الملفات عنوان IP والحزمة المطلوبة.';
+    'تُنزَّل الحزم عند طلبك فقط من isghaa.vercel.app/packs عبر HTTPS، وتُتحقق بصمة SHA-256 لكل ملف قبل تثبيته وعند كل قراءة منه. إن نزّلت ترجمة أو رواية قُرئت من حزمتها، وإن غابت الحزمة أو تلفت رجع التطبيق للمحتوى المضمّن تلقائيًا. المحتوى مضمّن في التطبيق حاليًا أيضًا، فالتنزيل اختياري ولا يقلّل حجم التثبيت الحالي بعد. عند التنزيل يرى مضيف الملفات عنوان IP والحزمة المطلوبة.';
 const String kContentPacksSourceMessageEn =
-    'Packs download only when you ask, from isghaa.vercel.app/packs over HTTPS, and every file is verified by its SHA-256 fingerprint before installing. Translations and riwayat are currently bundled in the app too, so downloading is optional and does not reduce the current install size. When you download, the file host sees your IP address and the requested pack.';
+    'Packs download only when you ask, from isghaa.vercel.app/packs over HTTPS, and every file is verified by its SHA-256 fingerprint before installing and at every read. A downloaded translation or riwaya is read from its pack; if the pack is missing or corrupt the app falls back to the bundled content automatically. The content is currently bundled in the app too, so downloading is optional and does not reduce the current install size yet. When you download, the file host sees your IP address and the requested pack.';
 const String kContentPacksSourceMessageId =
-    'Paket hanya diunduh saat Anda memintanya, dari isghaa.vercel.app/packs melalui HTTPS, dan setiap berkas diverifikasi dengan sidik jari SHA-256 sebelum dipasang. Terjemahan dan riwayat saat ini juga terpasang di aplikasi, jadi mengunduh bersifat pilihan dan tidak mengurangi ukuran pemasangan saat ini. Saat mengunduh, host berkas melihat alamat IP Anda dan paket yang diminta.';
+    'Paket hanya diunduh saat Anda memintanya, dari isghaa.vercel.app/packs melalui HTTPS, dan setiap berkas diverifikasi dengan sidik jari SHA-256 sebelum dipasang dan setiap kali dibaca. Terjemahan atau riwayat yang diunduh dibaca dari paketnya; jika paket hilang atau rusak, aplikasi otomatis kembali ke konten terpasang. Konten saat ini juga terpasang di aplikasi, jadi mengunduh bersifat pilihan dan belum mengurangi ukuran pemasangan saat ini. Saat mengunduh, host berkas melihat alamat IP Anda dan paket yang diminta.';
 
 /// رسالة صريحة عند تعذّر تخزين الحزم على الجهاز فتعطيل التنزيل.
 const String kContentPacksUnavailableMessageAr =
@@ -48,12 +51,14 @@ String _t(BuildContext context, String ar, String en, String id) =>
       AppLanguage.id => id,
     };
 
-/// نقطة دخول الدرج: مدير إنتاجي واحد مشترك يعيش مع التطبيق على
-/// `<مستندات التطبيق>/content_packs` مفعّلًا على المصدر المنشور،
-/// يُبنى ويُحمَّل مرة واحدة فتبقى الحالات والتنزيل الجاري صحيحة
-/// بين الزيارات ولا يتنافس مديران على نفس الأجزاء. فشل الوصول
-/// للمجلد لا يعطّل الصفحة: تُعرض بتنزيل معطّل صراحة (لا تنزيل
-/// لذاكرة تتبخر) وتُعاد محاولة التهيئة في الزيارة التالية.
+/// نقطة دخول الدرج: المدير الإنتاجي الواحد المشترك مع قراءة
+/// المحتوى ([sharedContentPackManager]) على
+/// `<مستندات التطبيق>/content_packs` مفعّلًا على المصدر
+/// المنشور، يُبنى ويُحمَّل مرة واحدة فتبقى الحالات والتنزيل
+/// الجاري صحيحة بين الزيارات وبين الصفحة والقراءة، ولا
+/// يتنافس مديران على نفس الأجزاء. فشل الوصول للمجلد لا يعطّل
+/// الصفحة: تُعرض بتنزيل معطّل صراحة (لا تنزيل لذاكرة تتبخر)
+/// وتُعاد محاولة التهيئة في الزيارة التالية.
 /// [documentsDirectory]/[fetcher]/[networkProbe] seams للاختبارات
 /// فقط: عند تمرير أيٍّ منها يُبنى مدير مستقل يُلغى ويُتخلص منه
 /// عند مغادرة الصفحة، ولا شبكة حقيقية في الاختبارات.
@@ -69,57 +74,10 @@ class ContentPacksRoutePage extends StatefulWidget {
   final PackFetcher? fetcher;
   final NetworkProbe? networkProbe;
 
-  static Future<ContentPackManager>? _sharedManager;
-
-  static Future<ContentPackManager> _createManager({
-    Future<Directory> Function()? documentsDirectory,
-    PackFetcher? fetcher,
-    NetworkProbe? networkProbe,
-  }) async {
-    try {
-      Directory docs;
-      if (documentsDirectory != null) {
-        docs = await documentsDirectory();
-      } else {
-        // بعض المنصات/البيئات بلا مجلد مستندات: الدعم ثم المؤقت
-        // قبل تعطيل التنزيل صراحة.
-        try {
-          docs = await getApplicationDocumentsDirectory();
-        } catch (_) {
-          try {
-            docs = await getApplicationSupportDirectory();
-          } catch (_) {
-            docs = await getTemporaryDirectory();
-          }
-        }
-      }
-      final manager = ContentPackManager.production(
-        store: FilePackStore(Directory('${docs.path}/content_packs')),
-        fetcher: fetcher,
-        networkProbe: networkProbe,
-      );
-      await manager.load();
-      return manager;
-    } catch (e) {
-      debugPrint('تعذّرت تهيئة تخزين حزم المحتوى: $e');
-      // تخزين غير متاح: كتالوج للعرض فقط بتنزيل معطّل صراحة.
-      return ContentPackManager(store: InMemoryPackStore());
-    }
-  }
-
   /// للاختبارات فقط: التخلص من المدير المشترك حتى لا تتسرب حالة
   /// بين اختبارات تفتح الصفحة من مسار التطبيق الحقيقي.
-  static Future<void> resetSharedManagerForTesting() async {
-    final shared = _sharedManager;
-    _sharedManager = null;
-    if (shared != null) {
-      try {
-        (await shared.timeout(const Duration(seconds: 5))).dispose();
-      } catch (_) {
-        // تهيئة معلقة في اختبار: لا تحبس الإنهاء.
-      }
-    }
-  }
+  static Future<void> resetSharedManagerForTesting() =>
+      resetSharedContentPackManagerForTesting();
 
   @override
   State<ContentPacksRoutePage> createState() => _ContentPacksRoutePageState();
@@ -144,19 +102,13 @@ class _ContentPacksRoutePageState extends State<ContentPacksRoutePage> {
     final ContentPackManager manager;
     if (_hasSeams) {
       _ownsManager = true;
-      manager = await ContentPacksRoutePage._createManager(
+      manager = await createContentPackManager(
         documentsDirectory: widget.documentsDirectory,
         fetcher: widget.fetcher,
         networkProbe: widget.networkProbe,
       );
     } else {
-      manager = await (ContentPacksRoutePage._sharedManager ??=
-          ContentPacksRoutePage._createManager());
-      if (!manager.downloadsEnabled) {
-        // تهيئة فاشلة (تخزين): لا تُحبس للأبد، الزيارة التالية
-        // تعيد المحاولة؛ هذه الصفحة تبقى على المعطّل الصريح.
-        ContentPacksRoutePage._sharedManager = null;
-      }
+      manager = await sharedContentPackManager();
     }
     if (!mounted) {
       if (_ownsManager) manager.dispose();

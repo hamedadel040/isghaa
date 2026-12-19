@@ -89,8 +89,12 @@ jobs:
           cache-dependency-path: |
             backend/requirements-dev.txt
             backend/requirements.txt
+            backend/requirements-ci-constraints.txt
+      # Constraints pin the exact versions verified locally, so a
+      # fresh runner cannot silently resolve >= floors to untested
+      # newer releases (see the constraints file header).
       - name: Install backend dev dependencies
-        run: python -m pip install -r backend/requirements-dev.txt
+        run: python -m pip install -c backend/requirements-ci-constraints.txt -r backend/requirements-dev.txt
       - name: Run backend checks
         env:
           PYTHON_BIN: python

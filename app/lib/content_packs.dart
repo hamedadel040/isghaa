@@ -22,19 +22,22 @@
 //   و[ContentPackManager.production] مفعّل عليه فعليًا. التنزيل لا
 //   يبدأ إلا بضغطة المستخدم، وعندها يرى المضيف عنوان IP والحزمة
 //   المطلوبة (موثّق في الخصوصية).
-// * الأصول ما تزال مضمّنة في التطبيق وطبقتا الترجمة/الروايات
-//   تقرآن منها، لا من الحزم المنزلة بعد؛ فالتنزيل الآن اختياري
-//   ولا يقلّل حجم التثبيت الحالي ولا يغيّر ما يُعرض. ربط القراءة
-//   بالحزمة وتحميل خطوطها ديناميكيًا وإزالة الأصول من pubspec
-//   خطوة لاحقة منفصلة.
+// * القراءة مربوطة بالحزم (pack_content.dart): الترجمة/الرواية
+//   المثبتة سليمة بإصدار الكتالوج تُقرأ من حزمتها بعد إعادة
+//   التحقق من بصماتها وتحميل خطها ديناميكيًا، وعند غيابها أو
+//   تلفها أو إصدار أقدم يرجع التطبيق للمضمّن تلقائيًا. الأصول
+//   ما تزال مضمّنة أيضًا فالتنزيل اختياري ولا يقلّل حجم
+//   التثبيت الحالي بعد؛ إزالة الأصول من pubspec خطوة لاحقة
+//   منفصلة بقرار، وعندها يصبح غياب الحزمة «نزّلها أولًا».
 // * تراخيص المحتوى لا تتغير بالتنزيل: شروط QuranEnc (نقل حرفي +
 //   إسناد + أحدث إصدار) وشروط مجمع الملك فهد (مجاني، بلا بيع أو
 //   تعديل، مع الإسناد) تسري على الحزم كما على المضمّن؛ انظر
 //   assets/translation/SOURCE.md وassets/riwayat/SOURCE.md. شرط
 //   «أحدث إصدار» عند QuranEnc يجعل آلية التحديث هنا التزامًا لا
 //   ميزة اختيارية.
-// * الخطوط داخل الحزم (روايات/أردية) تحتاج تحميلًا ديناميكيًا بـ
-//   FontLoader عند الربط، وإزالتها من pubspec عند نقلها فعليًا.
+// * الخطوط داخل الحزم (روايات/أردية) تُحمَّل ديناميكيًا بـ
+//   FontLoader عند القراءة من الحزمة؛ إزالتها من pubspec عند
+//   نقل الأصول فعليًا خطوة لاحقة.
 // * الروايات قراءة يدوية فقط؛ تنزيل حزمتها لا يفعّل تصحيحًا ذكيًا
 //   لها (حفص فقط)، ولا تُمرَّر نصوصها لنموذج التصحيح أبدًا.
 // * لا حزمة اتصال (connectivity) في التبعيات: نوع الشبكة يُحقن
@@ -49,9 +52,9 @@
 // التحقق من البصمة يجري في isolate (compute): بصمة أكبر ملف
 // (5.9MB) قِيست ~1s على آلة التطوير، فلا تُجمَّد الواجهة بها.
 //
-// الربط: ContentPacksRoutePage تنشئ مديرًا إنتاجيًا واحدًا مشتركًا
-// يعيش مع التطبيق على FilePackStore بمجلد مستندات التطبيق، حتى لا
-// يتنافس مديران على نفس الأجزاء عند التنقل من الصفحة وإليها.
+// الربط: مدير إنتاجي واحد مشترك بين صفحة الحزم وقراءة المحتوى
+// (pack_content.dart) يعيش مع التطبيق على FilePackStore بمجلد
+// مستندات التطبيق، حتى لا يتنافس مديران على نفس الأجزاء.
 library;
 
 import 'dart:async';
@@ -1051,6 +1054,11 @@ class ContentPackManager extends ChangeNotifier {
   /// لا يتجاوز تنزيلان معًا سقف المساحة الذي فحصه كلٌّ وحده.
   final Set<String> _activeDownloads = {};
 
+  /// حزم يجري التحقق من بصمات مثبتها الآن (عند القراءة منها):
+  /// حذفها أو إعادة تحميل الحالات أثناء التحقق يسبق حكم البصمة
+  /// أو يبعث حالة محذوفة، فيُرفضان حتى ينتهي.
+  final Set<String> _verifying = {};
+
   /// إصدار الكتالوج الذي تنتمي إليه أجزاء `.part` المحفوظة لكل
   /// حزمة، مسجل في المانيفست قبل أول بايت: جزء من إصدار أقدم لا
   /// يُستأنف عليه إصدار جديد أبدًا (يُرمى عند التحميل).
@@ -1132,7 +1140,7 @@ class ContentPackManager extends ChangeNotifier {
   /// مانيفست تالف أو غائب يعني «لا شيء مثبت» لا انهيارًا؛ وملفات
   /// مثبتة بلا قيد مانيفست (انقطاع قبل الحفظ) لا تُعد مثبتة.
   Future<void> load() async {
-    if (_activeDownloads.isNotEmpty) {
+    if (_activeDownloads.isNotEmpty || _verifying.isNotEmpty) {
       // إعادة تحميل أثناء تنزيل تعيد بناء الحالات تحت قدميه.
       throw const PackException(PackErrorCode.alreadyDownloading);
     }
@@ -1622,6 +1630,7 @@ class ContentPackManager extends ChangeNotifier {
     final pack = packById(packId);
     final state = _states[packId]!;
     if (_activeDownloads.contains(packId) ||
+        _verifying.contains(packId) ||
         state.status == PackStatus.downloading ||
         state.status == PackStatus.verifying) {
       throw const PackException(PackErrorCode.alreadyDownloading);
@@ -1656,7 +1665,7 @@ class ContentPackManager extends ChangeNotifier {
   Future<bool> verifyInstalled(String packId) async {
     final pack = packById(packId);
     final state = _states[packId]!;
-    if (_activeDownloads.contains(packId)) {
+    if (_activeDownloads.contains(packId) || _verifying.contains(packId)) {
       throw const PackException(PackErrorCode.alreadyDownloading);
     }
     if (!state.isInstalled) return false;
@@ -1665,16 +1674,25 @@ class ContentPackManager extends ChangeNotifier {
       // فلا حكم هنا؛ التحديث هو الطريق.
       return true;
     }
+    _verifying.add(packId);
+    try {
+      return await _verifyInstalledFiles(pack, state);
+    } finally {
+      _verifying.remove(packId);
+    }
+  }
+
+  Future<bool> _verifyInstalledFiles(ContentPack pack, PackState state) async {
     for (final file in pack.files) {
       final bytes = await store.readInstalled(pack.id, file.name);
       if (bytes == null ||
           bytes.length != file.sizeBytes ||
           await _sha256(bytes) != file.sha256) {
         await store.deletePack(pack.id);
-        _installedBytes.remove(packId);
-        _partialVersions.remove(packId);
+        _installedBytes.remove(pack.id);
+        _partialVersions.remove(pack.id);
         _setState(
-          packId,
+          pack.id,
           PackState(
             status: PackStatus.failed,
             errorCode: PackErrorCode.checksumMismatch,

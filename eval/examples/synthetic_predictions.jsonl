@@ -6,3 +6,7 @@
 {"sample_id": "SYNTHETIC-06", "predicted_errors": []}
 {"sample_id": "SYNTHETIC-07", "predicted_errors": [{"category": "qalqalah", "word_index": 0}, {"category": "shadda", "word_index": 0}]}
 {"sample_id": "SYNTHETIC-08", "predicted_errors": [{"category": "ikhfa", "word_index": 4}]}
+{"sample_id": "SYNTHETIC-09", "predicted_errors": [{"category": "word_insertion", "word_index": 1}]}
+{"sample_id": "SYNTHETIC-10", "predicted_errors": [{"category": "word_substitution", "word_index": 3}]}
+{"sample_id": "SYNTHETIC-11", "predicted_errors": [{"category": "shadda", "word_index": 0}]}
+{"sample_id": "SYNTHETIC-12", "predicted_errors": [{"category": "harakah", "word_index": null}]}

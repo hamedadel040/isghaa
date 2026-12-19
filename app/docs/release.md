@@ -34,6 +34,10 @@ The temporary Kaggle dev tunnel (`lib/dev_endpoint.dart`) is gated by
 
 ## Android
 
+Build-environment state, missing toolchain pieces, signing steps, and
+store gates: `docs/android-build.md` (no Android build has been
+verified on the dev machine yet — no JDK/Android SDK installed there).
+
 - Permissions (main manifest): `RECORD_AUDIO` (recitation, on user
   tap), `INTERNET` (analysis upload + reciter downloads),
   `ACCESS_COARSE_LOCATION`/`ACCESS_FINE_LOCATION` (optional, only on

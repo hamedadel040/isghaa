@@ -13,6 +13,8 @@
 | الملف | الوصف |
 |---|---|
 | `DESIGN.md` | تصميم العينات: الفئات، التوازن، الأحجام المقترحة، بروتوكول التسجيل والتحكيم |
+| `COLLECTION.md` | خطوات جمع عينات حقيقية مرخّصة ومراجعة مقرئين وبوابة أي ادعاء دقة |
+| `validate_dataset.py` | بوابة ورق/توازن قبل القياس: موافقات، حفص فقط، بصمات صوت، توازن متحدثين |
 | `templates/metadata_template.csv` | قالب بيانات وصفية: صف لكل عينة، عمود `errors_json` للأخطاء المعروفة |
 | `templates/metadata_template.json` | نفس القالب بصيغة JSON مع مثال موسوم TEMPLATE |
 | `templates/predictions_template.jsonl` | قالب مخرجات الموديل: سطر JSON لكل عينة |
@@ -48,6 +50,7 @@
 cd eval   # من جذر المشروع
 python3 score.py --metadata examples/synthetic_metadata.csv \
                  --predictions examples/synthetic_predictions.jsonl
+python3 validate_dataset.py --metadata examples/synthetic_metadata.csv
 python3 -m pytest tests -q   # أو: python3 -m unittest discover -s tests
 ```
 المخرجات المتوقعة هنا تخص البيانات الاصطناعية فقط وتُطبع مع تحذير صريح.
@@ -67,6 +70,18 @@ python3 -m pytest tests -q   # أو: python3 -m unittest discover -s tests
    وإعدادات الاستدلال — بدونه الرقم لا معنى له.
 5. **اقفل جلسة Kaggle عند الانتهاء** حتى لا تُحرق حصة GPU الأسبوعية، واحذف
    نسخ الصوت من مخرجات النوت بوك إن وُجدت.
+
+## قواعد سلامة القياس (مفروضة في الكود)
+- عينة غير حفص تُستبعد وتُدرج، لا تُقاس أبدًا.
+- تناقض `category` مع `errors_json` (صحيحة بأخطاء أو فئة خطأ بلا أخطاء)
+  يستبعد العينة كغير صالحة بدل تلويث معدل الإنذار الكاذب.
+- تنبؤ `word_index=null` (غير محدد الموضع) لا يطابق شيئًا ويُحسب ضد
+  الدقة/الإنذار؛ تكرار `sample_id` خطأ صريح لا كتابة فوقية صامتة.
+- خلط عينات اصطناعية مع حقيقية في تشغيل واحد يُحذَّر منه صراحة،
+  و`validate_dataset.py --require-real` يرفض أي صف اصطناعي/قالب.
+- مخرجات الباك إند (`normal/tashkeel/tajweed` + `delete/insert/replace`)
+  ليست فئات التقييم؛ خريطة التحويل المجمّدة ومراجعة المقرئ لها شرط
+  قبل أي تشغيل حقيقي — التفاصيل في `COLLECTION.md`.
 
 ## كيف تُقرأ النتائج (عند توفرها)
 - **دقة الكشف (recall) لكل فئة**: نسبة الأخطاء المعروفة التي كشفها الموديل

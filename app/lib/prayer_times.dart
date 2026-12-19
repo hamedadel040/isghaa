@@ -599,15 +599,40 @@ class _PrayerTimesCardState extends State<PrayerTimesCard> {
   Timer? _timer;
   late DateTime _now;
 
+  /// القسم مخفي خلف تبويب آخر (TickerMode مطفأ): لا إعادة بناء
+  /// كل ثانية لعدّاد لا يراه أحد؛ الوقت يُقرأ من الساعة عند العودة.
+  bool _visible = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible == _visible && (_timer != null) == visible) return;
+    _visible = visible;
+    if (visible) {
+      _now = _readClock();
+      _startTimer();
+    } else {
+      // إلغاء لا تخطي: لا مؤقت يعمل خلف تبويب آخر أصلًا.
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _now = _readClock());
+    });
+  }
+
   DateTime _readClock() => widget.clock?.call() ?? DateTime.now();
 
   @override
   void initState() {
     super.initState();
     _now = _readClock();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = _readClock());
-    });
+    _startTimer();
   }
 
   @override

@@ -7,3 +7,7 @@ SYNTHETIC-05,synthetic-v0,,,,,,,,,,SYNTHETIC,hafs,harakah,"[{""category"": ""har
 SYNTHETIC-06,synthetic-v0,,,,,,,,,,SYNTHETIC,hafs,madd,"[{""category"": ""madd"", ""word_index"": 3}]",,,accepted,SYNTHETIC
 SYNTHETIC-07,synthetic-v0,,,,,,,,,,SYNTHETIC,hafs,qalqalah,"[{""category"": ""qalqalah"", ""word_index"": 0}]",,,accepted,SYNTHETIC
 SYNTHETIC-08,synthetic-v0,,,,,,,,,,SYNTHETIC,hafs,ikhfa,"[{""category"": ""ikhfa"", ""word_index"": 4}]",,,accepted,SYNTHETIC
+SYNTHETIC-09,synthetic-v0,,,,,,,,,,SYNTHETIC,hafs,word_insertion,"[{""category"": ""word_insertion"", ""word_index"": 1}]",,,accepted,SYNTHETIC script-test row - no audio exists
+SYNTHETIC-10,synthetic-v0,,,,,,,,,,SYNTHETIC,hafs,word_substitution,"[{""category"": ""word_substitution"", ""word_index"": 2}]",,,accepted,SYNTHETIC script-test row - no audio exists
+SYNTHETIC-11,synthetic-v0,,,,,,,,,,SYNTHETIC,hafs,shadda,"[{""category"": ""shadda"", ""word_index"": 0}]",,,accepted,SYNTHETIC script-test row - no audio exists
+SYNTHETIC-12,synthetic-v0,,,,,,,,,,SYNTHETIC,hafs,harakah,"[{""category"": ""harakah"", ""word_index"": 3}]",,,accepted,SYNTHETIC unlocated-prediction case - no audio exists

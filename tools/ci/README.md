@@ -122,7 +122,11 @@ push إلى `main` وعلى PR — فروع العمل يغطيها الـPR ح�
 وintegration يدوية فقط (`workflow_dispatch` + تفعيل
 الخيار + أسرار `ISGHAA_IT_*` في إعدادات المستودع).
 كل الـactions مثبّتة بـcommit SHA كامل، و`.github/dependabot.yml`
-يقترح تحديثاتها أسبوعيًا بـPR للمراجعة. وفحص
+يقترح تحديثاتها أسبوعيًا بـPR للمراجعة. اعتماديات الباك إند على
+الـrunner تُثبَّت بـ`backend/requirements-ci-constraints.txt`
+(الإصدارات المُتحقق منها محليًا بالضبط، لا أحدث ما تحلّه حدود
+`>=`)، و`flutter pub get` يعمل بـ`--enforce-lockfile` حتى يُختبر
+حل `pubspec.lock` المُسلَّم فقط. وفحص
 `tools/ci/check_workflow.py` (ضمن static) يمنع انحراف البنية:
 triggers وصلاحيات وأسرار وإصدارات مثبّتة كما هي موثقة في الـworkflow.
 لا نشر، لا deploy، لا رفع artifacts؛ الملخص يُكتب في صفحة التشغيل فقط.

@@ -51,11 +51,14 @@ ci_step app-versions "flutter/dart versions" \
 if ci_is_true "${CI_SKIP_PUB_GET:-}"; then
   ci_skip app-pub-get "flutter pub get" "CI_SKIP_PUB_GET=1"
 elif ci_is_true "${CI_ALLOW_NETWORK:-}"; then
-  ci_step app-pub-get "flutter pub get (network allowed)" \
-    "$FLUTTER" pub get || note_fail
+  # --enforce-lockfile: CI must test the committed pubspec.lock
+  # resolution, never a silently re-resolved newer one; a stale
+  # lockfile fails here instead of drifting on the runner.
+  ci_step app-pub-get "flutter pub get --enforce-lockfile (network allowed)" \
+    "$FLUTTER" pub get --enforce-lockfile || note_fail
 else
-  ci_step app-pub-get "flutter pub get --offline" \
-    "$FLUTTER" pub get --offline || {
+  ci_step app-pub-get "flutter pub get --offline --enforce-lockfile" \
+    "$FLUTTER" pub get --offline --enforce-lockfile || {
       echo "  Hint: offline pub get failed — dependencies may not be" >&2
       echo "  in the local pub cache yet. Run once with network:" >&2
       echo "    CI_ALLOW_NETWORK=1 tools/ci/check-app.sh" >&2

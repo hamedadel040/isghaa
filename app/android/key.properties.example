@@ -1,0 +1,7 @@
+# Template only — copy to android/key.properties (git-ignored) and fill
+# with the owner's upload-keystore values. NEVER commit the real file,
+# the .jks, or any password. Full steps: docs/android-build.md.
+storeFile=/absolute/path/outside/repo/isghaa-upload.jks
+storePassword=CHANGE_ME
+keyAlias=upload
+keyPassword=CHANGE_ME

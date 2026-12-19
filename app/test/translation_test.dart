@@ -672,12 +672,23 @@ void main() {
         ),
       ),
     );
-    // الطبعة المطلوبة تُحمَّل من الـasset فعلًا (IO حقيقي، لا
-    // pumpAndSettle الذي يعلّقه مؤشر التحميل).
-    await tester.runAsync(
-      () async => Future<void>.delayed(const Duration(seconds: 2)),
-    );
-    await tester.pump();
+    // الطبعة المطلوبة تُحمَّل فعلًا: أولًا محاولة قراءة حزمتها
+    // المنزلة (قنوات منصة لمجلد التخزين) ثم الـasset المضمّن
+    // عند غيابها — IO حقيقي متسلسل تحت fake-async، فيلزم
+    // تناوب runAsync/pump حتى يظهر النص (لا pumpAndSettle الذي
+    // يعلّقه مؤشر التحميل).
+    for (var attempt = 0; attempt < 40; attempt++) {
+      await tester.runAsync(
+        () async => Future<void>.delayed(const Duration(milliseconds: 250)),
+      );
+      await tester.pump();
+      if (find
+          .text(bengali.translationFor(112, 1)!.text)
+          .evaluate()
+          .isNotEmpty) {
+        break;
+      }
+    }
     expect(find.text(bengali.translationFor(112, 1)!.text), findsOneWidget);
     expect(find.text(english.translationFor(112, 1)!.text), findsNothing);
     expect(find.textContaining('1.1.4'), findsOneWidget);

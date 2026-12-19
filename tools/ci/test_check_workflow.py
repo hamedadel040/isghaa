@@ -37,6 +37,7 @@ SLICE = [
     "backend/requirements.txt",
     "backend/requirements-dev.txt",
     "backend/requirements-store.txt",
+    "backend/requirements-ci-constraints.txt",
 ]
 
 
@@ -134,6 +135,20 @@ class CheckWorkflowTest(unittest.TestCase):
     def test_unpinned_pyyaml_rejected(self):
         self.mutate('"pyyaml==6.0.5"', '"pyyaml"')
         self.assert_rejected("exact-pinned")
+
+    def test_backend_install_without_constraints_rejected(self):
+        self.mutate(
+            "-c backend/requirements-ci-constraints.txt ", "")
+        self.assert_rejected("requirements-ci-constraints")
+
+    def test_pub_get_without_enforce_lockfile_rejected(self):
+        script = self.root / "tools" / "ci" / "check-app.sh"
+        script.write_text(
+            script.read_text(encoding="utf-8").replace(
+                "--enforce-lockfile", ""),
+            encoding="utf-8",
+        )
+        self.assert_rejected("--enforce-lockfile")
 
     def test_deploy_command_rejected(self):
         self.mutate(

@@ -73,7 +73,7 @@ void main() {
     expect(bundle.reads, isEmpty);
     final english = await TranslationData.load(
       TranslationEdition.english,
-      bundle,
+      bundle: bundle,
     );
     expect(english.totalEntries, 6236);
     expect(bundle.reads, {TranslationEdition.english.assetPath: 1});
@@ -81,7 +81,7 @@ void main() {
 
     final again = await TranslationData.load(
       TranslationEdition.english,
-      bundle,
+      bundle: bundle,
     );
     expect(identical(again, english), isTrue);
     expect(bundle.reads[TranslationEdition.english.assetPath], 1);
@@ -93,14 +93,14 @@ void main() {
 
     final turkish = await TranslationData.load(
       TranslationEdition.turkish,
-      bundle,
+      bundle: bundle,
     );
     expect(turkish.totalEntries, 6236);
     expect(TranslationData.cachedCountForTesting, 1);
 
     final reloaded = await TranslationData.load(
       TranslationEdition.english,
-      bundle,
+      bundle: bundle,
     );
     expect(reloaded.totalEntries, 6236);
     expect(bundle.reads[TranslationEdition.english.assetPath], 3);

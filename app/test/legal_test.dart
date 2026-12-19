@@ -36,7 +36,7 @@ void main() {
       expect(ar, contains('خامل تمامًا ما لم'));
       expect(ar, contains('مزامنة التقدم بزر صريح فقط'));
       expect(ar, contains('لا مزامنة تلقائية أبدًا'));
-      expect(ar, contains('غير مطبق على المشروع الحي بعد'));
+      expect(ar, contains('مخطط الخادم مطبقًا على المشروع الحي'));
       expect(en, contains('Guest use on the device is always complete'));
       expect(en, contains('fully'));
       expect(en, contains('inactive unless the build is configured'));

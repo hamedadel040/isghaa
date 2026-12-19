@@ -2079,7 +2079,7 @@ class AppStrings {
     homeContinueTitle: 'أكمل من حيث وقفت',
     homeContinueStart: 'ابدأ من سورة الفاتحة، ويُحفظ موضعك على جهازك',
     homeTodayWird: 'ورد اليوم',
-    homeTodayWirdValue: 'من المصحف',
+    homeTodayWirdValue: 'خطتك وورد اليوم',
     homeHifzProgress: 'تقدم الحفظ',
     homeReadinessTitle: 'خطوة اليوم',
     homeReadinessBody:
@@ -2133,7 +2133,7 @@ class AppStrings {
     progressSubtitle: 'رحلتك محفوظة على جهازك، بلا حساب وبلا ضغط.',
     progressMemorizedTemplate: 'من القرآن محفوظًا ({count} من {total} آية)',
     progressFocusTitle: 'أخطاء تحتاج تركيزًا',
-    progressFocusBody: 'المدود والوقف',
+    progressFocusBody: 'من ملحوظات تسميعك المحلية',
     progressHifzPlan: 'خطة الحفظ',
     progressSabaq: 'سبق',
     progressSabqi: 'سبقي',
@@ -2641,7 +2641,7 @@ class AppStrings {
     homeContinueStart:
         'Start from Surah Al-Fatiha; your place is saved on your device',
     homeTodayWird: 'Today\'s wird',
-    homeTodayWirdValue: 'From the mushaf',
+    homeTodayWirdValue: 'Your plan and daily wird',
     homeHifzProgress: 'Memorization progress',
     homeReadinessTitle: 'Today\'s step',
     homeReadinessBody: 'A short range recited calmly beats a heavy load. Rest is progress too.',
@@ -2696,7 +2696,7 @@ class AppStrings {
     progressMemorizedTemplate:
         'of the Quran memorized ({count} of {total} ayahs)',
     progressFocusTitle: 'Mistakes to focus on',
-    progressFocusBody: 'Madd (elongation) and waqf (stops)',
+    progressFocusBody: 'From your local recitation notes',
     progressHifzPlan: 'Memorization plan',
     progressSabaq: 'Sabaq (new lesson)',
     progressSabqi: 'Sabqi (recent review)',
@@ -3223,7 +3223,7 @@ class AppStrings {
     homeContinueStart:
         'Mulai dari Surah Al-Fatihah; posisi Anda tersimpan di perangkat',
     homeTodayWird: 'Wirid hari ini',
-    homeTodayWirdValue: 'Dari mushaf',
+    homeTodayWirdValue: 'Rencana dan wirid harian Anda',
     homeHifzProgress: 'Kemajuan hafalan',
     homeReadinessTitle: 'Langkah hari ini',
     homeReadinessBody: 'Rentang pendek yang disetorkan dengan tenang lebih baik daripada beban yang berat. Istirahat juga kemajuan.',
@@ -3279,7 +3279,7 @@ class AppStrings {
     progressMemorizedTemplate:
         'Al-Qur\'an yang telah dihafal: {count} dari {total} ayat',
     progressFocusTitle: 'Kesalahan yang perlu difokuskan',
-    progressFocusBody: 'Mad (pemanjangan) dan waqaf (berhenti)',
+    progressFocusBody: 'Dari catatan bacaan lokal Anda',
     progressHifzPlan: 'Rencana hafalan',
     progressSabaq: 'Sabaq (hafalan baru)',
     progressSabqi: 'Sabqi (ulangan terdekat)',

@@ -416,7 +416,8 @@ class DocsTest(unittest.TestCase):
             "isghaa",
             "service_role",
             "delete_my_account",
-            "لم تُطبَّق",
+            "مطبقة على مشروع",
+            "RLS-REAL-USERS.md",
         ):
             self.assertIn(needle, readme)
 

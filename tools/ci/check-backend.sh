@@ -53,8 +53,10 @@ ci_step backend-versions "python/pytest versions" \
   }
 
 if ci_is_true "${CI_ALLOW_NETWORK:-}" && ci_is_true "${CI_INSTALL_DEPS:-}"; then
-  ci_step backend-install "pip install -r requirements-dev.txt (opt-in)" \
-    "$PYTHON" -m pip install -r "$CI_ROOT/backend/requirements-dev.txt" || note_fail
+  ci_step backend-install "pip install -r requirements-dev.txt (opt-in, CI constraints)" \
+    "$PYTHON" -m pip install \
+      -c "$CI_ROOT/backend/requirements-ci-constraints.txt" \
+      -r "$CI_ROOT/backend/requirements-dev.txt" || note_fail
 else
   ci_skip backend-install "pip install dev deps" \
     "default: no installs (opt in with CI_ALLOW_NETWORK=1 CI_INSTALL_DEPS=1)"

@@ -190,6 +190,65 @@ void main() {
       );
       expect(_config.toString(), isNot(contains(_config.anonKey)));
     });
+
+    test('يرفض مفتاحًا مميزًا ضُبط خطأً: service_role وsb_secret', () {
+      String fakeJwt(Map<String, Object?> payload) {
+        String seg(Object? value) => base64Url
+            .encode(utf8.encode(jsonEncode(value)))
+            .replaceAll('=', '');
+        return '${seg({'alg': 'HS256', 'typ': 'JWT'})}'
+            '.${seg(payload)}.fakesignature0123456789';
+      }
+
+      for (final key in [
+        fakeJwt({'role': 'service_role', 'ref': 'example'}),
+        fakeJwt({'role': 'authenticated', 'ref': 'example'}),
+        fakeJwt({'ref': 'example'}),
+        'sb_secret_faketestvalue0123456789abcdef',
+        // JWT الشكل بحمولة غير قابلة للفك: يفشل مغلقًا.
+        'aaaaaaaaaa.bbbbbbbbbb.cccccccccc',
+      ]) {
+        expect(
+          SupabaseAuthConfig(
+            url: 'https://example.supabase.co',
+            anonKey: key,
+          ).isConfigured,
+          isFalse,
+          reason: 'مفتاح مميز/مشوّه يجب أن يُرفض قبل أي طلب',
+        );
+      }
+      // المفتاح العام بصيغتيه مقبول، ومفتاح مشروع آخر مرفوض.
+      expect(
+        SupabaseAuthConfig(
+          url: 'https://example.supabase.co',
+          anonKey: fakeJwt({'role': 'anon', 'ref': 'example'}),
+        ).isConfigured,
+        isTrue,
+      );
+      expect(
+        const SupabaseAuthConfig(
+          url: 'https://example.supabase.co',
+          anonKey: 'sb_publishable_faketestvalue0123456789',
+        ).isConfigured,
+        isTrue,
+      );
+      expect(
+        SupabaseAuthConfig(
+          url: 'https://example.supabase.co',
+          anonKey: fakeJwt({'role': 'anon', 'ref': 'otherproject'}),
+        ).isConfigured,
+        isFalse,
+        reason: 'مفتاح anon لمشروع آخر خطأ ضبط',
+      );
+      // مضيف مخصص (استضافة ذاتية): لا يُفرض تطابق ref.
+      expect(
+        SupabaseAuthConfig(
+          url: 'https://auth.example.org',
+          anonKey: fakeJwt({'role': 'anon', 'ref': 'example'}),
+        ).isConfigured,
+        isTrue,
+      );
+    });
   });
 
   group('AccountSession', () {

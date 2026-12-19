@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
+import 'pack_content.dart';
+
 // طبقة بيانات ترجمات معاني القرآن عبر QuranEnc.com بشروط إعادة
 // نشر المصدر (نقل حرفي بلا تعديل + إسناد الناشر والمصدر ورقم
 // الإصدار + التحديث لأحدث إصدار) — انظر
@@ -180,6 +182,13 @@ enum TranslationEdition {
   final String label;
   final String assetPath;
 
+  /// حزمة المحتوى المنزلة المقابلة لهذه الطبعة في الكتالوج
+  /// (translation-<رمز اللغة>)، واسم ملفها داخل الحزمة هو اسم
+  /// ملف الـasset نفسه. اختبار ربط يتحقق أن كل طبعة تقابل حزمة
+  /// موجودة بملف مطابق، فلا ينكسر الربط صامتًا عند إضافة طبعة.
+  String get packId => 'translation-$languageCode';
+  String get packFileName => assetPath.split('/').last;
+
   /// اتجاه نص الترجمة كما يعلنه المصدر؛ لا يُخمَّن من اللغة.
   final bool isRtl;
 
@@ -273,24 +282,58 @@ class AyahTranslation {
 
 /// الترجمة كاملة مربوطة بالسورة والآية (ترقيم حفص، 1-based).
 class TranslationData {
-  TranslationData._(this.edition, this.source, this._surahs);
+  TranslationData._(this.edition, this.source, this._surahs, this.origin);
 
   final TranslationEdition edition;
   final TranslationSource source;
+
+  /// من أين قُرئت هذه النسخة فعلًا: حزمة منزلة متحقق منها أم
+  /// الـasset المضمّن (غياب/تلف/إصدار أقدم من الحزمة).
+  final ContentOrigin origin;
   final List<List<AyahTranslation>> _surahs;
 
   static final Map<TranslationEdition, TranslationData> _cache = {};
 
-  /// تحميل كسول لطبعة واحدة عند فتحها فقط. الكاش يحتفظ بأحدث
-  /// طبعة محللة فقط (كل طبعة نحو 1MB خامًا) بدل تراكم كل الطبعات
-  /// في الذاكرة؛ الصفحة المفتوحة تحتفظ بمرجعها، وإعادة فتح طبعة
-  /// مُخلاة تعيد قراءتها من الـasset.
-  static Future<TranslationData> load([
-    TranslationEdition edition = TranslationEdition.english,
+  /// تحميل كسول لطبعة واحدة عند فتحها فقط: من حزمتها المنزلة
+  /// إن وُجدت مثبتة سليمة بإصدار الكتالوج (بصمة متحقق منها وخط
+  /// محمّل، انظر [PackContentSource.readPackText])، وإلا رجوع
+  /// آمن للـasset المضمّن عند غياب الحزمة أو تلفها أو فشل
+  /// تحليل نصها. الكاش يحتفظ بأحدث طبعة محللة فقط (كل طبعة
+  /// نحو 1MB خامًا) بدل تراكم كل الطبعات في الذاكرة؛ الصفحة
+  /// المفتوحة تحتفظ بمرجعها، وإعادة فتح طبعة مُخلاة تعيد
+  /// قراءتها. [bundle] محقون يعني بيئة اختبار/معاينة فلا تُقرأ
+  /// حزمة إلا إن حُقن [packSource] صراحة معه.
+  static Future<TranslationData> load(
+    TranslationEdition edition, {
     AssetBundle? bundle,
-  ]) async {
+    PackContentSource? packSource,
+  }) async {
     final cached = _cache[edition];
     if (cached != null) return cached;
+    final source =
+        packSource ?? (bundle == null ? PackContentSource.shared : null);
+    if (source != null) {
+      final packText = await source.readPackText(
+        edition.packId,
+        edition.packFileName,
+      );
+      if (packText != null) {
+        try {
+          final data = parse(
+            packText,
+            edition: edition,
+            origin: ContentOrigin.downloadedPack,
+          );
+          _cache
+            ..clear()
+            ..[edition] = data;
+          return data;
+        } catch (_) {
+          // نص حزمة لا يصلح للعرض رغم بصمته (خلل نشر مثلًا):
+          // رجوع للمضمّن بدل صفحة خطأ، ولا يُعرض الناقص.
+        }
+      }
+    }
     final assets = bundle ?? rootBundle;
     final raw = await assets.loadString(edition.assetPath);
     try {
@@ -322,6 +365,7 @@ class TranslationData {
   static TranslationData parse(
     String raw, {
     TranslationEdition edition = TranslationEdition.english,
+    ContentOrigin origin = ContentOrigin.bundled,
   }) {
     final json = jsonDecode(raw) as Map<String, dynamic>;
     final source = TranslationSource.fromJson(
@@ -383,7 +427,12 @@ class TranslationData {
         'translation data must hold 6236 entries, found $total',
       );
     }
-    return TranslationData._(edition, source, List.unmodifiable(surahs));
+    return TranslationData._(
+      edition,
+      source,
+      List.unmodifiable(surahs),
+      origin,
+    );
   }
 
   int get surahCount => _surahs.length;

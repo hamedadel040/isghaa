@@ -53,6 +53,7 @@ import 'translation_page.dart';
 import 'local_player_page.dart';
 import 'onboarding.dart';
 import 'content_packs_page.dart';
+import 'error_stats_page.dart';
 import 'focus_mode.dart';
 import 'settings.dart' show MushafTextSettings, SharedPrefsSettingsStore;
 
@@ -434,11 +435,23 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
+  /// أقسام فُتحت فعلًا: تُبنى عند أول فتح فقط (لا تحميل مصحف ولا
+  /// جدولة إشعارات عند بدء التطبيق) ثم تبقى حية، فلا تضيع جلسة
+  /// تسميع جارية ولا بحث مصحف ولا موضع تمرير عند تبديل التبويب
+  /// والعودة — كان AnimatedSwitcher يدمّر حالة القسم كل تبديل.
+  final Set<int> _visited = {0};
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  void _go(int i) => setState(() {
+    _index = i;
+    _visited.add(i);
+  });
+
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
     final pages = <Widget>[
-      HomePage(palette: p, onGo: (i) => setState(() => _index = i)),
+      HomePage(palette: p, onGo: _go),
       MushafPage(palette: p),
       TasmeePage(palette: p),
       ProgressPage(palette: p),
@@ -449,59 +462,87 @@ class _HomeShellState extends State<HomeShell> {
       ),
     ];
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: p.background,
-        foregroundColor: p.text,
-        elevation: 0,
-        title: Text(context.strings.appName),
-        centerTitle: true,
-      ),
-      drawer: AppDrawer(
-        palette: p,
-        mode: widget.mode,
-        onThemeChanged: widget.onThemeChanged,
-      ),
-      body: AnimatedSwitcher(
-        duration: motionDuration(context, const Duration(milliseconds: 280)),
-        child: KeyedSubtree(key: ValueKey(_index), child: pages[_index]),
-      ),
-      bottomNavigationBar: NavigationBar(
-        // ارتفاع ينمو مع تكبير الخط حتى لا تُقصّ التسميات عند 200%.
-        height: navigationBarHeightFor(
-          MediaQuery.textScalerOf(context).scale(1),
+    return PopScope(
+      // زر الرجوع من أي قسم غير الرئيسية يعود للرئيسية أولًا بدل
+      // الخروج من التطبيق وفقدان سياق الرحلة؛ ومن الرئيسية يخرج
+      // كالمعتاد. الدرج المفتوح يُغلق أولًا.
+      canPop:
+          _index == 0 && !(_scaffoldKey.currentState?.isDrawerOpen ?? false),
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        final scaffold = _scaffoldKey.currentState;
+        if (scaffold?.isDrawerOpen ?? false) {
+          scaffold!.closeDrawer();
+        } else if (_index != 0) {
+          _go(0);
+        }
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        appBar: AppBar(
+          backgroundColor: p.background,
+          foregroundColor: p.text,
+          elevation: 0,
+          title: Text(context.strings.appName),
+          centerTitle: true,
         ),
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        backgroundColor: p.surface,
-        indicatorColor: p.accent.withValues(alpha: 0.22),
-        destinations: [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: context.strings.navHome,
+        drawer: AppDrawer(
+          palette: p,
+          mode: widget.mode,
+          onThemeChanged: widget.onThemeChanged,
+        ),
+        body: IndexedStack(
+          index: _index,
+          children: [
+            for (var i = 0; i < pages.length; i++)
+              // TickerMode يوقف أنيميشن القسم المخفي؛ مؤقتا مواقيت
+              // الصلاة والتسميع يتخطيان إعادة البناء وهما مخفيان
+              // (الوقت المنقضي محسوب من الساعة فلا يضيع شيء).
+              TickerMode(
+                enabled: i == _index,
+                child: _visited.contains(i)
+                    ? pages[i]
+                    : const SizedBox.shrink(),
+              ),
+          ],
+        ),
+        bottomNavigationBar: NavigationBar(
+          // ارتفاع ينمو مع تكبير الخط حتى لا تُقصّ التسميات عند 200%.
+          height: navigationBarHeightFor(
+            MediaQuery.textScalerOf(context).scale(1),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book),
-            label: context.strings.navMushaf,
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.mic_none_outlined),
-            selectedIcon: Icon(Icons.mic),
-            label: context.strings.navTasmee,
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.insights_outlined),
-            selectedIcon: Icon(Icons.insights),
-            label: context.strings.navProgress,
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.nightlight_outlined),
-            selectedIcon: Icon(Icons.nightlight),
-            label: context.strings.navWorship,
-          ),
-        ],
+          selectedIndex: _index,
+          onDestinationSelected: _go,
+          backgroundColor: p.surface,
+          indicatorColor: p.accent.withValues(alpha: 0.22),
+          destinations: [
+            NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home),
+              label: context.strings.navHome,
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.menu_book_outlined),
+              selectedIcon: Icon(Icons.menu_book),
+              label: context.strings.navMushaf,
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.mic_none_outlined),
+              selectedIcon: Icon(Icons.mic),
+              label: context.strings.navTasmee,
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.insights_outlined),
+              selectedIcon: Icon(Icons.insights),
+              label: context.strings.navProgress,
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.nightlight_outlined),
+              selectedIcon: Icon(Icons.nightlight),
+              label: context.strings.navWorship,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -664,7 +705,8 @@ class HomePage extends StatelessWidget {
             Expanded(
               child: SoftCard(
                 palette: p,
-                onTap: () => onGo(1),
+                // الورد وخطته في قسم العبادة، لا فهرس المصحف.
+                onTap: () => onGo(4),
                 child: _MiniStat(
                   palette: p,
                   icon: Icons.menu_book_outlined,
@@ -2062,6 +2104,12 @@ class ProgressPage extends StatelessWidget {
         ]) ...[
           SoftCard(
             palette: p,
+            // كانت بطاقة بسهم بلا وجهة ونص ثابت يدّعي أخطاء
+            // المستخدم؛ الآن تفتح إحصاءات ملحوظاته المحلية
+            // الحقيقية (والفراغ يُعرض فراغًا هناك).
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ErrorStatsPage()),
+            ),
             child: Row(
               children: [
                 Icon(item.$3, color: p.accent, size: 28),
@@ -2265,11 +2313,12 @@ class _WorshipPageState extends State<WorshipPage> {
               crossAxisSpacing: 12,
               mainAxisExtent: singleColumn ? 128 + 80 * scale : 152,
               children: [
+                // بطاقات بوجهات حقيقية فقط: الأذكار والمواقيت
+                // معروضة أصلًا أعلى هذه الصفحة، ولا محتوى «سنن»
+                // في التطبيق بعد — بطاقة بلا فعل أو بلا محتوى
+                // وعد كاذب في رحلة المستخدم.
                 for (final item in [
-                  ('adhkar', s.worshipAdhkar, Icons.wb_sunny_outlined),
-                  ('prayer', s.worshipPrayerTimes, Icons.schedule_outlined),
                   ('qibla', s.worshipQibla, Icons.explore_outlined),
-                  ('sunan', s.worshipSunan, Icons.auto_stories_outlined),
                   ('teacher', s.worshipLiveTeacher, Icons.school_outlined),
                   (
                     'tajweed',
@@ -2279,19 +2328,21 @@ class _WorshipPageState extends State<WorshipPage> {
                 ])
                   SoftCard(
                     palette: p,
-                    onTap: item.$1 == 'qibla'
-                        ? () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => QiblaPage(
-                                latitude: _location.latitude,
-                                longitude: _location.longitude,
-                                locationName: _location.displayLabelForLanguage(
-                                  context.language,
-                                ),
-                              ),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => switch (item.$1) {
+                          'teacher' => VolunteerHubPage(palette: p),
+                          'tajweed' => const TajweedPage(),
+                          _ => QiblaPage(
+                            latitude: _location.latitude,
+                            longitude: _location.longitude,
+                            locationName: _location.displayLabelForLanguage(
+                              context.language,
                             ),
-                          )
-                        : null,
+                          ),
+                        },
+                      ),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -2634,7 +2685,11 @@ class AppDrawer extends StatelessWidget {
                           ? const UnifiedSearchPage()
                           : section.id == 'volunteers'
                           ? const VolunteersPage()
-                          : section.id == 'settings'
+                          : section.id == 'settings' || section.id == 'backup'
+                          // «النسخة الاحتياطية» وصفها تصدير التقدم
+                          // مشفرًا وهو في الإعدادات؛ كانت تفتح صفحة
+                          // العائلة (نسخة العائلة شيء آخر بأيقونتها
+                          // داخل صفحتها).
                           ? SettingsPage(
                               notificationPort: _sharedNotifPort,
                               onNotificationSettingsChanged: (_) =>
@@ -2671,7 +2726,7 @@ class AppDrawer extends StatelessWidget {
                                 'Al-Fatiha',
                               ),
                             )
-                          : section.id == 'family' || section.id == 'backup'
+                          : section.id == 'family'
                           ? const family_ui.FamilyPage()
                           : section.id == 'reciters'
                           ? RecitersPage(
