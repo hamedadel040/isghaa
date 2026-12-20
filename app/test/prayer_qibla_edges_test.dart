@@ -110,6 +110,41 @@ void main() {
       expect(next.prayer, Prayer.maghrib);
     });
 
+    test('عشاء ثابت المدة بعد فجر الغد: القادم هو الأقرب لا الأمس أولًا', () {
+      // خط عرض 65 صيفًا: الليل نحو ساعتين، فعشاء أم القرى
+      // (مغرب + 90 دقيقة) يقع بعد فجر اليوم التالي المحسوب
+      // تقديريًا. مسح أمس قبل اليوم كان يقفز فوق الفجر الأقرب.
+      final c = calc(65, 0, 0, method: CalculationMethod.ummAlQura);
+      final yesterday = c.calculate(DateTime(2026, 6, 20));
+      final today = c.calculate(DateTime(2026, 6, 21));
+      expect(
+        yesterday.isha.isAfter(today.fajr),
+        isTrue,
+        reason: 'isha ${yesterday.isha} fajr ${today.fajr}',
+      );
+      expect(yesterday.isha.day, 21);
+      expect(today.fajr.day, 21);
+
+      // قبل الفجر بدقائق: القادم الفجر لا عشاء الأمس الأبعد.
+      final beforeFajr = today.fajr.subtract(const Duration(minutes: 10));
+      final next = c.nextPrayer(beforeFajr);
+      expect(next.prayer, Prayer.fajr);
+      expect(next.time, today.fajr);
+
+      // بعد الفجر وقبل العشاء: القادم عشاء الأمس نفسه.
+      final afterFajr = today.fajr.add(const Duration(minutes: 1));
+      final thenIsha = c.nextPrayer(afterFajr);
+      expect(thenIsha.prayer, Prayer.isha);
+      expect(thenIsha.time, yesterday.isha);
+
+      // مساء 20 يونيو بعد المغرب: فجر الغد أقرب من عشاء اليوم.
+      final evening = yesterday.maghrib.add(const Duration(minutes: 30));
+      final eveningNext = c.nextPrayer(evening);
+      expect(eveningNext.prayer, Prayer.fajr);
+      expect(eveningNext.time, today.fajr);
+      expect(eveningNext.isTomorrow, isTrue);
+    });
+
     test('ترومسو صيفًا وشتاءً: قطبي معلّم وترتيب صارم لا أوقات متساوية', () {
       for (final date in [DateTime(2026, 6, 21), DateTime(2026, 12, 21)]) {
         final times = calc(69.6492, 18.9553, 2).calculate(date);

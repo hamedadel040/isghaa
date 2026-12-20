@@ -572,44 +572,38 @@ class PrayerCalculator {
   ///
   /// الشروق داخل التسلسل افتراضيًا لأنه نهاية وقت الفجر، ويمكن استبعاده
   /// بـ[includeSunrise] = false فيكون القادم بعد الفجر هو الظهر.
-  /// عشاء الأمس إن وقع بعد منتصف الليل (خطوط عالية صيفًا) يبقى هو
-  /// القادم بعد منتصف الليل، لا يقفز العدّ إلى فجر اليوم متجاوزًا إياه.
+  /// عشاء الأمس إن وقع بعد منتصف الليل (خطوط عالية صيفًا) يبقى مرشحًا
+  /// قادمًا بعد منتصف الليل، لكن القادم هو الأقرب زمنيًا دائمًا:
+  /// بعشاءٍ ثابت المدة بعد المغرب (أم القرى/قطر) وليلة قصيرة جدًا قد
+  /// يقع عشاء الأمس *بعد* فجر اليوم، فمسح أمس أولًا كان يقفز فوق
+  /// الفجر الأقرب ويعدّ للعشاء. لذلك تُجمع مرشحات أمس واليوم وغدٍ
+  /// ويُختار أقربها بعد [now].
   NextPrayer nextPrayer(DateTime now, {bool includeSunrise = true}) {
     // تواريخ تقويمية لا ±24 ساعة: حول انتقال التوقيت الصيفي اليوم
     // 23 أو 25 ساعة، فطرح Duration قد يقفز فوق أمس كله أو يكرره.
-    final yesterday = calculate(DateTime(now.year, now.month, now.day - 1));
-    for (final entry in yesterday.ordered) {
-      if (!includeSunrise && entry.prayer == Prayer.sunrise) continue;
-      if (entry.time.isAfter(now)) {
-        return NextPrayer(
-          prayer: entry.prayer,
-          time: entry.time,
-          isTomorrow: false,
-        );
+    PrayerTimeEntry? nearest;
+    for (final dayOffset in const [-1, 0, 1]) {
+      final times = calculate(
+        DateTime(now.year, now.month, now.day + dayOffset),
+      );
+      for (final entry in times.ordered) {
+        if (!includeSunrise && entry.prayer == Prayer.sunrise) continue;
+        if (!entry.time.isAfter(now)) continue;
+        // تعادل دقيقة واحدة: الأسبق في ترتيب الأيام/الصلوات يكسب.
+        if (nearest == null || entry.time.isBefore(nearest.time)) {
+          nearest = entry;
+        }
       }
     }
-    final today = calculate(now);
-    for (final entry in today.ordered) {
-      if (!includeSunrise && entry.prayer == Prayer.sunrise) continue;
-      if (entry.time.isAfter(now)) {
-        return NextPrayer(
-          prayer: entry.prayer,
-          time: entry.time,
-          isTomorrow:
-              entry.time.day != now.day ||
-              entry.time.month != now.month ||
-              entry.time.year != now.year,
-        );
-      }
-    }
-    final tomorrow = calculate(DateTime(now.year, now.month, now.day + 1));
+    // غدٌ فيه دائمًا مواقيت بعد الآن، فلا يبقى nearest فارغًا.
+    final entry = nearest!;
     return NextPrayer(
-      prayer: Prayer.fajr,
-      time: tomorrow.fajr,
+      prayer: entry.prayer,
+      time: entry.time,
       isTomorrow:
-          tomorrow.fajr.day != now.day ||
-          tomorrow.fajr.month != now.month ||
-          tomorrow.fajr.year != now.year,
+          entry.time.day != now.day ||
+          entry.time.month != now.month ||
+          entry.time.year != now.year,
     );
   }
 

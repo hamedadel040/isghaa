@@ -145,6 +145,20 @@ log = logging.getLogger("isghaa.api")
 # smuggle control characters into logs. Device identities never come
 # from this header — only from a verified signed token.
 _CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+# Auth-failure budgets per client IP per minute, per surface.
+# Submission/poll limits only run AFTER successful authentication,
+# so without these, credential guessing (forged device tokens,
+# the legacy shared token, the metrics token) ran at full request
+# rate forever. Only failures count — successful authentication
+# never consumes the budget — but once the budget is spent the
+# surface refuses BEFORE verifying, so even a correct credential
+# from that IP waits out the window: bounded NAT collateral
+# (<=60s, thresholds far above legitimate retry behaviour) in
+# exchange for a hard guessing ceiling. Fixed values, like the
+# poll limits; the metrics surface is operator-only, so its
+# budget is tighter.
+_AUTH_FAILURE_LIMIT_PER_MINUTE = 120
+_METRICS_AUTH_FAILURE_LIMIT_PER_MINUTE = 60
 
 
 class _AuthFailure(Exception):
@@ -286,6 +300,7 @@ class _GuardMiddleware:
 
     def __init__(self, app, *, settings, metrics, limiter,
                  ip_limiter, poll_limiter, poll_ip_limiter,
+                 auth_fail_limiter=None,
                  resolve_identity, client_ip) -> None:
         self._app = app
         self._settings = settings
@@ -294,6 +309,11 @@ class _GuardMiddleware:
         self._ip_limiter = ip_limiter
         self._poll_limiter = poll_limiter
         self._poll_ip_limiter = poll_ip_limiter
+        self._auth_fail_limiter = (
+            auth_fail_limiter
+            if auth_fail_limiter is not None
+            else _RateLimiter(_AUTH_FAILURE_LIMIT_PER_MINUTE)
+        )
         self._resolve_identity = resolve_identity
         self._client_ip = client_ip
         self._max_body_bytes = settings.max_audio_bytes + 64 * 1024
@@ -419,6 +439,27 @@ class _GuardMiddleware:
         if method != "OPTIONS" and (
             path == "/v1/analyze" or path.startswith("/v1/jobs/")
         ):
+            # Credential-guessing ceiling (see the constants at
+            # module top): checked before verification, recorded
+            # only on a 401 failure, so legitimate clients never
+            # spend it and a guessing IP is refused outright once
+            # the minute's failure budget is gone.
+            auth_fail_key = (
+                _rate_limit_bucket(self._client_ip(Request(scope))),
+                "auth-fail",
+            )
+            retry = self._auth_fail_limiter.check(auth_fail_key)
+            if retry is not None:
+                self._metrics.record_error("rate_limited")
+                await self._send_json(
+                    send, 429, {"detail": {
+                        "code": "RATE_LIMITED",
+                        "message_ar": "محاولات مصادقة فاشلة كثيرة في وقت قصير؛ انتظر قليلًا ثم حاول.",
+                        "message_en": "Too many failed authentication attempts; retry shortly."}},
+                    extra_headers=[
+                        (b"retry-after", str(int(retry)).encode())],
+                )
+                return
             try:
                 identity = self._resolve_identity(
                     headers.get("authorization"),
@@ -426,10 +467,17 @@ class _GuardMiddleware:
                 )
             except _AuthFailure as failure:
                 self._metrics.record_error("auth")
-                await self._send_json(send, failure.status, {"detail": {
-                    "code": failure.code,
-                    "message_ar": failure.message_ar,
-                    "message_en": failure.message_en}})
+                if failure.status == 401:
+                    self._auth_fail_limiter.record(auth_fail_key)
+                await self._send_json(
+                    send, failure.status, {"detail": {
+                        "code": failure.code,
+                        "message_ar": failure.message_ar,
+                        "message_en": failure.message_en}},
+                    # RFC 9110: a 401 must carry a challenge.
+                    extra_headers=[(b"www-authenticate", b"Bearer")]
+                    if failure.status == 401 else [],
+                )
                 return
             scope.setdefault("state", {})["identity"] = identity
 
@@ -655,10 +703,12 @@ class _GuardMiddleware:
                 spool.close()
 
 
-def _error(status: int, code: str, message_ar: str, message_en: str) -> HTTPException:
+def _error(status: int, code: str, message_ar: str, message_en: str,
+           headers: dict | None = None) -> HTTPException:
     return HTTPException(
         status_code=status,
         detail={"code": code, "message_ar": message_ar, "message_en": message_en},
+        headers=headers,
     )
 
 
@@ -1314,8 +1364,14 @@ def create_app(
         try:
             return resolve_identity(authorization, x_client_id)
         except _AuthFailure as failure:
-            raise _error(failure.status, failure.code,
-                         failure.message_ar, failure.message_en) from None
+            raise _error(
+                failure.status, failure.code,
+                failure.message_ar, failure.message_en,
+                # RFC 9110: a 401 must carry a challenge (the
+                # guard path sends the same header).
+                headers={"WWW-Authenticate": "Bearer"}
+                if failure.status == 401 else None,
+            ) from None
 
 
     app = FastAPI(
@@ -1356,6 +1412,11 @@ def create_app(
     register_limiter = _RateLimiter(
         settings.device_register_rate_limit_per_minute
     )
+    # Auth-failure budgets (module-top constants): device/shared
+    # surface in the guard, metrics surface in require_metrics_access.
+    auth_fail_limiter = _RateLimiter(_AUTH_FAILURE_LIMIT_PER_MINUTE)
+    metrics_auth_fail_limiter = _RateLimiter(
+        _METRICS_AUTH_FAILURE_LIMIT_PER_MINUTE)
 
     # Pure-ASGI guard (auth + rate limit + streamed-body cap
     # before multipart parsing; see _GuardMiddleware).
@@ -1367,6 +1428,7 @@ def create_app(
         ip_limiter=ip_limiter,
         poll_limiter=poll_limiter,
         poll_ip_limiter=poll_ip_limiter,
+        auth_fail_limiter=auth_fail_limiter,
         resolve_identity=resolve_identity,
         client_ip=client_ip,
     )
@@ -1391,10 +1453,35 @@ def create_app(
             route = "other"
         try:
             response = await call_next(request)
+        except asyncio.CancelledError:
+            # Shutdown/disconnect, not a server error: never
+            # convert cancellation into a 500 response.
+            raise
         except Exception:
+            # Unhandled failure: the contract (§2/§7) promises the
+            # uniform envelope + security headers on EVERY
+            # response, but Starlette's ServerErrorMiddleware sits
+            # outside the guard and would answer bare plain-text
+            # "Internal Server Error" with neither. Convert here,
+            # outermost user middleware, instead of re-raising.
+            # The exception is logged through the sanitising
+            # filter (type + frames, never the raw message).
+            log.exception("unhandled error in request handler")
             metrics.record_http(route, request.method, 500)
             metrics.record_error("server")
-            raise
+            return JSONResponse(
+                status_code=500,
+                headers={
+                    "X-Content-Type-Options": "nosniff",
+                    "Cache-Control": "no-store",
+                    "Referrer-Policy": "no-referrer",
+                },
+                content={"detail": {
+                    "code": "INTERNAL_ERROR",
+                    "message_ar": "حدث خطأ داخلي؛ حاول بعد قليل.",
+                    "message_en": "Internal error; retry shortly.",
+                }},
+            )
         metrics.record_http(route, request.method, response.status_code)
         return response
 
@@ -1456,9 +1543,14 @@ def create_app(
 
     async def _count_http_error(request: Request, exc):
         code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
-        if code in ("METRICS_UNAUTHORIZED", "METRICS_DISABLED"):
-            # The metrics surface refusing a scrape is not a service
-            # error; counting it would let unauthenticated scraping
+        if code in ("METRICS_UNAUTHORIZED", "METRICS_DISABLED") or (
+            code == "RATE_LIMITED"
+            and (request.url.path == "/metrics"
+                 or request.url.path.startswith("/admin/"))
+        ):
+            # The metrics surface refusing a scrape (including its
+            # auth-failure rate limit) is not a service error;
+            # counting it would let unauthenticated scraping
             # inflate the very counters it cannot read.
             return await http_exception_handler(request, exc)
         error_type = _ERROR_TYPE_BY_CODE.get(code)
@@ -1654,13 +1746,36 @@ def create_app(
                 "المقاييس غير مفعّلة على هذا الخادم.",
                 "Metrics are not enabled on this server.",
             )
+        # Credential-guessing ceiling for the operator surface
+        # (module-top constants), keyed by the authorization-
+        # resolved origin: a malformed forwarding chain behind a
+        # trusted proxy lands in the shared unknown-origin bucket,
+        # never in a legitimate scraper's. Checked before the
+        # token, recorded only on denial.
+        origin = client_ip(request, for_authorization=True)
+        fail_key = (
+            _rate_limit_bucket(origin or "unknown-origin"),
+            "metrics-auth-fail",
+        )
+        retry = metrics_auth_fail_limiter.check(fail_key)
+        if retry is not None:
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "code": "RATE_LIMITED",
+                    "message_ar": "محاولات مصادقة فاشلة كثيرة في وقت قصير؛ انتظر قليلًا ثم حاول.",
+                    "message_en": "Too many failed authentication attempts; retry shortly.",
+                },
+                headers={"Retry-After": str(int(retry))},
+            )
         if metrics_access_allowed(
             configured_token=settings.metrics_token,
             authorization=request.headers.get("authorization"),
             x_metrics_token=request.headers.get("x-metrics-token"),
-            peer=client_ip(request, for_authorization=True),
+            peer=origin,
         ):
             return
+        metrics_auth_fail_limiter.record(fail_key)
         challenge = (
             'Basic realm="isghaa-monitor", charset="UTF-8"'
             if request.url.path.startswith("/admin/")

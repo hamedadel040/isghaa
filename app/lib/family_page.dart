@@ -17,8 +17,10 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'accessibility.dart' show LiveRegionText;
+import 'backup_restore.dart' show scrubKeyFromLocalCopies;
 import 'account_auth.dart';
 import 'account_page.dart';
 import 'family.dart';
@@ -676,7 +678,29 @@ class _FamilyPageState extends State<FamilyPage> {
     );
     if (confirmed == true) {
       _state!.removeMember(member.id);
-      await _persist('تم حذف «{0}».', [member.name]);
+      final saved = await _persist('تم حذف «{0}».', [member.name]);
+      // «من هذا الجهاز نهائيًا» تشمل نسختَي الأمان/الترقية على
+      // الجهاز، كما في حذف ملف الأطفال: نسخة قديمة تحمل العائلة
+      // قبل الحذف كانت تُحيي المحذوف عند أي استعادة. بقية
+      // العائلة حية في المخزن الرئيسي، والنسخة التالية تلتقطها.
+      // مخزن محقون للاختبار لا نسخ له في التفضيلات.
+      if (saved && widget.store == null) {
+        var scrubbed = false;
+        try {
+          scrubbed = await scrubKeyFromLocalCopies(
+            await SharedPreferences.getInstance(),
+            'isghaa.family.v1',
+          );
+        } catch (_) {
+          scrubbed = false;
+        }
+        if (!scrubbed && mounted) {
+          setState(() {
+            _noticeTemplate = 'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.';
+            _noticeArgs = const [];
+          });
+        }
+      }
     }
   }
 
@@ -919,6 +943,7 @@ class _FamilyPageState extends State<FamilyPage> {
     _importPasswordController.clear();
     String? error;
     var merge = true;
+    var guardianConsent = false;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -959,6 +984,22 @@ class _FamilyPageState extends State<FamilyPage> {
                     value: merge,
                     onChanged: (v) => setDialogState(() => merge = v),
                   ),
+                  // الاستيراد لا يضيف أبناء جددًا بلا موافقة ولي
+                  // أمر صريحة، كالإضافة اليدوية تمامًا؛ تُفرض فقط
+                  // إن حمل الملف أبناء غير قائمين على الجهاز
+                  // (familyImportNeedsGuardianConsent).
+                  CheckboxListTile(
+                    key: const ValueKey('family-import-consent'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: guardianConsent,
+                    onChanged: (v) =>
+                        setDialogState(() => guardianConsent = v ?? false),
+                    title: Text(
+                      'أنا ولي أمر هذا الابن/الابنة أو أضيفه بموافقة ولي أمره.'
+                          .tr(context.language),
+                    ),
+                  ),
                   if (error != null)
                     LiveRegionText(
                       error!,
@@ -984,6 +1025,18 @@ class _FamilyPageState extends State<FamilyPage> {
                     // Dialog closed while deriving: discard the import
                     // rather than merging silently without persisting.
                     if (!dialogContext.mounted) return;
+                    if (!guardianConsent &&
+                        familyImportNeedsGuardianConsent(
+                          current: _state!,
+                          imported: imported,
+                        )) {
+                      setDialogState(
+                        () => error =
+                            'يلزم تأكيد موافقة ولي الأمر قبل إضافة ابن/ابنة.'
+                                .tr(context.language),
+                      );
+                      return;
+                    }
                     final String notice;
                     final List<Object?> noticeArgs;
                     if (merge) {

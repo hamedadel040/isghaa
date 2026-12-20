@@ -111,6 +111,14 @@ void main() {
       await sub.cancel();
       await port.dispose();
     });
+
+    test('ManualCompassPort: ضبط الاتجاه بعد dispose لا يرمي', () async {
+      final port = ManualCompassPort(90);
+      await port.dispose();
+      // add على controller مغلق كان يرمي StateError.
+      port.setHeading(180);
+      expect(port.headingDegrees, 180);
+    });
   });
 
   group('ويدجت QiblaPage', () {

@@ -467,6 +467,19 @@ class FamilyState {
   }
 }
 
+/// هل يستلزم استيراد [imported] فوق [current] موافقة ولي أمر
+/// صريحة؟ إضافة ابن/ابنة يدويًا مشروطة بتلك الموافقة، والاستيراد
+/// (دمجًا أو استبدالًا) لا يجوز أن يكون بابًا خلفيًا يضيف أبناء
+/// جددًا بلا تأكيد. ابن قائم أصلًا على الجهاز بنفس المعرف والدور
+/// سبقت موافقته، فتحديث تقدمه من ملف لا يعيد السؤال — كتعديل
+/// ابن قائم يدويًا تمامًا. ملف بلا أبناء جدد لا يستلزم شيئًا.
+bool familyImportNeedsGuardianConsent({
+  required FamilyState current,
+  required FamilyState imported,
+}) => imported.children.any(
+  (child) => current.byId(child.id)?.role != FamilyRole.child,
+);
+
 abstract interface class FamilyStore {
   Future<FamilyState> load();
   Future<void> save(FamilyState state);

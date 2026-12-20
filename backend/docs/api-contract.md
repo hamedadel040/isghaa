@@ -84,6 +84,14 @@
   (`Bearer` أو `X-Metrics-Token` أو Basic بكلمة سر = التوكن)؛ بدونه
   loopback فقط. `ISGHAA_METRICS_ENABLED=0` يعيد `404 METRICS_DISABLED`
   للثلاثة. الرفض `401 METRICS_UNAUTHORIZED` مع `WWW-Authenticate`.
+- كل `401` على سطح الجهاز/المشترك يحمل `WWW-Authenticate: Bearer`.
+  محاولات المصادقة الفاشلة محدودة المعدل لكل IP (§6): النجاح لا
+  يستهلك الميزانية، وبعد استنفادها يُرفض السطح قبل التحقق
+  (`429 RATE_LIMITED` + `Retry-After`) حتى من الاعتماد الصحيح من
+  الـIP نفسه، حتى تنقضي النافذة (ضرر NAT محدود بستين ثانية).
+- الأسرار الثلاثة (سر توكن الجهاز، التوكن المشترك القديم، توكن
+  المقاييس) يجب أن تكون قيمًا متمايزة؛ إعادة استخدام القيمة نفسها
+  لغرضين خطأ إقلاع، حتى لا يسرّب أضعفها الباقي.
 
 ## 4. الطلبات والاستجابات / Requests & responses
 
@@ -237,6 +245,8 @@
 | إرسال التحليل | 20/دقيقة لكل (IP+هوية)، وسقف تجميعي 60/دقيقة لكل IP | `ISGHAA_RATE_LIMIT_PER_MINUTE` (التجميعي = 3×) | `429 RATE_LIMITED` + `Retry-After` (ثوانٍ)؛ قبل قراءة الرفع |
 | استعلام مهمة | 300/دقيقة لكل (IP+هوية)، 900/دقيقة لكل IP | — (ثابت) | `429 RATE_LIMITED` + `Retry-After` |
 | تسجيل جهاز | 10/دقيقة لكل IP | `ISGHAA_DEVICE_REGISTER_RATE_LIMIT_PER_MINUTE` | `429 RATE_LIMITED` + `Retry-After` |
+| فشل مصادقة جهاز/مشترك | 120 فشلًا/دقيقة لكل IP (ثابت) | — | `429 RATE_LIMITED` + `Retry-After` قبل التحقق؛ النجاح لا يُحسب |
+| فشل مصادقة مقاييس | 60 فشلًا/دقيقة لكل أصل (ثابت) | — | `429 RATE_LIMITED` + `Retry-After` قبل التحقق؛ النجاح لا يُحسب |
 | عمر توكن الجهاز | 30 يومًا (`2592000` ث) | `ISGHAA_DEVICE_TOKEN_TTL_SECONDS` (سقف إعداد 366 يومًا) | `401 DEVICE_TOKEN_EXPIRED` ثم تسجيل جديد |
 | سعة الطابور المنتظر | 1000 مهمة | `ISGHAA_QUEUE_MAX_SIZE` | `503 QUEUE_FULL` + `Retry-After: 30` (أيضًا أثناء إيقاف الخادم)؛ تُردّ الحصة ويُحذف الصوت ويتحرر مفتاح idempotency |
 | مهام منتظرة لكل هوية | 16 مهمة | `ISGHAA_QUEUE_MAX_WAITING_PER_IDENTITY` | `429 IDENTITY_QUEUE_LIMIT` + `Retry-After: 10` لهذه الهوية فقط (غيرها يُقبل عاديًا)؛ تُردّ الحصة ويُحذف الصوت ويتحرر مفتاح idempotency. سقف عدالة/ضغط خلفي، ليس رفض حصة |
@@ -294,8 +304,8 @@ idempotency تُحسب في حد المعدل لا في الحصة. حدود ا�
 
 | الحالة | الرموز | متى / ملاحظة |
 |---|---|---|
-| `401` | `UNAUTHORIZED` | اعتماد مفقود/غير صالح (غير توكن جهاز) |
-| `401` | `DEVICE_TOKEN_INVALID` / `DEVICE_TOKEN_EXPIRED` / `DEVICE_TOKEN_REVOKED` | توقيع مزوّر/معدَّل، انتهاء، إلغاء فردي (الأخيران: سجّل من جديد) |
+| `401` | `UNAUTHORIZED` | اعتماد مفقود/غير صالح (غير توكن جهاز) (+`WWW-Authenticate: Bearer`) |
+| `401` | `DEVICE_TOKEN_INVALID` / `DEVICE_TOKEN_EXPIRED` / `DEVICE_TOKEN_REVOKED` | توقيع مزوّر/معدَّل، انتهاء، إلغاء فردي (الأخيران: سجّل من جديد) (+`WWW-Authenticate: Bearer`) |
 | `401` | `METRICS_UNAUTHORIZED` | مقاييس بلا توكن/loopback (+`WWW-Authenticate`) |
 | `404` | `JOB_NOT_FOUND` | مهمة مجهولة/ليست لك/منتهية الاحتفاظ |
 | `404` | `NOT_FOUND` / `METRICS_DISABLED` | مسار مجهول (منه `/v2/…` و`/docs` المغلق) / مقاييس معطلة |
@@ -316,7 +326,7 @@ idempotency تُحسب في حد المعدل لا في الحصة. حدود ا�
 | `503` | `MODEL_NOT_READY` | فشل warmup الموديل؛ قبل خصم الحصة (+`Retry-After: 30`) |
 | `503` | `QUEUE_FULL` | سعة الطابور ممتلئة، ليس رفض حصة (+`Retry-After: 30`) |
 | `503` | `SERVICE_UNAVAILABLE` | مخزن دائم (حصة/طابور/idempotency) غير متاح؛ لا مهمة ولا خصم، والصوت محذوف |
-| `403`/غيرها | `FORBIDDEN` / `HTTP_ERROR` / `INTERNAL_ERROR` | أخطاء إطار/داخلية نادرة بالمغلف نفسه؛ `5xx` أعد المحاولة لاحقًا |
+| `403`/غيرها | `FORBIDDEN` / `HTTP_ERROR` / `INTERNAL_ERROR` | أخطاء إطار/داخلية نادرة بالمغلف نفسه — بما فيها استثناء غير معالج (`500 INTERNAL_ERROR` بترويسات الأمان، بلا نص استثناء)؛ `5xx` أعد المحاولة لاحقًا |
 
 أخطاء المهمة نفسها ليست أخطاء HTTP: تظهر في `GET /v1/jobs/{id}`
 بحقل `error` (§4) مع `200`.

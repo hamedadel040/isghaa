@@ -6,6 +6,7 @@
 // خارج ما تثبته هذه الاختبارات.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:muaalem_app/i18n.dart';
 import 'package:muaalem_app/notifications.dart';
 import 'package:muaalem_app/prayer_times.dart';
 
@@ -141,6 +142,37 @@ void main() {
       // مجهول في أي طرف لا يولّد إعادة جدولة وحده.
       expect(reason(last: fp(permission: null), permission: false), isNull);
       expect(reason(last: fp(), permission: null), isNull);
+    });
+
+    test('تغيّر لغة الواجهة يعيد كتابة نصوص المعلّق', () {
+      final arabic = RescheduleFingerprint(
+        at: at,
+        timezoneOffset: const Duration(hours: 2),
+        permissionGranted: true,
+        language: AppLanguage.ar,
+      );
+      expect(
+        rescheduleReason(
+          last: arabic,
+          now: at.add(const Duration(minutes: 5)),
+          timezoneOffset: const Duration(hours: 2),
+          permissionGranted: true,
+          language: AppLanguage.en,
+        ),
+        NotificationRescheduleReason.languageChanged,
+      );
+      // اللغة نفسها أو مجهولة في أي طرف: لا إعادة جدولة وحدها.
+      expect(reason(last: arabic), isNull);
+      expect(
+        rescheduleReason(
+          last: fp(),
+          now: at.add(const Duration(minutes: 5)),
+          timezoneOffset: const Duration(hours: 2),
+          permissionGranted: true,
+          language: AppLanguage.en,
+        ),
+        isNull,
+      );
     });
 
     test('ساعة رجعت للخلف وبصمة قديمة', () {
@@ -391,6 +423,40 @@ void main() {
       // ضبط ساعة للخلف.
       now = DateTime(2026, 12, 19, 22);
       expect(await check(), NotificationRescheduleReason.clockMovedBack);
+    });
+
+    test('تبديل اللغة: العودة التالية تعيد الجدولة بنصوصها', () async {
+      final port = _FakePort();
+      final scheduler = NotificationScheduler(
+        port: port,
+        store: MemoryNotificationSettingsStore(),
+        clock: () => DateTime(2026, 12, 19, 8),
+        timezoneOffsetProvider: () => const Duration(hours: 2),
+      );
+      final settings = NotificationSettings(daysAhead: 1);
+      Future<NotificationRescheduleReason?> check() =>
+          scheduler.rescheduleIfNeeded(calculator: cairo(), settings: settings);
+      try {
+        await LanguageController.instance.setLanguage(AppLanguage.ar);
+        expect(await check(), NotificationRescheduleReason.firstRun);
+        expect(
+          port.scheduled.values.every((n) => n.title.contains('صلاة')),
+          isTrue,
+        );
+        expect(await check(), isNull);
+
+        // المستخدم بدّل لغة الواجهة؛ عودة سريعة في اليوم والإزاحة
+        // نفسيهما كانت تترك المعلّق بالعربية حتى منتصف الليل.
+        await LanguageController.instance.setLanguage(AppLanguage.en);
+        expect(await check(), NotificationRescheduleReason.languageChanged);
+        expect(
+          port.scheduled.values.every((n) => n.title.contains('prayer')),
+          isTrue,
+        );
+        expect(await check(), isNull);
+      } finally {
+        await LanguageController.instance.setLanguage(AppLanguage.ar);
+      }
     });
 
     test('فشل جزئي لا يترك بصمة: العودة التالية تعيد المحاولة', () async {

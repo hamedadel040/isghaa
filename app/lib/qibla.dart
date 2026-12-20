@@ -228,7 +228,9 @@ class ManualCompassPort implements CompassPort {
     _heading = headingDegrees == null || !headingDegrees.isFinite
         ? null
         : _normalizeDegrees(headingDegrees);
-    _controller.add(_heading);
+    // بعد dispose لا مستمعين؛ add على controller مغلق كان يرمي
+    // StateError في وجه من يحرّك المنزلق بعد إغلاق الصفحة.
+    if (!_controller.isClosed) _controller.add(_heading);
   }
 
   @override

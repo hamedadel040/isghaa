@@ -101,15 +101,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('تفسير تجريبي 1-2'), findsOneWidget);
       // عدّاد موطّن الأرقام وبتسمية دلالية حية.
-      expect(find.text('٢ / ٢'), findsOneWidget);
-      expect(find.bySemanticsLabel('الآية ٢ من ٢'), findsOneWidget);
+      expect(find.text('٢ / ٧'), findsOneWidget);
+      expect(find.bySemanticsLabel('الآية ٢ من ٧'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('tafsirSurahPicker')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('٢ — اسم تجريبي 2').last);
       await tester.pumpAndSettle();
       expect(find.text('تفسير تجريبي 2-1'), findsOneWidget);
-      expect(find.text('١ / ٢'), findsOneWidget);
+      expect(find.text('١ / ٢٨٦'), findsOneWidget);
     });
 
     testWidgets('أسهم السابق/التالي تنعكس مع اتجاه الواجهة', (tester) async {
@@ -130,7 +130,7 @@ void main() {
       // إنجليزي LTR: السابق لليسار والتالي لليمين (كانا ثابتين RTL).
       expect(find.byIcon(Icons.arrow_back), findsOneWidget);
       expect(find.byIcon(Icons.arrow_forward), findsOneWidget);
-      expect(find.text('1 / 2'), findsOneWidget);
+      expect(find.text('1 / 7'), findsOneWidget);
     });
   });
 

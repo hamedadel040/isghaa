@@ -47,6 +47,10 @@
 ///   على قائمة المعلّق الفعلية من النظام ([NotificationPort.pendingIds])
 ///   فيلتقط يتامى خارج نافذة الأيام (قفزة ساعة/منطقة)، ويرجع لنافذة
 ///   [managedNotificationIds] إن تعذّرت القائمة.
+/// - لغة النصوص: تُنتظر لغة الواجهة المحفوظة قبل التخطيط (إعادة
+///   جدولة بدء العملية تنطلق بالتوازي مع تحميلها)، وتدخل اللغة في
+///   بصمة إعادة الجدولة، فتغييرها يعيد كتابة المعلّق عند العودة
+///   التالية للتطبيق بدل بقائه بلغة سابقة حتى منتصف الليل.
 /// - رفض الإذن: الجدولة تستمر (المعلّق يُحفظ، فإن منحه المستخدم
 ///   لاحقًا من إعدادات النظام وصلت الإشعارات القادمة دون فتح
 ///   التطبيق)، لكن الواجهة تُظهر تنبيهًا صريحًا بدل مفاتيح مفعّلة
@@ -402,14 +406,16 @@ PrayerCalculatorForDate deviceCalculatorForDate({
     );
 
 /// بصمة آخر إعادة جدولة ناجحة في هذه العملية: متى، وبأي إزاحة
-/// منطقة، وبأي حالة إذن معروفة. لا تُحفظ على القرص عمدًا: بدء
-/// عملية جديد (فتح بعد إغلاق/تحديث/إعادة تشغيل جهاز) يعيد الجدولة
-/// دائمًا مرة، فلا تعتمد المتانة على بصمة قديمة.
+/// منطقة، وبأي حالة إذن معروفة، وبأي لغة واجهة كُتبت نصوص
+/// الإشعارات. لا تُحفظ على القرص عمدًا: بدء عملية جديد (فتح بعد
+/// إغلاق/تحديث/إعادة تشغيل جهاز) يعيد الجدولة دائمًا مرة، فلا
+/// تعتمد المتانة على بصمة قديمة.
 class RescheduleFingerprint {
   const RescheduleFingerprint({
     required this.at,
     required this.timezoneOffset,
     required this.permissionGranted,
+    this.language,
   });
 
   final DateTime at;
@@ -417,6 +423,10 @@ class RescheduleFingerprint {
 
   /// null = تعذّر معرفة حالة الإذن على المنصة وقتها.
   final bool? permissionGranted;
+
+  /// لغة نصوص الإشعارات المجدولة؛ null في بصمات قديمة البناء فقط،
+  /// فلا تولّد إعادة جدولة وحدها (كالإذن المجهول).
+  final AppLanguage? language;
 }
 
 /// سبب إعادة جدولة لازمة عند العودة من الخلفية/عبور منتصف الليل.
@@ -432,6 +442,9 @@ enum NotificationRescheduleReason {
 
   /// تغيّرت حالة إذن الإشعارات المعروفة (منح/سحب من إعدادات النظام).
   permissionChanged,
+
+  /// تغيّرت لغة الواجهة، فنصوص المعلّق بلغة سابقة حتى تُعاد جدولتها.
+  languageChanged,
 
   /// الساعة رجعت للخلف عن آخر جدولة (ضبط يدوي/منطقة أبكر).
   clockMovedBack,
@@ -451,6 +464,7 @@ NotificationRescheduleReason? rescheduleReason({
   required DateTime now,
   required Duration timezoneOffset,
   required bool? permissionGranted,
+  AppLanguage? language,
 }) {
   if (last == null) return NotificationRescheduleReason.firstRun;
   if (now.isBefore(last.at)) {
@@ -468,6 +482,9 @@ NotificationRescheduleReason? rescheduleReason({
       permissionGranted != null &&
       permissionGranted != last.permissionGranted) {
     return NotificationRescheduleReason.permissionChanged;
+  }
+  if (last.language != null && language != null && language != last.language) {
+    return NotificationRescheduleReason.languageChanged;
   }
   if (now.difference(last.at) >= maxRescheduleAge) {
     return NotificationRescheduleReason.stale;
@@ -1110,6 +1127,7 @@ class NotificationScheduler {
       now: _clock(),
       timezoneOffset: _timezoneOffset(),
       permissionGranted: permission,
+      language: await _currentLanguage(),
     );
     if (reason == null) return null;
     await _rescheduleLocked(
@@ -1124,6 +1142,23 @@ class NotificationScheduler {
     return reason;
   });
 
+  /// لغة الواجهة بعد اكتمال تحميلها المحفوظ: إعادة جدولة بدء
+  /// العملية تنطلق بالتوازي مع تحميل اللغة في الهيكل، فقراءة
+  /// اللغة الحالية مباشرة كانت تجدول نصوصًا عربية لمستخدم لغته
+  /// المحفوظة إنجليزية/إندونيسية وتبقى حتى إعادة جدولة لاحقة.
+  /// مهلة قصيرة حتى لا تعلّق قراءة تخزين بطيئة سلسلة الجدولة؛
+  /// عندها تُستخدم اللغة الحالية وتلتقط البصمةُ الفرقَ عند
+  /// العودة التالية إن اكتمل التحميل بلغة أخرى.
+  Future<AppLanguage> _currentLanguage() async {
+    try {
+      return await LanguageController.instance.load().timeout(
+        const Duration(seconds: 2),
+      );
+    } catch (_) {
+      return LanguageController.instance.language;
+    }
+  }
+
   Future<List<ScheduledNotification>> _rescheduleLocked({
     required PrayerCalculator calculator,
     required NotificationSettings settings,
@@ -1133,7 +1168,7 @@ class NotificationScheduler {
     PrayerCalculatorForDate? calculatorForDate,
     bool? knownPermission,
   }) async {
-    final now = _clock();
+    final language = await _currentLanguage();
     Object? firstError;
     StackTrace? firstTrace;
     Future<bool> attempt(Future<void> Function() action) async {
@@ -1150,7 +1185,7 @@ class NotificationScheduler {
     var ledger = SmartReminderLedger.empty;
     if (settings.smart.anyKindEnabled) {
       try {
-        ledger = (await ledgerStore.load()).prune(now);
+        ledger = (await ledgerStore.load()).prune(_clock());
       } catch (error, trace) {
         // سجلّ تعذّرت قراءته لا يوقف الأذان؛ أسوأ أثره تكرار محتمل
         // مرة، ويُبلَّغ كأي خطأ آخر بعد إتمام الجدولة.
@@ -1158,12 +1193,15 @@ class NotificationScheduler {
         firstTrace ??= trace;
       }
     }
+    // «الآن» بعد التحميلات لا قبلها: تحميل بطيء (لغة/سجلّ) كان
+    // يجعل الخطة تشمل صلاة فاتت أثناء الانتظار فتُجدول في الماضي.
+    final now = _clock();
     final planned = planNotifications(
       calculator: calculator,
       settings: settings,
       now: now,
       wirdBody: wirdBody,
-      language: LanguageController.instance.language,
+      language: language,
       hifzPlan: hifzPlan,
       wirdPlan: wirdPlan,
       smartLedger: ledger,
@@ -1230,6 +1268,7 @@ class NotificationScheduler {
       at: now,
       timezoneOffset: _timezoneOffset(),
       permissionGranted: permission,
+      language: language,
     );
     return planned;
   }

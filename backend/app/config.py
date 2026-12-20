@@ -314,6 +314,31 @@ class Settings:
                 "device_token_secret must be at least 32 characters "
                 "(generate: secrets.token_hex(32))"
             )
+        # One secret per purpose, never the same value twice:
+        # leaking the lowest-value copy (a Prometheus scrape
+        # config holding the metrics token, a dev .env holding
+        # the legacy shared token) must not silently compromise
+        # the others — with the device-token secret an attacker
+        # mints tokens for arbitrary device ids and bypasses the
+        # registration rate limit entirely. Fail at startup like
+        # every other unsafe configuration; values are not echoed.
+        _purpose_secrets = {
+            "api_token": self.api_token,
+            "device_token_secret": self.device_token_secret,
+            "metrics_token": self.metrics_token,
+        }
+        _seen: dict[str, str] = {}
+        for _name, _value in _purpose_secrets.items():
+            if _value is None:
+                continue
+            if _value in _seen:
+                raise ValueError(
+                    f"{_name} must be distinct from "
+                    f"{_seen[_value]}: use a separate secret per "
+                    "purpose (generate each with "
+                    "secrets.token_hex(32))"
+                )
+            _seen[_value] = _name
         # Exact origins only: scheme + host[:port], nothing else.
         # "https://*", "https://*.example.com", userinfo, paths,
         # queries, and spaces all passed the old prefix check;
