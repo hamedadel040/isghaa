@@ -12,8 +12,9 @@
 -- and asserts: guardian/child/outsider/anon visibility, invite-only
 -- linking, consent-before-child-progress (migrations 5+9),
 -- guardian-controlled points, owner-only ayah_marks,
--- last-guardian protection, invite immutability, and full
--- account deletion.
+-- last-guardian protection, invite/family-timestamp
+-- immutability (migrations 9+11), progress timestamp
+-- normalization (migration 11), and full account deletion.
 -- Any failed assertion raises 'ISOLATION FAIL: ...' and, with
 -- ON_ERROR_STOP, aborts before the ROLLBACK line — the transaction
 -- then rolls back on disconnect, leaving no residue either way.
@@ -308,6 +309,21 @@ begin
            '''b2222222-2222-4222-8222-222222222222'' '
            'where id = %L', v_family),
     'family creator cannot change by direct update');
+  -- Migration 11: creation time is likewise immutable, and a
+  -- forged future progress timestamp is normalized to the
+  -- server clock instead of poisoning the family snapshot.
+  perform pg_temp.t_expect_error(
+    format('update public.families '
+           'set created_at = ''9999-01-01+00'' '
+           'where id = %L', v_family),
+    'family creation time cannot change by direct update');
+  update public.member_progress
+     set client_updated_at = '9999-01-01+00'
+   where member_id = v_b;
+  perform pg_temp.t_assert(
+    (select client_updated_at from public.member_progress
+     where member_id = v_b) <= now() + interval '5 minutes',
+    'future progress client timestamp normalized to server clock');
 end $$;
 
 -- ===== anon: no table access at all =================================

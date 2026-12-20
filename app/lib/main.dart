@@ -3036,8 +3036,12 @@ class _WirdSectionState extends State<_WirdSection> {
           index: WirdMushafIndex.fromData(data),
         );
         if (plan != null) {
-          _planRaw = plan.encode();
-          await prefs.setString(_key, _planRaw!);
+          // false = لم تصل القرص: لا يُدَّعى في _planRaw أنها
+          // محفوظة، وإلا قارنت إعادة القراءة نصًّا وهميًا فأعادت
+          // إنشاء الخطة كل عودة أو أخفت اختلاف القرص. الخطة
+          // المعروضة في الجلسة تبقى، وأول حفظ تالٍ يكتبها.
+          final encoded = plan.encode();
+          if (await prefs.setString(_key, encoded)) _planRaw = encoded;
         }
       }
     }
@@ -3051,14 +3055,23 @@ class _WirdSectionState extends State<_WirdSection> {
 
   Future<void> _save(WirdPlan plan) {
     final future = _saveNow(plan);
-    _saveFuture = future;
+    // إعادة القراءة تنتظر الحفظ ولا ترث خطأه: فشلُه يصل
+    // WirdPage فيُعلن ولا يُسجَّل إحصاء، وانتظارُه هنا بخطأ
+    // غير ملتقط كان يصعد عند كل عودة للظهور بعد فشل واحد.
+    _saveFuture = future.catchError((Object _) {});
     return future;
   }
 
   Future<void> _saveNow(WirdPlan plan) async {
     final prefs = await SharedPreferences.getInstance();
-    _planRaw = plan.encode();
-    await prefs.setString(_key, _planRaw!);
+    final encoded = plan.encode();
+    // false = لم تصل القرص: تُرمى كبقية مخازن الطبقة، وإلا
+    // أعلنت الواجهة إنجازًا وسجّلت إحصاءه ثم عاد التقدم عند
+    // الفتح التالي، وأُعيدت جدولة التذكيرات بخطة غير محفوظة.
+    if (!await prefs.setString(_key, encoded)) {
+      throw StateError('wird plan save failed');
+    }
+    _planRaw = encoded;
     if (mounted) setState(() => _plan = plan);
     // إنجاز الورد يزيل سبب تذكير التأخر؛ إعادة الجدولة تلغيه قبل
     // إطلاقه (والعكس: خطة جديدة متأخرة تُقيَّم فورًا). لا تنتظرها

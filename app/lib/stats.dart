@@ -398,7 +398,12 @@ class SharedPrefsStatsLogStore implements StatsLogStore {
   @override
   Future<void> save(StatsLog log) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, log.encode());
+    // false = لم تصل القرص: تُرمى كبقية مخازن الطبقة، وإلا
+    // رجع removeLastStatsEvent بنجاح حذف لم يُحفظ فعاد الحدث
+    // عند الفتح، وادّعى التسجيل نشاطًا لا وجود له على القرص.
+    if (!await prefs.setString(_key, log.encode())) {
+      throw StateError('stats log save failed');
+    }
   }
 }
 

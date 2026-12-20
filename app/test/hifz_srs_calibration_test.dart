@@ -144,6 +144,7 @@ void main() {
       );
       final text = smartReminderText(candidate);
       expect(text.body, isNot(contains('170')));
+      expect(text.body, isNot(contains('١٧٠')));
       final small = smartReminderText(
         SmartReminderCandidate(
           kind: SmartReminderKind.review,
@@ -152,7 +153,8 @@ void main() {
           count: 3,
         ),
       );
-      expect(small.body, contains('3'));
+      // أرقام لغة الواجهة العربية مشرقية.
+      expect(small.body, contains('٣'));
     });
   });
 }

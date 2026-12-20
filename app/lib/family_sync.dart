@@ -74,6 +74,11 @@ const int kFamilyMemberNameMaxLength = 40;
 const int kFamilyMaxMembersPerFamily = 50;
 const int kFamilyMaxGuardianFamilies = 10;
 
+/// سقف مقاعد الحساب المرتبطة كلها (وليًا وطفلًا) خادميًا
+/// (migration 11): قبله كان قبول الدعوات بلا سقف، فتتجاوز
+/// المقاعد سقف جلب اللقطة وتتعطل إدارة العائلة كلها.
+const int kFamilyMaxLinkedSeats = 50;
+
 /// أعمار المقاعد: اختياري، ١..١٢٠، بلا تاريخ ميلاد أبدًا.
 const int kFamilyMinAgeYears = 1;
 const int kFamilyMaxAgeYears = 120;
@@ -1535,11 +1540,19 @@ class SupabaseFamilySyncRemote implements FamilySyncRemote {
       consentAvailable = await _probeConsentAvailable(credentials);
     }
 
-    // ٦) دعوات عائلات الولاية (وصفية فقط، بلا هاش).
+    // ٦) دعوات عائلات الولاية (وصفية فقط، بلا هاش). الدفعة
+    // عشر عائلات لا خمسون: سقف الدعوات للعائلة ٥٠ وسقف الجلب
+    // ٥٠٠ صف للدفعة، فحسابٌ وليٌّ في أكثر من عشر عائلات (حالة
+    // سمح بها الخادم قبل سقف migration 11) بدعوات كاملة كان
+    // يرفض اللقطة كلها رغم سلامة كل عائلة وحدها — بما فيها
+    // الشاشة التي يغادر منها أو يلغي الدعوات.
     final invitesByFamily = <String, List<FamilyInviteInfo>>{};
     if (guardianFamilyIds.isNotEmpty) {
       final seenInviteIds = <String>{};
-      for (final chunk in _chunks(guardianFamilyIds)) {
+      for (final chunk in _chunks(
+        guardianFamilyIds,
+        size: _maxInviteRows ~/ kFamilyMaxMembersPerFamily,
+      )) {
         final rows = await _fetchPaged(
           'family_invites',
           credentials,
@@ -2113,12 +2126,12 @@ class SupabaseFamilySyncRemote implements FamilySyncRemote {
 
   // --- نقل HTTP وتصنيف فشل ---
 
-  static Iterable<List<String>> _chunks(List<String> ids) sync* {
-    for (var i = 0; i < ids.length; i += _idChunkSize) {
-      yield ids.sublist(
-        i,
-        i + _idChunkSize > ids.length ? ids.length : i + _idChunkSize,
-      );
+  static Iterable<List<String>> _chunks(
+    List<String> ids, {
+    int size = _idChunkSize,
+  }) sync* {
+    for (var i = 0; i < ids.length; i += size) {
+      yield ids.sublist(i, i + size > ids.length ? ids.length : i + size);
     }
   }
 

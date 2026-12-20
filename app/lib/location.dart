@@ -481,9 +481,7 @@ class LocationChoice {
           source == LocationSource.city || source == LocationSource.defaultCity
           ? cityId
           : null,
-      updatedAt: updatedAtRaw is String
-          ? DateTime.tryParse(updatedAtRaw)
-          : null,
+      updatedAt: _parseUpdatedAt(updatedAtRaw),
     );
   }
 
@@ -512,6 +510,52 @@ class LocationChoice {
 
   @override
   String toString() => 'LocationChoice($labelArabic, $coordinates, $source)';
+}
+
+/// طابع تحديث بصيغة الحفظ وحدها: `tryParse` وحده كان يطبّع
+/// تاريخًا مستحيلًا (٢٠٢٦-٠٢-٣١ ← ٣ مارس) وإزاحة مستحيلة
+/// (+99:99) فيُحفظ الطابع المزاح عند الحفظ التالي كأنه حقيقي.
+/// المستحيل يسقط وحده إلى null؛ الاختيار نفسه لا يُرفض لطابع.
+DateTime? _parseUpdatedAt(Object? raw) {
+  if (raw is! String || raw.length > 64) return null;
+  final match = RegExp(
+    r'^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?$',
+  ).firstMatch(raw);
+  if (match == null) return null;
+  final parts = [for (var i = 1; i <= 5; i++) int.parse(match.group(i)!)];
+  final second = int.parse(match.group(6) ?? '0');
+  final probe = DateTime.utc(
+    parts[0],
+    parts[1],
+    parts[2],
+    parts[3],
+    parts[4],
+    second,
+  );
+  final offset = match.group(7);
+  var offsetOk = offset == null || offset == 'Z';
+  if (!offsetOk) {
+    final sign = offset.startsWith('-') ? -1 : 1;
+    final digits = offset.substring(1).replaceAll(':', '');
+    final minutes =
+        sign *
+        (int.parse(digits.substring(0, 2)) * 60 +
+            int.parse(digits.substring(2)));
+    offsetOk =
+        int.parse(digits.substring(2)) <= 59 &&
+        minutes >= -12 * 60 &&
+        minutes <= 14 * 60;
+  }
+  if (probe.year != parts[0] ||
+      probe.month != parts[1] ||
+      probe.day != parts[2] ||
+      probe.hour != parts[3] ||
+      probe.minute != parts[4] ||
+      probe.second != second ||
+      !offsetOk) {
+    return null;
+  }
+  return DateTime.tryParse(raw);
 }
 
 /// اقتطاع تسمية محفوظة لثمانين وحدة ترميز دون قطع زوج سوروجيت
@@ -580,13 +624,20 @@ class SharedPrefsLocationChoiceStore implements LocationChoiceStore {
   @override
   Future<void> save(LocationChoice choice) => _enqueue(() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(storageKey, choice.encode());
+    // false = لم تصل القرص: تُرمى كبقية مخازن الطبقة، وإلا
+    // أُعيدت جدولة الإشعارات من التخزين بالموقع القديم بينما
+    // تعرض الواجهة الجديد، وعاد الاختيار عند الفتح التالي.
+    if (!await prefs.setString(storageKey, choice.encode())) {
+      throw StateError('location choice save failed');
+    }
   });
 
   @override
   Future<void> clear() => _enqueue(() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(storageKey);
+    if (!await prefs.remove(storageKey)) {
+      throw StateError('location choice clear failed');
+    }
   });
 }
 
@@ -1435,11 +1486,18 @@ class _LocationPickerCardState extends State<LocationPickerCard> {
     if (notify) widget.onChanged?.call(choice);
   }
 
-  Future<void> _persist(LocationChoice choice) async {
+  /// true إن حُفظ فعلًا (أو لا مخزن أصلًا: اختيار جلسة مقصود).
+  /// فشل الحفظ لا يلغي الاختيار الحالي في الجلسة، لكنه لا
+  /// يُبتلع صامتًا: المستخدم يعرف أنه قد لا يبقى بعد الإغلاق،
+  /// وإعادة الجدولة من التخزين ستقرأ الموقع السابق.
+  Future<bool> _persist(LocationChoice choice) async {
+    final store = widget.store;
+    if (store == null) return true;
     try {
-      await widget.store?.save(choice);
+      await store.save(choice);
+      return true;
     } catch (_) {
-      // فشل الحفظ المحلي لا يلغي الاختيار الحالي في الجلسة.
+      return false;
     }
   }
 
@@ -1449,14 +1507,25 @@ class _LocationPickerCardState extends State<LocationPickerCard> {
     // الحفظ قبل إشعار الوالد: منسّق الإعدادات يعيد جدولة
     // الإشعارات بقراءة الموقع من التخزين، فإشعاره قبل اكتمال
     // الحفظ كان يعيد الجدولة بالموقع القديم ويبقيها عليه.
-    await _persist(choice);
-    // اختيار أحدث بدأ أثناء الحفظ يكسب؛ لا نطبّق الأقدم فوقه.
+    final saved = await _persist(choice);
+    // اختيار أحدث بدأ أثناء الحفظ يكسب؛ لا نطبّق الأقدم فوقه
+    // ولا نعلن فشل حفظه إن نجح حفظ الأحدث.
     if (!mounted || generation != _changeGeneration) return;
     setState(() {
       _failureReason = null;
       _manualError = null;
       _applyChoice(choice);
     });
+    if (!saved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'تعذّر الحفظ على هذا الجهاز؛ التغيير ظاهر الآن لكنه قد لا يبقى بعد إغلاق التطبيق.'
+                .tr(context.language),
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _useDeviceLocation() async {

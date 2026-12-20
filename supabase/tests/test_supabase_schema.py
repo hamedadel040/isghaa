@@ -533,7 +533,10 @@ class GuardianAdvisoryLockTest(unittest.TestCase):
     def test_demotion_locks_before_guardian_count(self):
         body = self.final_function_body("guard_family_member_update")
         lock_at = body.index(self.LOCK)
-        count_at = body.index("select count(*)")
+        # Migration 11's promotion cap counts guardians earlier in
+        # the same function; the demotion count is the one after
+        # the family lock.
+        count_at = body.index("select count(*)", lock_at)
         raise_at = body.index("cannot demote the last guardian")
         self.assertLess(lock_at, count_at)
         self.assertLess(count_at, raise_at)
@@ -792,10 +795,10 @@ class DefinerGuardApiDetectionTest(unittest.TestCase):
         self.assertIn(
             "create trigger family_invites_guard_insert", SQL_LOWER)
 
-    def test_migration_10_is_last(self):
+    def test_migration_11_is_last(self):
         self.assertEqual(
             MIGRATIONS[-1].name,
-            "20261220233000_sync_input_bounds.sql",
+            "20261220235500_family_seat_bounds.sql",
         )
 
 

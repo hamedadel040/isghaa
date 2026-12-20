@@ -269,8 +269,14 @@ class TasmeeSession extends ChangeNotifier {
     final riwaya = TasmeeRiwaya.values.firstWhere(
       (r) => r.manualRiwaya == data.riwaya,
     );
+    final surah = data.surah(surahNumber);
+    if (surah == null) {
+      // رقم سورة خارج المصحف خطأ مستدعٍ واضح، لا انهيار
+      // null-check يخفي السبب (كما في fromData عبر data.surah).
+      throw ArgumentError.value(surahNumber, 'surahNumber', 'must be 1..114');
+    }
     return TasmeeSession(
-      surahText: TasmeeSurahText.fromRiwaya(data.surah(surahNumber)!),
+      surahText: TasmeeSurahText.fromRiwaya(surah),
       fromAyah: fromAyah,
       toAyah: toAyah,
       riwaya: riwaya,
@@ -1882,20 +1888,47 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     _persistSnapshot();
   }
 
+  /// انتظار حسم عملية تسجيل معلّقة (بدء بعد إذن/إيقاف/إيقاف
+  /// مؤقت/حذف) قبل إنهاء الجلسة: الإنهاء أثناءها كان يمرّ لأن
+  /// التسجيل لم يصر حيًا بعد (أو لأن إيقافه مشغول فيرجع فورًا)،
+  /// فيبدأ الميكروفون أو يبقى حيًا خلف شاشة الملخص حيث لا زر
+  /// إيقاف. الانتظار محدود: عملية عالقة لا تحبس المستخدم في
+  /// الجلسة، بل يبقى فيها بأزرار الإيقاف الظاهرة ويعيد المحاولة.
+  Future<bool> _waitRecorderIdle() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (_recorderBusy || (widget.recordingController?.isBusy ?? false)) {
+      if (!mounted || DateTime.now().isAfter(deadline)) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    return mounted;
+  }
+
   Future<void> _finishSession() async {
     final session = _session;
     if (session == null || _finishing || session.isFinished) return;
     _finishing = true;
     try {
+      if (!await _waitRecorderIdle()) return;
       if (_recording) await _toggleRecording();
+      // فشل إيقاف التسجيل والميكروفون ما زال حيًا: لا ملخص
+      // يخفي زر الإيقاف؛ تبقى الجلسة مفتوحة ورسالة الفشل
+      // ظاهرة ليحاول المستخدم الإيقاف/الإلغاء بنفسه.
+      if (_recording) return;
       // تسجيل/تشغيل المتحكم لا يستمر خلف شاشة الملخص بلا زر
       // إيقاف ظاهر: يُوقف ويُحفظ ما سُجّل قبل الإنهاء.
       final controller = widget.recordingController;
       if (controller != null && controller.hasLiveRecording) {
         _lastRecordingPath = await controller.stopRecording();
+        if (controller.hasLiveRecording) return;
       }
-      if (controller != null && controller.isPlaying) {
-        await controller.stopPlayback();
+      if (controller != null) {
+        // إيقاف التشغيل دائمًا لا عند isPlaying فقط: بدء تشغيل
+        // معلّق لم تصر مرحلته «يُشغَّل» بعد كان يبدأ خلف
+        // الملخص. فشل الإيقاف لا يمنع إنهاء جلسة لا ميكروفون
+        // حيًا فيها، ولا يرمي في وجه ضغطة الإنهاء.
+        try {
+          await controller.stopPlayback();
+        } catch (_) {}
       }
       if (!mounted) return;
       final summary = session.finish();
@@ -1921,6 +1954,18 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
       _recorderMessage = null;
     });
     try {
+      if (_recording && !recorder.isRecording) {
+        // المنصة أنهت التسجيل (مقاطعة) وحالة الواجهة لم تُحدَّث:
+        // ضغطة «إيقاف» هنا كانت تبدأ تسجيلًا جديدًا بدل إعلان
+        // ما انتهى، وإنهاء الجلسة كان يفتح الميكروفون من جديد.
+        setState(() {
+          _recording = false;
+          _lastRecordingPath = recorder.lastRecordingPath;
+          _recorderMessage = 'توقّف التسجيل بسبب مقاطعة (مكالمة أو خروج من التطبيق). ما سُجّل قبلها محفوظ على جهازك؛ يمكنك تشغيله أو تحليله أو تسجيل جديد.'
+              .tr(context.language);
+        });
+        return;
+      }
       if (recorder.isRecording) {
         final path = await recorder.stop();
         if (!mounted) return;
@@ -2746,7 +2791,15 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
         const SizedBox(height: 20),
         FilledButton.icon(
           key: const ValueKey('tasmeeFinishSession'),
-          onPressed: _finishing ? null : _finishSession,
+          // عملية تسجيل معلّقة (بدء/إيقاف) تُحسم أولًا حتى لا
+          // يبدأ الميكروفون أو يبقى حيًا خلف الملخص؛ وحارس
+          // _finishSession نفسه يغطي ضغطة سبقت إعادة البناء.
+          onPressed:
+              _finishing ||
+                  _recorderBusy ||
+                  (widget.recordingController?.isBusy ?? false)
+              ? null
+              : _finishSession,
           icon: const Icon(Icons.flag_outlined),
           label: Text(s.tasmeeFinishSession),
         ),
@@ -2948,7 +3001,9 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                 ? null
                 : () async {
                     if (controller.hasLiveRecording) {
-                      _lastRecordingPath = await controller.stopRecording();
+                      final stopFuture = controller.stopRecording();
+                      if (mounted) setState(() {});
+                      _lastRecordingPath = await stopFuture;
                     } else {
                       // التسجيل يُنسب لنطاق الجلسة التي بدأ فيها،
                       // لكن فشل البدء (إذن سُحب مثلًا) يبقي التسجيل
@@ -2959,7 +3014,12 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                       if (session != null) {
                         _recordingRangeKey = _rangeKey(session);
                       }
-                      final started = await controller.startRecording();
+                      final startFuture = controller.startRecording();
+                      // انشغال المتحكم يُضبط متزامنًا داخل البدء؛
+                      // إعادة بناء فورية تعطّل زر الإنهاء أثناءه
+                      // بدل انتظار إشعار مرحلة قد يتأخر للإذن.
+                      if (mounted) setState(() {});
+                      final started = await startFuture;
                       if (!started) {
                         _recordingRangeKey = previousRangeKey;
                         if (mounted) setState(() {});

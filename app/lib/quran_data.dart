@@ -397,7 +397,10 @@ class QuranData {
   /// مراجع صالحة متزايدة بصرامة تبدأ من أول آية. أي خلل
   /// [FormatException] عند التحليل بدل انهيار أو إجابة خاطئة
   /// لاحقًا. (لا يُشترط 114 سورة هنا: اختبارات تبني مصحفًا
-  /// مصغرًا؛ اكتمال المضمّن يحرسه اختبار البيانات نفسه.)
+  /// مصغرًا؛ لكن مصحفًا كاملًا بـ114 سورة يُتحقق من عدّ آيات
+  /// كل سورة فيه بعدّ حفص سورةً سورة كما في فهرس السور
+  /// والروايات، فلا تنزاح آية عن سورتها إن زاد عدّ سورة ونقص
+  /// أخرى وبقي المجموع وبدايات الصفحات سليمة الشكل.)
   static QuranData parse(String raw) {
     final json = _jsonMap(raw, 'quran');
     final entries = _jsonList(json['surahs'], 'quran.surahs');
@@ -424,6 +427,13 @@ class QuranData {
         for (var v = 0; v < rawVerses.length; v++)
           _jsonString(rawVerses[v], 'quran surah $number verse ${v + 1}'),
       ]);
+      if (entries.length == hafsAyahCounts.length &&
+          verses.length != hafsAyahCounts[i]) {
+        throw FormatException(
+          'quran: surah $number ayas ${verses.length} != '
+          '${hafsAyahCounts[i]} (Hafs count)',
+        );
+      }
       final order = _jsonRevelationOrder(s['order'], 'quran surah order');
       if (!seenOrders.add(order)) {
         throw FormatException('quran: duplicate revelation order $order');
