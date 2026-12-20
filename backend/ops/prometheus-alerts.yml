@@ -33,6 +33,15 @@ groups:
           summary: "Isghaa model is not ready"
           description: "Warmup pending/failed for 3m (grace covers normal model load; lengthen it if CPU warmup legitimately takes longer). /v1/analyze fails fast while this fires."
 
+      - alert: IsghaaModelWarmupDisabled
+        expr: isghaa_model_warmup_disabled == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Isghaa model warmup is disabled"
+          description: "ISGHAA_MODEL_WARMUP=0: isghaa_model_ready reads 1 but the weights were never proven to load; the first real job is the test. Re-enable warmup unless this is a deliberate, watched exception."
+
       - alert: IsghaaStoreUnavailable
         expr: isghaa_store_ok == 0
         for: 1m

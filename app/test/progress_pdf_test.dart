@@ -172,8 +172,12 @@ void main() {
       expect(text, contains('مراجعات الفترة (سبقي ومنزل): ٢ مرة'));
       expect(text, contains('مجموعها ٥٥ آية'));
       expect(text, contains('٢ جلسة'));
-      // أخطاء متكررة: لا سجل محفوظ، فيُقال ذلك ولا يُخترع رقم.
-      expect(text, contains('لا يوجد سجل محفوظ محليًا لنتائج تحليل التسميع'));
+      // أخطاء متكررة: السجل المحلي موجود (error_stats) لكنه غير
+      // مضمّن في التقرير؛ لا ادعاء غيابه ولا رقم مخترع عنه.
+      expect(text, contains('محفوظة محليًا في «إحصاءات ملحوظات التسميع»'));
+      expect(text, contains('غير مضمّنة في هذا التقرير'));
+      expect(text, isNot(contains('لا يوجد سجل محفوظ')));
+      expect(text, isNot(contains('لا تُحفظ في سجل دائم')));
       expect(text, contains('رواية حفص فقط'));
     });
 

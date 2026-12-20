@@ -326,7 +326,10 @@ class _AccountSectionState extends State<AccountSection> {
                       ),
                     ],
                   )
-                else if (_controller.isSignedIn)
+                // جلسة قائمة مع عملية جارية (تحديث توكن لمزامنة
+                // مثلًا) تبقى لوحة المسجّل معطّلة الأزرار، لا
+                // نموذج دخول يظهر فجأة لمسجّل أصلًا.
+                else if (_controller.session != null)
                   _signedIn(p, lang)
                 else
                   _form(p, lang),
@@ -753,7 +756,7 @@ class _PasswordResetDialogState extends State<_PasswordResetDialog> {
             onPressed: () => Navigator.of(context).pop(),
             child: Text('إغلاق'.tr(lang)),
           ),
-          if (widget.port.isAvailable)
+          if (widget.port.isPasswordResetAvailable)
             ListenableBuilder(
               listenable: _controller,
               builder: (context, _) => FilledButton.icon(

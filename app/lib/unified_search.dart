@@ -1747,8 +1747,12 @@ class UnifiedSearchIndex {
         count++;
       }
       final prefix = words.sublist(0, count).join(' ');
-      final cut = prefix.lastIndexOf(' ', 220);
-      return '${prefix.substring(0, cut > 80 ? cut : 220)}…';
+      var cut = prefix.lastIndexOf(' ', 220);
+      if (cut <= 80) cut = 220;
+      // لا قصّ داخل زوج سوروجيت فيفسد المقتطف المعروض.
+      final unit = prefix.codeUnitAt(cut - 1);
+      if (unit >= 0xD800 && unit <= 0xDBFF) cut--;
+      return '${prefix.substring(0, cut)}…';
     }
     final start = matchWord - 8 < 0 ? 0 : matchWord - 8;
     var end = matchWord + 22;

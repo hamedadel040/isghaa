@@ -886,6 +886,12 @@ class AccountController extends ChangeNotifier {
   bool _accountDeletedNotice = false;
   bool _restoreStarted = false;
   int _seenEpoch = accountSessionEpoch;
+
+  /// تحديث جلسة جارٍ يشاركه كل طالب جلسة صالحة (مزامنة تقدم
+  /// وعائلة معًا مثلًا) بدل أن يرجع الثاني بلا جلسة أو يدور
+  /// توكن التحديث مرتين فيبطل أحدهما الآخر.
+  Future<AccountSession?>? _refreshInFlight;
+  Object? _refreshFailureHandledFor;
   bool _disposed = false;
 
   AccountStatus get status => _status;
@@ -936,12 +942,20 @@ class AccountController extends ChangeNotifier {
     if (_restoreStarted || !_auth.isConfigured) return;
     _restoreStarted = true;
     _seenEpoch = accountSessionEpoch;
+    final epochAtStart = accountSessionEpoch;
     final AccountSession? saved;
     try {
       saved = await _store.load();
     } catch (_) {
       // مخزن آمن معطّل لا يكسر شيئًا: ضيف كامل، ويمكن الدخول
       // من جديد (الحفظ عندها قد يفشل ويُعلن وقتها).
+      _setGuest();
+      return;
+    }
+    if (accountSessionEpoch != epochAtStart) {
+      // مُسحت بيانات الحساب أثناء القراءة (حذف شامل): لا تُبعث
+      // جلسة قرأناها قبل المسح، وتُعاد الاستعادة عند فتح تالٍ.
+      _restoreStarted = false;
       _setGuest();
       return;
     }
@@ -956,11 +970,13 @@ class AccountController extends ChangeNotifier {
       return;
     }
     // توكن وصول منتهٍ: تحديث واحد بتوكن التحديث الدوّار.
-    _status = AccountStatus.busy;
-    _notify();
     try {
-      final refreshed = await _auth.refresh(saved.refreshToken);
-      await _persist(refreshed);
+      final refreshed = await _refreshAndPersist(saved.refreshToken);
+      if (refreshed == null) {
+        // مسح خارجي أثناء التحديث: الجلسة الجديدة تُركت عمدًا.
+        _restoreStarted = false;
+        _setGuest();
+      }
     } on AccountAuthException catch (e) {
       if (e.kind == AccountErrorKind.sessionExpired) {
         await _clearLocalSession();
@@ -980,8 +996,16 @@ class AccountController extends ChangeNotifier {
   /// حالة انتظار صريحة بلا جلسة مدّعاة.
   Future<bool> signUp({required String email, required String password}) async {
     if (!_beginOperation()) return false;
+    final epochAtStart = accountSessionEpoch;
     try {
       final outcome = await _auth.signUp(email: email, password: password);
+      if (accountSessionEpoch != epochAtStart) {
+        // مُسحت بيانات الحساب أثناء العملية: لا جلسة ولا حالة
+        // انتظار تُبعث بعد المسح. الحساب نفسه أُنشئ خادميًا،
+        // فيرجع نجاحًا لتمسح الواجهة كلمة المرور من حقلها.
+        _setGuest();
+        return true;
+      }
       switch (outcome) {
         case SignUpSignedIn(:final session):
           await _persist(session);
@@ -992,19 +1016,50 @@ class AccountController extends ChangeNotifier {
       }
       return true;
     } on AccountAuthException catch (e) {
+      if (accountSessionEpoch != epochAtStart) {
+        _setGuest();
+        return false;
+      }
       _failOperation(e);
+      return false;
+    } catch (_) {
+      // منفذ يرمي غير المصنّف لا يعلّق الواجهة في «جارٍ» أبدًا.
+      if (accountSessionEpoch != epochAtStart) {
+        _setGuest();
+        return false;
+      }
+      _failOperation(const AccountAuthException(AccountErrorKind.server));
       return false;
     }
   }
 
   Future<bool> signIn({required String email, required String password}) async {
     if (!_beginOperation()) return false;
+    final epochAtStart = accountSessionEpoch;
     try {
       final session = await _auth.signIn(email: email, password: password);
+      if (accountSessionEpoch != epochAtStart) {
+        // مسح خارجي أثناء الدخول: الجلسة الناجحة خادميًا لا
+        // تُحفظ ولا تُستعمل بعد المسح، ويرجع نجاحًا لتمسح
+        // الواجهة كلمة المرور؛ الحالة المعروضة ضيف صراحةً.
+        _setGuest();
+        return true;
+      }
       await _persist(session);
       return true;
     } on AccountAuthException catch (e) {
+      if (accountSessionEpoch != epochAtStart) {
+        _setGuest();
+        return false;
+      }
       _failOperation(e);
+      return false;
+    } catch (_) {
+      if (accountSessionEpoch != epochAtStart) {
+        _setGuest();
+        return false;
+      }
+      _failOperation(const AccountAuthException(AccountErrorKind.server));
       return false;
     }
   }
@@ -1012,6 +1067,18 @@ class AccountController extends ChangeNotifier {
   /// خروج: إبطال خادمي أفضل-جهد ثم مسح محلي دائمًا. بيانات
   /// الجهاز المحلية (تقدم/عائلة) لا تُمسّ؛ يعود ضيفًا كاملًا.
   Future<void> signOut() async {
+    // خروج أثناء تحديث جلسة لا يُبتلع صامتًا فيبقى المستخدم
+    // مسجّلًا بعد ظنه أنه خرج: انتظر التحديث ثم اخرج بالجلسة
+    // الناتجة. عملية أخرى جارية (دخول مثلًا) تمنع الخروج كما
+    // كانت، والواجهة تعطل الزر أثناءها.
+    final refreshing = _refreshInFlight;
+    if (refreshing != null) {
+      try {
+        await refreshing;
+      } catch (_) {
+        // فشل التحديث تعالجه مساراته؛ الخروج يكمل بما تبقى.
+      }
+    }
     final session = _session;
     if (session == null || isBusy) return;
     _status = AccountStatus.busy;
@@ -1027,33 +1094,89 @@ class AccountController extends ChangeNotifier {
   /// ولا يحجب ذلك أي استخدام محلي.
   Future<AccountSession?> validSession() async {
     _syncWithExternalClear();
+    // طالب ثانٍ أثناء التحديث يشارك نتيجته بدل «لا جلسة» كاذبة
+    // أو تدوير ثانٍ لتوكن التحديث يبطل الأول.
+    final refreshing = _refreshInFlight;
+    if (refreshing != null) {
+      try {
+        return await refreshing;
+      } on AccountAuthException catch (e) {
+        await _handleRefreshFailure(e, refreshing);
+        return null;
+      }
+    }
+    // عملية حساب أخرى جارية (دخول/خروج): لا تُسلَّم جلسة قديمة
+    // لمزامنة تبدأ أثناء تبدّل الهوية.
+    if (isBusy) return null;
     final session = _session;
     if (session == null || !_auth.isConfigured) return null;
     if (session.isAccessUsableAt(_clock())) return session;
-    if (isBusy) return null;
+    final future = _refreshAndPersist(session.refreshToken);
+    try {
+      return await future;
+    } on AccountAuthException catch (e) {
+      await _handleRefreshFailure(e, future);
+      return null;
+    }
+  }
+
+  /// تحديث واحد مشترك: يرمي [AccountAuthException] مصنّفة عند
+  /// الفشل، ويرجع null إن مُسحت بيانات الحساب خارجيًا أثناء
+  /// التحديث فتُركت الجلسة الجديدة عمدًا بلا حفظ ولا استعمال.
+  Future<AccountSession?> _refreshAndPersist(String refreshToken) {
+    final running = _refreshInFlight;
+    if (running != null) return running;
+    final epochAtStart = accountSessionEpoch;
     _status = AccountStatus.busy;
     _notify();
-    try {
-      final refreshed = await _auth.refresh(session.refreshToken);
-      await _persist(refreshed);
-      return refreshed;
-    } on AccountAuthException catch (e) {
-      if (e.kind == AccountErrorKind.sessionExpired) {
-        await _clearLocalSession();
-        _sessionExpiredNotice = true;
-        _setGuest();
-      } else {
-        _error = e;
-        _status = AccountStatus.signedIn;
-        _notify();
+    late final Future<AccountSession?> future;
+    future = () async {
+      try {
+        final refreshed = await _auth.refresh(refreshToken);
+        if (accountSessionEpoch != epochAtStart) return null;
+        await _persist(refreshed);
+        // مسح أثناء حفظ الجلسة نفسها يعالجه _persist بإعادة
+        // المسح؛ عندها لا جلسة تُسلَّم لطالبها.
+        return accountSessionEpoch == epochAtStart ? refreshed : null;
+      } on AccountAuthException {
+        rethrow;
+      } catch (_) {
+        throw const AccountAuthException(AccountErrorKind.server);
+      } finally {
+        if (identical(_refreshInFlight, future)) _refreshInFlight = null;
       }
-      return null;
+    }();
+    _refreshInFlight = future;
+    return future;
+  }
+
+  Future<void> _handleRefreshFailure(
+    AccountAuthException e,
+    Object refreshFuture,
+  ) async {
+    // منتظرون متعددون لنفس التحديث: معالجة فشله مرة واحدة.
+    if (identical(_refreshFailureHandledFor, refreshFuture)) return;
+    _refreshFailureHandledFor = refreshFuture;
+    if (_status != AccountStatus.busy) return;
+    if (e.kind == AccountErrorKind.sessionExpired) {
+      // المسح والإشعار يقوم بهما مسار الاستعادة عند الحاجة؛
+      // هنا جلسة قائمة ماتت: امسحها وعد ضيفًا مع إشعار.
+      await _clearLocalSession();
+      _sessionExpiredNotice = true;
+      _setGuest();
+    } else {
+      // شبكة/معدل/خادم: الجلسة القائمة تبقى لمحاولة لاحقة.
+      _error = e;
+      _status = _session != null ? AccountStatus.signedIn : AccountStatus.guest;
+      _notify();
     }
   }
 
   bool _beginOperation() {
     _syncWithExternalClear();
-    if (isBusy) return false;
+    // لا عملية دخول/تسجيل فوق استعادة جارية: نتيجتها كانت
+    // ستدهس جلسة الدخول الجديد أو تعيد ضيفًا فوقه.
+    if (isBusy || _status == AccountStatus.restoring) return false;
     if (!_auth.isConfigured) {
       _error = const AccountAuthException(AccountErrorKind.notConfigured);
       _status = AccountStatus.notConfigured;
@@ -1081,13 +1204,24 @@ class AccountController extends ChangeNotifier {
   }
 
   Future<void> _persist(AccountSession session) async {
+    final epochAtStart = accountSessionEpoch;
     _session = session;
     _pendingConfirmationEmail = null;
     _error = null;
     _status = AccountStatus.signedIn;
-    _seenEpoch = accountSessionEpoch;
+    _seenEpoch = epochAtStart;
     try {
       await _store.save(session);
+      if (accountSessionEpoch != epochAtStart) {
+        // مُسحت بيانات الحساب أثناء الحفظ نفسه: أعد مسح ما
+        // كتبناه للتو حتى لا تنجو جلسة من حذف شامل.
+        try {
+          await _store.clear();
+        } catch (_) {}
+        _seenEpoch = accountSessionEpoch;
+        _setGuest();
+        return;
+      }
     } catch (_) {
       // جلسة حية في الذاكرة حتى إغلاق التطبيق؛ فشل الحفظ لا
       // يلغي دخولًا نجح خادميًا، لكنه لا يُخفى: عند إعادة الفتح

@@ -60,6 +60,20 @@ class _RiwayatPageState extends State<RiwayatPage> {
     }
   }
 
+  @override
+  void didUpdateWidget(RiwayatPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialSurah != oldWidget.initialSurah) {
+      _surah = widget.initialSurah.clamp(1, 114);
+    }
+    final initial = widget.initialRiwaya;
+    if (initial != null &&
+        initial != oldWidget.initialRiwaya &&
+        initial != _riwaya) {
+      _selectRiwaya(initial);
+    }
+  }
+
   Future<RiwayaData> _load() =>
       widget.dataLoader?.call(_riwaya) ?? RiwayaData.load(_riwaya);
 
@@ -111,17 +125,37 @@ class _RiwayatPageState extends State<RiwayatPage> {
                     return PackRequiredView(
                       packId: error.packId,
                       manager: widget.packManager,
-                      onRetry: () => setState(() => _future = _load()),
+                      onRetry: () => setState(() {
+                        _future = _load();
+                      }),
                     );
                   }
                   return Center(
-                    child: Text(
-                      'تعذّر تحميل نص الرواية من الجهاز.'.tr(context.language),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'تعذّر تحميل نص الرواية من الجهاز.'.tr(
+                            context.language,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: () => setState(() {
+                            _future = _load();
+                          }),
+                          child: Text(context.strings.commonRetry),
+                        ),
+                      ],
                     ),
                   );
                 }
                 final data = snapshot.data;
-                if (data == null) {
+                // FutureBuilder يحتفظ بنتيجة الرواية السابقة أثناء
+                // تحميل الجديدة: عرضها هنا كان يقدّم نص الرواية
+                // القديمة باسم المختارة وخطها. لا يُعرض إلا نص
+                // الرواية المختارة نفسها.
+                if (data == null || data.riwaya != _riwaya) {
                   return const Center(child: CircularProgressIndicator());
                 }
                 final surah = data.surah(_surah)!;

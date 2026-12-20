@@ -1,13 +1,21 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'i18n.dart';
+import 'safe_prefs.dart';
 
 // الأذكار المحلية: صباح ومساء وبعد الصلاة من حصن المسلم،
 // عبر OpenDua dataset v0.0.5 (CC BY 4.0) — انظر assets/adhkar/SOURCE.md.
 // كل شيء يعمل من الـasset المدمج، بلا شبكة.
+//
+// حالة العدّادات تُحفظ محليًا ليومها فقط ([AdhkarProgress]): إغلاق
+// التطبيق في منتصف أذكار الصباح ثم فتحه في اليوم نفسه يستأنف من
+// الذكر والمتبقي نفسهما، ويوم جديد يبدأ عدًّا جديدًا تلقائيًا —
+// أذكار الأمس المكتملة لا تبقى «مكتملة» اليوم. لا شيء يغادر الجهاز.
 
 const adhkarAssetPath = 'assets/adhkar/adhkar.json';
 
@@ -35,7 +43,11 @@ class Dhikr {
   factory Dhikr.fromJson(Map<String, dynamic> json) => Dhikr(
     id: json['id'] as String,
     text: json['text'] as String,
-    repeat: (json['repeat'] as num?)?.toInt() ?? 1,
+    // تكرار صفري/سالب/متضخم من بيانات تالفة لا يصنع عدّادًا
+    // مستحيلًا: يُثبَّت في مجال معقول عند القراءة.
+    repeat: DhikrCounter.saneRepeatValue(
+      (json['repeat'] as num?)?.toInt() ?? 1,
+    ),
     reference: json['reference'] as String?,
     note: json['note'] as String?,
   );
@@ -135,7 +147,30 @@ class AdhkarData {
 class DhikrCounter {
   DhikrCounter(this.items)
     : assert(items.isNotEmpty),
-      remaining = items.first.repeat;
+      remaining = saneRepeatValue(items.first.repeat);
+
+  /// استئناف من حالة محفوظة: يُبحث عن الذكر بمعرّفه أولًا (ترتيب
+  /// البيانات قد يتغير بين إصدارين) ثم بالمؤشر المثبَّت داخل
+  /// المجال، والمتبقي يُثبَّت في 1..تكرار الذكر الحالي — حالة
+  /// تالفة أو من بيانات أقدم لا تصنع موضعًا مستحيلًا ولا انهيارًا.
+  factory DhikrCounter.restored(
+    List<Dhikr> items,
+    AdhkarCategoryProgress saved,
+  ) {
+    final counter = DhikrCounter(items);
+    if (saved.finished) {
+      counter.index = items.length - 1;
+      counter.remaining = 0;
+      counter.finished = true;
+      return counter;
+    }
+    final byId = saved.dhikrId == null
+        ? -1
+        : items.indexWhere((d) => d.id == saved.dhikrId);
+    counter.index = byId >= 0 ? byId : saved.index.clamp(0, items.length - 1);
+    counter.remaining = saved.remaining.clamp(1, counter.currentRepeat);
+    return counter;
+  }
 
   final List<Dhikr> items;
 
@@ -149,6 +184,14 @@ class DhikrCounter {
 
   Dhikr get current => items[index];
 
+  /// تكرار الذكر الحالي بعد التثبيت (انظر [saneRepeatValue]).
+  int get currentRepeat => saneRepeatValue(current.repeat);
+
+  /// تكرار معقول دائمًا: 1 على الأقل (ذكر بلا تكرار يُقال مرة)
+  /// وسقف يمنع قيمة متضخمة من بيانات تالفة.
+  static int saneRepeatValue(int repeat) =>
+      repeat < 1 ? 1 : (repeat > 100000 ? 100000 : repeat);
+
   /// عدد الأذكار المكتملة.
   int get completed => finished ? items.length : index;
 
@@ -160,7 +203,7 @@ class DhikrCounter {
     if (remaining > 0) return;
     if (index + 1 < items.length) {
       index++;
-      remaining = current.repeat;
+      remaining = currentRepeat;
     } else {
       remaining = 0;
       finished = true;
@@ -170,31 +213,391 @@ class DhikrCounter {
   /// الانتقال لذكر بعينه (من القائمة) بعدّاد كامل.
   void jumpTo(int i) {
     index = i.clamp(0, items.length - 1);
-    remaining = current.repeat;
+    remaining = currentRepeat;
     finished = false;
   }
 
   void reset() => jumpTo(0);
+
+  /// لقطة قابلة للحفظ لموضع هذا العدّاد الآن.
+  AdhkarCategoryProgress get snapshot => AdhkarCategoryProgress(
+    index: index,
+    dhikrId: current.id,
+    remaining: remaining,
+    finished: finished,
+  );
+}
+
+/// موضع عدّاد فئة واحدة كما يُحفظ على الجهاز.
+class AdhkarCategoryProgress {
+  const AdhkarCategoryProgress({
+    required this.index,
+    required this.remaining,
+    this.dhikrId,
+    this.finished = false,
+  });
+
+  final int index;
+
+  /// معرّف الذكر الحالي وقت الحفظ؛ يسبق [index] عند الاستئناف.
+  final String? dhikrId;
+  final int remaining;
+  final bool finished;
+
+  Map<String, dynamic> toJson() => {
+    'index': index,
+    'dhikrId': dhikrId,
+    'remaining': remaining,
+    'finished': finished,
+  };
+
+  /// إنقاذ جزئي: قيمة بنوع خاطئ تُسقط هذه الفئة وحدها لا كل
+  /// الحالة، والقيم المتضخمة تُرفض بدل تثبيتها صامتة هنا
+  /// (التثبيت الدقيق عند الاستئناف ضد البيانات الحالية).
+  static AdhkarCategoryProgress? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    final index = json['index'];
+    final remaining = json['remaining'];
+    final dhikrId = json['dhikrId'];
+    final finished = json['finished'];
+    if (index is! int || index < 0 || index > 100000) return null;
+    if (remaining is! int || remaining < 0 || remaining > 100000) {
+      return null;
+    }
+    if (dhikrId != null && (dhikrId is! String || dhikrId.length > 128)) {
+      return null;
+    }
+    if (finished != null && finished is! bool) return null;
+    return AdhkarCategoryProgress(
+      index: index,
+      dhikrId: dhikrId as String?,
+      remaining: remaining,
+      finished: finished as bool? ?? false,
+    );
+  }
+}
+
+/// حالة عدّادات الأذكار ليوم محلي واحد: الفئة المختارة وموضع كل
+/// فئة بدأها المستخدم. يوم مختلف = حالة جديدة (انظر أعلى الملف).
+class AdhkarProgress {
+  const AdhkarProgress({
+    required this.dateKey,
+    this.selectedCategoryId,
+    this.categories = const {},
+  });
+
+  /// اليوم المحلي بصيغة `yyyy-MM-dd`.
+  final String dateKey;
+  final String? selectedCategoryId;
+  final Map<String, AdhkarCategoryProgress> categories;
+
+  static String dateKeyFor(DateTime now) =>
+      '${now.year.toString().padLeft(4, '0')}-'
+      '${now.month.toString().padLeft(2, '0')}-'
+      '${now.day.toString().padLeft(2, '0')}';
+
+  bool isForDay(DateTime now) => dateKey == dateKeyFor(now);
+
+  String encode() => jsonEncode({
+    'v': 1,
+    'date': dateKey,
+    'selected': selectedCategoryId,
+    'categories': {
+      for (final entry in categories.entries) entry.key: entry.value.toJson(),
+    },
+  });
+
+  /// فكّ متسامح: تالف/متضخم/من إصدار مستقبلي = لا حالة (يبدأ
+  /// اليوم من الصفر) لا انهيار عند فتح الشاشة. فئة واحدة تالفة
+  /// لا تُسقط بقية الفئات السليمة.
+  static AdhkarProgress? decode(String? raw) {
+    if (raw == null || raw.isEmpty || raw.length > 65536) return null;
+    try {
+      final json = jsonDecode(raw);
+      if (json is! Map<String, dynamic>) return null;
+      if (json['v'] != 1) return null;
+      final date = json['date'];
+      if (date is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
+        return null;
+      }
+      final selected = json['selected'];
+      final categories = <String, AdhkarCategoryProgress>{};
+      final rawCategories = json['categories'];
+      if (rawCategories is Map<String, dynamic>) {
+        for (final entry in rawCategories.entries) {
+          if (categories.length >= 32) break;
+          if (entry.key.isEmpty || entry.key.length > 64) continue;
+          final progress = AdhkarCategoryProgress.fromJson(entry.value);
+          if (progress != null) categories[entry.key] = progress;
+        }
+      }
+      return AdhkarProgress(
+        dateKey: date,
+        selectedCategoryId:
+            selected is String && selected.isNotEmpty && selected.length <= 64
+            ? selected
+            : null,
+        categories: categories,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// مخزن حالة العدّادات؛ واجهة صغيرة للاختبار والاستبدال.
+abstract interface class AdhkarProgressStore {
+  Future<AdhkarProgress?> load();
+  Future<void> save(AdhkarProgress progress);
+}
+
+/// الحفظ الفعلي على الجهاز. مسجل في `kLocalDataRegistry`
+/// (lib/settings.dart) فيشمله جرد الخصوصية والنسخ والحذف الشامل.
+class SharedPrefsAdhkarProgressStore implements AdhkarProgressStore {
+  static const String key = 'isghaa.adhkar_progress.v1';
+
+  /// كتابات متسلسلة: ضغطات سريعة متتالية لا تصل إلى القرص خارج
+  /// ترتيبها فتدهس حالة أقدمُ أحدثَ منها عند إعادة الفتح.
+  Future<void> _tail = Future<void>.value();
+
+  @override
+  Future<AdhkarProgress?> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return AdhkarProgress.decode(safePrefsString(prefs, key));
+  }
+
+  @override
+  Future<void> save(AdhkarProgress progress) {
+    final encoded = progress.encode();
+    final run = _tail.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, encoded);
+    });
+    // فشل كتابة لا يسمّم السلسلة: الضغطة التالية تحاول من جديد
+    // بالحالة الأحدث كاملة.
+    _tail = run.catchError((_) {});
+    return run;
+  }
+}
+
+/// مخزن ذاكرة للاختبارات: يمرّ بالترميز نفسه كالمخزن الفعلي.
+class MemoryAdhkarProgressStore implements AdhkarProgressStore {
+  MemoryAdhkarProgressStore([AdhkarProgress? initial])
+    : _raw = initial?.encode();
+
+  String? _raw;
+  int saveCount = 0;
+
+  /// محاكاة حذف خارجي (حذف شامل من الإعدادات).
+  void clear() => _raw = null;
+
+  @override
+  Future<AdhkarProgress?> load() async => AdhkarProgress.decode(_raw);
+
+  @override
+  Future<void> save(AdhkarProgress progress) async {
+    saveCount++;
+    _raw = progress.encode();
+  }
 }
 
 /// شاشة الأذكار: فئات (صباح/مساء/بعد الصلاة) وعدّاد تفاعلي لكل ذكر.
 /// مرّر [data] جاهزة للاختبار، أو اتركها لتحمّل من الـasset.
+/// العدّادات تُستأنف من [store] إن كانت محفوظة اليوم نفسه وتُحفظ
+/// عند كل تفاعل، فإغلاق التطبيق لا يضيّع موضع التسبيح.
 class AdhkarView extends StatefulWidget {
-  const AdhkarView({super.key, this.data});
+  const AdhkarView({super.key, this.data, this.store, this.clock});
 
   final AdhkarData? data;
+
+  /// مخزن حالة العدّادات؛ الافتراضي على الجهاز.
+  final AdhkarProgressStore? store;
+
+  /// ساعة بديلة للاختبار (حدّ اليوم)؛ الافتراضي ساعة الجهاز.
+  final DateTime Function()? clock;
 
   @override
   State<AdhkarView> createState() => _AdhkarViewState();
 }
 
-class _AdhkarViewState extends State<AdhkarView> {
-  late final Future<AdhkarData> _future = widget.data != null
-      ? Future.value(widget.data)
-      : AdhkarData.load();
+class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
+  late final AdhkarProgressStore _store =
+      widget.store ?? SharedPrefsAdhkarProgressStore();
+  late final Future<AdhkarData> _future = _load();
 
   String? _selectedId;
   final Map<String, DhikrCounter> _counters = {};
+
+  /// مواضع محفوظة لم تُفتح فئاتها بعد في هذه الجلسة؛ تبقى في
+  /// الحفظ كما هي حتى لا يمحو حفظُ فئةٍ موضعَ فئة أخرى.
+  Map<String, AdhkarCategoryProgress> _savedCategories = {};
+  String _progressDateKey = '';
+  Set<String> _knownCategoryIds = const {};
+
+  /// آخر حالة معروفة على القرص (محمّلة أو محفوظة من هنا) بصيغتها
+  /// المرمّزة؛ بها نميّز تغييرًا خارجيًا (استرجاع نسخة/حذف شامل
+  /// من الإعدادات بينما الصفحة حية في IndexedStack) عن حالتنا.
+  String? _lastKnownEncoded;
+  Future<void> _pendingSave = Future<void>.value();
+  bool _loaded = false;
+  bool _wasVisible = true;
+
+  /// يرتفع عند كل تفاعل حتى لا تدهس إعادةُ قراءةٍ بطيئة ضغطةً
+  /// حدثت أثناءها.
+  int _generation = 0;
+
+  DateTime _now() => widget.clock?.call() ?? DateTime.now();
+
+  /// البيانات والحالة المحفوظة معًا قبل أول عرض: لا ضغطة تسبق
+  /// الاستئناف فتدهسها الحالة العائدة، ولا وميض عدّاد من الصفر.
+  /// فشل قراءة الحالة (قرص/قناة) يعني بداية جديدة لا شاشة معطلة.
+  Future<AdhkarData> _load() async {
+    final data = widget.data ?? await AdhkarData.load();
+    _knownCategoryIds = {for (final c in data.categories) c.id};
+    AdhkarProgress? saved;
+    try {
+      saved = await _store.load().timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => null,
+      );
+    } catch (_) {
+      saved = null;
+    }
+    _lastKnownEncoded = saved?.encode();
+    _applySaved(saved);
+    _loaded = true;
+    return data;
+  }
+
+  /// تطبيق حالة مقروءة من القرص على الذاكرة: نفس اليوم تُستأنف،
+  /// غير ذلك (أمس/محذوفة) بداية جديدة لليوم.
+  void _applySaved(AdhkarProgress? saved) {
+    final now = _now();
+    _progressDateKey = AdhkarProgress.dateKeyFor(now);
+    _counters.clear();
+    if (saved != null && saved.isForDay(now)) {
+      _selectedId = _knownCategoryIds.contains(saved.selectedCategoryId)
+          ? saved.selectedCategoryId
+          : null;
+      _savedCategories = {
+        for (final entry in saved.categories.entries)
+          if (_knownCategoryIds.contains(entry.key)) entry.key: entry.value,
+      };
+    } else {
+      _selectedId = null;
+      _savedCategories = {};
+    }
+  }
+
+  /// إعادة قراءة عند عودة الصفحة للظهور أو عودة التطبيق من
+  /// الخلفية: استرجاع/حذف من الإعدادات غيّر القرص بينما هذه
+  /// الحالة حية، فبلا إعادة قراءة أولُ ضغطة تُبعث المحذوف أو
+  /// تدهس المسترجَع. حالتنا نحن (نفس الترميز) لا تُعاد تطبيقها.
+  Future<void> _reloadExternal() async {
+    if (!_loaded) return;
+    final generation = _generation;
+    await _pendingSave;
+    if (!mounted || generation != _generation) return;
+    AdhkarProgress? saved;
+    try {
+      saved = await _store.load().timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => null,
+      );
+    } catch (_) {
+      return; // قراءة فاشلة: نبقي حالة الذاكرة كما هي.
+    }
+    if (!mounted || generation != _generation) return;
+    final encoded = saved?.encode();
+    if (encoded == _lastKnownEncoded) {
+      if (_rollDayIfNeeded()) setState(() {});
+      return;
+    }
+    _lastKnownEncoded = encoded;
+    setState(() => _applySaved(saved));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible && !_wasVisible) unawaited(_reloadExternal());
+    _wasVisible = visible;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// عودة من الخلفية: يوم جديد يصفّر، وتغيير خارجي يُقرأ من جديد.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_reloadExternal());
+  }
+
+  /// true إن تغيّر اليوم فصُفّرت الحالة. يُفحص عند العودة من
+  /// الخلفية وعند كل تفاعل (تطبيق بقي مفتوحًا عبر منتصف الليل).
+  bool _rollDayIfNeeded() {
+    final todayKey = AdhkarProgress.dateKeyFor(_now());
+    if (_progressDateKey.isEmpty || _progressDateKey == todayKey) {
+      return false;
+    }
+    _progressDateKey = todayKey;
+    _selectedId = null;
+    _counters.clear();
+    _savedCategories = {};
+    return true;
+  }
+
+  DhikrCounter _counterFor(AdhkarCategory category) =>
+      _counters.putIfAbsent(category.id, () {
+        final saved = _savedCategories[category.id];
+        return saved == null
+            ? DhikrCounter(category.items)
+            : DhikrCounter.restored(category.items, saved);
+      });
+
+  void _persist() {
+    final progress = AdhkarProgress(
+      dateKey: _progressDateKey,
+      selectedCategoryId: _selectedId,
+      categories: {
+        ..._savedCategories,
+        for (final entry in _counters.entries) entry.key: entry.value.snapshot,
+      },
+    );
+    // فشل حفظ لا يعطّل التسبيح؛ الحالة في الذاكرة تبقى، والضغطة
+    // التالية تعيد كتابة اللقطة كاملة.
+    _lastKnownEncoded = progress.encode();
+    _pendingSave = _store.save(progress).catchError((_) {});
+    unawaited(_pendingSave);
+  }
+
+  void _interact(AdhkarCategory category, void Function(DhikrCounter) act) {
+    _generation++;
+    setState(() {
+      _rollDayIfNeeded();
+      act(_counterFor(category));
+    });
+    _persist();
+  }
+
+  void _select(AdhkarCategory category) {
+    _generation++;
+    setState(() {
+      _rollDayIfNeeded();
+      _selectedId = category.id;
+    });
+    _persist();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -210,16 +613,58 @@ class _AdhkarViewState extends State<AdhkarView> {
           if (data == null) {
             return const Center(child: CircularProgressIndicator());
           }
-          final category = _selectedId == null
-              ? data.categories.first
-              : data.category(_selectedId!);
-          final counter = _counters.putIfAbsent(
-            category.id,
-            () => DhikrCounter(category.items),
+          if (data.categories.isEmpty) {
+            return Center(child: Text(context.strings.adhkarLoadError));
+          }
+          // فئة مختارة لم تعد في البيانات (تحديث محتوى) تعود
+          // للأولى بدل انهيار firstWhere.
+          final category = data.categories.firstWhere(
+            (c) => c.id == _selectedId,
+            orElse: () => data.categories.first,
           );
-          return _buildCategory(context, data, category, counter);
+          if (category.items.isEmpty) {
+            return _buildEmptyCategory(context, data, category);
+          }
+          return _buildCategory(context, data, category, _counterFor(category));
         },
       ),
+    );
+  }
+
+  /// فئة بلا أذكار في البيانات: تبقى الفئات قابلة للتبديل ورسالة
+  /// صادقة مكان العدّاد، لا انهيار على items.first.
+  Widget _buildEmptyCategory(
+    BuildContext context,
+    AdhkarData data,
+    AdhkarCategory category,
+  ) {
+    return ListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        _categoryChips(context, data, category),
+        const SizedBox(height: 16),
+        Center(child: Text(context.strings.adhkarLoadError)),
+      ],
+    );
+  }
+
+  Widget _categoryChips(
+    BuildContext context,
+    AdhkarData data,
+    AdhkarCategory category,
+  ) {
+    return Wrap(
+      spacing: 8,
+      children: [
+        for (final c in data.categories)
+          ChoiceChip(
+            label: Text(c.title.tr(context.language)),
+            selected: c.id == category.id,
+            onSelected: (_) => _select(c),
+          ),
+      ],
     );
   }
 
@@ -238,17 +683,7 @@ class _AdhkarViewState extends State<AdhkarView> {
       physics: const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final c in data.categories)
-              ChoiceChip(
-                label: Text(c.title.tr(context.language)),
-                selected: c.id == category.id,
-                onSelected: (_) => setState(() => _selectedId = c.id),
-              ),
-          ],
-        ),
+        _categoryChips(context, data, category),
         const SizedBox(height: 16),
         if (counter.finished)
           Card(
@@ -279,13 +714,13 @@ class _AdhkarViewState extends State<AdhkarView> {
               label: s.fmt(s.adhkarRemainingSemanticsTemplate, {
                 'text': counter.current.text,
                 'remaining': counter.remaining,
-                'repeat': counter.current.repeat,
+                'repeat': counter.currentRepeat,
               }),
               hint: s.adhkarTapHint,
-              onTap: () => setState(counter.tap),
+              onTap: () => _interact(category, (c) => c.tap()),
               child: ExcludeSemantics(
                 child: InkWell(
-                  onTap: () => setState(counter.tap),
+                  onTap: () => _interact(category, (c) => c.tap()),
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(
@@ -315,7 +750,7 @@ class _AdhkarViewState extends State<AdhkarView> {
                         ),
                         Text(
                           s.fmt(s.adhkarTapRemainingTemplate, {
-                            'repeat': counter.current.repeat,
+                            'repeat': counter.currentRepeat,
                           }),
                           style: theme.textTheme.bodySmall,
                         ),
@@ -348,7 +783,7 @@ class _AdhkarViewState extends State<AdhkarView> {
             IconButton(
               tooltip: s.adhkarResetTooltip,
               icon: const Icon(Icons.restart_alt),
-              onPressed: () => setState(counter.reset),
+              onPressed: () => _interact(category, (c) => c.reset()),
             ),
           ],
         ),
@@ -366,8 +801,10 @@ class _AdhkarViewState extends State<AdhkarView> {
             // يخفيان أغلب الذكر، وبطاقة التسبيح الكاملة أعلى القائمة
             // قد تكون خارج الشاشة عند ضغط بلاطة بعيدة.
             title: Text(category.items[i].text),
-            trailing: Text('×${category.items[i].repeat}'),
-            onTap: () => setState(() => counter.jumpTo(i)),
+            trailing: Text(
+              '×${DhikrCounter.saneRepeatValue(category.items[i].repeat)}',
+            ),
+            onTap: () => _interact(category, (c) => c.jumpTo(i)),
           ),
       ],
     );

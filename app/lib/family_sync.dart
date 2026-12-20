@@ -973,6 +973,10 @@ class FamilySyncController extends ChangeNotifier {
   bool _snapshotStale = false;
   bool _disposed = false;
 
+  /// جيل الحساب الحالي: مسح لتبدّل حساب أثناء فعل جارٍ يبطل
+  /// نشر نتيجته (لقطة/خطأ/كود دعوة) للحساب التالي.
+  int _generation = 0;
+
   bool get isConfigured => _engine.isConfigured;
   FamilySnapshot? get snapshot => _snapshot;
   FamilySyncErrorKind? get lastError => _lastError;
@@ -985,6 +989,7 @@ class FamilySyncController extends ChangeNotifier {
   /// مسح اللقطة والخطأ عند تبدّل الحساب أو الخروج، حتى لا يرى
   /// حسابٌ عائلةَ حساب سابق على الجهاز نفسه.
   void clearForAccountChange() {
+    _generation++;
     if (_snapshot == null && _lastError == null && !_snapshotStale) {
       return;
     }
@@ -994,10 +999,15 @@ class FamilySyncController extends ChangeNotifier {
     _notify();
   }
 
-  Future<bool> load() => _run(() async {
-    _snapshot = await _engine.load();
-    _snapshotStale = false;
-  });
+  Future<bool> load() {
+    final generation = _generation;
+    return _run(() async {
+      final snapshot = await _engine.load();
+      if (generation != _generation) return;
+      _snapshot = snapshot;
+      _snapshotStale = false;
+    });
+  }
 
   Future<bool> createFamily({required String name, String? displayName}) =>
       _mutate(() => _engine.createFamily(name: name, displayName: displayName));
@@ -1122,39 +1132,57 @@ class FamilySyncController extends ChangeNotifier {
   /// إعادة القراءة وحده يعلّم اللقطة قديمة ولا ينفي نجاح الفعل.
   Future<bool> _mutate(Future<Object?> Function() action) async {
     if (_busy) return false;
+    final generation = _generation;
     _busy = true;
     _lastError = null;
     _notify();
     try {
       await action();
     } on FamilySyncException catch (e) {
-      _lastError = e.kind;
+      if (generation == _generation) _lastError = e.kind;
       _busy = false;
       _notify();
       return false;
     } catch (_) {
-      _lastError = FamilySyncErrorKind.server;
+      if (generation == _generation) {
+        _lastError = FamilySyncErrorKind.server;
+      }
+      _busy = false;
+      _notify();
+      return false;
+    }
+    if (generation != _generation) {
+      // تبدّل الحساب أثناء الفعل: نجاحه خادميًا لحسابه، لكن
+      // لقطته لا تُقرأ ولا تُنشر في جلسة الحساب التالي.
       _busy = false;
       _notify();
       return false;
     }
     try {
-      _snapshot = await _engine.load();
-      _snapshotStale = false;
+      final snapshot = await _engine.load();
+      if (generation == _generation) {
+        _snapshot = snapshot;
+        _snapshotStale = false;
+      }
     } on FamilySyncException catch (e) {
-      _lastError = e.kind;
-      _snapshotStale = _snapshot != null;
+      if (generation == _generation) {
+        _lastError = e.kind;
+        _snapshotStale = _snapshot != null;
+      }
     } catch (_) {
-      _lastError = FamilySyncErrorKind.server;
-      _snapshotStale = _snapshot != null;
+      if (generation == _generation) {
+        _lastError = FamilySyncErrorKind.server;
+        _snapshotStale = _snapshot != null;
+      }
     }
     _busy = false;
     _notify();
-    return true;
+    return generation == _generation;
   }
 
   Future<bool> _run(Future<void> Function() action) async {
     if (_busy) return false;
+    final generation = _generation;
     _busy = true;
     _lastError = null;
     _notify();
@@ -1162,14 +1190,16 @@ class FamilySyncController extends ChangeNotifier {
       await action();
       _busy = false;
       _notify();
-      return true;
+      return generation == _generation;
     } on FamilySyncException catch (e) {
-      _lastError = e.kind;
+      if (generation == _generation) _lastError = e.kind;
       _busy = false;
       _notify();
       return false;
     } catch (_) {
-      _lastError = FamilySyncErrorKind.server;
+      if (generation == _generation) {
+        _lastError = FamilySyncErrorKind.server;
+      }
       _busy = false;
       _notify();
       return false;
@@ -1552,13 +1582,35 @@ class SupabaseFamilySyncRemote implements FamilySyncRemote {
     required String familyId,
   }) async {
     _requireConfigured();
-    await _send(
+    await _deleteOne(
+      credentials,
+      table: 'families',
+      idField: 'id',
+      id: familyId,
+    );
+  }
+
+  /// حذف صف واحد مع إثبات الحذف: PostgREST يرد نجاحًا فارغًا
+  /// عند حذف صفر صفوف (هدف غائب أو RLS يخفيه)، وادعاء حذف لم
+  /// يحدث أسوأ من خطأ صريح. صفر صفوف = غير موجود، وأكثر من
+  /// صف أو معرّف مختلف = بيانات خادم مشوّهة.
+  Future<void> _deleteOne(
+    ProgressSyncCredentials credentials, {
+    required String table,
+    required String idField,
+    required String id,
+  }) async {
+    final rows = await _sendRows(
       credentials,
       (client) => client.delete(
-        _endpoint('families', {'id': 'eq.$familyId'}),
-        headers: _headers(credentials, prefer: 'return=minimal'),
+        _endpoint(table, {idField: 'eq.$id', 'select': idField}),
+        headers: _headers(credentials, prefer: 'return=representation'),
       ),
     );
+    if (rows.isEmpty) {
+      throw const FamilySyncException(FamilySyncErrorKind.notFound);
+    }
+    if (rows.length != 1 || rows.single[idField] != id) throw _invalid();
   }
 
   @override
@@ -1665,12 +1717,11 @@ class SupabaseFamilySyncRemote implements FamilySyncRemote {
     required String memberId,
   }) async {
     _requireConfigured();
-    await _send(
+    await _deleteOne(
       credentials,
-      (client) => client.delete(
-        _endpoint('family_members', {'id': 'eq.$memberId'}),
-        headers: _headers(credentials, prefer: 'return=minimal'),
-      ),
+      table: 'family_members',
+      idField: 'id',
+      id: memberId,
     );
   }
 
@@ -1717,12 +1768,11 @@ class SupabaseFamilySyncRemote implements FamilySyncRemote {
     required String inviteId,
   }) async {
     _requireConfigured();
-    await _send(
+    await _deleteOne(
       credentials,
-      (client) => client.delete(
-        _endpoint('family_invites', {'id': 'eq.$inviteId'}),
-        headers: _headers(credentials, prefer: 'return=minimal'),
-      ),
+      table: 'family_invites',
+      idField: 'id',
+      id: inviteId,
     );
   }
 
@@ -1812,12 +1862,11 @@ class SupabaseFamilySyncRemote implements FamilySyncRemote {
     required String memberId,
   }) async {
     _requireConfigured();
-    await _send(
+    await _deleteOne(
       credentials,
-      (client) => client.delete(
-        _endpoint('member_progress', {'member_id': 'eq.$memberId'}),
-        headers: _headers(credentials, prefer: 'return=minimal'),
-      ),
+      table: 'member_progress',
+      idField: 'member_id',
+      id: memberId,
     );
   }
 

@@ -117,15 +117,23 @@ class RiwayaSource {
   final String fontFamily;
   final String attribution;
 
-  factory RiwayaSource.fromJson(Map<String, dynamic> json) => RiwayaSource(
-    title: json['title'] as String,
-    publisher: json['publisher'] as String,
-    key: json['key'] as String,
-    version: json['version'] as String,
-    url: json['url'] as String,
-    fontFamily: json['fontFamily'] as String,
-    attribution: json['attribution'] as String,
-  );
+  factory RiwayaSource.fromJson(Map<String, dynamic> json) {
+    String field(String name) {
+      final value = json[name];
+      if (value is String && value.trim().isNotEmpty) return value;
+      throw FormatException('riwaya source.$name: expected non-empty string');
+    }
+
+    return RiwayaSource(
+      title: field('title'),
+      publisher: field('publisher'),
+      key: field('key'),
+      version: field('version'),
+      url: field('url'),
+      fontFamily: field('fontFamily'),
+      attribution: field('attribution'),
+    );
+  }
 }
 
 class RiwayaSurah {
@@ -188,16 +196,19 @@ class RiwayaData {
     AssetBundle? bundle,
     PackContentSource? packSource,
   }) {
-    final cached = _cache[riwaya];
-    if (cached != null) return Future.value(cached);
+    // حقن الاختبار/المعاينة يتجاوز الكاش قراءة وكتابة: كاش
+    // الإنتاج لا يخفي بيانات محقونة، وبيانات محقونة لا تلوثه.
     if (bundle != null || packSource != null) {
       return _load(
         riwaya,
         bundle: bundle,
         packSource: packSource,
         generation: _generation,
+        cacheResult: false,
       );
     }
+    final cached = _cache[riwaya];
+    if (cached != null) return Future.value(cached);
     final loading = _loading[riwaya];
     if (loading != null) return loading;
     final future = _load(riwaya, generation: _generation);
@@ -218,6 +229,7 @@ class RiwayaData {
     AssetBundle? bundle,
     PackContentSource? packSource,
     required int generation,
+    bool cacheResult = true,
   }) async {
     final source =
         packSource ?? (bundle == null ? PackContentSource.shared : null);
@@ -233,7 +245,7 @@ class RiwayaData {
             packText,
             origin: ContentOrigin.downloadedPack,
           );
-          if (generation == _generation) {
+          if (cacheResult && generation == _generation) {
             _cache
               ..clear()
               ..[riwaya] = data;
@@ -255,7 +267,7 @@ class RiwayaData {
     final raw = await assets.loadString(riwaya.assetPath);
     try {
       final data = parse(riwaya, raw);
-      if (generation == _generation) {
+      if (cacheResult && generation == _generation) {
         _cache
           ..clear()
           ..[riwaya] = data;
@@ -291,40 +303,75 @@ class RiwayaData {
     String raw, {
     ContentOrigin origin = ContentOrigin.bundled,
   }) {
-    final json = jsonDecode(raw) as Map<String, dynamic>;
-    final source = RiwayaSource.fromJson(
-      json['source'] as Map<String, dynamic>,
-    );
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('riwaya data: expected a JSON object');
+    }
+    final json = decoded;
+    final rawSource = json['source'];
+    if (rawSource is! Map<String, dynamic>) {
+      throw const FormatException('riwaya data.source: expected an object');
+    }
+    final source = RiwayaSource.fromJson(rawSource);
     if (source.key != riwaya.name) {
       throw FormatException(
         'riwaya data key ${source.key} does not match ${riwaya.name}',
       );
     }
-    final entries = json['surahs'] as List<dynamic>;
-    if (entries.length != 114) {
+    // النص مضبوط على خط روايته: بيانات تعلن خطًا آخر مخلوطة أو
+    // تالفة، وعرضها بخط الرواية المعلنة يفسد رسمها.
+    if (source.fontFamily != riwaya.fontFamily) {
       throw FormatException(
-        'riwaya data must hold 114 surahs, found ${entries.length}',
+        'riwaya ${riwaya.name} data font ${source.fontFamily} does not '
+        'match ${riwaya.fontFamily}',
+      );
+    }
+    final entries = json['surahs'];
+    if (entries is! List<dynamic> || entries.length != 114) {
+      throw FormatException(
+        'riwaya data must hold 114 surahs, found '
+        '${entries is List ? entries.length : entries.runtimeType}',
       );
     }
     final surahs = <RiwayaSurah>[];
     var total = 0;
     for (var i = 0; i < entries.length; i++) {
-      final entry = entries[i] as Map<String, dynamic>;
+      final entry = entries[i];
+      if (entry is! Map<String, dynamic>) {
+        throw FormatException('riwaya surah ${i + 1}: expected an object');
+      }
       if (entry['n'] != i + 1) {
         throw FormatException(
           'riwaya surah out of order at index $i: n=${entry['n']}',
         );
       }
-      final verses = (entry['verses'] as List<dynamic>).cast<String>();
-      if (verses.isEmpty || verses.any((v) => v.trim().isEmpty)) {
+      final rawVerses = entry['verses'];
+      if (rawVerses is! List<dynamic> || rawVerses.isEmpty) {
         throw FormatException('riwaya surah ${i + 1} has empty verses');
+      }
+      final verses = <String>[
+        for (final verse in rawVerses)
+          if (verse is String && verse.trim().isNotEmpty)
+            verse
+          else
+            throw FormatException(
+              'riwaya surah ${i + 1} has a non-text or empty verse',
+            ),
+      ];
+      final nameAr = entry['nameAr'];
+      final nameEn = entry['nameEn'];
+      if (nameAr is! String ||
+          nameAr.trim().isEmpty ||
+          nameEn is! String ||
+          nameEn.trim().isEmpty) {
+        throw FormatException('riwaya surah ${i + 1} has empty names');
       }
       total += verses.length;
       surahs.add(
         RiwayaSurah(
           number: i + 1,
-          nameAr: entry['nameAr'] as String,
-          nameEn: entry['nameEn'] as String,
+          nameAr: nameAr,
+          nameEn: nameEn,
           verses: List.unmodifiable(verses),
         ),
       );

@@ -59,6 +59,16 @@ String _oldHadithNormalize(String input) {
         rune == 0x0640) {
       continue;
     }
+    // مرجع محدّث: تطبيع الحديث صار يحوّل الأرقام المشرقية/الفارسية
+    // لغربية قصدًا (بحث «٢» برقم الحديث)، كبحث المعرفة والموحد.
+    if (rune >= 0x0660 && rune <= 0x0669) {
+      buffer.writeCharCode(0x30 + rune - 0x0660);
+      continue;
+    }
+    if (rune >= 0x06F0 && rune <= 0x06F9) {
+      buffer.writeCharCode(0x30 + rune - 0x06F0);
+      continue;
+    }
     buffer.writeCharCode(switch (rune) {
       0x0622 || 0x0623 || 0x0625 || 0x0671 => 0x0627,
       0x0649 || 0x0626 => 0x064A,

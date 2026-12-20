@@ -221,6 +221,7 @@ class MetricsRegistry:
         max_concurrency: int | None = None,
         store_ok: bool | None = None,
         is_fake_model: bool | None = None,
+        warmup_disabled: bool | None = None,
     ) -> str:
         """Prometheus text exposition. Gauges whose source is
         unavailable (durable store unreachable) are omitted rather
@@ -381,6 +382,16 @@ class MetricsRegistry:
              "only; must be 0 in production).",
              None if is_fake_model is None
              else (1 if is_fake_model else 0)),
+            # model_ready reads 1 when warmup is disabled (the
+            # model loads lazily), so without this gauge a
+            # Prometheus-only operator cannot tell proven-ready
+            # from never-proven — the local evaluator's notice
+            # for this state had no continuous-path mirror.
+            ("isghaa_model_warmup_disabled",
+             "1 when model warmup is disabled by the operator "
+             "(readiness does not prove the weights load).",
+             None if warmup_disabled is None
+             else (1 if warmup_disabled else 0)),
         ):
             if value is None:
                 continue

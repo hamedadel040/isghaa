@@ -495,7 +495,13 @@ class ErrorStatsLog {
       final records = <ErrorNoteRecord>[];
       final rawRecords = json['records'];
       if (rawRecords is List) {
-        for (final entry in rawRecords.take(maxRecords * 2)) {
+        // الأحدث في الذيل (الإضافة زمنية): قصّ الرأس كان يُسقط
+        // أحدث الملحوظات من نسخة متضخمة ويُبقي الأقدم، عكس
+        // _prune الذي يحذف الأقدم أولًا.
+        final tail = rawRecords.length > maxRecords * 2
+            ? rawRecords.sublist(rawRecords.length - maxRecords * 2)
+            : rawRecords;
+        for (final entry in tail) {
           final record = ErrorNoteRecord.fromJson(entry);
           if (record != null && seenIds.add(record.id)) records.add(record);
         }
@@ -504,7 +510,10 @@ class ErrorStatsLog {
       final sessions = <AnalysisSessionRecord>[];
       final rawSessions = json['sessions'];
       if (rawSessions is List) {
-        for (final entry in rawSessions.take(maxSessions * 2)) {
+        final tail = rawSessions.length > maxSessions * 2
+            ? rawSessions.sublist(rawSessions.length - maxSessions * 2)
+            : rawSessions;
+        for (final entry in tail) {
           final session = AnalysisSessionRecord.fromJson(entry);
           if (session != null && seenJobs.add(session.jobId)) {
             sessions.add(session);

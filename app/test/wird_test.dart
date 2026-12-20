@@ -4,6 +4,8 @@ import 'package:muaalem_app/local_store.dart';
 import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/wird.dart';
 
+import 'dart:convert';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -111,6 +113,15 @@ void main() {
     );
     expect(
       () => WirdPlan.byAyahsPerDay(index: index, ayahsPerDay: -5),
+      throwsArgumentError,
+    );
+    // فوق حجم المصحف: كانت الخطة تُبنى ثم تُرفض عند إعادة الفتح.
+    expect(
+      () => WirdPlan.byPagesPerDay(index: index, pagesPerDay: 605),
+      throwsArgumentError,
+    );
+    expect(
+      () => WirdPlan.byAyahsPerDay(index: index, ayahsPerDay: 6237),
       throwsArgumentError,
     );
   });
@@ -241,6 +252,94 @@ void main() {
     expect(WirdPlan.fromJson('x'), isNull);
   });
 
+  test('calendar arithmetic stays at local midnight across DST spans', () {
+    // مدى يعبر انتقالات توقيت صيفي في مناطق كثيرة: كل تاريخ مجدول
+    // منتصف ليل محلي، وعدّ التأخر بالأيام التقويمية لا بالساعات.
+    final plan = WirdPlan.byDuration(
+      index: index,
+      days: 365,
+      startDate: DateTime(2026, 1, 1, 23, 30),
+    );
+    for (var day = 1; day <= 365; day++) {
+      final scheduled = plan.scheduledDateFor(day);
+      expect(scheduled.hour, 0, reason: 'day $day');
+      expect(scheduled.minute, 0, reason: 'day $day');
+    }
+    expect(plan.endDate, DateTime(2026, 12, 31));
+    expect(plan.daysBehindOn(DateTime(2026, 4, 15, 0, 30)), 104);
+    final rescheduled = plan.completeCurrentDay().reschedule(
+      index: index,
+      strategy: WirdRescheduleStrategy.extend,
+      today: DateTime(2026, 4, 15, 23, 59),
+    );
+    expect(rescheduled.scheduledDateFor(2), DateTime(2026, 4, 15));
+    expect(rescheduled.startDate.hour, 0);
+    // الحفظ والاستعادة لا ينزاحان يومًا.
+    expect(WirdPlan.decode(rescheduled.encode()), rescheduled);
+  });
+
+  test('redistribute while ahead never stretches remaining days', () {
+    var plan = WirdPlan.byDuration(index: index, days: 30, startDate: start);
+    for (var i = 0; i < 29; i++) {
+      plan = plan.completeCurrentDay();
+    }
+    final rescheduled = plan.reschedule(
+      index: index,
+      strategy: WirdRescheduleStrategy.redistribute,
+      today: DateTime(2026, 1, 2),
+    );
+    expect(rescheduled.remainingDays, 1);
+    expect(rescheduled.scheduledDateFor(30), DateTime(2026, 1, 2));
+    expectFullCoverage(rescheduled);
+  });
+
+  test('decode rejects impossible dates and inconsistent ranges', () {
+    final plan = WirdPlan.byPagesPerDay(
+      index: index,
+      pagesPerDay: 20,
+      startDate: start,
+    );
+    Map<String, dynamic> tampered(void Function(Map<String, dynamic>) edit) {
+      final json = jsonDecode(plan.encode()) as Map<String, dynamic>;
+      edit(json);
+      return json;
+    }
+
+    // تاريخ مستحيل كان يفيض لشهر آخر بصمت.
+    expect(
+      WirdPlan.fromJson(tampered((j) => j['startDate'] = '2026-02-31')),
+      isNull,
+    );
+    expect(
+      WirdPlan.fromJson(
+        tampered((j) => j['startDate'] = '2026-01-01T23:00:00Z'),
+      ),
+      isNull,
+    );
+    // موضع (سورة:آية) لا يطابق موضعه العام.
+    expect(
+      WirdPlan.fromJson(
+        tampered((j) {
+          final days = j['days'] as List<dynamic>;
+          (days[1] as Map<String, dynamic>)['start'] = {'surah': 1, 'ayah': 1};
+        }),
+      ),
+      isNull,
+    );
+    // يوم آياته أقل من صفحاته المزعومة.
+    expect(
+      WirdPlan.fromJson(
+        tampered((j) {
+          final days = j['days'] as List<dynamic>;
+          (days[0] as Map<String, dynamic>)['endPage'] = 604;
+        }),
+      ),
+      isNull,
+    );
+    // السليم يمر كما هو.
+    expect(WirdPlan.fromJson(tampered((_) {})), plan);
+  });
+
   testWidgets('WirdPage shows today wird and completes it via callback', (
     tester,
   ) async {
@@ -301,5 +400,63 @@ void main() {
     expect(created!.mode, WirdMode.durationDays);
     expect(created!.totalDays, 30);
     expect(find.textContaining('ورد اليوم (اليوم ١)'), findsOneWidget);
+  });
+
+  testWidgets('new-plan setup can be cancelled back to the current plan', (
+    tester,
+  ) async {
+    final plan = WirdPlan.byDuration(
+      index: index,
+      days: 30,
+      startDate: start,
+    ).completeCurrentDay();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WirdPage(data: data, plan: plan, today: start),
+        ),
+      ),
+    );
+    expect(find.textContaining('ورد اليوم (اليوم ٢)'), findsOneWidget);
+    await tester.tap(find.text('خطة ختمة جديدة'));
+    await tester.pump();
+    expect(find.text('ابدأ الختمة'), findsOneWidget);
+    await tester.tap(find.text('إلغاء'));
+    await tester.pump();
+    // الخطة الحالية وتقدمها كما هما، بلا إعادة إنشاء.
+    expect(find.textContaining('ورد اليوم (اليوم ٢)'), findsOneWidget);
+    expect(find.textContaining('أنجزت ١ من'), findsOneWidget);
+  });
+
+  testWidgets('undo last completion returns the day and notifies', (
+    tester,
+  ) async {
+    final plan = WirdPlan.byDuration(
+      index: index,
+      days: 30,
+      startDate: start,
+    ).completeCurrentDay();
+    WirdPlan? undone;
+    WirdPlan? changed;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WirdPage(
+            data: data,
+            plan: plan,
+            today: start,
+            onUndoCompletion: (p) => undone = p,
+            onPlanChanged: (p) => changed = p,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('التراجع عن آخر إنجاز'));
+    await tester.pump();
+    expect(undone, isNotNull);
+    expect(undone!.completedDays, 0);
+    expect(changed, undone);
+    expect(find.textContaining('ورد اليوم (اليوم ١)'), findsOneWidget);
+    expect(find.text('التراجع عن آخر إنجاز'), findsNothing);
   });
 }

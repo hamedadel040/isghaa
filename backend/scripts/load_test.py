@@ -440,12 +440,20 @@ async def run_scenario(
                     raise RuntimeError(
                         f"warmup submission failed: {warm.status_code}"
                     )
+                # Poll the warmup job itself, not /health depth:
+                # the queue snapshot behind /health is cached up
+                # to 1s, so depth==0 can be a stale pre-submit
+                # reading and must not declare the queue drained.
+                warm_job_id = warm.json().get("job_id")
                 warm_deadline = time.monotonic() + 30
                 while time.monotonic() < warm_deadline:
-                    body = (await client.get("/health")).json()
-                    if (body.get("queue_depth") or 0) == 0 and (
-                        body.get("running_jobs") or 0
-                    ) == 0:
+                    resp = await client.get(
+                        f"/v1/jobs/{warm_job_id}",
+                        headers={"X-Client-Id": f"load-{name}-warmup"},
+                    )
+                    if resp.status_code == 200 and resp.json().get(
+                        "status"
+                    ) in ("succeeded", "failed"):
                         break
                     await asyncio.sleep(0.01)
 
@@ -466,19 +474,27 @@ async def run_scenario(
                 accepted = [s for s in submissions
                             if s["status_code"] == 202 and s["job_id"]]
 
-                # Drain: after every 202 the job is in waiting or
-                # running, so queue_depth==0 and running==0 can only
-                # mean everything accepted has finished.
+                # Drain by polling accepted jobs to a terminal
+                # state. /health queue depth is a <=1s-cached
+                # snapshot: depth==0 right after the burst can be
+                # the stale pre-burst reading, which previously
+                # declared drained with every job still queued.
                 drain_deadline = time.monotonic() + drain_timeout_seconds
-                drained = False
-                while time.monotonic() < drain_deadline:
-                    body = (await client.get("/health")).json()
-                    if (body.get("queue_depth") or 0) == 0 and (
-                        body.get("running_jobs") or 0
-                    ) == 0:
-                        drained = True
-                        break
-                    await asyncio.sleep(0.02)
+                drained = not accepted
+                pending = {s["job_id"]: s["identity"] for s in accepted}
+                while pending and time.monotonic() < drain_deadline:
+                    for job_id, identity in list(pending.items()):
+                        resp = await client.get(
+                            f"/v1/jobs/{job_id}",
+                            headers={"X-Client-Id": identity},
+                        )
+                        if resp.status_code == 200 and resp.json().get(
+                            "status"
+                        ) in ("succeeded", "failed"):
+                            del pending[job_id]
+                    if pending:
+                        await asyncio.sleep(0.02)
+                drained = not pending
                 wall_total = time.perf_counter() - wall_started
 
                 # One fetch per accepted job (bounded fan-out) to

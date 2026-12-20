@@ -84,10 +84,17 @@ class TasmeeHidingSettings {
         (m) => m.name == json['mode'],
         orElse: () => TasmeeHideMode.ayahs,
       );
+      // نسخة مستقبلية بشكل مختلف لا تُفسَّر بتخمين: الافتراضي الآمن.
+      final version = json['v'];
+      if (version is num && version > 1) {
+        return const TasmeeHidingSettings();
+      }
       final level = json['level'];
       return TasmeeHidingSettings(
         mode: mode,
-        wordLevel: level is int ? level.clamp(minWordLevel, maxWordLevel) : 1,
+        wordLevel: level is num
+            ? level.round().clamp(minWordLevel, maxWordLevel)
+            : 1,
       );
     } catch (_) {
       return const TasmeeHidingSettings();
@@ -270,7 +277,13 @@ TasmeeMaskedAyah maskTasmeeAyah(
       case TasmeeHideMode.firstWord:
         states.fillRange(1, wordCount, 2);
       case TasmeeHideMode.firstLetters:
-        states.fillRange(0, wordCount, 1);
+        // كلمة من حرف واحد (صٓ/قٓ/نٓ في أوائل السور) تلميحُها هو
+        // الكلمة كاملة، فتظهر كما هي ولا تُحسب «لم تظهر بعد» ولا
+        // تحتاج كشفًا يعيد عرض الحرف نفسه.
+        final words = rawTokens.where(isTasmeeWordToken).toList();
+        for (var i = 0; i < wordCount; i++) {
+          states[i] = tasmeeFirstLetterHint(words[i]) == words[i] ? 0 : 1;
+        }
     }
     // الكشف عند الطلب بترتيب القراءة، لا بترتيب أولوية الإخفاء:
     // المستخدم يسمّع من أول الآية فيكشف ما يحتاجه حيث وصل.
@@ -379,6 +392,21 @@ class TasmeeHidingController {
   }
 
   int extraRevealedFor(int ayahIndex) => _extraByAyah[ayahIndex] ?? 0;
+
+  /// لقطة الكلمات المكشوفة عند الطلب لكل آية، لحفظ جلسة قابلة
+  /// للاستئناف على الجهاز. لا تدخل ملخصًا ولا إحصاء.
+  Map<int, int> get extraRevealedSnapshot =>
+      Map.unmodifiable(Map.of(_extraByAyah));
+
+  /// يستعيد كلمات مكشوفة من لقطة جلسة سابقة؛ قيم تالفة (فهرس
+  /// سالب/عدد غير موجب) تُتجاهل، والزائد عن كلمات الآية يُحصر
+  /// عند التقنيع نفسه.
+  void restoreExtraRevealed(Map<int, int> extraByAyah) {
+    _extraByAyah
+      ..clear()
+      ..addEntries(extraByAyah.entries.where((e) => e.key >= 0 && e.value > 0));
+    _maskedCache.clear();
+  }
 
   TasmeeMaskedAyah maskedAyah(
     int ayahIndex,

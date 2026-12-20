@@ -8,6 +8,8 @@
 /// الربط من درج «المجمع»: `const KidsPage()`، أو مرّر [palette].
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'accessibility.dart';
@@ -92,6 +94,17 @@ class _KidsPageState extends State<KidsPage> {
   // Failed parent-PIN attempts this session, for escalating delay.
   int _pinFailures = 0;
 
+  // Escalating-delay lockout, kept in State (a Timer, not the
+  // device clock): cancelling and reopening the dialog must not
+  // reset it, and changing the clock must not shorten it.
+  bool _pinLocked = false;
+  Timer? _pinLockTimer;
+
+  // One PIN dialog at a time: the exit/settings buttons and the
+  // system back gesture share one controller, so stacked dialogs
+  // would fight over it and could pop the wrong route.
+  bool _pinDialogOpen = false;
+
   // Guardian consent on the setup form; lives in State so a rebuild
   // (keyboard opening) can never silently reset it either way.
   bool _setupConsent = false;
@@ -112,6 +125,7 @@ class _KidsPageState extends State<KidsPage> {
 
   @override
   void dispose() {
+    _pinLockTimer?.cancel();
     _setupNickname.dispose();
     _setupAge.dispose();
     _setupPin.dispose();
@@ -767,14 +781,28 @@ class _KidsPageState extends State<KidsPage> {
       return;
     }
     final earned = state.profile!.completeAyah(surah, ayah);
-    await _save();
-    if (!mounted) return;
+    // Feedback first, save after: waiting on storage would leave
+    // the options live for a second tap (or a wrong tap overwriting
+    // the praise), and a storage failure must not swallow the
+    // child's completion or surface as an unhandled error.
     setState(() {
       _exercising.remove(key);
       _feedback[key] = earned > 0
           ? 'أحسنت! نجمة جديدة لك'
           : 'أحسنت! قراءة جميلة';
     });
+    await _saveQuietly();
+  }
+
+  /// Save after a child completion. The star is already earned and
+  /// shown; a local-storage failure keeps it in memory for this
+  /// session instead of punishing the child with an error.
+  Future<void> _saveQuietly() async {
+    try {
+      await _save();
+    } catch (_) {
+      // In-memory state stands; the next successful save persists it.
+    }
   }
 
   // --- Generated activities (kids_activities.dart) ---
@@ -824,14 +852,17 @@ class _KidsPageState extends State<KidsPage> {
 
   Future<void> _completeActivity(KidsState state, String activityId) async {
     final earned = state.profile!.completeActivity(activityId);
-    await _save();
-    if (!mounted) return;
+    // Done synchronously, before saving: otherwise rapid taps keep
+    // answering (the dhikr counter ran past its repeat), a wrong
+    // tap could overwrite the praise, and «ابدأ من جديد» tapped
+    // during the save was undone when the save landed.
     setState(() {
       _activityDone = true;
       _activityFeedback = earned > 0
           ? 'أحسنت! نجمة جديدة لك'
           : 'أحسنت! قراءة جميلة';
     });
+    await _saveQuietly();
   }
 
   Widget _activityView(
@@ -1441,9 +1472,11 @@ class _KidsPageState extends State<KidsPage> {
                 fontWeight: FontWeight.w900,
               ),
             ),
-            onPressed: _activityDone
+            onPressed: _activityDone || _dhikrCount >= repeat
                 ? null
                 : () {
+                    // Capped at the source repeat: the counter must
+                    // never show more than the dhikr asks for.
                     setState(() => _dhikrCount++);
                     if (_dhikrCount >= repeat) {
                       _completeActivity(state, open.id);
@@ -1486,6 +1519,16 @@ class _KidsPageState extends State<KidsPage> {
   // --- Parent PIN gates ---
 
   Future<bool> _askPin(KidsPalette p, String title) async {
+    if (_pinDialogOpen) return false;
+    _pinDialogOpen = true;
+    try {
+      return await _askPinDialog(p, title);
+    } finally {
+      _pinDialogOpen = false;
+    }
+  }
+
+  Future<bool> _askPinDialog(KidsPalette p, String title) async {
     final controller = _pinController..clear();
     String? error;
     var busy = false;
@@ -1535,8 +1578,23 @@ class _KidsPageState extends State<KidsPage> {
                 onPressed: busy
                     ? null
                     : () async {
+                        // Escalating delay survives cancel/reopen:
+                        // an attempt inside the wait is not verified
+                        // and does not extend the wait (spamming must
+                        // not lock the parent out indefinitely).
+                        if (_pinLocked) {
+                          setLocal(
+                            () => error = 'الرقم غير صحيح، حاول مجددًا.'.tr(
+                              context.language,
+                            ),
+                          );
+                          return;
+                        }
                         if (_state!.lock.verify(controller.text.trim())) {
                           _pinFailures = 0;
+                          _pinLocked = false;
+                          _pinLockTimer?.cancel();
+                          _pinLockTimer = null;
                           Navigator.of(dialogContext).pop(true);
                           return;
                         }
@@ -1549,10 +1607,16 @@ class _KidsPageState extends State<KidsPage> {
                         // Brute-force friction: from the 3rd failure,
                         // wait 2s, 4s, 8s... capped at 30s.
                         if (_pinFailures >= 3) {
-                          setLocal(() => busy = true);
                           final seconds = _pinFailures >= 7
                               ? 30
                               : 1 << (_pinFailures - 2);
+                          _pinLocked = true;
+                          _pinLockTimer?.cancel();
+                          _pinLockTimer = Timer(Duration(seconds: seconds), () {
+                            _pinLocked = false;
+                            _pinLockTimer = null;
+                          });
+                          setLocal(() => busy = true);
                           await Future<void>.delayed(
                             Duration(seconds: seconds),
                           );
@@ -1712,6 +1776,10 @@ class _KidsPageState extends State<KidsPage> {
                       _openDhikr = null;
                       _orderSelected.clear();
                       _setupConsent = false;
+                      _pinFailures = 0;
+                      _pinLocked = false;
+                      _pinLockTimer?.cancel();
+                      _pinLockTimer = null;
                     });
                   }
                 },

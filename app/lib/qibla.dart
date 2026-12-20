@@ -391,14 +391,17 @@ class _QiblaPageState extends State<QiblaPage> {
                           ]),
                       style: TextStyle(color: palette.text, fontSize: 14),
                     ),
-                    Slider(
-                      value: _manualHeading ?? 0,
-                      min: 0,
-                      max: 359,
-                      divisions: 359,
-                      label: '${(_manualHeading ?? 0).round()}°',
-                      onChanged: (value) =>
-                          setState(() => _manualHeading = value),
+                    Semantics(
+                      label: 'اتجاه أعلى الهاتف يدويًا'.tr(context.language),
+                      child: Slider(
+                        value: _manualHeading ?? 0,
+                        min: 0,
+                        max: 359,
+                        divisions: 359,
+                        label: '${(_manualHeading ?? 0).round()}°',
+                        onChanged: (value) =>
+                            setState(() => _manualHeading = value),
+                      ),
                     ),
                   ],
                   const SizedBox(height: 12),

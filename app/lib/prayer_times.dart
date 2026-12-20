@@ -397,8 +397,12 @@ class PrayerCalculator {
     // [0,24). بدونها ساموا/كيريباتي/تشاتام تظهر مواقيتها بعد يوم
     // كامل (ظهر 36:25) والعدّ التنازلي والإشعارات تنكسر.
     final shift = -24 * (hours.dhuhr / 24).floor();
+    // بناء بوقت الحائط لا بإضافة Duration لمنتصف الليل: في يوم
+    // انتقال التوقيت الصيفي إضافة 5 ساعات لمنتصف الليل تعطي
+    // 6 صباحًا حائطيًا، فينزاح كل وقت بعد الانتقال ساعة كاملة.
+    // مُنشئ DateTime بتجاوز الدقائق يطبّع التاريخ ويحفظ الحائط.
     DateTime at(double h) =>
-        day.add(Duration(minutes: ((h + shift) * 60).round()));
+        DateTime(day.year, day.month, day.day, 0, ((h + shift) * 60).round());
     return PrayerTimes(
       date: day,
       fajr: at(hours.fajr),
@@ -516,7 +520,9 @@ class PrayerCalculator {
   /// عشاء الأمس إن وقع بعد منتصف الليل (خطوط عالية صيفًا) يبقى هو
   /// القادم بعد منتصف الليل، لا يقفز العدّ إلى فجر اليوم متجاوزًا إياه.
   NextPrayer nextPrayer(DateTime now, {bool includeSunrise = true}) {
-    final yesterday = calculate(now.subtract(const Duration(days: 1)));
+    // تواريخ تقويمية لا ±24 ساعة: حول انتقال التوقيت الصيفي اليوم
+    // 23 أو 25 ساعة، فطرح Duration قد يقفز فوق أمس كله أو يكرره.
+    final yesterday = calculate(DateTime(now.year, now.month, now.day - 1));
     for (final entry in yesterday.ordered) {
       if (!includeSunrise && entry.prayer == Prayer.sunrise) continue;
       if (entry.time.isAfter(now)) {
@@ -541,7 +547,7 @@ class PrayerCalculator {
         );
       }
     }
-    final tomorrow = calculate(now.add(const Duration(days: 1)));
+    final tomorrow = calculate(DateTime(now.year, now.month, now.day + 1));
     return NextPrayer(
       prayer: Prayer.fajr,
       time: tomorrow.fajr,

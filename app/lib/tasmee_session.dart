@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'accessibility.dart';
 import 'content_packs.dart';
@@ -20,6 +22,7 @@ import 'tasmee_hiding.dart';
 import 'quran_data.dart';
 import 'riwayat.dart';
 import 'recording.dart';
+import 'safe_prefs.dart';
 import 'wav_audio.dart';
 
 // حلقة التسميع المحلية لتطبيق «إصغاء».
@@ -193,7 +196,14 @@ class TasmeeSession extends ChangeNotifier {
     this.riwaya = TasmeeRiwaya.hafs,
     this.sourceAttribution,
     DateTime Function()? clock,
+    // حالة ابتدائية لاستئناف جلسة محفوظة على الجهاز بعد إغلاق
+    // التطبيق؛ غيابها جلسة جديدة كالمعتاد.
+    Duration initialElapsed = Duration.zero,
+    int initialIndex = 0,
+    List<AyahMark>? initialMarks,
+    List<bool>? initialRevealed,
   }) : _clock = clock ?? DateTime.now {
+    _accumulated = initialElapsed.isNegative ? Duration.zero : initialElapsed;
     if (fromAyah < 1) {
       throw ArgumentError.value(fromAyah, 'fromAyah', 'يبدأ من ١');
     }
@@ -208,8 +218,27 @@ class TasmeeSession extends ChangeNotifier {
     if (fromAyah > toAyah) {
       throw ArgumentError('بداية النطاق بعد نهايته: $fromAyah > $toAyah');
     }
-    _marks = List.filled(totalAyahs, AyahMark.pending);
-    _revealed = List.filled(totalAyahs, false);
+    if (initialMarks != null && initialMarks.length != totalAyahs) {
+      throw ArgumentError.value(
+        initialMarks.length,
+        'initialMarks',
+        'طولها يجب أن يساوي آيات النطاق ($totalAyahs)',
+      );
+    }
+    if (initialRevealed != null && initialRevealed.length != totalAyahs) {
+      throw ArgumentError.value(
+        initialRevealed.length,
+        'initialRevealed',
+        'طولها يجب أن يساوي آيات النطاق ($totalAyahs)',
+      );
+    }
+    _marks = initialMarks == null
+        ? List.filled(totalAyahs, AyahMark.pending)
+        : List.of(initialMarks);
+    _revealed = initialRevealed == null
+        ? List.filled(totalAyahs, false)
+        : List.of(initialRevealed);
+    _currentIndex = initialIndex.clamp(0, totalAyahs - 1);
   }
 
   /// يبني جلسة حفص من بيانات المصحف الحقيقية برقم السورة.
@@ -301,14 +330,14 @@ class TasmeeSession extends ChangeNotifier {
   bool get isLast => _currentIndex == totalAyahs - 1;
 
   bool next() {
-    if (isLast) return false;
+    if (_finished || isLast) return false;
     _currentIndex++;
     notifyListeners();
     return true;
   }
 
   bool previous() {
-    if (isFirst) return false;
+    if (_finished || isFirst) return false;
     _currentIndex--;
     notifyListeners();
     return true;
@@ -316,7 +345,7 @@ class TasmeeSession extends ChangeNotifier {
 
   void goTo(int index) {
     RangeError.checkValidIndex(index, _marks, 'index');
-    if (index == _currentIndex) return;
+    if (_finished || index == _currentIndex) return;
     _currentIndex = index;
     notifyListeners();
   }
@@ -341,6 +370,7 @@ class TasmeeSession extends ChangeNotifier {
   /// كشف تدريجي: يكشف أول آية مخفية بترتيب النطاق وينتقل إليها.
   /// يعيد رقم الآية المكشوفة داخل السورة، أو null إن كان الكل مكشوفًا.
   int? revealNext() {
+    if (_finished) return null;
     final index = _revealed.indexOf(false);
     if (index < 0) return null;
     _revealed[index] = true;
@@ -350,26 +380,27 @@ class TasmeeSession extends ChangeNotifier {
   }
 
   void revealAll() {
-    if (revealMode == RevealMode.allShown) return;
+    if (_finished || revealMode == RevealMode.allShown) return;
     _revealed.fillRange(0, totalAyahs, true);
     notifyListeners();
   }
 
   void hideAll() {
-    if (revealMode == RevealMode.allHidden) return;
+    if (_finished || revealMode == RevealMode.allHidden) return;
     _revealed.fillRange(0, totalAyahs, false);
     notifyListeners();
   }
 
   void revealAt(int index) {
     RangeError.checkValidIndex(index, _revealed, 'index');
-    if (_revealed[index]) return;
+    if (_finished || _revealed[index]) return;
     _revealed[index] = true;
     notifyListeners();
   }
 
   void toggleReveal(int index) {
     RangeError.checkValidIndex(index, _revealed, 'index');
+    if (_finished) return;
     _revealed[index] = !_revealed[index];
     notifyListeners();
   }
@@ -385,13 +416,14 @@ class TasmeeSession extends ChangeNotifier {
 
   void markAtIndex(int index, AyahMark mark) {
     RangeError.checkValidIndex(index, _marks, 'index');
-    if (_marks[index] == mark) return;
+    if (_finished || _marks[index] == mark) return;
     _marks[index] = mark;
     notifyListeners();
   }
 
   /// يقيّم الآية الحالية، ويتقدم للتي بعدها افتراضيًا إن وُجدت.
   void markCurrent(AyahMark mark, {bool advance = true}) {
+    if (_finished) return;
     _marks[_currentIndex] = mark;
     if (advance && !isLast) _currentIndex++;
     notifyListeners();
@@ -401,6 +433,10 @@ class TasmeeSession extends ChangeNotifier {
   int get stumbledCount => _marks.where((m) => m == AyahMark.stumbled).length;
   int get pendingCount => _marks.where((m) => m == AyahMark.pending).length;
 
+  /// لقطتا التقييم والكشف لحفظ جلسة قابلة للاستئناف على الجهاز.
+  List<AyahMark> get marksSnapshot => List.unmodifiable(_marks);
+  List<bool> get revealedSnapshot => List.unmodifiable(_revealed);
+
   // --- المؤقت ---
 
   bool get isRunning => _runningSince != null;
@@ -409,7 +445,10 @@ class TasmeeSession extends ChangeNotifier {
   Duration get elapsed {
     final since = _runningSince;
     if (since == null) return _accumulated;
-    return _accumulated + _clock().difference(since);
+    // ساعة الجهاز قد ترجع (تعديل يدوي/مزامنة وقت): المنقضي لا
+    // ينقص ولا يصير سالبًا فيفسد الملخص وتنسيق المدة.
+    final delta = _clock().difference(since);
+    return _accumulated + (delta.isNegative ? Duration.zero : delta);
   }
 
   void startTimer() {
@@ -421,13 +460,17 @@ class TasmeeSession extends ChangeNotifier {
   void pauseTimer() {
     final since = _runningSince;
     if (since == null) return;
-    _accumulated += _clock().difference(since);
+    final delta = _clock().difference(since);
+    if (!delta.isNegative) _accumulated += delta;
     _runningSince = null;
     notifyListeners();
   }
 
-  /// ينهي الجلسة: يوقف المؤقت نهائيًا ويعيد الملخص.
+  /// ينهي الجلسة: يوقف المؤقت نهائيًا ويعيد الملخص. الإنهاء
+  /// المتكرر (ضغطة مزدوجة) يعيد الملخص نفسه بلا أثر جانبي،
+  /// وبعده لا تنقّل ولا كشف ولا تقييم يغيّر ملخصًا عُرض فعلًا.
   TasmeeSummary finish() {
+    if (_finished) return summary;
     pauseTimer();
     _finished = true;
     notifyListeners();
@@ -452,6 +495,207 @@ class TasmeeSession extends ChangeNotifier {
     ]),
     elapsed: elapsed,
   );
+}
+
+// --- استئناف جلسة بعد إغلاق التطبيق ---
+
+/// لقطة جلسة تسميع يدوية جارية، تُحفظ على الجهاز وحده ليستأنفها
+/// المستخدم حيث وقف إن أُغلق التطبيق أو قُتلت عمليته. لا نص آية
+/// فيها (النص من بيانات المصحف/الرواية عند الاستئناف)، ولا صوت،
+/// ولا تدخل نسخة احتياطية: جلسة جارية حالة جهاز عابرة لا تقدم
+/// يُنقل. تُمسح عند إنهاء الجلسة.
+class TasmeeSessionSnapshot {
+  const TasmeeSessionSnapshot({
+    required this.riwaya,
+    required this.surahNumber,
+    required this.fromAyah,
+    required this.toAyah,
+    required this.currentIndex,
+    required this.marks,
+    required this.revealed,
+    required this.extraRevealedWords,
+    required this.hiding,
+    required this.elapsedSeconds,
+    this.timerRunning = true,
+  });
+
+  final TasmeeRiwaya riwaya;
+  final int surahNumber;
+  final int fromAyah;
+  final int toAyah;
+  final int currentIndex;
+  final List<AyahMark> marks;
+  final List<bool> revealed;
+
+  /// كلمات كُشفت عند الطلب لكل آية بفهرسها داخل النطاق.
+  final Map<int, int> extraRevealedWords;
+  final TasmeeHidingSettings hiding;
+  final int elapsedSeconds;
+
+  /// المؤقت كان جاريًا (أو أُوقف تلقائيًا للخلفية) فيستأنف
+  /// جاريًا؛ الإيقاف اليدوي قبل الإغلاق يبقى موقوفًا.
+  final bool timerRunning;
+
+  int get totalAyahs => toAyah - fromAyah + 1;
+
+  String encode() => jsonEncode({
+    'v': 1,
+    'riwaya': riwaya.name,
+    'surah': surahNumber,
+    'from': fromAyah,
+    'to': toAyah,
+    'index': currentIndex,
+    'marks': [for (final m in marks) m.name],
+    'revealed': revealed,
+    'extra': {for (final e in extraRevealedWords.entries) '${e.key}': e.value},
+    'hiding': hiding.encode(),
+    'elapsed': elapsedSeconds,
+    'running': timerRunning,
+  });
+
+  /// فك متسامح صارم في آن: أي تلف أو عدم اتساق (أطوال لا تساوي
+  /// النطاق، رواية/تقييم مجهول، نطاق مقلوب) يعني «لا لقطة» فيبدأ
+  /// المستخدم جلسة جديدة، ولا يُستأنف نصفُ جلسة مشوهة. حدود
+  /// السورة بعدّ الرواية تُفحص عند الاستئناف بعد تحميل نصها.
+  static TasmeeSessionSnapshot? decode(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final json = jsonDecode(raw);
+      if (json is! Map<String, dynamic>) return null;
+      final version = json['v'];
+      if (version is num && version > 1) return null;
+      final riwaya = TasmeeRiwaya.values
+          .where((r) => r.name == json['riwaya'])
+          .firstOrNull;
+      final surah = json['surah'];
+      final from = json['from'];
+      final to = json['to'];
+      final index = json['index'];
+      final elapsed = json['elapsed'];
+      if (riwaya == null ||
+          surah is! int ||
+          surah < 1 ||
+          surah > 114 ||
+          from is! int ||
+          to is! int ||
+          from < 1 ||
+          to < from ||
+          index is! int ||
+          elapsed is! int ||
+          elapsed < 0) {
+        return null;
+      }
+      final total = to - from + 1;
+      final rawMarks = json['marks'];
+      final rawRevealed = json['revealed'];
+      if (rawMarks is! List ||
+          rawMarks.length != total ||
+          rawRevealed is! List ||
+          rawRevealed.length != total) {
+        return null;
+      }
+      final marks = <AyahMark>[];
+      for (final name in rawMarks) {
+        final mark = AyahMark.values.where((m) => m.name == name).firstOrNull;
+        if (mark == null) return null;
+        marks.add(mark);
+      }
+      if (rawRevealed.any((r) => r is! bool)) return null;
+      final extra = <int, int>{};
+      final rawExtra = json['extra'];
+      if (rawExtra is Map) {
+        for (final entry in rawExtra.entries) {
+          final ayahIndex = int.tryParse('${entry.key}');
+          final count = entry.value;
+          if (ayahIndex != null &&
+              ayahIndex >= 0 &&
+              ayahIndex < total &&
+              count is int &&
+              count > 0) {
+            extra[ayahIndex] = count;
+          }
+        }
+      }
+      final hidingRaw = json['hiding'];
+      return TasmeeSessionSnapshot(
+        riwaya: riwaya,
+        surahNumber: surah,
+        fromAyah: from,
+        toAyah: to,
+        currentIndex: index.clamp(0, total - 1),
+        marks: marks,
+        revealed: [for (final r in rawRevealed) r as bool],
+        extraRevealedWords: extra,
+        hiding: TasmeeHidingSettings.decode(
+          hidingRaw is String ? hidingRaw : null,
+        ),
+        // سقف سخي: لقطة بأيام من الزمن تلف لا جلسة.
+        elapsedSeconds: elapsed.clamp(0, 7 * 24 * 3600),
+        timerRunning: json['running'] is bool ? json['running'] as bool : true,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// مخزن لقطة الجلسة الجارية. المفتاح مسجل في سجل البيانات
+/// المحلية (`kLocalDataRegistry` في settings.dart) بلا نسخة
+/// احتياطية، ويشمله الحذف الشامل.
+abstract interface class TasmeeSessionStore {
+  Future<TasmeeSessionSnapshot?> load();
+  Future<void> save(TasmeeSessionSnapshot snapshot);
+  Future<void> clear();
+}
+
+class SharedPrefsTasmeeSessionStore implements TasmeeSessionStore {
+  const SharedPrefsTasmeeSessionStore();
+
+  static const String key = 'isghaa.tasmee_session.v1';
+
+  @override
+  Future<TasmeeSessionSnapshot?> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return TasmeeSessionSnapshot.decode(safePrefsString(prefs, key));
+  }
+
+  @override
+  Future<void> save(TasmeeSessionSnapshot snapshot) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(key, snapshot.encode());
+  }
+
+  @override
+  Future<void> clear() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(key);
+  }
+}
+
+/// مخزن ذاكرة للاختبارات والمعاينات.
+class MemoryTasmeeSessionStore implements TasmeeSessionStore {
+  MemoryTasmeeSessionStore([this._snapshot]);
+
+  TasmeeSessionSnapshot? _snapshot;
+  int saveCount = 0;
+  int clearCount = 0;
+
+  TasmeeSessionSnapshot? get snapshot => _snapshot;
+
+  @override
+  Future<TasmeeSessionSnapshot?> load() async => _snapshot;
+
+  @override
+  Future<void> save(TasmeeSessionSnapshot snapshot) async {
+    saveCount++;
+    _snapshot = snapshot;
+  }
+
+  @override
+  Future<void> clear() async {
+    clearCount++;
+    _snapshot = null;
+  }
 }
 
 // --- واجهة التسجيل الصوتي المجردة ---
@@ -696,6 +940,7 @@ class TasmeeSessionView extends StatefulWidget {
     this.devClientFactory,
     this.devTunnelEnabled = kDevTunnelEnabled,
     this.hidingStore,
+    this.sessionStore,
     this.riwayaDataLoader,
     this.packManager,
     this.initialHidingSettings,
@@ -730,6 +975,11 @@ class TasmeeSessionView extends StatefulWidget {
 
   /// مخزن إعدادات الإخفاء التدريجي المحلي؛ قابل للحقن للاختبارات.
   final TasmeeHidingStore? hidingStore;
+
+  /// مخزن لقطة الجلسة الجارية لاستئنافها بعد إغلاق التطبيق؛
+  /// الإنتاج يمرّر [SharedPrefsTasmeeSessionStore]، وغيابه يعني
+  /// بلا استئناف (معاينات/اختبارات لا تريده).
+  final TasmeeSessionStore? sessionStore;
 
   /// محمّل نص رواية يدوية (ورش/قالون/الدوري)؛ قابل للحقن
   /// للاختبارات، والافتراضي يحمّل من حزمتها المنزلة.
@@ -784,7 +1034,8 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
   late int _toAyah;
 
   /// حالة الإخفاء التدريجي للجلسة (إعدادات + كلمات كُشفت عند
-  /// الطلب)؛ الإعدادات وحدها تُحفظ محليًا، والكشف يموت مع الجلسة.
+  /// الطلب)؛ الإعدادات تُحفظ محليًا، والكشف يدخل لقطة الاستئناف
+  /// على الجهاز وحده ويموت مع إنهاء الجلسة.
   late final TasmeeHidingController _hiding = TasmeeHidingController(
     widget.initialHidingSettings ?? const TasmeeHidingSettings(),
   );
@@ -821,6 +1072,25 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
   TasmeeSession? _session;
   TasmeeSummary? _summary;
   Timer? _ticker;
+
+  /// لمس المستخدم اختيارات مرحلة الاختيار بنفسه؛ بعده لا يخطف
+  /// وصولُ لقطة استئناف متأخرة الشاشةَ من تحت يده.
+  bool _selectTouched = false;
+
+  /// لقطة استئناف تنتظر وصول نص روايتها اليدوية؛ تُترك إن اختار
+  /// المستخدم رواية أخرى أو بدأ جلسة بنفسه.
+  TasmeeSessionSnapshot? _pendingRestore;
+
+  /// إنهاء جارٍ (إيقاف تسجيل حي): ضغطة ثانية لا تنهي مرتين.
+  bool _finishing = false;
+
+  /// المؤقت أُوقف تلقائيًا لخروج التطبيق من المقدمة (مكالمة/خلفية)
+  /// فيُستأنف عند العودة؛ الإيقاف اليدوي لا يُستأنف تلقائيًا.
+  bool _timerAutoPaused = false;
+
+  /// نطاق/رواية التسجيل الحالي عند بدئه، حتى لا يُحلَّل تسجيل
+  /// جلسة سابقة على نطاق جلسة جديدة بدأها المستخدم بعده.
+  String? _recordingRangeKey;
 
   /// القسم مخفي خلف تبويب آخر (TickerMode مطفأ): الجلسة ومؤقتها
   /// يبقيان حيّين (المنقضي من الساعة)، بلا إعادة بناء كل نصف
@@ -921,7 +1191,13 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
   /// اختيار رواية: غير حفص يُحمَّل نصها من الجهاز، ويُحصر النطاق
   /// بعدّها عند وصوله. فشل التحميل يبقى معلنًا ولا يُستبدل بحفص.
   void _selectRiwaya(TasmeeRiwaya riwaya, {bool touched = true}) {
-    if (touched) _riwayaTouched = true;
+    if (touched) {
+      _riwayaTouched = true;
+      _selectTouched = true;
+      // اختيار يدوي يترك لقطة الاستئناف المعلقة؛ تبقى محفوظة
+      // على الجهاز حتى تبدأ جلسة جديدة فوقها أو تُنهى.
+      if (_pendingRestore?.riwaya != riwaya) _pendingRestore = null;
+    }
     _riwaya = riwaya;
     _riwayaLoadFailed = false;
     _riwayaPackRequiredId = null;
@@ -939,6 +1215,8 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     if (cached != null && cached.riwaya == manual) {
       _riwayaLoading = false;
       _clampRangeToCount(cached.surah(_surahNumber)!.ayahCount);
+      // قد نكون داخل setState المستدعي؛ الاستئناف بعده لا داخله.
+      scheduleMicrotask(_tryRestorePending);
       return;
     }
     _riwayaLoading = true;
@@ -957,6 +1235,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             _clampRangeToCount(data.surah(_surahNumber)!.ayahCount);
           }
         });
+        _tryRestorePending();
       } on PackRequiredException catch (e) {
         if (!mounted || seq != _riwayaLoadSeq) return;
         setState(() {
@@ -983,6 +1262,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     // الاختيار؛ وصوله وسط جلسة لا يغيّر رواية نصٍّ يُسمَّع الآن
     // (يُعتمد عند العودة للاختيار في زر «جلسة جديدة»).
     if (!_riwayaTouched &&
+        _pendingRestore == null &&
         _phase == _Phase.select &&
         widget.initialRiwaya != oldWidget.initialRiwaya &&
         widget.initialRiwaya != _riwaya) {
@@ -1006,6 +1286,154 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     }
     _loadDevSettings();
     _loadHidingSettings();
+    _loadSessionSnapshot();
+  }
+
+  // --- استئناف جلسة محفوظة ---
+
+  Future<void> _loadSessionSnapshot() async {
+    final store = widget.sessionStore;
+    if (store == null) return;
+    TasmeeSessionSnapshot? snapshot;
+    try {
+      snapshot = await store.load();
+    } catch (_) {
+      return; // تعذّر القراءة لا يعطّل جلسة جديدة.
+    }
+    if (!mounted ||
+        snapshot == null ||
+        _phase != _Phase.select ||
+        _selectTouched ||
+        _riwayaTouched ||
+        _hidingTouched) {
+      return;
+    }
+    if (snapshot.riwaya == TasmeeRiwaya.hafs) {
+      _restoreSnapshot(
+        snapshot,
+        TasmeeSurahText.fromHafs(widget.data.surah(snapshot.surahNumber)),
+        null,
+      );
+      return;
+    }
+    // غير حفص: لا استئناف قبل وصول نص الرواية نفسها بعدّها؛
+    // فشل التحميل/غياب الحزمة يبقيان معلنين في مرحلة الاختيار
+    // وإعادة المحاولة تستأنف عند نجاحها.
+    _pendingRestore = snapshot;
+    final pending = snapshot;
+    setState(() {
+      _surahNumber = pending.surahNumber;
+      _fromAyah = pending.fromAyah;
+      _toAyah = pending.toAyah;
+      _selectRiwaya(pending.riwaya, touched: false);
+    });
+  }
+
+  void _tryRestorePending() {
+    final snapshot = _pendingRestore;
+    if (!mounted ||
+        snapshot == null ||
+        _phase != _Phase.select ||
+        _selectTouched) {
+      return;
+    }
+    final surahText = _selectedSurahText;
+    if (surahText == null || _riwaya != snapshot.riwaya) return;
+    _pendingRestore = null;
+    _restoreSnapshot(
+      snapshot,
+      TasmeeSurahText.fromRiwaya(_riwayaData!.surah(snapshot.surahNumber)!),
+      _riwayaData!.source.attribution,
+    );
+  }
+
+  void _restoreSnapshot(
+    TasmeeSessionSnapshot snapshot,
+    TasmeeSurahText surahText,
+    String? attribution,
+  ) {
+    if (snapshot.toAyah > surahText.ayahCount ||
+        surahText.number != snapshot.surahNumber) {
+      // لقطة لا تطابق عدّ الرواية الحالي: تُمسح ولا تُستأنف
+      // بنطاق مقصوص يغيّر ما كان المستخدم يسمّعه.
+      _clearSnapshot();
+      return;
+    }
+    final session = TasmeeSession(
+      surahText: surahText,
+      fromAyah: snapshot.fromAyah,
+      toAyah: snapshot.toAyah,
+      riwaya: snapshot.riwaya,
+      sourceAttribution: attribution,
+      initialElapsed: Duration(seconds: snapshot.elapsedSeconds),
+      initialIndex: snapshot.currentIndex,
+      initialMarks: snapshot.marks,
+      initialRevealed: snapshot.revealed,
+    );
+    if (snapshot.timerRunning) session.startTimer();
+    _hiding.updateSettings(snapshot.hiding);
+    _hiding.restoreExtraRevealed(snapshot.extraRevealedWords);
+    _hidingTouched = true;
+    _pendingHidingSettings = null;
+    _attachSession(session);
+    setState(() {
+      _riwaya = snapshot.riwaya;
+      _surahNumber = snapshot.surahNumber;
+      _fromAyah = snapshot.fromAyah;
+      _toAyah = snapshot.toAyah;
+      _session = session;
+      _summary = null;
+      _lastRevealedWord = null;
+      _lastRevealedAyahIndex = null;
+      _phase = _Phase.session;
+    });
+    _syncTicker();
+  }
+
+  /// يربط جلسة بمستمع حفظ اللقطة، ويفك الجلسة السابقة ويحررها.
+  void _attachSession(TasmeeSession session) {
+    final old = _session;
+    if (old != null && !identical(old, session)) {
+      old.removeListener(_persistSnapshot);
+      old.dispose();
+    }
+    session.addListener(_persistSnapshot);
+  }
+
+  /// يحفظ لقطة الجلسة الجارية عند كل تغيير فيها (تنقّل/كشف/
+  /// تقييم/مؤقت). فشل الحفظ لا يعطّل التسميع؛ الاستئناف عندها
+  /// على آخر لقطة ناجحة.
+  void _persistSnapshot() {
+    final store = widget.sessionStore;
+    final session = _session;
+    if (store == null || session == null || session.isFinished) return;
+    if (_phase != _Phase.session) return;
+    unawaited(
+      store
+          .save(
+            TasmeeSessionSnapshot(
+              riwaya: session.riwaya,
+              surahNumber: session.surahNumber,
+              fromAyah: session.fromAyah,
+              toAyah: session.toAyah,
+              currentIndex: session.currentIndex,
+              marks: session.marksSnapshot,
+              revealed: session.revealedSnapshot,
+              extraRevealedWords: _hiding.extraRevealedSnapshot,
+              hiding: _hiding.settings,
+              elapsedSeconds: session.elapsed.inSeconds,
+              timerRunning: session.isRunning || _timerAutoPaused,
+            ),
+          )
+          .catchError((Object _) {}),
+    );
+  }
+
+  void _clearSnapshot() {
+    _pendingRestore = null;
+    final store = widget.sessionStore;
+    if (store == null) return;
+    unawaited(store.clear().catchError((Object _) {}));
   }
 
   Future<void> _loadHidingSettings() async {
@@ -1032,6 +1460,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
 
   void _setHidingSettings(TasmeeHidingSettings settings) {
     _hidingTouched = true;
+    _selectTouched = true;
     _pendingHidingSettings = null;
     setState(() {
       _hidingStoreErrorKey = null;
@@ -1044,6 +1473,9 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
       // شيئًا في أي ملخص.
       if (_phase == _Phase.session) _session?.hideAll();
     });
+    // hideAll بلا مكشوف لا يُعلم أحدًا؛ اللقطة يجب أن تحمل
+    // طريقة الإخفاء الجديدة على أي حال.
+    _persistSnapshot();
     unawaited(
       (widget.hidingStore ?? const SharedPrefsTasmeeHidingStore())
           .save(settings)
@@ -1057,6 +1489,20 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
 
   /// إخفاء آية من جديد يعيدها لحالة الوضع الكاملة، فلا تبقى كلمات
   /// كُشفت عند الطلب ظاهرة تحت عنوان «مخفية».
+  /// تقييم الآية الحالية؛ ضغط التقييم نفسه من جديد يلغيه ويرجع
+  /// الآية «لم تُقيَّم» بلا تقدم، فخطأ الإصبع قابل للتصحيح.
+  void _markCurrent(TasmeeSession session, AyahMark mark) {
+    setState(() {
+      _lastRevealedWord = null;
+      _lastRevealedAyahIndex = null;
+      if (session.currentMark == mark) {
+        session.markCurrent(AyahMark.pending, advance: false);
+      } else {
+        session.markCurrent(mark);
+      }
+    });
+  }
+
   void _toggleRevealAt(TasmeeSession session, int index) {
     if (session.isRevealed(index)) _hiding.resetAyah(index);
     if (_lastRevealedAyahIndex == index) {
@@ -1114,6 +1560,11 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     // قفل غير حفص هنا أيضًا لا في الزر وحده: جلسة رواية يدوية
     // لا تُحلَّل أبدًا حتى لا تُخطَّأ قراءة صحيحة باختلاف الرواية.
     if (!session.riwaya.aiCorrectionAvailable) return;
+    // تسجيل بدأ في جلسة أخرى لا يُحلَّل على نطاق هذه الجلسة.
+    if (_recordingRangeKey != null &&
+        _recordingRangeKey != _rangeKey(session)) {
+      return;
+    }
     if (_analyzeInFlight) return;
     _analyzeInFlight = true;
     if (mounted) setState(() {});
@@ -1263,13 +1714,47 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     if (mounted) setState(() {});
   }
 
+  String _rangeKey(TasmeeSession session) =>
+      '${session.riwaya.name}:${session.surahNumber}:'
+      '${session.fromAyah}-${session.toAyah}';
+
   @override
   /// مكالمة/خروج من التطبيق أثناء تسجيل أو تشغيل: حفظ آمن لما
   /// كُتب ورسالة واضحة، وبلا استئناف تلقائي للميكروفون عند
   /// العودة. المسار القديم بلا متحكم يوقف تسجيله ويعلن ذلك.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) return;
+    if (state == AppLifecycleState.resumed) {
+      // عودة من مكالمة/خلفية: مؤقت الجلسة يستأنف إن كان إيقافه
+      // تلقائيًا، والميكروفون لا يستأنف أبدًا من تلقاء نفسه.
+      if (_timerAutoPaused) {
+        _timerAutoPaused = false;
+        final session = _session;
+        if (_phase == _Phase.session &&
+            session != null &&
+            !session.isFinished) {
+          session.startTimer();
+          _syncTicker();
+          if (mounted) setState(() {});
+        }
+      }
+      return;
+    }
+    // خروج من المقدمة: زمن المكالمة/الخلفية ليس زمن تسميع،
+    // فيُوقف المؤقت وتُحفظ اللقطة بزمنها الحالي قبل أي قتل
+    // للعملية. الإيقاف اليدوي السابق يبقى يدويًا.
+    final session = _session;
+    if (_phase == _Phase.session &&
+        session != null &&
+        session.isRunning &&
+        !session.isFinished) {
+      // قبل الإيقاف: مستمع الحفظ يعمل أثناء pauseTimer نفسه.
+      _timerAutoPaused = true;
+      session.pauseTimer();
+      _persistSnapshot();
+      _syncTicker();
+      if (mounted) setState(() {});
+    }
     final controller = widget.recordingController;
     if (controller != null) {
       unawaited(controller.handleAppLifecycleState(state));
@@ -1296,6 +1781,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     widget.recordingController?.removeListener(_onControllerChanged);
     widget.analysisController?.removeListener(_onControllerChanged);
     _ticker?.cancel();
+    _session?.removeListener(_persistSnapshot);
     _session?.dispose();
     super.dispose();
   }
@@ -1318,7 +1804,8 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     // نص رواية يدوية لم يصل بعد: لا بدء بنص حفص تحت اسمها.
     if (surahText == null) return;
     _clampRangeToCount(surahText.ayahCount);
-    _session?.dispose();
+    _pendingRestore = null;
+    _timerAutoPaused = false;
     final session = TasmeeSession(
       surahText: surahText,
       fromAyah: _fromAyah,
@@ -1329,6 +1816,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           : _riwayaData?.source.attribution,
     )..startTimer();
     _hiding.resetAll();
+    _attachSession(session);
     setState(() {
       _session = session;
       _summary = null;
@@ -1336,22 +1824,45 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
       _recorderMessage = null;
       _lastRevealedWord = null;
       _lastRevealedAyahIndex = null;
+      // نتيجة تحليل جلسة سابقة لا تصف هذه الجلسة.
+      _clearDevOutcome();
+      _aiPlanFeedback = null;
       _phase = _Phase.session;
     });
+    widget.analysisController?.reset();
     _syncTicker();
+    _persistSnapshot();
   }
 
   Future<void> _finishSession() async {
     final session = _session;
-    if (session == null) return;
-    if (_recording) await _toggleRecording();
-    final summary = session.finish();
-    setState(() {
-      _summary = summary;
-      _phase = _Phase.summary;
-    });
-    _syncTicker();
-    widget.onFinished?.call(summary);
+    if (session == null || _finishing || session.isFinished) return;
+    _finishing = true;
+    try {
+      if (_recording) await _toggleRecording();
+      // تسجيل/تشغيل المتحكم لا يستمر خلف شاشة الملخص بلا زر
+      // إيقاف ظاهر: يُوقف ويُحفظ ما سُجّل قبل الإنهاء.
+      final controller = widget.recordingController;
+      if (controller != null && controller.hasLiveRecording) {
+        _lastRecordingPath = await controller.stopRecording();
+      }
+      if (controller != null && controller.isPlaying) {
+        await controller.stopPlayback();
+      }
+      if (!mounted) return;
+      final summary = session.finish();
+      _timerAutoPaused = false;
+      _clearSnapshot();
+      setState(() {
+        _summary = summary;
+        _phase = _Phase.summary;
+      });
+      _syncTicker();
+      widget.onFinished?.call(summary);
+    } finally {
+      _finishing = false;
+      if (mounted) setState(() {});
+    }
   }
 
   Future<void> _toggleRecording() async {
@@ -1490,7 +2001,8 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
               packId: _riwayaPackRequiredId!,
               compact: true,
               manager: widget.packManager,
-              onRetry: () => setState(() => _selectRiwaya(_riwaya)),
+              onRetry: () =>
+                  setState(() => _selectRiwaya(_riwaya, touched: false)),
             ),
           ] else if (_riwayaLoadFailed) ...[
             const SizedBox(height: 8),
@@ -1501,7 +2013,8 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             const SizedBox(height: 8),
             OutlinedButton.icon(
               key: const ValueKey('tasmeeRiwayaRetry'),
-              onPressed: () => setState(() => _selectRiwaya(_riwaya)),
+              onPressed: () =>
+                  setState(() => _selectRiwaya(_riwaya, touched: false)),
               icon: const Icon(Icons.refresh),
               label: Text(s.tasmeeTryAgain),
             ),
@@ -1541,6 +2054,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           onChanged: (value) {
             if (value == null) return;
             setState(() {
+              _selectTouched = true;
               _surahNumber = value;
               final count = _selectedSurahText?.ayahCount;
               if (count != null) _clampRangeToCount(count);
@@ -1557,6 +2071,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                 count: surah?.ayahCount ?? _toAyah,
                 enabled: riwayaReady,
                 onChanged: (v) => setState(() {
+                  _selectTouched = true;
                   _fromAyah = v;
                   if (_toAyah < v) _toAyah = v;
                 }),
@@ -1570,6 +2085,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                 count: surah?.ayahCount ?? _toAyah,
                 enabled: riwayaReady,
                 onChanged: (v) => setState(() {
+                  _selectTouched = true;
                   _toAyah = v;
                   if (_fromAyah > v) _fromAyah = v;
                 }),
@@ -1784,6 +2300,8 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                   : s.tasmeeResumeTimer,
               icon: Icon(session.isRunning ? Icons.pause : Icons.play_arrow),
               onPressed: () {
+                // إيقاف/استئناف يدوي يلغي أي استئناف تلقائي معلق.
+                _timerAutoPaused = false;
                 setState(() {
                   if (session.isRunning) {
                     session.pauseTimer();
@@ -1983,6 +2501,9 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                                   .isFullyShown) {
                                 session.revealAt(session.currentIndex);
                               }
+                              // كشف كلمة لا يُعلم الجلسة إلا عند
+                              // اكتمال الآية؛ اللقطة تحفظه الآن.
+                              _persistSnapshot();
                             }),
                       icon: const Icon(Icons.text_fields_outlined),
                       label: Text(s.tasmeeRevealNextWord),
@@ -2026,6 +2547,9 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                         _lastRevealedAyahIndex = null;
                         _hiding.resetAll();
                         session.hideAll();
+                        // إخفاء الكل وهو مخفي أصلًا لا يُعلم
+                        // الجلسة، لكنه صفّر الكلمات المكشوفة.
+                        _persistSnapshot();
                       }),
                       child: Text(s.tasmeeHideAll),
                     ),
@@ -2043,12 +2567,12 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             Expanded(
               child: FilledButton.icon(
                 key: const ValueKey('tasmeeMarkCompleted'),
-                onPressed: () => setState(() {
-                  _lastRevealedWord = null;
-                  _lastRevealedAyahIndex = null;
-                  session.markCurrent(AyahMark.completed);
-                }),
-                icon: const Icon(Icons.check),
+                onPressed: () => _markCurrent(session, AyahMark.completed),
+                icon: Icon(
+                  session.currentMark == AyahMark.completed
+                      ? Icons.check_circle
+                      : Icons.check,
+                ),
                 label: Text(s.tasmeeMarkCompleted),
               ),
             ),
@@ -2056,12 +2580,12 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             Expanded(
               child: OutlinedButton.icon(
                 key: const ValueKey('tasmeeMarkStumbled'),
-                onPressed: () => setState(() {
-                  _lastRevealedWord = null;
-                  _lastRevealedAyahIndex = null;
-                  session.markCurrent(AyahMark.stumbled);
-                }),
-                icon: const Icon(Icons.replay),
+                onPressed: () => _markCurrent(session, AyahMark.stumbled),
+                icon: Icon(
+                  session.currentMark == AyahMark.stumbled
+                      ? Icons.replay_circle_filled
+                      : Icons.replay,
+                ),
                 label: Text(s.tasmeeMarkStumbled),
               ),
             ),
@@ -2112,7 +2636,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
         const SizedBox(height: 20),
         FilledButton.icon(
           key: const ValueKey('tasmeeFinishSession'),
-          onPressed: _finishSession,
+          onPressed: _finishing ? null : _finishSession,
           icon: const Icon(Icons.flag_outlined),
           label: Text(s.tasmeeFinishSession),
         ),
@@ -2120,15 +2644,21 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     );
   }
 
-  /// سطر آية في قائمة النطاق: النص المقنّع بتسمية دلالية مفهومة
-  /// (لا نقاط)، وزر كشف/إخفاء بتسمية تشمل رقم الآية لا «كشف» وحدها.
+  /// سطر آية في قائمة النطاق: النص المقنّع للآية الحالية وحدها
+  /// بتسمية دلالية مفهومة (لا نقاط)، وزر كشف/إخفاء بتسمية تشمل
+  /// رقم الآية لا «كشف» وحدها. آيات غير الحالية غير المكشوفة
+  /// تبقى «آية مخفية» في كل الأوضاع: عرض أول كلمة/أغلب كلمات
+  /// الآيات التالية في القائمة كان يعرّض المستخدم لها قبل وصوله
+  /// فيضعف تدريب الربط بين الآيات.
   Widget _rangeAyahTile(BuildContext context, TasmeeSession session, int i) {
     final s = context.strings;
     final revealed = session.isRevealed(i);
+    final isCurrent = i == session.currentIndex;
     final fullyHidden =
         !revealed &&
-        _hiding.settings.mode == TasmeeHideMode.ayahs &&
-        _hiding.extraRevealedFor(i) == 0;
+        (!isCurrent ||
+            (_hiding.settings.mode == TasmeeHideMode.ayahs &&
+                _hiding.extraRevealedFor(i) == 0));
     final masked = revealed || fullyHidden
         ? null
         : _hiding.maskedAyah(i, session.ayahAt(i).text);
@@ -2299,6 +2829,10 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                   if (controller.hasLiveRecording) {
                     _lastRecordingPath = await controller.stopRecording();
                   } else {
+                    // التسجيل يُنسب لنطاق الجلسة التي بدأ فيها.
+                    if (session != null) {
+                      _recordingRangeKey = _rangeKey(session);
+                    }
                     await controller.startRecording();
                   }
                   // نتيجة تحليل سابقة لا تصف تسجيلًا جديدًا.
@@ -2410,6 +2944,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                     : () async {
                         await controller.deleteRecording();
                         _lastRecordingPath = null;
+                        _recordingRangeKey = null;
                         _clearDevOutcome(clearAmbiguous: true);
                         analysis?.reset();
                         if (mounted) setState(() {});
@@ -2425,6 +2960,8 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                           _analyzeInFlight ||
                           _devBusy ||
                           ambiguousSubmission ||
+                          (_recordingRangeKey != null &&
+                              _recordingRangeKey != _rangeKey(session)) ||
                           !session.riwaya.aiCorrectionAvailable
                       ? null
                       : () => _analyze(controller, session),

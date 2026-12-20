@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'accessibility.dart' show LiveRegionText;
 import 'account_auth.dart';
 import 'account_page.dart';
 import 'family.dart';
@@ -512,7 +513,12 @@ class _FamilyPageState extends State<FamilyPage> {
                 ],
                 if (error != null) ...[
                   const SizedBox(height: 12),
-                  Text(error!, style: const TextStyle(color: Colors.red)),
+                  LiveRegionText(
+                    error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -664,7 +670,12 @@ class _FamilyPageState extends State<FamilyPage> {
                   ),
                   field(_pointsController, 'النقاط'.tr(context.language)),
                   if (error != null)
-                    Text(error!, style: const TextStyle(color: Colors.red)),
+                    LiveRegionText(
+                      error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -768,7 +779,12 @@ class _FamilyPageState extends State<FamilyPage> {
                   ),
                   if (error != null) ...[
                     const SizedBox(height: 12),
-                    Text(error!, style: const TextStyle(color: Colors.red)),
+                    LiveRegionText(
+                      error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
                   ],
                   if (exported != null) ...[
                     const SizedBox(height: 12),
@@ -888,7 +904,12 @@ class _FamilyPageState extends State<FamilyPage> {
                     onChanged: (v) => setDialogState(() => merge = v),
                   ),
                   if (error != null)
-                    Text(error!, style: const TextStyle(color: Colors.red)),
+                    LiveRegionText(
+                      error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
                 ],
               ),
             ),

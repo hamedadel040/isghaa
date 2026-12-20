@@ -333,7 +333,9 @@ class _VolunteersPageState extends State<VolunteersPage> {
                                 sheikh.isFullyVerified
                                     ? Icons.verified
                                     : Icons.person_outline,
-                                color: sheikh.revoked ? Colors.red : p.accent,
+                                color: sheikh.revoked
+                                    ? Theme.of(context).colorScheme.error
+                                    : p.accent,
                               ),
                               const SizedBox(width: 8),
                               Expanded(

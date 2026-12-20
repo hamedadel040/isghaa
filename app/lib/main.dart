@@ -50,6 +50,8 @@ import 'volunteers_page.dart';
 import 'i18n.dart';
 import 'language_switcher.dart';
 import 'circles_page.dart';
+import 'stats.dart'
+    show StatsEvent, StatsKind, recordStatsEvent, removeLastStatsEvent;
 import 'stats_page.dart';
 import 'riwayat_page.dart';
 import 'translation_page.dart';
@@ -341,6 +343,14 @@ class _MuaalemAppState extends State<MuaalemApp> with WidgetsBindingObserver {
   /// الإذن تغيّرت أثناء الغياب (سفر، توقيت صيفي، منح/سحب من
   /// إعدادات النظام)؛ الفحص بالبصمة يجعل العودة السريعة بلا عمل.
   /// المؤقّت يُعاد تسليحه لأن مؤقّتات الخلفية قد تُعلَّق.
+  /// تبديل تباين/خط عريض من إعدادات نظام التشغيل والتطبيق مفتوح:
+  /// الثيم يُبنى من لقطة MediaQueryData.fromView فوق MaterialApp،
+  /// فبلا هذا الإشعار لا ينعكس التبديل حتى إعادة فتح التطبيق.
+  @override
+  void didChangeAccessibilityFeatures() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
@@ -567,7 +577,18 @@ class _HomeShellState extends State<HomeShell> {
             // (الوقت المنقضي محسوب من الساعة فلا يضيع شيء).
             TickerMode(
               enabled: i == _index,
-              child: _visited.contains(i) ? pages[i] : const SizedBox.shrink(),
+              // القسم المخفي يبقى حيًا في IndexedStack: بلا استبعاد
+              // صريح يصل إليه تركيز لوحة المفاتيح (Tab) وقارئ
+              // الشاشة رغم أنه غير مرئي، فيضيع موضع المستخدم.
+              child: ExcludeFocus(
+                excluding: i != _index,
+                child: ExcludeSemantics(
+                  excluding: i != _index,
+                  child: _visited.contains(i)
+                      ? pages[i]
+                      : const SizedBox.shrink(),
+                ),
+              ),
             ),
         ],
       ),
@@ -718,12 +739,14 @@ class SoftCard extends StatelessWidget {
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24),
-            // في ثيمي التباين العالي السطح = الخلفية، فالحد الخفيف
-            // يختفي وتذوب البطاقة؛ حدّ بلون النص وبسمك 2 يفصلها.
+            // حدّ accent شفاف (alpha 0.18) كان ~1.2:1 والسطح نفسه
+            // لا يفارق الخلفية إلا بـ1.08–1.12:1، فتذوب حدود
+            // البطاقة لضعيف البصر. muted الكامل ≥4.9:1 على
+            // الخلفية والسطح؛ وفي التباين العالي حدّ نصّي بسمك 2.
             border: Border.all(
               color: palette.background == palette.surface
                   ? palette.text
-                  : palette.accent.withValues(alpha: 0.18),
+                  : palette.muted,
               width: palette.background == palette.surface ? 2 : 1,
             ),
           ),
@@ -1036,6 +1059,51 @@ class _MushafPageState extends State<MushafPage> {
   /// مطابقة أسماء السور الـ114 من جديد.
   String? _searchedQuery;
   QuranData? _searchedData;
+
+  /// علامات محملة مرة وتُحدَّث عند العودة من القارئ/فتح التبويب:
+  /// قائمة كسولة تبني المرئي فقط مهما كثرت العلامات، بدل عمود
+  /// يبنيها كلها وFuture يُنشأ داخل build.
+  List<AyahPosition> _bookmarks = const [];
+  bool _bookmarksLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshBookmarks();
+  }
+
+  void _refreshBookmarks() {
+    LocalStateController.instance
+        .load()
+        .then((state) {
+          if (!mounted) return;
+          setState(() {
+            _bookmarks = state.sortedBookmarks;
+            _bookmarksLoaded = true;
+          });
+        })
+        .catchError((Object _) {
+          if (mounted) setState(() => _bookmarksLoaded = true);
+        });
+  }
+
+  Future<void> _removeBookmark(AyahPosition position) async {
+    try {
+      await LocalStateController.instance.toggleBookmark(position);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(context.language),
+            ),
+          ),
+        );
+      }
+    }
+    _refreshBookmarks();
+  }
+
   List<Surah> _searchedSurahs = const [];
   AyahSearchOutcome _searchedAyahs = AyahSearchOutcome.empty;
 
@@ -1043,8 +1111,13 @@ class _MushafPageState extends State<MushafPage> {
     if (_searchedQuery == _query && identical(_searchedData, data)) return;
     _searchedQuery = _query;
     _searchedData = data;
-    _searchedSurahs = data.searchSurahs(_query);
-    _searchedAyahs = _query.trim().length >= 2
+    // الأسماء الإندونيسية المعروضة (Asy-Syams…) تُبحث كما يراها
+    // المستخدم، لا بالنقحرة العلمية وحدها.
+    _searchedSurahs = data.searchSurahs(
+      _query,
+      alsoMatchNames: kIndonesianSurahNames,
+    );
+    _searchedAyahs = normalizeArabic(_query).length >= 2
         ? data.searchDetailed(_query)
         : AyahSearchOutcome.empty;
   }
@@ -1064,7 +1137,10 @@ class _MushafPageState extends State<MushafPage> {
         ),
       ),
     );
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {});
+      _refreshBookmarks();
+    }
   }
 
   @override
@@ -1098,8 +1174,9 @@ class _MushafPageState extends State<MushafPage> {
                     ),
                     const SizedBox(height: 16),
                     FilledButton.icon(
-                      onPressed: () =>
-                          setState(() => _future = QuranData.load()),
+                      onPressed: () => setState(() {
+                        _future = QuranData.load();
+                      }),
                       icon: const Icon(Icons.refresh),
                       label: Text(s.tasmeeTryAgain),
                     ),
@@ -1122,7 +1199,7 @@ class _MushafPageState extends State<MushafPage> {
         }
 
         _ensureSearch(data);
-        final searching = _query.trim().length >= 2;
+        final searching = normalizeArabic(_query).length >= 2;
         final surahs = _searchedSurahs;
         final ayahSearch = _searchedAyahs;
         final ayahResults = ayahSearch.results;
@@ -1213,6 +1290,16 @@ class _MushafPageState extends State<MushafPage> {
                               ),
                             ),
                             const SizedBox(height: 10),
+                            if (ayahSearch.truncated) ...[
+                              LiveRegionText(
+                                'تظهر أول {0} نتيجة فقط؛ أضف كلمات لتضييق البحث.'
+                                    .trf(context.language, [
+                                      ayahResults.length,
+                                    ]),
+                                style: TextStyle(color: p.muted, height: 1.6),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
                             if (ayahSearch.approximate &&
                                 ayahResults.isNotEmpty) ...[
                               LiveRegionText(
@@ -1305,8 +1392,10 @@ class _MushafPageState extends State<MushafPage> {
                               ),
                             ],
                             selected: {_tab},
-                            onSelectionChanged: (s) =>
-                                setState(() => _tab = s.first),
+                            onSelectionChanged: (s) {
+                              setState(() => _tab = s.first);
+                              if (s.first == 2) _refreshBookmarks();
+                            },
                           ),
                           const SizedBox(height: 16),
                           if (_tab == 0) ...[
@@ -1397,46 +1486,62 @@ class _MushafPageState extends State<MushafPage> {
                           text: p.text,
                           muted: p.muted,
                         ),
-                        onPosition: (surah, ayah) =>
-                            LocalStateController.instance.setLastPosition(
-                              AyahPosition(surah: surah, ayah: ayah),
-                            ),
+                        onPosition: (surah, ayah) => unawaited(
+                          LocalStateController.instance
+                              .setLastPosition(
+                                AyahPosition(surah: surah, ayah: ayah),
+                              )
+                              .catchError((Object _) {}),
+                        ),
                       )
                     else if (_tab == 2)
-                      SliverToBoxAdapter(
-                        child: FutureBuilder<LocalState>(
-                          future: LocalStateController.instance.load(),
-                          builder: (context, snap) {
-                            final bookmarks =
-                                snap.data?.sortedBookmarks ??
-                                const <AyahPosition>[];
-                            if (bookmarks.isEmpty) {
-                              return LiveRegionText(
-                                s.mushafNoBookmarks,
-                                style: TextStyle(color: p.muted, height: 1.6),
-                              );
+                      if (!_bookmarksLoaded)
+                        const SliverToBoxAdapter(
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (_bookmarks.isEmpty)
+                        SliverToBoxAdapter(
+                          child: LiveRegionText(
+                            s.mushafNoBookmarks,
+                            style: TextStyle(color: p.muted, height: 1.6),
+                          ),
+                        )
+                      else
+                        SliverList.builder(
+                          itemCount: _bookmarks.length,
+                          itemBuilder: (context, index) {
+                            final b = _bookmarks[index];
+                            // علامة لا تقابل آية في البيانات الحالية
+                            // لا تُعرض ولا تنهار الشاشة بها.
+                            if (b.surah > data.surahs.length ||
+                                b.ayah > data.surah(b.surah).ayahCount) {
+                              return const SizedBox.shrink();
                             }
-                            return Column(
-                              children: [
-                                for (final b in bookmarks) ...[
-                                  SoftCard(
-                                    palette: p,
-                                    onTap: () => _openSurah(
-                                      data,
-                                      data.surah(b.surah),
-                                      highlightAyah: b.ayah,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.bookmark, color: p.accent),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(
+                            final surah = data.surah(b.surah);
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: SoftCard(
+                                palette: p,
+                                onTap: () => _openSurah(
+                                  data,
+                                  surah,
+                                  highlightAyah: b.ayah,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.bookmark, color: p.accent),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
                                             s.surahAyah(
                                               context.language.surahName(
                                                 b.surah,
-                                                data.surah(b.surah).name,
-                                                data.surah(b.surah).englishName,
+                                                surah.name,
+                                                surah.englishName,
                                               ),
                                               b.ayah,
                                             ),
@@ -1446,21 +1551,43 @@ class _MushafPageState extends State<MushafPage> {
                                               color: p.text,
                                             ),
                                           ),
-                                        ),
-                                        Icon(
-                                          forwardChevron(context),
-                                          color: p.muted,
-                                        ),
-                                      ],
+                                          Directionality(
+                                            textDirection: TextDirection.rtl,
+                                            child: Text(
+                                              surah.verses[b.ayah - 1],
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontFamily: quranFontFamily,
+                                                fontSize: 16,
+                                                color: p.muted,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                ],
-                              ],
+                                    AccessibleIconButton(
+                                      label: 'إزالة العلامة المرجعية'.tr(
+                                        context.language,
+                                      ),
+                                      icon: Icons.bookmark_remove_outlined,
+                                      color: ensureContrast(
+                                        p.accent,
+                                        p.surface,
+                                      ),
+                                      onPressed: () => _removeBookmark(b),
+                                    ),
+                                    Icon(
+                                      forwardChevron(context),
+                                      color: p.muted,
+                                    ),
+                                  ],
+                                ),
+                              ),
                             );
                           },
-                        ),
-                      )
+                        )
                     else
                       SliverList.builder(
                         itemCount: surahs.length,
@@ -1580,7 +1707,35 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
   /// السورة المعروضة حاليًا: التنقل للتالية/السابقة يبدّلها في
   /// مكانها بلا عودة لفهرس السور وإعادة بنائه والتمرير فيه.
   late Surah _surah = widget.surah;
-  late int? _highlight = widget.highlightAyah;
+
+  /// آية تمييز خارج نطاق السورة (رابط/بيانات تالفة) تُتجاهل
+  /// بدل حفظ موضع مستحيل أو قفزة لا تصل.
+  late int? _highlight = _validHighlight(widget.surah, widget.highlightAyah);
+
+  static int? _validHighlight(Surah surah, int? ayah) =>
+      (ayah != null && ayah >= 1 && ayah <= surah.ayahCount) ? ayah : null;
+
+  void _savePosition(AyahPosition position) {
+    unawaited(_local.setLastPosition(position).catchError((Object _) {}));
+  }
+
+  Future<void> _toggleWithFeedback(Future<bool> Function() toggle) async {
+    try {
+      await toggle();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(context.language),
+            ),
+          ),
+        );
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
   final _highlightKey = GlobalKey();
   final _scrollController = ScrollController();
 
@@ -1666,10 +1821,13 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
   void initState() {
     super.initState();
     // Opening a surah/ayah is the new «where I stopped», saved locally.
-    _local.setLastPosition(_position(_highlight ?? 1));
-    _local.load().then((_) {
-      if (mounted) setState(() {});
-    });
+    _savePosition(_position(_highlight ?? 1));
+    _local
+        .load()
+        .then((_) {
+          if (mounted) setState(() {});
+        })
+        .catchError((Object _) {});
     _loadSettings();
     if (_highlight != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToHighlight(0));
@@ -1681,10 +1839,12 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
     super.didUpdateWidget(oldWidget);
     // الأب غيّر السورة صراحة: تُعتمد ولو كنا تنقلنا داخليًا
     // قبلها؛ التنقل الداخلي وحده لا يغيّر widget.surah.
-    if (widget.surah.number != oldWidget.surah.number) {
+    if (widget.surah.number != oldWidget.surah.number ||
+        widget.highlightAyah != oldWidget.highlightAyah) {
       _surah = widget.surah;
-      _highlight = widget.highlightAyah;
+      _highlight = _validHighlight(widget.surah, widget.highlightAyah);
       _rowKeys.clear();
+      _savePosition(_position(_highlight ?? 1));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scrollController.hasClients) return;
         if (_highlight != null) {
@@ -1707,7 +1867,7 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
       _rowKeys.clear();
     });
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
-    _local.setLastPosition(_position(1));
+    _savePosition(_position(1));
   }
 
   @override
@@ -1921,8 +2081,7 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
                               hint: s.mushafAyahTapHint,
                               child: MergeSemantics(
                                 child: InkWell(
-                                  onTap: () =>
-                                      _local.setLastPosition(_position(i + 1)),
+                                  onTap: () => _savePosition(_position(i + 1)),
                                   onLongPress: () => showTafsirSheet(
                                     context,
                                     surah: surah.number,
@@ -1950,10 +2109,9 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
                                 ? Icons.bookmark
                                 : Icons.bookmark_border,
                             color: ensureContrast(p.accent, p.surface),
-                            onPressed: () async {
-                              await _local.toggleBookmark(_position(i + 1));
-                              if (mounted) setState(() {});
-                            },
+                            onPressed: () => _toggleWithFeedback(
+                              () => _local.toggleBookmark(_position(i + 1)),
+                            ),
                           ),
                           AccessibleIconButton(
                             label:
@@ -1964,10 +2122,9 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
                                 ? Icons.check_circle
                                 : Icons.check_circle_outline,
                             color: p.primary,
-                            onPressed: () async {
-                              await _local.toggleMemorized(_position(i + 1));
-                              if (mounted) setState(() {});
-                            },
+                            onPressed: () => _toggleWithFeedback(
+                              () => _local.toggleMemorized(_position(i + 1)),
+                            ),
                           ),
                         ],
                       ),
@@ -2106,8 +2263,9 @@ class _TasmeePageState extends State<TasmeePage> {
                   ),
                   const SizedBox(height: 12),
                   FilledButton.icon(
-                    onPressed: () =>
-                        setState(() => _quranFuture = QuranData.load()),
+                    onPressed: () => setState(() {
+                      _quranFuture = QuranData.load();
+                    }),
                     icon: const Icon(Icons.refresh),
                     label: Text(s.tasmeeTryAgain),
                   ),
@@ -2119,6 +2277,7 @@ class _TasmeePageState extends State<TasmeePage> {
                     data: snap.data!,
                     recordingController: _recordingController,
                     analysisController: _analysisController,
+                    sessionStore: const SharedPrefsTasmeeSessionStore(),
                     onAiAnalysisResult: _feedAiResultToHifzPlan,
                     initialRiwaya: _initialRiwaya,
                   )
@@ -2650,8 +2809,39 @@ class _WirdSectionState extends State<_WirdSection> {
     await prefs.setString(_key, plan.encode());
     if (mounted) setState(() => _plan = plan);
     // إنجاز الورد يزيل سبب تذكير التأخر؛ إعادة الجدولة تلغيه قبل
-    // إطلاقه (والعكس: خطة جديدة متأخرة تُقيَّم فورًا).
-    await _rescheduleNotificationsFromPrefs();
+    // إطلاقه (والعكس: خطة جديدة متأخرة تُقيَّم فورًا). لا تنتظرها
+    // كتابةُ التقدم ولا تسجيلُ الإحصاء بعدها.
+    unawaited(_rescheduleNotificationsFromPrefs());
+  }
+
+  /// إنجاز يوم ورد يُسجَّل مؤرخًا في سجل الإحصاء اليومي بآيات
+  /// اليوم المنجز (بعد حفظ الخطة، بترتيب WirdPage). فشل التسجيل
+  /// لا يلغي الإنجاز المحفوظ ولا يعطّل الشاشة.
+  Future<void> _recordCompletion(WirdPlan plan) async {
+    final done = plan.previousDay;
+    if (done == null) return;
+    try {
+      await recordStatsEvent(
+        StatsEvent(
+          date: DateTime.now(),
+          kind: StatsKind.wird,
+          ayahs: done.ayahCount,
+        ),
+      );
+    } catch (_) {
+      // الإحصاء تابع للتقدم لا شرط له.
+    }
+  }
+
+  /// التراجع عن آخر إنجاز يحذف أحدث تسجيل ورد مطابق لآياته.
+  Future<void> _recordUndo(WirdPlan plan) async {
+    final undone = plan.currentDay;
+    if (undone == null) return;
+    try {
+      await removeLastStatsEvent(kind: StatsKind.wird, ayahs: undone.ayahCount);
+    } catch (_) {
+      // كما في التسجيل: لا يعطّل التراجع المحفوظ.
+    }
   }
 
   @override
@@ -2659,7 +2849,13 @@ class _WirdSectionState extends State<_WirdSection> {
     if (!_loaded || _data == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    return WirdPage(data: _data!, plan: _plan, onPlanChanged: _save);
+    return WirdPage(
+      data: _data!,
+      plan: _plan,
+      onPlanChanged: _save,
+      onCompleteToday: _recordCompletion,
+      onUndoCompletion: _recordUndo,
+    );
   }
 }
 

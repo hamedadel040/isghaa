@@ -11,6 +11,8 @@
 //   في الواجهة ولا يعطّل الرحلة (سلوك مقصود ومختبَر هنا ضمنًا).
 // - لا pumpAndSettle أثناء جلسة تسميع جارية أو قسم العبادة: مؤقت
 //   الجلسة وعدّاد مواقيت الصلاة دوريان ولا يستقران أبدًا.
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/i18n.dart';
@@ -271,6 +273,16 @@ void main() {
       expect(savedPlan, isNotNull);
       expect(savedPlan!.completedDays, 1);
       expect(savedPlan.currentDay?.dayIndex, 2);
+
+      // الإنجاز سُجّل مؤرخًا في سجل الإحصاء اليومي بآيات اليوم الأول.
+      final statsRaw = prefs.getString('isghaa.stats_log.v1');
+      expect(statsRaw, isNotNull);
+      final statsJson = jsonDecode(statsRaw!) as Map<String, dynamic>;
+      final entries = statsJson['entries'] as List<dynamic>;
+      expect(entries.length, 1);
+      final entry = entries.single as Map<String, dynamic>;
+      expect(entry['kind'], 'wird');
+      expect(entry['ayahs'], savedPlan.previousDay!.ayahCount);
 
       // مغادرة القسم والعودة: الخطة تُستعاد من الحفظ لا من الذاكرة.
       await goTab(tester, 'الرئيسية');

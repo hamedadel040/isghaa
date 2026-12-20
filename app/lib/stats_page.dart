@@ -56,6 +56,7 @@ class StatsPage extends StatefulWidget {
 
 class _StatsPageState extends State<StatsPage> {
   StatsData? _data;
+  bool _loadFailed = false;
   StatsPeriod _period = StatsPeriod.week;
 
   DateTime get _today => statsDateOnly(widget.today ?? DateTime.now());
@@ -67,8 +68,15 @@ class _StatsPageState extends State<StatsPage> {
   }
 
   Future<void> _load() async {
-    final data = await (widget.loader ?? loadLocalStatsData)();
-    if (mounted) setState(() => _data = data);
+    if (_loadFailed) setState(() => _loadFailed = false);
+    try {
+      final data = await (widget.loader ?? loadLocalStatsData)();
+      if (mounted) setState(() => _data = data);
+    } catch (_) {
+      // فشل التحميل لا يترك مؤشرًا يدور للأبد: رسالة وزر إعادة
+      // محاولة كما في صفحة إحصاءات الملحوظات.
+      if (mounted) setState(() => _loadFailed = true);
+    }
   }
 
   StatsPalette _palette(BuildContext context) {
@@ -129,7 +137,25 @@ class _StatsPageState extends State<StatsPage> {
               ),
           ],
         ),
-        body: data == null
+        body: _loadFailed
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('تعذّر تحميل البيانات المحلية.'.tr(context.language)),
+                    const SizedBox(height: 12),
+                    FilledButton.tonal(
+                      key: const ValueKey('statsRetryLoad'),
+                      onPressed: _load,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                      child: Text('حاول مجددًا'.tr(context.language)),
+                    ),
+                  ],
+                ),
+              )
+            : data == null
             ? const Center(child: CircularProgressIndicator())
             : _body(palette, data),
       ),
@@ -273,7 +299,7 @@ class _StatsPageState extends State<StatsPage> {
               _period.days,
             ]),
             '${_deltaLabel(report.activeDaysDelta)}'
-            '${streak > 0 ? ' — سلسلة حالية: $streak يومًا متتاليًا' : ''}',
+            '${streak > 0 ? ' — ${'سلسلة حالية: {0} يومًا متتاليًا'.trf(context.language, [streak])}' : ''}',
           ),
           const SizedBox(height: 8),
           summaryCard(

@@ -113,6 +113,30 @@ void main() {
       expect(statsStreakDays([event(3, StatsKind.wird, ayahs: 5)], today), 0);
     });
 
+    test('zero events make no active day and no streak', () {
+      final zero = StatsEvent(date: today, kind: StatsKind.wird, count: 0);
+      final report = buildStatsReport(
+        [zero],
+        period: StatsPeriod.week,
+        today: today,
+      );
+      expect(report.totals.activeDays, 0);
+      expect(statsStreakDays([zero], today), 0);
+    });
+
+    test('future-dated activity does not break the streak', () {
+      // سفر/انزياح ساعة: نشاط الغد بتوقيت الجهاز يُحسب اليوم.
+      final events = [
+        StatsEvent(
+          date: today.add(const Duration(days: 1)),
+          kind: StatsKind.wird,
+          ayahs: 5,
+        ),
+        event(1, StatsKind.wird, ayahs: 5),
+      ];
+      expect(statsStreakDays(events, today), 2);
+    });
+
     test('negative event values are rejected', () {
       expect(
         () => StatsEvent(date: today, kind: StatsKind.wird, ayahs: -1),
@@ -188,6 +212,27 @@ void main() {
       expect(session.ayahs, 0); // sabaq ayahs not double-counted
     });
 
+    test('duplicate hifz chunk does not double memorized ayahs', () {
+      Map<String, dynamic> chunk() => {
+        's': 0,
+        'e': 9,
+        'learned': '2026-12-18',
+        'interval': 1,
+        'ease': 2.5,
+        'reps': 0,
+        'lapses': 0,
+        'due': '2026-12-19',
+      };
+      final raw = jsonEncode({
+        'v': 1,
+        'chunks': [chunk(), chunk()],
+        'events': <dynamic>[],
+      });
+      final events = statsEventsFromHifzJson(raw);
+      expect(events.length, 1);
+      expect(events.single.ayahs, 10);
+    });
+
     test('corrupt hifz JSON yields no events, never throws', () {
       expect(statsEventsFromHifzJson(null), isEmpty);
       expect(statsEventsFromHifzJson('nope'), isEmpty);
@@ -207,6 +252,41 @@ void main() {
       expect(StatsLog.decode('garbage').entries, isEmpty);
       expect(StatsLog.decode(log.encode()).entries, log.entries);
     });
+
+    test(
+      'concurrent records both survive; undo removes latest match',
+      () async {
+        final store = _DelayedStatsLogStore();
+        await Future.wait([
+          recordStatsEvent(event(0, StatsKind.wird, ayahs: 30), store: store),
+          recordStatsEvent(event(0, StatsKind.wird, ayahs: 30), store: store),
+          recordStatsEvent(event(0, StatsKind.session, ayahs: 5), store: store),
+        ]);
+        var log = await store.load();
+        expect(log.entries.length, 3);
+
+        final removed = await removeLastStatsEvent(
+          kind: StatsKind.wird,
+          ayahs: 30,
+          store: store,
+        );
+        expect(removed, isTrue);
+        log = await store.load();
+        expect(log.entries.where((e) => e.kind == StatsKind.wird).length, 1);
+        expect(log.entries.length, 2);
+
+        // لا مطابق: لا يُحذف شيء.
+        expect(
+          await removeLastStatsEvent(
+            kind: StatsKind.wird,
+            ayahs: 99,
+            store: store,
+          ),
+          isFalse,
+        );
+        expect((await store.load()).entries.length, 2);
+      },
+    );
 
     test('stats log decode keeps newest entries when over capacity', () {
       final entries = [
@@ -269,6 +349,44 @@ void main() {
       expect(find.textContaining('تقرير آخر ٣٠ يومًا'), findsOneWidget);
     });
 
+    testWidgets('load failure shows retry instead of spinning forever', (
+      tester,
+    ) async {
+      var attempts = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatsPage(
+            loader: () async {
+              attempts++;
+              if (attempts == 1) throw StateError('fake load failure');
+              return sampleData();
+            },
+            today: today,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('تعذّر تحميل البيانات المحلية'),
+        findsOneWidget,
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('statsRetryLoad')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('١٢٠ من ٦٢٣٦ آية'), findsOneWidget);
+      // Streak suffix is a wrapped, translated template (3 active
+      // days in a row in the sample), not hardcoded Arabic.
+      await tester.scrollUntilVisible(
+        find.textContaining('سلسلة حالية: ٣ يومًا متتاليًا'),
+        200,
+      );
+      expect(
+        find.textContaining('سلسلة حالية: ٣ يومًا متتاليًا'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('empty history is explained, totals still shown', (
       tester,
     ) async {
@@ -287,4 +405,21 @@ void main() {
       expect(find.byType(StatsBarChart), findsNothing);
     });
   });
+}
+
+/// مخزن بطيء يكشف سباق القراءة-ثم-الكتابة بين تسجيلين متزامنين.
+class _DelayedStatsLogStore implements StatsLogStore {
+  StatsLog _log = StatsLog();
+
+  @override
+  Future<StatsLog> load() async {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    return StatsLog.decode(_log.encode());
+  }
+
+  @override
+  Future<void> save(StatsLog log) async {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    _log = StatsLog.decode(log.encode());
+  }
 }

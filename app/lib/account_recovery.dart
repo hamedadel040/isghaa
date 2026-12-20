@@ -521,6 +521,12 @@ class AccountDeletionController extends ChangeNotifier {
         const AccountRecoveryException(AccountRecoveryErrorKind.unavailable),
       );
     }
+    // لا حذف من خطوة الشرح مباشرة ولو مُلئ التأكيد برمجيًا:
+    // المرور بخطوة التأكيد الصريحة جزء من الحماية لا زخرفة واجهة.
+    if (_step != AccountDeletionStep.confirmation &&
+        _step != AccountDeletionStep.failed) {
+      return false;
+    }
     final token = _accessToken();
     final email = _accountEmail();
     final userId = _accountUserId();
@@ -666,7 +672,9 @@ class PasswordResetCompletionController extends ChangeNotifier {
       return;
     }
     try {
-      _recoverySession = await _port.exchangePasswordResetLink(_link);
+      final session = await _port.exchangePasswordResetLink(_link);
+      if (_disposed) return;
+      _recoverySession = session;
       _error = null;
       _step = PasswordResetCompletionStep.ready;
       _notify();
@@ -707,6 +715,14 @@ class PasswordResetCompletionController extends ChangeNotifier {
         newPassword: newPassword,
       );
     } on AccountRecoveryException catch (e) {
+      // جلسة استعادة ميتة (رابط منتهٍ/غير مفعّل/انتهت الجلسة):
+      // لا نموذج إعادة محاولة عبثي بالجلسة نفسها؛ الحل رسالة
+      // جديدة. كلمة ضعيفة/شبكة/خادم تبقي الجلسة لإعادة المحاولة.
+      if (e.kind == AccountRecoveryErrorKind.invalidResetLink ||
+          e.kind == AccountRecoveryErrorKind.unavailable ||
+          e.kind == AccountRecoveryErrorKind.sessionExpired) {
+        _recoverySession = null;
+      }
       _fail(e);
       return false;
     } catch (_) {

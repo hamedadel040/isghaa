@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'safe_prefs.dart';
@@ -143,14 +144,20 @@ class AyahPosition {
     if (key.length > 8) return null;
     final parts = key.split(':');
     if (parts.length != 2) return null;
-    final surah = int.tryParse(parts[0]);
-    final ayah = int.tryParse(parts[1]);
-    if (surah == null || ayah == null) return null;
+    // أرقام غربية فقط: int.tryParse وحده يقبل «+2» و« 2» و«0x2»
+    // فتمر مفاتيح تالفة/مصنوعة كأنها قانونية.
+    bool digitsOnly(String part) =>
+        part.isNotEmpty && part.codeUnits.every((u) => u >= 0x30 && u <= 0x39);
+    if (!digitsOnly(parts[0]) || !digitsOnly(parts[1])) return null;
+    final surah = int.parse(parts[0]);
+    final ayah = int.parse(parts[1]);
     if (!isValid(surah, ayah)) {
       return null;
     }
     return AyahPosition(surah: surah, ayah: ayah);
   }
+
+  bool get isValidPosition => isValid(surah, ayah);
 
   Map<String, dynamic> toJson() => {'surah': surah, 'ayah': ayah};
 
@@ -177,12 +184,24 @@ class AyahPosition {
 }
 
 class LocalState {
+  /// مواضع مستحيلة (من بيانات تالفة أو مستدعٍ مخطئ) تُسقط عند
+  /// الإنشاء فلا تصل واجهة تفتح سورة/آية غير موجودة فتنهار،
+  /// ولا تتضخم نسبة الحفظ فوق 1.
   LocalState({
-    this.lastPosition,
+    AyahPosition? lastPosition,
     Set<AyahPosition>? bookmarks,
     Set<AyahPosition>? memorized,
-  }) : bookmarks = bookmarks ?? <AyahPosition>{},
-       memorized = memorized ?? <AyahPosition>{};
+  }) : lastPosition = (lastPosition?.isValidPosition ?? false)
+           ? lastPosition
+           : null,
+       bookmarks = {
+         for (final p in bookmarks ?? const <AyahPosition>{})
+           if (p.isValidPosition) p,
+       },
+       memorized = {
+         for (final p in memorized ?? const <AyahPosition>{})
+           if (p.isValidPosition) p,
+       };
 
   AyahPosition? lastPosition;
   final Set<AyahPosition> bookmarks;
@@ -290,6 +309,16 @@ class LocalStateController {
   LocalState _state = LocalState();
   bool _loaded = false;
 
+  /// تحميل جارٍ يُشارَك بين النداءات المتزامنة: بدونه تحميلان
+  /// متوازيان قد يعيد ثانيهما لقطة أقدم فيدهس تبديلًا حدث بينهما.
+  Future<LocalState>? _loading;
+
+  /// عمليات التعديل متسلسلة: ضغطتان سريعتان على علامة (أو تبديل
+  /// وموضع أخير معًا) لا تتسابق حفظاتهما فينتهي القرص بعكس
+  /// الذاكرة، وفشل حفظ يتراجع عن تعديله قبل أن تبدأ العملية
+  /// التالية فلا تتباعد الذاكرة عما على الجهاز بصمت.
+  Future<void> _queue = Future<void>.value();
+
   static final LocalStateController instance = LocalStateController(
     SharedPrefsLocalStore(),
   );
@@ -297,12 +326,44 @@ class LocalStateController {
   LocalState get state => _state;
   bool get loaded => _loaded;
 
-  Future<LocalState> load() async {
-    if (!_loaded) {
+  /// تصفير متزامن لعزل الاختبارات: الـsingleton يعيش طوال عملية
+  /// الاختبار، وسلسلة عملياته المدرجة من منطقة زمن وهمي لاختبار
+  /// سابق لا تتقدم في الاختبار التالي فتعلق تبديلاته. لا يُستخدم
+  /// في التطبيق: حالة المستخدم لا تُصفَّر إلا بحذف بياناته صراحة.
+  @visibleForTesting
+  void resetForTesting() {
+    _state = LocalState();
+    _loaded = false;
+    _loading = null;
+    _queue = Future<void>.value();
+  }
+
+  Future<LocalState> load() {
+    if (_loaded) return Future.value(_state);
+    final loading = _loading;
+    if (loading != null) return loading;
+    final future = () async {
       _state = await _store.load();
       _loaded = true;
-    }
-    return _state;
+      return _state;
+    }();
+    _loading = future;
+    future.then(
+      (_) => _forgetLoad(future),
+      onError: (_) => _forgetLoad(future),
+    );
+    return future;
+  }
+
+  void _forgetLoad(Future<LocalState> future) {
+    if (identical(_loading, future)) _loading = null;
+  }
+
+  Future<T> _enqueue<T>(Future<T> Function() operation) {
+    final result = _queue.then((_) => operation());
+    // الطابور يكمل بعد فشل عملية؛ الفشل يصل لصاحبها وحده.
+    _queue = result.then<void>((_) {}, onError: (_) {});
+    return result;
   }
 
   Future<void> _persist() => _store.save(_state);
@@ -310,37 +371,71 @@ class LocalStateController {
   /// استبدال الحالة كلها من مصدر خارجي موثوق داخل التطبيق
   /// (دمج مزامنة التقدم الاختيارية) مع تحديث نسخة الذاكرة
   /// والحفظ معًا، حتى لا يدهس أول تبديل تالٍ نتيجة الدمج.
-  Future<void> replaceState(LocalState state) async {
+  /// فشل الحفظ يعيد الحالة السابقة ويرمي.
+  Future<void> replaceState(LocalState state) => _enqueue(() async {
     await load();
+    final previous = _state;
     _state = LocalState.decode(state.encode());
-    await _persist();
+    try {
+      await _persist();
+    } catch (_) {
+      _state = previous;
+      rethrow;
+    }
+  });
+
+  /// موضع مستحيل يُتجاهل: لا يُحفظ ما سيُسقط عند القراءة التالية
+  /// ولا يفتح «أكمل القراءة» على آية غير موجودة.
+  Future<void> setLastPosition(AyahPosition position) {
+    if (!position.isValidPosition) return Future<void>.value();
+    return _enqueue(() async {
+      await load();
+      final previous = _state.lastPosition;
+      _state.lastPosition = position;
+      try {
+        await _persist();
+      } catch (_) {
+        _state.lastPosition = previous;
+        rethrow;
+      }
+    });
   }
 
-  Future<void> setLastPosition(AyahPosition position) async {
-    await load();
-    _state.lastPosition = position;
-    await _persist();
+  /// Returns true when the bookmark is now present. An impossible
+  /// position is ignored and returns false.
+  Future<bool> toggleBookmark(AyahPosition position) {
+    if (!position.isValidPosition) return Future<bool>.value(false);
+    return _enqueue(() => _toggle(position, bookmark: true));
   }
 
-  /// Returns true when the bookmark is now present.
-  Future<bool> toggleBookmark(AyahPosition position) async {
+  Future<bool> _toggle(AyahPosition position, {required bool bookmark}) async {
     await load();
-    final added = _state.bookmarks.add(position);
-    if (!added) _state.bookmarks.remove(position);
-    await _persist();
+    // الحالة قد تُستبدل بـreplaceState بين الإدراج والتنفيذ؛
+    // التبديل على مجموعة الحالة الحالية دائمًا.
+    final current = bookmark ? _state.bookmarks : _state.memorized;
+    final added = current.add(position);
+    if (!added) current.remove(position);
+    try {
+      await _persist();
+    } catch (_) {
+      if (added) {
+        current.remove(position);
+      } else {
+        current.add(position);
+      }
+      rethrow;
+    }
     return added;
   }
 
   bool isBookmarked(AyahPosition position) =>
       _state.bookmarks.contains(position);
 
-  /// Returns true when the ayah is now marked memorized.
-  Future<bool> toggleMemorized(AyahPosition position) async {
-    await load();
-    final added = _state.memorized.add(position);
-    if (!added) _state.memorized.remove(position);
-    await _persist();
-    return added;
+  /// Returns true when the ayah is now marked memorized. An
+  /// impossible position is ignored and returns false.
+  Future<bool> toggleMemorized(AyahPosition position) {
+    if (!position.isValidPosition) return Future<bool>.value(false);
+    return _enqueue(() => _toggle(position, bookmark: false));
   }
 
   bool isMemorized(AyahPosition position) =>

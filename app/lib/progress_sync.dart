@@ -1111,7 +1111,7 @@ class ProgressSyncEngine {
     if (!_remote.isConfigured) {
       throw const ProgressSyncException(ProgressSyncErrorKind.notConfigured);
     }
-    final ProgressSyncCredentials? credentials;
+    ProgressSyncCredentials? credentials;
     try {
       credentials = await _credentialsProvider();
     } catch (_) {
@@ -1149,6 +1149,11 @@ class ProgressSyncEngine {
     final localPositionChangedAt = _noteObservedPosition(local, state);
 
     final remote = await _remote.fetch(credentials);
+    // إعادة تحقق الهوية قبل أي دفع: خروج/تبدّل حساب/مسح شامل
+    // أثناء الجلب يوقف المزامنة قبل أن تُدفع بيانات أو تُطبق
+    // محليًا في سياق حساب آخر. اعتماد طازج لنفس الحساب (تجديد
+    // توكن) يحل محل القديم.
+    credentials = await _revalidateCredentials(credentials);
     final merge = mergeProgress(
       base: state?.base,
       knownTombstones: state?.knownTombstones ?? const {},
@@ -1160,6 +1165,10 @@ class ProgressSyncEngine {
     if (!merge.push.isEmpty) {
       await _remote.push(credentials, merge.push);
     }
+    // وقبل التطبيق المحلي وحفظ القاعدة أيضًا: مسح شامل أثناء
+    // الدفع لا تُبعث بعده حالة مزامنة ولا تقدم مطبق. ما دُفع
+    // خادميًا يبقى، والمزامنة التالية لحسابه تتقارب بأمان.
+    credentials = await _revalidateCredentials(credentials);
 
     final now = _clock().toUtc();
     // حماية تعديل طارئ أثناء الجلب/الدفع: يُطبَّق المدمج دلتا
@@ -1250,6 +1259,26 @@ class ProgressSyncEngine {
       firstSync: state == null,
       extended: extendedOutcome,
     );
+  }
+
+  /// هوية الجلسة ما زالت صاحب المزامنة نفسه؟ يرجع اعتمادًا
+  /// طازجًا له، ويرمي قبل أي دفع/تطبيق تالٍ إن خرج أو تبدّل.
+  Future<ProgressSyncCredentials> _revalidateCredentials(
+    ProgressSyncCredentials expected,
+  ) async {
+    final ProgressSyncCredentials? current;
+    try {
+      current = await _credentialsProvider();
+    } catch (_) {
+      throw const ProgressSyncException(ProgressSyncErrorKind.network);
+    }
+    if (current == null) {
+      throw const ProgressSyncException(ProgressSyncErrorKind.notSignedIn);
+    }
+    if (current.userId != expected.userId) {
+      throw const ProgressSyncException(ProgressSyncErrorKind.accountMismatch);
+    }
+    return current;
   }
 
   /// مرحلة الخطة/الإحصاءات: كل جزء جلب ← دمج ← دفع ← حفظ
@@ -1562,6 +1591,10 @@ class ProgressSyncController extends ChangeNotifier {
   DateTime? _lastSyncAt;
   bool _disposed = false;
 
+  /// جيل العرض: مسح لتبدّل حساب أو مزامنة أحدث يبطل نشر نتيجة
+  /// عملية سابقة ما زالت جارية عند اكتمالها.
+  int _generation = 0;
+
   ProgressSyncStatus get status => _status;
   ProgressSyncOutcome? get lastOutcome => _lastOutcome;
   ProgressSyncErrorKind? get lastError => _lastError;
@@ -1576,10 +1609,12 @@ class ProgressSyncController extends ChangeNotifier {
   /// اختلاف حساب دون كشف وقتها أو نتيجتها للحساب الحالي.
   Future<void> refreshStatus({String? expectedOwnerId}) async {
     if (isSyncing) return;
+    final generation = ++_generation;
     final ProgressSyncStateLoad loaded;
     try {
       loaded = await _engine.loadState();
     } catch (_) {
+      if (generation != _generation) return;
       _lastSyncAt = null;
       _lastOutcome = null;
       _lastError = ProgressSyncErrorKind.localStorage;
@@ -1587,6 +1622,7 @@ class ProgressSyncController extends ChangeNotifier {
       _notify();
       return;
     }
+    if (generation != _generation) return;
     switch (loaded) {
       case ProgressSyncStatePresent(:final state):
         if (expectedOwnerId == null) {
@@ -1643,7 +1679,16 @@ class ProgressSyncController extends ChangeNotifier {
   /// المزامنة المحفوظة ولا التقدم المحلي، ولا يعمل أثناء مزامنة
   /// جارية (الواجهة تمنع الخروج/التبديل أثناءها أصلًا).
   void clearTransientStatus() {
-    if (isSyncing) return;
+    // حتى أثناء مزامنة جارية: نتيجتها لن تُنشر بعد المسح
+    // (جيل العرض)، وإن اكتملت خادميًا لحسابها الأصلي.
+    _generation++;
+    if (isSyncing) {
+      _lastOutcome = null;
+      _lastError = null;
+      _lastSyncAt = null;
+      _notify();
+      return;
+    }
     _lastOutcome = null;
     _lastError = null;
     _lastSyncAt = null;
@@ -1653,22 +1698,40 @@ class ProgressSyncController extends ChangeNotifier {
 
   Future<bool> syncNow() async {
     if (isSyncing) return false;
+    final generation = ++_generation;
     _status = ProgressSyncStatus.syncing;
     _lastError = null;
     _notify();
     try {
       final outcome = await _engine.syncNow();
+      if (generation != _generation) {
+        // مُسح العرض لتبدّل حساب أثناء المزامنة: لا نتيجة ولا
+        // وقت لحساب سابق في جلسة التالي.
+        _status = ProgressSyncStatus.idle;
+        _notify();
+        return false;
+      }
       _lastOutcome = outcome;
       _lastSyncAt = outcome.syncedAt;
       _status = ProgressSyncStatus.succeeded;
       _notify();
       return true;
     } on ProgressSyncException catch (e) {
+      if (generation != _generation) {
+        _status = ProgressSyncStatus.idle;
+        _notify();
+        return false;
+      }
       _lastError = e.kind;
       _status = ProgressSyncStatus.failed;
       _notify();
       return false;
     } catch (_) {
+      if (generation != _generation) {
+        _status = ProgressSyncStatus.idle;
+        _notify();
+        return false;
+      }
       // المحرك يصنّف كل فشل متوقع؛ أي استثناء آخر غير متوقع
       // يظهر خطأ خادم عامًا آمنًا بدل بقاء الواجهة «جارٍ» للأبد
       // أو تسريب تفاصيل داخلية.
@@ -1686,14 +1749,17 @@ class ProgressSyncController extends ChangeNotifier {
 
   Future<void> resetSyncState() async {
     if (isSyncing) return;
+    final generation = ++_generation;
     try {
       await _engine.resetSyncState();
     } catch (_) {
+      if (generation != _generation) return;
       _lastError = ProgressSyncErrorKind.localStorage;
       _status = ProgressSyncStatus.failed;
       _notify();
       return;
     }
+    if (generation != _generation) return;
     _lastSyncAt = null;
     _lastOutcome = null;
     _lastError = null;

@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import json
+import math
 import os
 import sys
 import urllib.error
@@ -45,7 +46,7 @@ def validate_url(url: str, *, allow_remote: bool) -> str:
     if parsed.username or parsed.password:
         raise ValueError("URL must not embed credentials")
     host = parsed.hostname
-    is_loopback = host == "localhost"
+    is_loopback = host.rstrip(".") == "localhost"
     if not is_loopback:
         try:
             is_loopback = ipaddress.ip_address(host).is_loopback
@@ -84,16 +85,35 @@ def evaluate_payload(payload: object) -> tuple[int, list[str]]:
     active = alerts.get("active")
     if not isinstance(active, list):
         return EXIT_UNKNOWN, ["UNKNOWN: alerts.active is not a list"]
+    model = payload.get("model")
+    if model is not None and not isinstance(model, dict):
+        return EXIT_UNKNOWN, ["UNKNOWN: model block is not an object"]
     lines = [
         f"overall={overall} "
         f"window_span_seconds={alerts.get('window_span_seconds')} "
-        f"is_fake_model={(payload.get('model') or {}).get('is_fake')}"
+        f"is_fake_model="
+        f"{model.get('is_fake') if isinstance(model, dict) else None}"
     ]
+    # Severity rank for the consistency check below; an active
+    # entry is by contract notice/warning/critical with a string
+    # code. Anything else is a malformed/foreign payload: exit 3,
+    # never a traceback (exit 1 reads as "warning" to cron) and
+    # never green.
+    rank = {"ok": 0, "notice": 1, "warning": 2, "critical": 3}
     for entry in active:
-        if not isinstance(entry, dict) or "code" not in entry \
-                or "status" not in entry:
+        if not isinstance(entry, dict) \
+                or not isinstance(entry.get("code"), str) \
+                or entry.get("status") not in (
+                    "notice", "warning", "critical"):
             return EXIT_UNKNOWN, lines + [
                 f"UNKNOWN: malformed active entry {entry!r}"]
+        if rank[entry["status"]] > rank[overall]:
+            # overall hiding a worse active alert is not a state
+            # this backend produces; do not report it as the
+            # milder overall (least of all as ok).
+            return EXIT_UNKNOWN, lines + [
+                f"UNKNOWN: overall={overall} contradicts active "
+                f"{entry['status']} {entry['code']}"]
         lines.append(
             f"{entry['status'].upper()}: {entry['code']} "
             f"value={entry.get('value')} "
@@ -143,8 +163,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="allow a non-loopback https URL")
     parser.add_argument("--timeout", type=float, default=5.0)
     args = parser.parse_args(argv)
-    if args.timeout <= 0:
-        parser.error("--timeout must be positive")
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout must be positive and finite")
     try:
         url = validate_url(args.url, allow_remote=args.allow_remote)
     except ValueError as exc:

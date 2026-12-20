@@ -362,6 +362,42 @@ void main() {
       expect(log.sessions, hasLength(1));
     });
 
+    test('فكّ نسخة متضخمة يُبقي الأحدث لا الأقدم', () {
+      // أكثر من ضعف السقف: قصّ الرأس كان يُسقط أحدث الملحوظات
+      // والجلسات من نسخة مستعادة متضخمة ويُبقي الأقدم.
+      final total = ErrorStatsLog.maxRecords * 2 + 5;
+      final raw = jsonEncode({
+        'v': 1,
+        'seq': 0,
+        'records': [
+          for (var i = 0; i < total; i++)
+            {
+              'id': 'r$i',
+              'code': 'waqf',
+              'surah': 2,
+              'ayah': 1,
+              'source': 'manual',
+              'at': _now.add(Duration(minutes: i)).toIso8601String(),
+            },
+        ],
+        'sessions': [
+          for (var i = 0; i < ErrorStatsLog.maxSessions * 2 + 5; i++)
+            {
+              'jobId': 'j$i',
+              'surah': 2,
+              'ayahStart': 1,
+              'ayahEnd': 5,
+              'at': _now.add(Duration(minutes: i)).toIso8601String(),
+            },
+        ],
+      });
+      final log = ErrorStatsLog.decode(raw);
+      expect(log.records, hasLength(ErrorStatsLog.maxRecords));
+      expect(log.records.last.id, 'r${total - 1}');
+      expect(log.sessions, hasLength(ErrorStatsLog.maxSessions));
+      expect(log.sessions.last.jobId, 'j${ErrorStatsLog.maxSessions * 2 + 4}');
+    });
+
     test('سقف الحجم يحذف أقدم جلسة بملحوظاتها معًا', () {
       final log = ErrorStatsLog(
         records: [

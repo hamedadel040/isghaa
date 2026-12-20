@@ -138,29 +138,38 @@ class TafsirData {
   /// بالتتابع، وكل مدخل نص غير فارغ. يرمي [FormatException] عند
   /// أي خلل حتى لا يُعرض تفسير منسوب لآية غير آيته.
   static TafsirData parse(String raw) {
-    final json = jsonDecode(raw) as Map<String, dynamic>;
-    final source = TafsirSource.fromJson(
-      json['source'] as Map<String, dynamic>,
-    );
-    final entries = json['surahs'] as List<dynamic>;
-    if (entries.length != 114) {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('tafsir data is not an object');
+    }
+    final rawSource = decoded['source'];
+    if (rawSource is! Map<String, dynamic>) {
+      throw const FormatException('tafsir data missing source block');
+    }
+    final source = TafsirSource.fromJson(rawSource);
+    final entries = decoded['surahs'];
+    if (entries is! List || entries.length != 114) {
       throw FormatException(
-        'tafsir data must hold 114 surahs, found ${entries.length}',
+        'tafsir data must hold 114 surahs, found '
+        '${entries is List ? entries.length : entries.runtimeType}',
       );
     }
     final surahs = <List<String>>[];
     for (var i = 0; i < entries.length; i++) {
-      final entry = entries[i] as Map<String, dynamic>;
-      if (entry['n'] != i + 1) {
+      final entry = entries[i];
+      if (entry is! Map<String, dynamic> || entry['n'] != i + 1) {
         throw FormatException(
-          'tafsir surah out of order at index $i: n=${entry['n']}',
+          'tafsir surah out of order at index $i: '
+          'n=${entry is Map ? entry['n'] : entry.runtimeType}',
         );
       }
-      final verses = (entry['verses'] as List<dynamic>).cast<String>();
-      if (verses.isEmpty || verses.any((v) => v.trim().isEmpty)) {
+      final rawVerses = entry['verses'];
+      if (rawVerses is! List ||
+          rawVerses.isEmpty ||
+          rawVerses.any((v) => v is! String || v.trim().isEmpty)) {
         throw FormatException('tafsir surah ${i + 1} has empty entries');
       }
-      surahs.add(List.unmodifiable(verses));
+      surahs.add(List.unmodifiable(rawVerses.cast<String>()));
     }
     return TafsirData._(source, List.unmodifiable(surahs));
   }

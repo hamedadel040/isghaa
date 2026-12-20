@@ -3,6 +3,8 @@
 /// ولا مخزن منصة. الضيف كامل في كل حالة، والحساب لا يحجب شيئًا.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/account_auth.dart';
@@ -19,6 +21,7 @@ class FakeAuthPort implements AccountAuthPort {
   AccountSession? signInSession;
   AccountAuthException? signInError;
   int signOutCalls = 0;
+  Completer<void>? refreshGate;
 
   @override
   bool get isConfigured => configured;
@@ -39,7 +42,11 @@ class FakeAuthPort implements AccountAuthPort {
   }
 
   @override
-  Future<AccountSession> refresh(String refreshToken) async => signInSession!;
+  Future<AccountSession> refresh(String refreshToken) async {
+    final gate = refreshGate;
+    if (gate != null) await gate.future;
+    return signInSession!;
+  }
 
   @override
   Future<void> signOut(String accessToken) async => signOutCalls++;
@@ -240,6 +247,35 @@ void main() {
     // الحساب والمزامنة، فيُمرَّر إليها في القائمة الكسولة).
     await tester.scrollUntilVisible(find.textContaining('لوحة ولي الأمر'), 300);
     expect(find.textContaining('لوحة ولي الأمر'), findsOneWidget);
+  });
+
+  testWidgets('تحديث جلسة جارٍ: لوحة المسجّل تبقى لا نموذج دخول', (
+    tester,
+  ) async {
+    final expired = AccountSession(
+      user: const AccountUser(id: 'u1', email: 'user@example.com'),
+      accessToken: 'access-old',
+      refreshToken: 'refresh-old',
+      expiresAt: DateTime.now().subtract(const Duration(hours: 1)),
+    );
+    final auth = FakeAuthPort()
+      ..signInSession = session()
+      ..refreshGate = Completer<void>();
+    final controller = await pumpSection(
+      tester,
+      auth: auth,
+      store: MemoryAccountSessionStore(expired),
+    );
+    await tester.pump();
+    // الاستعادة تحدّث الجلسة المنتهية الآن (بوابة مغلقة).
+    expect(controller.isBusy, isTrue);
+    expect(find.byKey(const ValueKey('account-email')), findsNothing);
+    expect(find.byKey(const ValueKey('account-sign-out')), findsOneWidget);
+    auth.refreshGate!.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(controller.isSignedIn, isTrue);
+    expect(find.byKey(const ValueKey('account-email')), findsNothing);
   });
 }
 

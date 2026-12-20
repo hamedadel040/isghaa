@@ -65,7 +65,9 @@ void main() {
     final data = loadFromFile();
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: AdhkarView(data: data)),
+        home: Scaffold(
+          body: AdhkarView(data: data, store: MemoryAdhkarProgressStore()),
+        ),
       ),
     );
     await tester.pump();

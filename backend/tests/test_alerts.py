@@ -185,6 +185,24 @@ def test_queue_full_and_rate_limited_window_counts():
     assert by_code(result)["queue_full_rejections"]["status"] == "critical"
 
 
+def test_frequent_polling_cannot_suppress_counter_alerts():
+    # Polling faster than the 1s sample gap (several dashboard
+    # tabs, a tight checker loop) must not keep the window span
+    # at ~0: coalescing drops the extra sample, it does not move
+    # the anchor. Before the fix this stayed warming_up forever
+    # while every job failed.
+    clock = Clock()
+    ev = AlertEvaluator(clock=clock)
+    result = None
+    for i in range(240):  # every 0.5s for 120s, all jobs failing
+        result = evaluate(ev, snapshot(failed=i))
+        clock.now += 0.5
+    assert result["window_span_seconds"] > 30
+    assert by_code(result)["job_failure_rate"]["status"] == "critical"
+    assert result["overall"] == "critical"
+    assert len(ev._samples) <= 121  # still coalesced, bounded
+
+
 def test_counter_reset_reads_as_new_value_and_samples_coalesce():
     clock = Clock()
     ev = AlertEvaluator(clock=clock)
@@ -207,14 +225,16 @@ def test_capacity_health_gauges_rendered_only_when_supplied():
     bare = registry.render_prometheus(
         queue_depth=0, running_jobs=0, model_ready=True)
     assert "isghaa_queue_capacity" not in bare
+    assert "isghaa_model_warmup_disabled" not in bare
     full = registry.render_prometheus(
         queue_depth=5, running_jobs=2, model_ready=False,
         queue_capacity=100, max_concurrency=2,
-        store_ok=False, is_fake_model=True)
+        store_ok=False, is_fake_model=True, warmup_disabled=True)
     assert "isghaa_queue_capacity 100" in full
     assert "isghaa_max_concurrency 2" in full
     assert "isghaa_store_ok 0" in full
     assert "isghaa_fake_model 1" in full
+    assert "isghaa_model_warmup_disabled 1" in full
 
 
 def test_prometheus_rules_reference_real_metrics():
@@ -229,7 +249,7 @@ def test_prometheus_rules_reference_real_metrics():
     rendered = MetricsRegistry().render_prometheus(
         queue_depth=0, running_jobs=0, model_ready=True,
         queue_capacity=100, max_concurrency=2,
-        store_ok=True, is_fake_model=False)
+        store_ok=True, is_fake_model=False, warmup_disabled=False)
     exported = set(re.findall(r"^(isghaa_[a-z_]+)", rendered, re.M))
     for rule in rules:
         assert rule["labels"]["severity"] in ("warning", "critical")
@@ -267,6 +287,10 @@ def test_checker_url_validation():
     with pytest.raises(ValueError):  # no embedded credentials
         check_alerts.validate_url(
             "http://user:pass@127.0.0.1:8000", allow_remote=False)
+    # Trailing-dot localhost is still this box.
+    assert check_alerts.validate_url(
+        "http://localhost.:8000", allow_remote=False
+    ) == "http://localhost.:8000/admin/monitor.json"
 
 
 def test_checker_exit_codes_never_green_on_garbage():
@@ -280,6 +304,25 @@ def test_checker_exit_codes_never_green_on_garbage():
                    "alerts": {"overall": overall, "active": [],
                               "checks": [], "window_span_seconds": 60}}
         assert check_alerts.evaluate_payload(payload)[0] == code
+    # Garbage shapes are exit 3, never a traceback (which cron
+    # reads as exit 1 = warning) and never green: non-string
+    # status/code, non-dict model, an "active" entry that is not
+    # an alert severity, and an overall that hides a worse
+    # active alert.
+    for payload in (
+        {"alerts": {"overall": "ok",
+                    "active": [{"code": "x", "status": 123}]}},
+        {"alerts": {"overall": "ok",
+                    "active": [{"code": 7, "status": "critical"}]}},
+        {"model": ["x"], "alerts": {"overall": "ok", "active": []}},
+        {"alerts": {"overall": "ok",
+                    "active": [{"code": "x", "status": "ok"}]}},
+        {"alerts": {"overall": "ok",
+                    "active": [{"code": "x", "status": "critical"}]}},
+        {"alerts": {"overall": "notice",
+                    "active": [{"code": "x", "status": "warning"}]}},
+    ):
+        assert check_alerts.evaluate_payload(payload)[0] == 3, payload
 
 
 # -- end to end through the monitor payload ---------------------------------
@@ -300,6 +343,27 @@ def test_monitor_payload_carries_alerts_and_fake_notice(tmp_audio_dir):
     assert codes["job_failure_rate"] == "warming_up"
     assert "isghaa_fake_model 1" in metrics
     assert "isghaa_store_ok 1" in metrics
+    assert "isghaa_model_warmup_disabled 0" in metrics
     assert "isghaa_queue_capacity" in metrics
     assert 'id="alerts"' in page
     assert "innerHTML" not in page
+
+
+def test_warmup_disabled_is_visible_in_metrics_and_alerts(tmp_audio_dir):
+    # model_ready reads 1 with warmup disabled (lazy load), so
+    # the disabled state needs its own gauge for the Prometheus
+    # path, mirroring the local evaluator's notice. Labelled
+    # fake model only; this proves visibility, not capacity.
+    settings = Settings(tmp_dir=tmp_audio_dir,
+                        allow_unauthenticated=True, model_warmup=False)
+    with TestClient(create_app(settings)) as client:
+        ready = client.get("/ready")
+        metrics = client.get("/metrics").text
+        payload = client.get("/admin/monitor.json").json()
+    assert ready.status_code == 200
+    assert ready.json()["warmup_state"] == "disabled"
+    assert "isghaa_model_ready 1" in metrics
+    assert "isghaa_model_warmup_disabled 1" in metrics
+    codes = {c["code"]: c["status"]
+             for c in payload["alerts"]["checks"]}
+    assert codes["model_not_ready"] == "notice"

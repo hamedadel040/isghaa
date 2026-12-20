@@ -11,6 +11,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'accessibility.dart' show LiveRegionText, ensureContrastOnAll;
 import 'audio_library.dart' show formatBytes;
 import 'local_player.dart';
 import 'i18n.dart';
@@ -318,36 +319,46 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
+          // حالة التشغيل/الخطأ تُعلن لقارئ الشاشة فور تغيّرها،
+          // ولون الخطأ من الثيم (أحمر خام كان 3.1–3.7:1 في
+          // الثيمات الفاتحة، تحت حد النص 4.5:1).
+          LiveRegionText(
             '${item.source.labelFor(context.language)} • ${c.phase.labelFor(context.language)}',
-            style: TextStyle(color: isError ? Colors.red : p.muted),
+            style: TextStyle(
+              color: isError ? Theme.of(context).colorScheme.error : p.muted,
+            ),
           ),
           if (c.messageFor(context.language) != null) ...[
             const SizedBox(height: 6),
-            Text(
+            LiveRegionText(
               c.messageFor(context.language)!,
               style: TextStyle(
-                color: isError ? Colors.red : p.muted,
+                color: isError ? Theme.of(context).colorScheme.error : p.muted,
                 height: 1.6,
               ),
             ),
           ],
           const SizedBox(height: 8),
-          Slider(
-            value: progress.clamp(0.0, 1.0),
-            onChanged: duration > Duration.zero
-                ? (v) => setState(() => _dragProgress = v)
-                : null,
-            onChangeEnd: duration > Duration.zero
-                ? (v) {
-                    setState(() => _dragProgress = null);
-                    c.seekTo(
-                      Duration(
-                        milliseconds: (duration.inMilliseconds * v).round(),
-                      ),
-                    );
-                  }
-                : null,
+          // سلايدر بلا اسم: قارئ الشاشة كان يعلن نسبة مجردة.
+          Semantics(
+            label: 'موضع التشغيل'.tr(context.language),
+            child: Slider(
+              value: progress.clamp(0.0, 1.0),
+              label: '${(progress.clamp(0.0, 1.0) * 100).round()}٪',
+              onChanged: duration > Duration.zero
+                  ? (v) => setState(() => _dragProgress = v)
+                  : null,
+              onChangeEnd: duration > Duration.zero
+                  ? (v) {
+                      setState(() => _dragProgress = null);
+                      c.seekTo(
+                        Duration(
+                          milliseconds: (duration.inMilliseconds * v).round(),
+                        ),
+                      );
+                    }
+                  : null,
+            ),
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -515,7 +526,13 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
                     if (isCurrent)
                       Text(
                         c.phase.labelFor(context.language),
-                        style: TextStyle(color: p.accent),
+                        style: TextStyle(
+                          // accent الخام كنص يسقط في dawn/paper.
+                          color: ensureContrastOnAll(p.accent, [
+                            p.background,
+                            p.surface,
+                          ]),
+                        ),
                       ),
                   ],
                 ),

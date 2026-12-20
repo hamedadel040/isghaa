@@ -41,27 +41,44 @@ List<Surah> kidsSurahs(QuranData data) => [
 
 /// Nickname as stored/shown: trimmed, control characters (including
 /// newlines a paste could smuggle into the greeting) collapsed to
-/// single spaces, capped at 30 characters. Applied on every write
+/// single spaces, capped at 30 characters. Bidi/format controls
+/// (U+202A–202E, U+2066–2069, marks, BOM, Arabic letter mark) are
+/// dropped outright: a pasted override could otherwise reorder the
+/// greeting around the nickname. The cap counts runes, so it never
+/// splits a surrogate pair into a lone half. Applied on every write
 /// path — setup, parent settings, and JSON salvage — so no path can
 /// store an unbounded or layout-breaking nickname.
 String _clampNickname(String raw) {
   final cleaned = raw
-      .replaceAll(RegExp(r'[\u0000-\u001F\u007F]'), ' ')
+      .replaceAll(
+        RegExp(
+          r'[\u0000-\u001F\u007F\u061C\u200E\u200F\u202A-\u202E'
+          r'\u2066-\u2069\uFEFF]',
+        ),
+        ' ',
+      )
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
-  return cleaned.length <= 30 ? cleaned : cleaned.substring(0, 30).trim();
+  final runes = cleaned.runes.toList();
+  return runes.length <= 30
+      ? cleaned
+      : String.fromCharCodes(runes.take(30)).trim();
 }
 
 class KidsProfile {
   KidsProfile({
     String nickname = '',
-    this.approxAge,
+    int? approxAge,
     int stars = 0,
     Set<String>? completedAyahs,
     Set<int>? completedSurahs,
     Set<String>? completedActivities,
   }) : _nickname = _clampNickname(nickname),
-       _stars = stars < 0 ? 0 : stars,
+       _approxAge = _validAge(approxAge),
+       // Same cap as JSON salvage, so a profile can never hold more
+       // stars in memory than survive a save/reload — stars must
+       // never appear to decrease.
+       _stars = stars.clamp(0, maxStars),
        completedAyahs = completedAyahs ?? <String>{},
        completedSurahs = completedSurahs ?? <int>{},
        completedActivities = completedActivities ?? <String>{};
@@ -72,8 +89,16 @@ class KidsProfile {
   String get nickname => _nickname;
   set nickname(String value) => _nickname = _clampNickname(value);
 
-  /// Optional approximate age, 3-17. May be null.
-  int? approxAge;
+  /// Optional approximate age, 3-17. May be null. Writes outside
+  /// that range become null on every path (constructor, parent
+  /// settings, JSON salvage), so a stored age is always one setup
+  /// would have accepted instead of vanishing silently on reload.
+  int? _approxAge;
+  int? get approxAge => _approxAge;
+  set approxAge(int? value) => _approxAge = _validAge(value);
+
+  static int? _validAge(int? age) =>
+      (age != null && age >= 3 && age <= 17) ? age : null;
 
   /// Encouragement stars. Invariant: never decreases — there is no
   /// setter and no removal API; only [awardStars]/[completeAyah] add.
@@ -98,7 +123,12 @@ class KidsProfile {
   /// Adds encouragement stars. Non-positive amounts are ignored, so stars
   /// can never go down through this API. Returns the new total.
   int awardStars(int count) {
-    if (count > 0) _stars += count;
+    // Capped at [maxStars] without ever computing an overflowing
+    // sum: an uncapped total would be clamped down by JSON salvage
+    // on reload, breaking the never-decreases invariant.
+    if (count > 0) {
+      _stars = count >= maxStars - _stars ? maxStars : _stars + count;
+    }
     return _stars;
   }
 
@@ -122,7 +152,13 @@ class KidsProfile {
   /// and nothing is ever taken away. Returns stars earned by this call.
   int completeActivity(String activityId) {
     final id = activityId.trim();
-    if (id.isEmpty || id.length > 120) return 0;
+    // Same shape JSON salvage accepts, so a completed id can never
+    // be dropped on reload and earn its star again.
+    if (id.isEmpty ||
+        id.length > 120 ||
+        RegExp(r'[\s\u0000-\u001F\u007F]').hasMatch(id)) {
+      return 0;
+    }
     if (!completedActivities.add(id)) return 0;
     awardStars(1);
     return 1;
@@ -170,12 +206,27 @@ class KidsProfile {
       if (parts.length != 2) return false;
       final surah = int.tryParse(parts[0]);
       final ayah = int.tryParse(parts[1]);
+      // Canonical form only: int.tryParse also accepts '001', '+1'
+      // and ' 1', and such a key would never match ayahKey() — the
+      // ayah would look uncompleted and earn its star a second time.
       return surah != null &&
           ayah != null &&
           surah >= 1 &&
           surah <= 114 &&
           ayah >= 1 &&
-          ayah <= 286;
+          ayah <= 286 &&
+          key == KidsProfile.ayahKey(surah, ayah);
+    }
+
+    // Activity ids as completeActivity stores them: trimmed, no
+    // whitespace/control characters. A salvaged ' dhikr:x ' would
+    // otherwise never match and re-earn its star.
+    String? validActivityId(Object? entry) {
+      if (entry is! String) return null;
+      final id = entry.trim();
+      if (id.isEmpty || id.length > 120) return null;
+      if (RegExp(r'[\s\u0000-\u001F\u007F]').hasMatch(id)) return null;
+      return id;
     }
 
     return KidsProfile(
@@ -196,7 +247,7 @@ class KidsProfile {
       completedActivities: boundedSet(
         json['completedActivities'],
         5000,
-        (e) => e is String && e.isNotEmpty && e.length <= 120 ? e : null,
+        validActivityId,
       ),
     );
   }
@@ -314,9 +365,13 @@ class ParentLock {
         value.length == length &&
         RegExp(r'^[0-9a-fA-F]+$').hasMatch(value);
     final valid = isHexOfLength(salt, 32) && isHexOfLength(hash, 64);
+    // Normalized to the lowercase form setPin writes: an uppercase
+    // salt/hash pair otherwise claims a PIN exists yet can never
+    // verify (the hash input and comparison are case-sensitive),
+    // trapping the family in kids mode.
     return ParentLock(
-        saltHex: valid ? salt as String : null,
-        hashHex: valid ? hash as String : null,
+        saltHex: valid ? (salt as String).toLowerCase() : null,
+        hashHex: valid ? (hash as String).toLowerCase() : null,
       )
       // سقف التكرارات يمنع DoS عند كل تحقق من ملف مصنع، ويترك
       // مجالًا لرفع الكلفة مستقبلًا فوق الحالية (60k).

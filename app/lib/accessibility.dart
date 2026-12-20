@@ -144,6 +144,24 @@ Color ensureContrast(
   return best;
 }
 
+/// مثل [ensureContrast] لكن ضد عدة خلفيات معًا (خلفية الصفحة وسطح
+/// البطاقة): نص قد يقع على أيٍّ منهما بحسب موضعه، وضمان واحدة لا
+/// يضمن الأخرى — accent في paper مثلًا 4.42:1 على السطح و4.06:1
+/// على الخلفية، وكلاهما تحت حد النص. التعديلات في اتجاه واحد
+/// (تغميق للفاتح/تفتيح للداكن) فتكرار الضمان على كل خلفية يتراكم
+/// ولا يلغي بعضه.
+Color ensureContrastOnAll(
+  Color foreground,
+  Iterable<Color> backgrounds, {
+  double target = A11y.minTextContrast,
+}) {
+  var result = foreground;
+  for (final background in backgrounds) {
+    result = ensureContrast(result, background, target: target);
+  }
+  return result;
+}
+
 // ---------------------------------------------------------------------------
 // اللوحات والثيم
 // ---------------------------------------------------------------------------
@@ -256,6 +274,23 @@ ThemeData accessibleTheme(
   bool highContrast = false,
   bool boldText = false,
 }) {
+  final errorColor = ensureContrast(Colors.red.shade700, palette.surface);
+  // حاويات ملوّنة خفيفة من اللوحة نفسها لا من seed: نص اللوحة فوقها
+  // يبقى ≥4.5:1 حسابيًا في الثيمات الخمسة، بينما حاويات seed قد
+  // تنحرف عن هوية اللوحة (وخصوصًا في التباين العالي حيث يجب أن
+  // تبقى الخلفية نقية أبيض/أسود لا درجة مولّدة).
+  final primaryContainer = Color.alphaBlend(
+    palette.primary.withValues(alpha: 0.16),
+    palette.surface,
+  );
+  final secondaryContainer = Color.alphaBlend(
+    palette.accent.withValues(alpha: 0.16),
+    palette.surface,
+  );
+  final errorContainer = Color.alphaBlend(
+    errorColor.withValues(alpha: 0.14),
+    palette.surface,
+  );
   final scheme =
       ColorScheme.fromSeed(
         seedColor: palette.primary,
@@ -263,17 +298,39 @@ ThemeData accessibleTheme(
       ).copyWith(
         primary: palette.primary,
         onPrimary: palette.onPrimary,
+        primaryContainer: primaryContainer,
+        onPrimaryContainer: palette.text,
         secondary: palette.accentTextOnSurface,
         onSecondary: onColorFor(palette.accentTextOnSurface),
+        secondaryContainer: secondaryContainer,
+        onSecondaryContainer: palette.text,
+        tertiary: palette.accentTextOnSurface,
+        onTertiary: onColorFor(palette.accentTextOnSurface),
+        tertiaryContainer: secondaryContainer,
+        onTertiaryContainer: palette.text,
         surface: palette.surface,
         onSurface: palette.text,
         onSurfaceVariant: palette.muted,
+        surfaceDim: palette.background,
+        surfaceBright: palette.surface,
+        surfaceContainerLowest: palette.surface,
+        surfaceContainerLow: palette.surface,
+        surfaceContainer: palette.surface,
+        surfaceContainerHigh: palette.surface,
+        surfaceContainerHighest: palette.surface,
+        // حدود الحقول/البطاقات الافتراضية من seed قد تهبط تحت 3:1
+        // كعنصر غير نصي؛ muted يجتازها على الخلفية والسطح في الكل.
+        outline: palette.muted,
+        outlineVariant: palette.muted,
+        inverseSurface: palette.text,
+        onInverseSurface: palette.background,
+        inversePrimary: ensureContrast(palette.primary, palette.text),
         // أحمر الخطأ الخام يسقط كنص على سطح night (~2.9:1)؛ يُعدَّل
         // حتى يجتاز 4.5:1 على سطح كل لوحة مع الحفاظ على صبغته.
-        error: ensureContrast(Colors.red.shade700, palette.surface),
-        onError: onColorFor(
-          ensureContrast(Colors.red.shade700, palette.surface),
-        ),
+        error: errorColor,
+        onError: onColorFor(errorColor),
+        errorContainer: errorContainer,
+        onErrorContainer: ensureContrast(errorColor, errorContainer),
       );
 
   const minButton = Size(A11y.minTouchTarget, A11y.minTouchTarget);
@@ -449,14 +506,112 @@ ThemeData accessibleTheme(
       ),
     ),
     dividerTheme: DividerThemeData(
-      color: palette.muted.withValues(alpha: 0.45),
+      // alpha 0.45 كان يهبط بالفاصل إلى 1.9–2.7:1 فيختفي عمليًا
+      // لضعيف البصر؛ muted الكامل ≥4.9:1 على الخلفية والسطح.
+      color: palette.muted,
     ),
     listTileTheme: ListTileThemeData(
       minTileHeight: A11y.minTouchTarget,
       textColor: palette.text,
       iconColor: palette.muted,
     ),
-    focusColor: palette.primary.withValues(alpha: 0.24),
+    // مفاتيح وخانات وسلايدرات من اللوحة لا من seed: الحالة المفعّلة
+    // primary (≥7.6:1 على السطح في الكل عدا dawn 9.1) وغير المفعّلة
+    // muted بحدّ واضح، فلا تعتمد الحالة على درجة لون خافتة.
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? palette.onPrimary
+            : palette.muted,
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? palette.primary
+            : palette.surface,
+      ),
+      trackOutlineColor: WidgetStatePropertyAll(palette.muted),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? palette.primary
+            : palette.surface,
+      ),
+      checkColor: WidgetStatePropertyAll(palette.onPrimary),
+      side: BorderSide(color: palette.muted, width: highContrast ? 2 : 1.5),
+    ),
+    radioTheme: RadioThemeData(
+      fillColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? palette.primary
+            : palette.muted,
+      ),
+    ),
+    sliderTheme: SliderThemeData(
+      activeTrackColor: palette.primary,
+      inactiveTrackColor: palette.muted,
+      thumbColor: palette.primary,
+      overlayColor: palette.primary.withValues(alpha: 0.16),
+      valueIndicatorColor: palette.primary,
+      valueIndicatorTextStyle: TextStyle(color: palette.onPrimary),
+    ),
+    // الحوارات والأوراق السفلية والقوائم على سطح اللوحة نفسه حتى
+    // تبقى نسب النص/الخطأ المحسوبة على السطح صحيحة داخلها أيضًا
+    // (افتراضي M3 درجة مولّدة من seed تختلف عن السطح).
+    dialogTheme: DialogThemeData(
+      backgroundColor: palette.surface,
+      titleTextStyle: TextStyle(
+        color: palette.text,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+      ),
+      contentTextStyle: TextStyle(color: palette.text, height: 1.6),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: highContrast ? borderSide : BorderSide.none,
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: palette.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: highContrast ? borderSide : BorderSide.none,
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: palette.surface,
+      textStyle: TextStyle(color: palette.text),
+    ),
+    drawerTheme: DrawerThemeData(backgroundColor: palette.surface),
+    appBarTheme: AppBarTheme(
+      backgroundColor: palette.background,
+      foregroundColor: palette.text,
+      elevation: 0,
+    ),
+    tabBarTheme: TabBarThemeData(
+      labelColor: palette.text,
+      unselectedLabelColor: palette.muted,
+      indicatorColor: palette.primary,
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: palette.primary,
+      foregroundColor: palette.onPrimary,
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: palette.text,
+      contentTextStyle: TextStyle(color: palette.background),
+      actionTextColor: ensureContrast(palette.accent, palette.text),
+    ),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(
+        color: palette.text,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      textStyle: TextStyle(color: palette.background),
+    ),
+    // مؤشر تركيز لوحة المفاتيح: alpha 0.24 كان 1.5–1.6:1 فقط
+    // فيكاد لا يُرى؛ 0.6 يبلغ ≥3:1 على السطح في الثيمات الخمسة.
+    focusColor: palette.primary.withValues(alpha: 0.6),
   );
   if (!boldText) return theme;
   return theme.copyWith(

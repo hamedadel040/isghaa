@@ -9,10 +9,11 @@
 //   ملحوظة صدق: المحفوظ السابق لإنشاء الخطة يُبذر بيوم إنشاء
 //   الخطة، فيظهر كله في ذلك اليوم؛ الواجهة تنبّه لذلك.
 // - خطة الورد (wird.dart، مفتاح main.dart: ‏isghaa_wird_plan):
-//   عدد أيام منجزة إجمالًا بلا تواريخ إنجاز لكل يوم.
-// - لا سجل جلسات تسميع محفوظ بعد؛ [StatsLog] أدناه سجل محلي
-//   جديد تستطيع طبقات التسميع/الورد الإضافة إليه عند الدمج،
-//   فيظهر في التقارير من يوم تفعيله.
+//   عدد أيام منجزة إجمالًا بلا تواريخ إنجاز لكل يوم؛ لكن إنجاز
+//   كل يوم يُسجَّل مؤرخًا في [StatsLog] من قسم الورد في main.dart
+//   (والتراجع عنه يحذف آخر تسجيل مطابق)، فتظهر آيات الورد في
+//   الإحصاء اليومي من يوم تفعيل هذا الربط. الإنجازات الأقدم منه
+//   تبقى في الإجمالي فقط، بلا اختراع تواريخ لها.
 //
 // الفترات نوافذ متدحرجة متماثلة حتى تكون المقارنة عادلة:
 // أسبوع = آخر ٧ أيام مقابل الـ٧ التي قبلها، وشهر = آخر ٣٠ يومًا
@@ -72,7 +73,9 @@ DateTime? _parseDate(Object? raw) {
   final year = int.tryParse(parts[0]);
   final month = int.tryParse(parts[1]);
   final day = int.tryParse(parts[2]);
-  if (year == null || month == null || day == null) return null;
+  if (year == null || month == null || day == null || year < 1 || year > 9999) {
+    return null;
+  }
   final date = DateTime.utc(year, month, day);
   if (date.year != year || date.month != month || date.day != day) return null;
   return date;
@@ -227,6 +230,8 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
     for (final entry in rawChunks.take(6236)) {
       final chunk = HifzChunk.fromJson(entry);
       if (chunk == null) continue;
+      // نطاق مكرر (بيانات مصنوعة/دمج) لا يضاعف آيات الحفظ.
+      if (chunkAyahsByStart.containsKey(chunk.startGlobal)) continue;
       chunkAyahsByStart[chunk.startGlobal] = chunk.ayahCount;
       events.add(
         StatsEvent(
@@ -277,6 +282,18 @@ class StatsLog {
     if (entries.length > maxEntries) {
       entries.removeRange(0, entries.length - maxEntries);
     }
+  }
+
+  /// حذف أحدث حدث مطابق للنوع وعدد الآيات (تراجع عن إنجاز ورد):
+  /// يرجع false إن لم يوجد، فلا يُحذف نشاط آخر بالخطأ.
+  bool removeLastMatching({required StatsKind kind, required int ayahs}) {
+    for (var i = entries.length - 1; i >= 0; i--) {
+      if (entries[i].kind == kind && entries[i].ayahs == ayahs) {
+        entries.removeAt(i);
+        return true;
+      }
+    }
+    return false;
   }
 
   Map<String, dynamic> toJson() => {
@@ -344,13 +361,42 @@ class MemoryStatsLogStore implements StatsLogStore {
   }
 }
 
+/// عمليات السجل متسلسلة داخل العملية: تسجيلان متزامنان
+/// (ورد + جلسة) كانا يقرآن النسخة نفسها فيضيع أحدهما عند الحفظ.
+Future<void> _statsLogQueue = Future<void>.value();
+
+Future<void> _enqueueStatsLogOp(Future<void> Function() op) {
+  final run = _statsLogQueue.then((_) => op());
+  // فشل عملية لا يعطّل ما بعدها.
+  _statsLogQueue = run.catchError((Object _) {});
+  return run;
+}
+
 /// تسجيل نشاط اليوم في السجل المحلي (نقطة الدمج لطبقات التسميع
 /// والورد: تُستدعى بعد جلسة أو إنجاز ورد).
-Future<void> recordStatsEvent(StatsEvent event, {StatsLogStore? store}) async {
+Future<void> recordStatsEvent(StatsEvent event, {StatsLogStore? store}) {
   final effective = store ?? SharedPrefsStatsLogStore();
-  final log = await effective.load();
-  log.append(event);
-  await effective.save(log);
+  return _enqueueStatsLogOp(() async {
+    final log = await effective.load();
+    log.append(event);
+    await effective.save(log);
+  });
+}
+
+/// حذف أحدث حدث مطابق (تراجع عن إنجاز ورد سُجّل خطأً).
+Future<bool> removeLastStatsEvent({
+  required StatsKind kind,
+  required int ayahs,
+  StatsLogStore? store,
+}) async {
+  final effective = store ?? SharedPrefsStatsLogStore();
+  var removed = false;
+  await _enqueueStatsLogOp(() async {
+    final log = await effective.load();
+    removed = log.removeLastMatching(kind: kind, ayahs: ayahs);
+    if (removed) await effective.save(log);
+  });
+  return removed;
 }
 
 /// مفاتيح خطتَي الورد والحفظ كما يحفظهما main.dart حاليًا.
@@ -489,7 +535,8 @@ StatsTotals _totalsBetween(
   final active = <DateTime>{};
   for (final e in events) {
     if (e.date.isBefore(from) || e.date.isAfter(to)) continue;
-    active.add(e.date);
+    // حدث صفري بالكامل ليس نشاطًا: لا يصنع يومًا نشطًا من لا شيء.
+    if (e.ayahs > 0 || e.count > 0 || e.minutes > 0) active.add(e.date);
     minutes += e.minutes;
     switch (e.kind) {
       case StatsKind.memorized:
@@ -552,9 +599,17 @@ StatsReport buildStatsReport(
 }
 
 /// سلسلة أيام النشاط المتتالية المنتهية اليوم أو أمس.
+/// حدث صفري لا يصنع يومًا، وحدث مؤرخ في المستقبل (سفر عبر
+/// المناطق الزمنية أو انزياح ساعة الجهاز) يُحسب اليومَ لا كاسرًا
+/// للسلسلة: لا عقاب على اختلاف التوقيت.
 int statsStreakDays(List<StatsEvent> events, DateTime today) {
-  final days = {for (final e in events) e.date};
-  var cursor = statsDateOnly(today);
+  final todayDate = statsDateOnly(today);
+  final days = {
+    for (final e in events)
+      if (e.ayahs > 0 || e.count > 0 || e.minutes > 0)
+        e.date.isAfter(todayDate) ? todayDate : e.date,
+  };
+  var cursor = todayDate;
   if (!days.contains(cursor)) {
     cursor = cursor.subtract(const Duration(days: 1));
     if (!days.contains(cursor)) return 0;

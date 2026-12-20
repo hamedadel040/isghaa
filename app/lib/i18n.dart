@@ -629,6 +629,7 @@ class AppStrings {
     required this.wirdTodayTemplate,
     required this.wirdUnitAyahs,
     required this.wirdUnitDuration,
+    required this.wirdUndoLast,
     required this.wirdUnitPages,
     required this.tasmeeAiHafsOnlyNote,
     required this.tasmeeAnalyzeMine,
@@ -1165,6 +1166,7 @@ class AppStrings {
   final String wirdTodayTemplate;
   final String wirdUnitAyahs;
   final String wirdUnitDuration;
+  final String wirdUndoLast;
   final String wirdUnitPages;
   final String tasmeeAiHafsOnlyNote;
   final String tasmeeAnalyzeMine;
@@ -1702,6 +1704,7 @@ class AppStrings {
     'wirdTodayTemplate': wirdTodayTemplate,
     'wirdUnitAyahs': wirdUnitAyahs,
     'wirdUnitDuration': wirdUnitDuration,
+    'wirdUndoLast': wirdUndoLast,
     'wirdUnitPages': wirdUnitPages,
     'tasmeeAiHafsOnlyNote': tasmeeAiHafsOnlyNote,
     'tasmeeAnalyzeMine': tasmeeAnalyzeMine,
@@ -1872,7 +1875,7 @@ class AppStrings {
     'drawerContentPacksSubtitle': drawerContentPacksSubtitle,
   };
 
-  static const int keyCount = 527;
+  static const int keyCount = 528;
 
   static AppStrings of(AppLanguage language) => switch (language) {
     AppLanguage.ar => AppStrings.ar,
@@ -2422,7 +2425,7 @@ class AppStrings {
     hifzUnitPages: 'صفحات كل يوم',
     hifzWrapNote:
         'عند بلوغ طرف المصحف تلتف الخطة لملء أي فجوات متبقية، فلا يضيع شيء.',
-    wirdBehindTemplate: 'أنت متأخر {days} يومًا عن الخطة',
+    wirdBehindTemplate: 'ورد {days} يومًا بانتظارك، على مهلك بلا ضغط',
     wirdComplete: 'أتممت الختمة، تقبّل الله منك',
     wirdDayPagesTemplate: 'من صفحة {start} إلى صفحة {end}',
     wirdDayTitleTemplate: '{title} (اليوم {day})',
@@ -2447,6 +2450,7 @@ class AppStrings {
     wirdTodayTemplate: 'ورد اليوم (اليوم {day})',
     wirdUnitAyahs: 'آية كل يوم',
     wirdUnitDuration: 'يومًا للختمة',
+    wirdUndoLast: 'التراجع عن آخر إنجاز',
     wirdUnitPages: 'صفحة كل يوم',
     tasmeeAiHafsOnlyNote: 'التحليل الذكي لحفص فقط حاليًا؛ تسجيلك محفوظ على جهازك والتسميع يدوي لهذه الرواية.',
     tasmeeAnalyzeMine: 'حلّل تلاوتي',
@@ -2985,7 +2989,8 @@ class AppStrings {
     hifzUnitAyahs: 'ayahs every day',
     hifzUnitPages: 'pages every day',
     hifzWrapNote: 'When the plan reaches the end of the mushaf it wraps around to fill any remaining gaps, so nothing is lost.',
-    wirdBehindTemplate: 'You are {days} days behind the plan',
+    wirdBehindTemplate:
+        '{days} days of wird are waiting for you, at your own pace',
     wirdComplete: 'You completed the khatma; may Allah accept it from you',
     wirdDayPagesTemplate: 'From page {start} to page {end}',
     wirdDayTitleTemplate: '{title} (day {day})',
@@ -3010,6 +3015,7 @@ class AppStrings {
     wirdTodayTemplate: 'Today\'s wird (day {day})',
     wirdUnitAyahs: 'ayahs every day',
     wirdUnitDuration: 'days for the khatma',
+    wirdUndoLast: 'Undo last completion',
     wirdUnitPages: 'pages every day',
     tasmeeAiHafsOnlyNote: 'AI analysis is Hafs-only for now; your recording is saved on your device and tasmee is manual for this riwaya.',
     tasmeeAnalyzeMine: 'Analyze my recitation',
@@ -3578,7 +3584,8 @@ class AppStrings {
     hifzUnitAyahs: 'ayat setiap hari',
     hifzUnitPages: 'halaman setiap hari',
     hifzWrapNote: 'Saat rencana mencapai akhir mushaf, ia berputar kembali untuk mengisi celah yang tersisa, agar tidak ada yang hilang.',
-    wirdBehindTemplate: 'Anda tertinggal {days} hari dari rencana',
+    wirdBehindTemplate:
+        'Wirid {days} hari menunggu Anda, santai saja tanpa tekanan',
     wirdComplete: 'Anda menyelesaikan khataman; semoga Allah menerimanya',
     wirdDayPagesTemplate: 'Dari halaman {start} sampai halaman {end}',
     wirdDayTitleTemplate: '{title} (hari {day})',
@@ -3603,6 +3610,7 @@ class AppStrings {
     wirdTodayTemplate: 'Wirid hari ini (hari {day})',
     wirdUnitAyahs: 'ayat setiap hari',
     wirdUnitDuration: 'hari untuk khataman',
+    wirdUndoLast: 'Batalkan penyelesaian terakhir',
     wirdUnitPages: 'halaman setiap hari',
     tasmeeAiHafsOnlyNote: 'Analisis AI untuk saat ini hanya untuk riwayat Hafs; rekaman Anda tersimpan di perangkat dan setoran untuk riwayat ini manual.',
     tasmeeAnalyzeMine: 'Analisis bacaan saya',
@@ -4017,6 +4025,9 @@ class LocalizedDirectionality extends StatelessWidget {
 /// English renderings keyed by exact Arabic source text (with {0} slots
 /// for parameterized strings). Filled in below; see rules above.
 const Map<String, String> kEnglishUi = {
+  'تظهر أول {0} نتيجة فقط؛ أضف كلمات لتضييق البحث.':
+      'Showing only the first {0} results; add words to narrow the search.',
+  'إزالة العلامة المرجعية': 'Remove bookmark',
   'المتطوعون والجلسات المحلية': 'Volunteers and local sessions',
   'وقت الجلسة الآن — بلا بث': 'Session time is now — no broadcast',
   'تعذّر الحفظ على هذا الجهاز؛ التغيير ظاهر الآن لكنه قد لا يبقى بعد إغلاق التطبيق.': 'Could not save on this device; the change shows now but may not remain after closing the app.',
@@ -4507,6 +4518,8 @@ const Map<String, String> kEnglishUi = {
   'السابق': 'Previous',
   'السبت': 'Saturday',
   'السرعة': 'Speed',
+  'موضع التشغيل': 'Playback position',
+  'اتجاه أعلى الهاتف يدويًا': 'Manual phone heading',
   'السعة القصوى للمقاعد': 'Maximum seat capacity',
   'السور (غير مفعّلة بعد)': 'Surahs (not enabled yet)',
   'السورة التالية': 'Next surah',
@@ -4953,6 +4966,7 @@ const Map<String, String> kEnglishUi = {
   'سعر جرام الذهب بعملتك (تدخله أنت)':
       'Gold gram price in your currency (you enter it)',
   'سلامة قاصر': 'Minor safety',
+  'سلسلة حالية: {0} يومًا متتاليًا': 'Current streak: {0} days in a row',
   'يشترط سندًا موثقًا وخبرة إقراء مثبتة':
       'Requires a verified sanad and proven iqra experience',
   'سهل': 'Easy',
@@ -5814,6 +5828,8 @@ const Map<String, String> kEnglishUi = {
 /// test/i18n_indonesian_test.dart fails on any missing, extra,
 /// empty, placeholder-mismatched, or Arabic-script entry.
 const Map<String, String> kIndonesianUi = {
+  'تظهر أول {0} نتيجة فقط؛ أضف كلمات لتضييق البحث.': 'Hanya menampilkan {0} hasil pertama; tambahkan kata untuk mempersempit pencarian.',
+  'إزالة العلامة المرجعية': 'Hapus penanda',
   'المتطوعون والجلسات المحلية': 'Sukarelawan dan sesi lokal',
   'وقت الجلسة الآن — بلا بث': 'Waktu sesi sekarang — tanpa siaran',
   'تعذّر الحفظ على هذا الجهاز؛ التغيير ظاهر الآن لكنه قد لا يبقى بعد إغلاق التطبيق.': 'Tidak dapat menyimpan di perangkat ini; perubahan tampil sekarang tetapi mungkin tidak bertahan setelah aplikasi ditutup.',
@@ -6296,6 +6312,8 @@ const Map<String, String> kIndonesianUi = {
   'السابق': 'Sebelumnya',
   'السبت': 'Sabtu',
   'السرعة': 'Kecepatan',
+  'موضع التشغيل': 'Posisi pemutaran',
+  'اتجاه أعلى الهاتف يدويًا': 'Arah ponsel manual',
   'السعة القصوى للمقاعد': 'Kapasitas kursi maksimum',
   'السور (غير مفعّلة بعد)': 'Surah (belum diaktifkan)',
   'السورة التالية': 'Surah berikutnya',
@@ -6739,6 +6757,8 @@ const Map<String, String> kIndonesianUi = {
   'سعر جرام الذهب بعملتك (تدخله أنت)':
       'Harga gram emas dalam mata uang Anda (Anda memasukkannya)',
   'سلامة قاصر': 'Keamanan anak di bawah umur',
+  'سلسلة حالية: {0} يومًا متتاليًا':
+      'Rentetan saat ini: {0} hari berturut-turut',
   'يشترط سندًا موثقًا وخبرة إقراء مثبتة':
       'Mensyaratkan sanad terverifikasi dan pengalaman iqra yang terbukti',
   'سهل': 'Mudah',

@@ -111,13 +111,18 @@ class KnowledgeData {
 
   final List<KnowledgeSection> sections;
 
-  int get totalCount =>
-      sections.fold(0, (sum, section) => sum + section.items.length);
+  /// مداخل الأقسام المتاحة فقط: مدخل «قيد المراجعة» غير مراجع
+  /// فلا يُحسب ولا يُسترجع بمعرفه، كما لا يُبحث ولا يُفهرس.
+  int get totalCount => sections.fold(
+    0,
+    (sum, section) => sum + (section.isAvailable ? section.items.length : 0),
+  );
 
   KnowledgeSection section(String id) => sections.firstWhere((s) => s.id == id);
 
   KnowledgeItem? byId(String id) {
     for (final section in sections) {
+      if (!section.isAvailable) continue;
       for (final item in section.items) {
         if (item.id == id) return item;
       }
@@ -156,55 +161,110 @@ class KnowledgeData {
     ];
   }
 
+  /// يحلّل ملف البيانات ويتحقق من سلامته كأخواته (حديث/تفسير/
+  /// تجويد): معرفات فريدة، وقسم متاح لا يُعرض بلا مداخل ولا بلا
+  /// إسناد مصدر، ومدخل متاح بلا عنوان/نص لا يمر. أي خلل يرمي
+  /// [FormatException] فتظهر حالة خطأ التحميل بدل محتوى ناقص
+  /// الإسناد أو معرف مكرر يخلط مدخلين في البحث والتنقل.
   static KnowledgeData parse(String raw) {
-    final json = jsonDecode(raw) as Map<String, dynamic>;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('knowledge data is not an object');
+    }
+    final rawSections = decoded['sections'];
+    if (rawSections is! List) {
+      throw const FormatException('knowledge data missing sections');
+    }
+    String reqText(Map<String, dynamic> json, String key, String where) {
+      final value = json[key];
+      if (value is! String || value.trim().isEmpty) {
+        throw FormatException('knowledge $where missing "$key"');
+      }
+      return value;
+    }
+
+    String? optText(Map<String, dynamic> json, String key, String where) {
+      final value = json[key];
+      if (value == null) return null;
+      if (value is! String) {
+        throw FormatException('knowledge $where "$key" is not text');
+      }
+      return value.trim().isEmpty ? null : value;
+    }
+
     final sections = <KnowledgeSection>[];
-    for (final rawSection in json['sections'] as List) {
-      final section = rawSection as Map<String, dynamic>;
-      final id = section['id'] as String;
-      final title = section['title'] as String;
+    final sectionIds = <String>{};
+    final itemIds = <String>{};
+    for (final rawSection in rawSections) {
+      if (rawSection is! Map<String, dynamic>) {
+        throw const FormatException('knowledge section is not an object');
+      }
+      final section = rawSection;
+      final id = reqText(section, 'id', 'section');
+      final title = reqText(section, 'title', 'section $id');
+      if (!sectionIds.add(id)) {
+        throw FormatException('duplicate knowledge section id: $id');
+      }
+      // إغلاق آمن: لا يُتاح قسم إلا بحالة available صريحة؛
+      // أي قيمة أخرى (قيد مراجعة أو خطأ بيانات) تبقيه محجوبًا
+      // عن العرض والبحث بدل تسريب محتوى غير مراجع.
+      final status = section['status'] == 'available'
+          ? KnowledgeSectionStatus.available
+          : KnowledgeSectionStatus.underReview;
+      final rawItems = section['items'];
+      if (rawItems != null && rawItems is! List) {
+        throw FormatException('knowledge section $id items is not a list');
+      }
+      final items = <KnowledgeItem>[];
+      for (final rawItem in (rawItems as List? ?? const [])) {
+        if (rawItem is! Map<String, dynamic>) {
+          throw FormatException('knowledge item in $id is not an object');
+        }
+        final item = KnowledgeItem(
+          id: reqText(rawItem, 'id', 'item in $id'),
+          title: reqText(rawItem, 'title', 'item in $id'),
+          text: reqText(rawItem, 'text', 'item in $id'),
+          sectionId: id,
+          sectionTitle: title,
+          subtitle: optText(rawItem, 'subtitle', 'item in $id'),
+          note: optText(rawItem, 'note', 'item in $id'),
+          reference: optText(rawItem, 'reference', 'item in $id'),
+        );
+        if (!itemIds.add(item.id)) {
+          throw FormatException('duplicate knowledge item id: ${item.id}');
+        }
+        items.add(item);
+      }
+      final attribution = optText(section, 'attribution', 'section $id');
+      if (status == KnowledgeSectionStatus.available) {
+        if (items.isEmpty) {
+          throw FormatException('available knowledge section $id is empty');
+        }
+        if (attribution == null) {
+          throw FormatException(
+            'available knowledge section $id missing attribution',
+          );
+        }
+      }
       sections.add(
         KnowledgeSection(
           id: id,
           title: title,
-          // إغلاق آمن: لا يُتاح قسم إلا بحالة available صريحة؛
-          // أي قيمة أخرى (قيد مراجعة أو خطأ بيانات) تبقيه محجوبًا
-          // عن العرض والبحث بدل تسريب محتوى غير مراجع.
-          status: section['status'] == 'available'
-              ? KnowledgeSectionStatus.available
-              : KnowledgeSectionStatus.underReview,
-          subtitle: section['subtitle'] as String?,
-          note: section['note'] as String?,
-          attribution: section['attribution'] as String?,
-          unavailableReason: section['unavailableReason'] as String?,
-          items: [
-            for (final rawItem in (section['items'] as List? ?? const []))
-              _itemFromJson(
-                rawItem as Map<String, dynamic>,
-                sectionId: id,
-                sectionTitle: title,
-              ),
-          ],
+          status: status,
+          subtitle: optText(section, 'subtitle', 'section $id'),
+          note: optText(section, 'note', 'section $id'),
+          attribution: attribution,
+          unavailableReason: optText(
+            section,
+            'unavailableReason',
+            'section $id',
+          ),
+          items: items,
         ),
       );
     }
     return KnowledgeData(sections: sections);
   }
-
-  static KnowledgeItem _itemFromJson(
-    Map<String, dynamic> json, {
-    required String sectionId,
-    required String sectionTitle,
-  }) => KnowledgeItem(
-    id: json['id'] as String,
-    title: json['title'] as String,
-    text: json['text'] as String? ?? '',
-    sectionId: sectionId,
-    sectionTitle: sectionTitle,
-    subtitle: json['subtitle'] as String?,
-    note: json['note'] as String?,
-    reference: json['reference'] as String?,
-  );
 
   static KnowledgeData? _cached;
 

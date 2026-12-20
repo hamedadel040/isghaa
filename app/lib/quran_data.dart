@@ -12,6 +12,33 @@ import 'text_preview.dart';
 /// builder (which reads the raw text and parses it off the UI isolate).
 const quranAssetPath = 'assets/quran/quran.json';
 
+// فحوص نوع صريحة لبيانات المصحف: ملف تالف/مخلوط يجب أن يفشل
+// عند التحليل بـ[FormatException] واضحة، لا أن يتسرب نوع خاطئ
+// (cast كسول لقائمة الآيات مثلًا) فينهار البحث أو القارئ لاحقًا
+// بعيدًا عن السبب، ولا أن تُعرض آية ناقصة كأنها سليمة.
+Map<String, dynamic> _jsonMap(String raw, String what) =>
+    _jsonMapValue(jsonDecode(raw), what);
+
+Map<String, dynamic> _jsonMapValue(Object? value, String what) {
+  if (value is Map<String, dynamic>) return value;
+  throw FormatException('$what: expected a JSON object');
+}
+
+List<dynamic> _jsonList(Object? value, String what) {
+  if (value is List<dynamic>) return value;
+  throw FormatException('$what: expected a JSON list');
+}
+
+String _jsonString(Object? value, String what) {
+  if (value is String && value.trim().isNotEmpty) return value;
+  throw FormatException('$what: expected a non-empty string');
+}
+
+int _jsonInt(Object? value, String what) {
+  if (value is int) return value;
+  throw FormatException('$what: expected an integer');
+}
+
 class Surah {
   const Surah({
     required this.number,
@@ -99,19 +126,24 @@ class SurahIndex {
   }
 
   static SurahIndex parse(String raw) {
-    final json = jsonDecode(raw) as Map<String, dynamic>;
+    final json = _jsonMap(raw, 'surah_index');
+    final entries = _jsonList(json['surahs'], 'surah_index.surahs');
     final surahs = <SurahMeta>[
-      for (final entry in json['surahs'] as List<dynamic>)
+      for (var i = 0; i < entries.length; i++)
         () {
-          final s = entry as Map<String, dynamic>;
+          final s = _jsonMapValue(entries[i], 'surah_index.surahs[$i]');
+          final ayahCount = _jsonInt(s['ayas'], 'surah_index ayas');
+          if (ayahCount < 1) {
+            throw FormatException('surah_index: surah ${i + 1} has no ayahs');
+          }
           return SurahMeta(
-            number: s['n'] as int,
-            name: s['name'] as String,
-            transliteration: s['tname'] as String,
-            englishName: s['ename'] as String,
+            number: _jsonInt(s['n'], 'surah_index n'),
+            name: _jsonString(s['name'], 'surah_index name'),
+            transliteration: _jsonString(s['tname'], 'surah_index tname'),
+            englishName: _jsonString(s['ename'], 'surah_index ename'),
             isMeccan: s['type'] == 'Meccan',
-            revelationOrder: s['order'] as int,
-            ayahCount: s['ayas'] as int,
+            revelationOrder: _jsonInt(s['order'], 'surah_index order'),
+            ayahCount: ayahCount,
           );
         }(),
     ];
@@ -122,7 +154,12 @@ class SurahIndex {
     return SurahIndex._(List.unmodifiable(surahs));
   }
 
-  SurahMeta surah(int number) => surahs[number - 1];
+  SurahMeta surah(int number) {
+    if (number < 1 || number > surahs.length) {
+      throw ArgumentError.value(number, 'number', 'must be 1..114');
+    }
+    return surahs[number - 1];
+  }
 }
 
 class AyahRef {
@@ -198,51 +235,121 @@ class QuranData {
   void releaseDerivedCaches() {
     _normalizedVerses = null;
     _normalizedSurahNames = null;
+    _foldedSurahNames = null;
     _dictationFoldedVerses = null;
   }
 
+  /// يحلّل بيانات المصحف ويتحقق من سلامتها البنيوية: سور مرقمة
+  /// بالتتابع من 1، آيات نصية غير فارغة، وبدايات أجزاء/صفحات
+  /// مراجع صالحة متزايدة بصرامة تبدأ من أول آية. أي خلل
+  /// [FormatException] عند التحليل بدل انهيار أو إجابة خاطئة
+  /// لاحقًا. (لا يُشترط 114 سورة هنا: اختبارات تبني مصحفًا
+  /// مصغرًا؛ اكتمال المضمّن يحرسه اختبار البيانات نفسه.)
   static QuranData parse(String raw) {
-    final json = jsonDecode(raw) as Map<String, dynamic>;
+    final json = _jsonMap(raw, 'quran');
+    final entries = _jsonList(json['surahs'], 'quran.surahs');
+    if (entries.isEmpty) {
+      throw const FormatException('quran.surahs: expected at least one surah');
+    }
     final surahs = <Surah>[];
     final offsets = <int>[];
     var offset = 0;
-    for (final entry in json['surahs'] as List<dynamic>) {
-      final s = entry as Map<String, dynamic>;
-      final verses = (s['verses'] as List<dynamic>).cast<String>();
+    for (var i = 0; i < entries.length; i++) {
+      final s = _jsonMapValue(entries[i], 'quran.surahs[$i]');
+      final number = _jsonInt(s['n'], 'quran surah n');
+      if (number != i + 1) {
+        throw FormatException(
+          'quran: surah out of order at index $i: n=$number',
+        );
+      }
+      final rawVerses = _jsonList(s['verses'], 'quran surah $number verses');
+      if (rawVerses.isEmpty) {
+        throw FormatException('quran: surah $number has no verses');
+      }
+      final verses = List<String>.unmodifiable([
+        for (var v = 0; v < rawVerses.length; v++)
+          _jsonString(rawVerses[v], 'quran surah $number verse ${v + 1}'),
+      ]);
       offsets.add(offset);
       offset += verses.length;
       surahs.add(
         Surah(
-          number: s['n'] as int,
-          name: s['name'] as String,
-          transliteration: s['tname'] as String,
-          englishName: s['ename'] as String,
+          number: number,
+          name: _jsonString(s['name'], 'quran surah name'),
+          transliteration: _jsonString(s['tname'], 'quran surah tname'),
+          englishName: _jsonString(s['ename'], 'quran surah ename'),
           isMeccan: s['type'] == 'Meccan',
-          revelationOrder: s['order'] as int,
+          revelationOrder: _jsonInt(s['order'], 'quran surah order'),
           verses: verses,
         ),
       );
     }
 
-    List<int> starts(String key) => [
-      for (final pair in json[key] as List<dynamic>)
-        offsets[((pair as List<dynamic>)[0] as int) - 1] + (pair[1] as int) - 1,
-    ];
+    List<int> starts(String key) {
+      final pairs = _jsonList(json[key], 'quran.$key');
+      if (pairs.isEmpty) {
+        throw FormatException('quran.$key: expected at least one start');
+      }
+      final result = <int>[];
+      for (var i = 0; i < pairs.length; i++) {
+        final pair = _jsonList(pairs[i], 'quran.$key[$i]');
+        if (pair.length != 2) {
+          throw FormatException('quran.$key[$i]: expected [surah, ayah]');
+        }
+        final surahNumber = _jsonInt(pair[0], 'quran.$key surah');
+        final ayah = _jsonInt(pair[1], 'quran.$key ayah');
+        if (surahNumber < 1 ||
+            surahNumber > surahs.length ||
+            ayah < 1 ||
+            ayah > surahs[surahNumber - 1].ayahCount) {
+          throw FormatException(
+            'quran.$key[$i]: invalid reference $surahNumber:$ayah',
+          );
+        }
+        final global = offsets[surahNumber - 1] + ayah - 1;
+        if (result.isEmpty && global != 0) {
+          throw FormatException('quran.$key: first start must be 1:1');
+        }
+        if (result.isNotEmpty && global <= result.last) {
+          throw FormatException('quran.$key: starts must strictly increase');
+        }
+        result.add(global);
+      }
+      return List<int>.unmodifiable(result);
+    }
 
     return QuranData._(
-      surahs,
+      List<Surah>.unmodifiable(surahs),
       starts('juzStarts'),
       starts('pageStarts'),
-      offsets,
+      List<int>.unmodifiable(offsets),
     );
   }
 
   int get totalAyahs => _offsets.last + surahs.last.ayahCount;
 
-  Surah surah(int number) => surahs[number - 1];
+  Surah surah(int number) {
+    if (number < 1 || number > surahs.length) {
+      throw ArgumentError.value(
+        number,
+        'number',
+        'must be 1..${surahs.length}',
+      );
+    }
+    return surahs[number - 1];
+  }
 
-  int _globalIndex(int surahNumber, int ayah) =>
-      _offsets[surahNumber - 1] + ayah - 1;
+  int _globalIndex(int surahNumber, int ayah) {
+    final surah = this.surah(surahNumber);
+    if (ayah < 1 || ayah > surah.ayahCount) {
+      throw ArgumentError.value(
+        ayah,
+        'ayah',
+        'must be 1..${surah.ayahCount} for surah $surahNumber',
+      );
+    }
+    return _offsets[surahNumber - 1] + ayah - 1;
+  }
 
   int _sectionOf(List<int> starts, int globalIndex) {
     var lo = 0, hi = starts.length - 1;
@@ -285,7 +392,12 @@ class QuranData {
   }
 
   /// First ayah of juz [juz] (1-30) as (surahNumber, ayah).
-  (int, int) juzStart(int juz) => _refAt(_juzStarts[juz - 1]);
+  (int, int) juzStart(int juz) {
+    if (juz < 1 || juz > juzCount) {
+      throw ArgumentError.value(juz, 'juz', 'must be 1..$juzCount');
+    }
+    return _refAt(_juzStarts[juz - 1]);
+  }
 
   /// First ayah of Madina Mushaf page [page] (1-604)
   /// as (surahNumber, ayah), per the Tanzil page metadata.
@@ -360,8 +472,12 @@ class QuranData {
   List<AyahRef> search(String query, {int limit = 50}) =>
       searchDetailed(query, limit: limit).results;
 
-  /// كـ[search] مع بيان هل النتائج تقريبية صوتيًا لا حرفية.
+  /// كـ[search] مع بيان هل النتائج تقريبية صوتيًا لا حرفية، وهل
+  /// قُصّت عند [limit] وبقيت نتائج أخرى ([AyahSearchOutcome.truncated])
+  /// حتى لا تقدّم الواجهة العدد المعروض كأنه العدد الكلي.
+  /// حدّ غير موجب يعني لا نتائج، لا نتيجة واحدة.
   AyahSearchOutcome searchDetailed(String query, {int limit = 50}) {
+    if (limit <= 0) return AyahSearchOutcome.empty;
     final needle = normalizeArabic(query);
     if (needle.length < 2) return AyahSearchOutcome.empty;
     final normalized = _normalized;
@@ -371,21 +487,27 @@ class QuranData {
       final offset = _offsets[s];
       for (var i = 0; i < surah.verses.length; i++) {
         if (normalized[offset + i].contains(needle)) {
+          if (results.length >= limit) {
+            return AyahSearchOutcome(
+              results: results,
+              approximate: false,
+              truncated: true,
+            );
+          }
           results.add(
             AyahRef(surah: surah, ayah: i + 1, text: surah.verses[i]),
           );
-          if (results.length >= limit) {
-            return AyahSearchOutcome(results: results, approximate: false);
-          }
         }
       }
     }
     if (results.isNotEmpty) {
       return AyahSearchOutcome(results: results, approximate: false);
     }
+    final approximate = _approximateSearch(needle, limit);
     return AyahSearchOutcome(
-      results: _approximateSearch(needle, limit),
+      results: approximate.$1,
       approximate: true,
+      truncated: approximate.$2,
     );
   }
 
@@ -397,11 +519,13 @@ class QuranData {
   /// تُبحث تقريبيًا («قل» مطوية «ال» تطابق كل شيء)، وكلمة واحدة لا
   /// يغيّرها الطيّ ولا حذف المسافات لا تُعاد (الحرفية فشلت بها
   /// أصلًا فإعادتها مسح عبثي).
-  List<AyahRef> _approximateSearch(String needle, int limit) {
+  (List<AyahRef>, bool) _approximateSearch(String needle, int limit) {
     final foldedNeedle = foldNormalizedArabicForDictation(needle);
     final joinedNeedle = foldedNeedle.replaceAll(' ', '');
-    if (joinedNeedle.length < 3) return const [];
-    if (!needle.contains(' ') && foldedNeedle == needle) return const [];
+    if (joinedNeedle.length < 3) return (const [], false);
+    if (!needle.contains(' ') && foldedNeedle == needle) {
+      return (const [], false);
+    }
     final folded = _dictationFolded;
     // جدول فشل KMP يُبنى مرة للبحث كله؛ بدونه كان كل آية تُنسخ
     // بلا مسافات (`replaceAll`) في كل بحث تقريبي: 6236 تخصيصًا
@@ -419,14 +543,14 @@ class QuranData {
         // الآية بمسافاتها احتوت صورتها الملتصقة حتمًا، ففحص
         // الملتصقة وحده يكافئ الفحصين معًا بمسح واحد.
         if (_containsIgnoringSpaces(verse, joinedNeedle, failure)) {
+          if (results.length >= limit) return (results, true);
           results.add(
             AyahRef(surah: surah, ayah: i + 1, text: surah.verses[i]),
           );
-          if (results.length >= limit) return results;
         }
       }
     }
-    return results;
+    return (results, false);
   }
 
   /// جدول فشل KMP لنمط [pattern] (وحدات ترميز).
@@ -466,19 +590,60 @@ class QuranData {
     return false;
   }
 
-  /// Surahs whose Arabic or transliterated name matches [query].
-  List<Surah> searchSurahs(String query) {
-    final needle = normalizeArabic(query);
-    if (needle.isEmpty) return surahs;
-    final latin = query.trim().toLowerCase();
+  List<String>? _foldedSurahNames;
+
+  /// Surahs whose Arabic, transliterated or English name (or number,
+  /// Western or Arabic-Indic digits) matches [query].
+  ///
+  /// استعلام فارغ يعيد الفهرس كله؛ استعلام رموز/تشكيل فقط لا
+  /// يطابق شيئًا (كان يعيد السور كلها فيبدو البحث معطّلًا).
+  /// «سورة البقرة» تُفهم، واللاتيني يُطوى (fatiha تطابق
+  /// Al-Faatiha وbaqarah تطابق Al-Baqara وcow تطابق The Cow).
+  ///
+  /// [alsoMatchNames] أسماء عرض إضافية موازية لترتيب السور يمررها
+  /// المستدعي من طبقة الواجهة (الأسماء الإندونيسية المعروضة مثل
+  /// Asy-Syams/At-Taubah، إملاؤها يختلف عن النقحرة في البيانات
+  /// Ash-Shams/At-Tawba فلا يجدها البحث بدونها). طبقة البيانات
+  /// نفسها لا تعرف لغات الواجهة.
+  List<Surah> searchSurahs(
+    String query, {
+    List<String> alsoMatchNames = const [],
+  }) {
+    if (query.trim().isEmpty) return surahs;
+    var needle = normalizeArabic(query);
+    if (needle == 'سوره') return surahs;
+    if (needle.startsWith('سوره ')) needle = needle.substring(5);
+    // لا حرف عربيًا في الاستعلام: لا مطابقة أسماء عربية (رموز
+    // مثل «---» كانت تبقى إبرة غير فارغة لا تطابق ولا تُرفض).
+    if (!needle.codeUnits.any((u) => u >= 0x0621 && u <= 0x064A)) {
+      needle = '';
+    }
+    final latin = _foldLatinName(query);
+    if (latin == 'surah' || latin == 'sura') return surahs;
+    final digits = _westernDigits(query.trim());
+    final number = int.tryParse(digits);
+    final isNumber = digits.isNotEmpty && number != null;
+    if (needle.isEmpty && latin.isEmpty && !isNumber) return const [];
     final names = _normalizedSurahNames ??= [
       for (final s in surahs) normalizeArabic(s.name),
     ];
+    final folded = _foldedSurahNames ??= [
+      for (final s in surahs)
+        '${_foldLatinName(s.transliteration)} ${_foldLatinName(s.englishName)}',
+    ];
+    // أسماء العرض الإضافية تُطوى عند كل بحث (114 اسمًا فقط) بدل
+    // كاش ثانٍ قد يخلط قوائم مختلفة بين المستدعين.
+    final alsoFolded = alsoMatchNames.isEmpty
+        ? const <String>[]
+        : [for (final name in alsoMatchNames) _foldLatinName(name)];
     return [
       for (var i = 0; i < surahs.length; i++)
-        if (names[i].contains(needle) ||
-            surahs[i].transliteration.toLowerCase().contains(latin) ||
-            '${surahs[i].number}' == latin)
+        if ((needle.isNotEmpty && names[i].contains(needle)) ||
+            (latin.isNotEmpty && folded[i].contains(latin)) ||
+            (latin.isNotEmpty &&
+                i < alsoFolded.length &&
+                alsoFolded[i].contains(latin)) ||
+            (isNumber && surahs[i].number == number))
           surahs[i],
     ];
   }
@@ -497,10 +662,13 @@ String normalizeArabic(String input) {
   var pendingSpace = false;
   for (var i = 0; i < input.length; i++) {
     final rune = input.codeUnitAt(i);
-    // Tanween, harakat, shadda, sukun, dagger alef, tatweel,
-    // and Quranic annotation marks.
-    if ((rune >= 0x064B && rune <= 0x0652) ||
+    // Tanween, harakat, shadda, sukun, maddah/hamza marks above
+    // and below (U+0653..U+0655, U+0674), dagger alef, tatweel,
+    // and Quranic annotation marks. Without U+0653 a plain query
+    // missed verses whose Uthmani spelling carries it.
+    if ((rune >= 0x064B && rune <= 0x0655) ||
         rune == 0x0670 ||
+        rune == 0x0674 ||
         rune == 0x0640 ||
         (rune >= 0x06D6 && rune <= 0x06ED)) {
       continue;
@@ -514,10 +682,18 @@ String normalizeArabic(String input) {
       pendingSpace = false;
     }
     buffer.writeCharCode(switch (rune) {
-      0x0671 || 0x0622 || 0x0623 || 0x0625 => 0x0627, // ٱ آ أ إ -> ا
-      0x0649 || 0x0626 => 0x064A, // ى ئ -> ي
-      0x0629 => 0x0647, // ة -> ه
-      0x0624 => 0x0648, // ؤ -> و
+      // ٱ آ أ إ وألفات الهمزة العالية -> ا
+      0x0671 ||
+      0x0622 ||
+      0x0623 ||
+      0x0625 ||
+      0x0672 ||
+      0x0673 ||
+      0x0675 => 0x0627,
+      0x0649 || 0x0626 || 0x06CC || 0x06D2 || 0x0677 => 0x064A, // ى ئ ی ے -> ي
+      0x0629 || 0x06BE || 0x06C1 => 0x0647, // ة ھ ہ -> ه
+      0x0624 || 0x0676 => 0x0648, // ؤ -> و
+      0x06A9 => 0x0643, // ک فارسية -> ك
       _ => rune,
     });
   }
@@ -526,15 +702,59 @@ String normalizeArabic(String input) {
 
 final _whitespaceRun = RegExp(r'\s+');
 
+/// طيّ اسم سورة لاتيني للمطابقة المتسامحة: حروف وأرقام صغيرة
+/// فقط، تكرار الحرف نفسه يُضغط (aa/ee في النقحرة العلمية)،
+/// وh أخيرة تُسقط (baqarah/fatihah كما يكتبها كثيرون).
+/// يُطبَّق على الاسم والاستعلام معًا.
+String _foldLatinName(String input) {
+  final buffer = StringBuffer();
+  var previous = 0;
+  final lowered = input
+      .toLowerCase()
+      .replaceAll('ee', 'i')
+      .replaceAll('oo', 'u');
+  for (final unit in lowered.codeUnits) {
+    final isAlnum =
+        (unit >= 0x61 && unit <= 0x7A) || (unit >= 0x30 && unit <= 0x39);
+    if (!isAlnum || unit == previous) continue;
+    buffer.writeCharCode(unit);
+    previous = unit;
+  }
+  var folded = buffer.toString();
+  if (folded.length > 3 && folded.endsWith('h')) {
+    folded = folded.substring(0, folded.length - 1);
+  }
+  return folded;
+}
+
+/// أرقام عربية مشرقية/فارسية إلى غربية؛ غير الأرقام يبقى كما
+/// هو فيفشل تحليله رقمًا عند المستدعي.
+String _westernDigits(String input) => String.fromCharCodes([
+  for (final unit in input.codeUnits)
+    if (unit >= 0x0660 && unit <= 0x0669)
+      0x30 + unit - 0x0660
+    else if (unit >= 0x06F0 && unit <= 0x06F9)
+      0x30 + unit - 0x06F0
+    else
+      unit,
+]);
+
 /// حصيلة بحث آيات: النتائج، وهل هي تقريبية صوتيًا (لا حرفية)
 /// حتى تُعلم الواجهة المستخدم بدل تقديمها كمطابقة مؤكدة.
 class AyahSearchOutcome {
-  const AyahSearchOutcome({required this.results, required this.approximate});
+  const AyahSearchOutcome({
+    required this.results,
+    required this.approximate,
+    this.truncated = false,
+  });
 
   static const empty = AyahSearchOutcome(results: [], approximate: false);
 
   final List<AyahRef> results;
   final bool approximate;
+
+  /// توجد نتائج أخرى بعد الحد المعروض؛ العدد المعروض ليس الكلي.
+  final bool truncated;
 }
 
 /// طيّ صوتي لما يشبه النطق كما يُكتب بالأذن أو يخرج من إملاء

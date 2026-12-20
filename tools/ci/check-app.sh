@@ -95,12 +95,20 @@ if ci_is_true "${CI_QUICK:-}"; then
   ci_skip app-test "flutter test" "CI_QUICK=1"
 else
   test_args=()
-  ci_is_true "${CI_COVERAGE:-}" && test_args+=(--coverage)
   # Intentional word splitting for extra args.
   # shellcheck disable=SC2206
   [ -n "${CI_FLUTTER_TEST_ARGS:-}" ] && test_args+=(${CI_FLUTTER_TEST_ARGS})
-  ci_step app-test "flutter test" \
-    "$FLUTTER" test "${test_args[@]}" || note_fail
+  if ci_is_true "${CI_COVERAGE:-}"; then
+    # Coverage needs one run to merge; chunked runs would overwrite.
+    ci_step app-test "flutter test --coverage" \
+      "$FLUTTER" test --coverage "${test_args[@]}" || note_fail
+  else
+    # Chunked sequential runs bound peak memory and refuse a
+    # truncated/compiler-killed log that exits 0 (see helper).
+    ci_step app-test "flutter test (chunked)" \
+      bash "$CI_SCRIPT_DIR/run-flutter-tests.sh" "$FLUTTER" \
+        "${test_args[@]}" || note_fail
+  fi
 fi
 
 finish

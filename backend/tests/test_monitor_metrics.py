@@ -63,6 +63,10 @@ def test_registry_quota_errors_http_and_unknown_bucketing():
 def test_access_rule_token_or_loopback_only():
     assert is_loopback_peer("127.0.0.1")
     assert is_loopback_peer("::1")
+    # Dual-stack stacks may report IPv4 peers in mapped form;
+    # mapped loopback is local, mapped remote is not.
+    assert is_loopback_peer("::ffff:127.0.0.1")
+    assert not is_loopback_peer("::ffff:203.0.113.9")
     assert not is_loopback_peer("203.0.113.9")
     assert not is_loopback_peer(None)
     assert not is_loopback_peer("evil.example.com")
@@ -240,6 +244,78 @@ def test_no_token_remote_peer_denied_loopback_allowed(tmp_audio_dir):
         assert local.get("/metrics").status_code == 200
         assert local.get("/admin/monitor").status_code == 200
         assert local.get("/admin/monitor.json").status_code == 200
+
+
+class CountingQueue:
+    """Queue stub whose depth read is a (counted) store round-trip.
+
+    Each read returns a different depth, so a cached snapshot is
+    visible as the same value on every surface."""
+
+    def __init__(self, *, fail=False):
+        self.reads = 0
+        self.fail = fail
+
+    @property
+    def depth(self):
+        self.reads += 1
+        if self.fail:
+            raise RuntimeError("store unreachable")
+        return self.reads
+
+    @property
+    def running(self):
+        return 0
+
+    async def start(self):
+        pass
+
+    async def stop(self):
+        return []
+
+    def prune_finished(self, retention_seconds):
+        return 0
+
+    def get(self, job_id):
+        return None
+
+
+def test_queue_snapshot_cached_across_ops_surfaces(tmp_audio_dir):
+    # /health + /ready are unauthenticated and /metrics +
+    # monitor are scraped/polled: together they must cost at
+    # most one store read per TTL, not one per request (a
+    # polling flood must not pin the durable store / event
+    # loop). Labelled fake model; aggregate values only.
+    queue = CountingQueue()
+    settings = Settings(tmp_dir=tmp_audio_dir, allow_unauthenticated=True)
+    with TestClient(create_app(settings, queue=queue)) as client:
+        assert client.get("/health").json()["queue_depth"] == 1
+        assert client.get("/ready").json()["queue_depth"] == 1
+        assert "isghaa_queue_depth 1" in client.get("/metrics").text
+        payload = client.get("/admin/monitor.json").json()
+        assert payload["queue"]["depth"] == 1
+    assert queue.reads == 1
+
+
+def test_queue_snapshot_failure_cached_and_ready_503(tmp_audio_dir):
+    # A down store: health stays 200 (liveness), ready goes 503,
+    # metrics say store_ok 0 — and the failure is cached too, so
+    # scrapes during an outage do not each pay the store timeout.
+    queue = CountingQueue(fail=True)
+    settings = Settings(tmp_dir=tmp_audio_dir, allow_unauthenticated=True)
+    with TestClient(create_app(settings, queue=queue)) as client:
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json()["store_ok"] is False
+        assert health.json()["queue_depth"] is None
+        ready = client.get("/ready")
+        assert ready.status_code == 503
+        assert ready.json()["store_ok"] is False
+        assert "isghaa_store_ok 0" in client.get("/metrics").text
+        payload = client.get("/admin/monitor.json").json()
+        assert payload["status"] == "store_unavailable"
+        assert payload["alerts"]["overall"] == "critical"
+    assert queue.reads == 1
 
 
 def test_metrics_disabled_disables_monitor_too(tmp_audio_dir):

@@ -307,6 +307,14 @@ class SupabaseAccountRecoveryPort implements AccountRecoveryPort {
       );
     }
     final pair = await generatePkcePair(random: _random);
+    // مُتحقق طلب سابق لم يُستعمل بعد: طلب جديد فاشل (شبكة/معدل/
+    // خادم) لا يقتل رابط الرسالة السابقة التي قد تصل فعلًا.
+    String? previousVerifier;
+    try {
+      previousVerifier = await _verifierStore.load(_clock());
+    } catch (_) {
+      previousVerifier = null;
+    }
     // الحفظ قبل الإرسال: رسالة بلا مُتحقق محفوظ رابطها ميت،
     // ففشل الحفظ يوقف الطلب صراحةً بدل إرسال عديم النفع.
     try {
@@ -314,21 +322,30 @@ class SupabaseAccountRecoveryPort implements AccountRecoveryPort {
     } catch (_) {
       throw const AccountRecoveryException(AccountRecoveryErrorKind.server);
     }
-    final response = await _send(
-      (client) => client.post(
-        _endpoint('/auth/v1/recover', {'redirect_to': redirectUri.toString()}),
-        headers: _headers(),
-        body: jsonEncode({
-          'email': email.trim(),
-          'code_challenge': pair.challenge,
-          'code_challenge_method': 's256',
-        }),
-      ),
-    );
+    final http.Response response;
+    try {
+      response = await _send(
+        (client) => client.post(
+          _endpoint('/auth/v1/recover', {
+            'redirect_to': redirectUri.toString(),
+          }),
+          headers: _headers(),
+          body: jsonEncode({
+            'email': email.trim(),
+            'code_challenge': pair.challenge,
+            'code_challenge_method': 's256',
+          }),
+        ),
+      );
+    } catch (_) {
+      await _restoreVerifier(previousVerifier);
+      rethrow;
+    }
     if (_isSuccess(response.statusCode)) return;
     final kind = _classify(response);
     if (kind == AccountRecoveryErrorKind.rateLimited ||
         kind == AccountRecoveryErrorKind.server) {
+      await _restoreVerifier(previousVerifier);
       throw AccountRecoveryException(kind);
     }
     // حياد ضد التعداد: «لا حساب» وأي رفض 4xx آخر (عدا المعدل)
@@ -473,13 +490,21 @@ class SupabaseAccountRecoveryPort implements AccountRecoveryPort {
       throw const AccountRecoveryException(AccountRecoveryErrorKind.server);
     }
     // ٢) الحذف الخادمي الذرّي عبر RPC (يتسلسل لبيانات الحساب).
-    final response = await _send(
-      (client) => client.post(
-        _endpoint('/rest/v1/rpc/delete_my_account'),
-        headers: _headers(fresh.accessToken),
-        body: '{}',
-      ),
-    );
+    final http.Response response;
+    try {
+      response = await _send(
+        (client) => client.post(
+          _endpoint('/rest/v1/rpc/delete_my_account'),
+          headers: _headers(fresh.accessToken),
+          body: '{}',
+        ),
+      );
+    } catch (_) {
+      // غموض شبكة: قد يكون الحذف تمّ وقد لا يكون؛ في الحالين
+      // لا تبقى جلسة إعادة المصادقة الطازجة حية بلا صاحب يعرفها.
+      await _logoutQuietly(fresh.accessToken);
+      rethrow;
+    }
     if (_isSuccess(response.statusCode)) return;
     // فشل الحذف: إبطال جلسة إعادة المصادقة الطازجة أفضل-جهد
     // حتى لا تبقى جلسة إضافية حية؛ الجلسة الأصلية محليًا كما
@@ -533,6 +558,18 @@ class SupabaseAccountRecoveryPort implements AccountRecoveryPort {
     } catch (_) {
       // أفضل-جهد صامت: لا يغيّر نتيجة العملية الأصلية.
     }
+  }
+
+  /// إعادة مُتحقق الطلب السابق بعد فشل طلب جديد لم تُرسل
+  /// رسالته، أو مسح الجديد إن لم يكن سابق. أفضل-جهد صامت.
+  Future<void> _restoreVerifier(String? previousVerifier) async {
+    try {
+      if (previousVerifier == null) {
+        await _verifierStore.clear();
+      } else {
+        await _verifierStore.save(previousVerifier, _clock());
+      }
+    } catch (_) {}
   }
 
   Future<void> _clearVerifierQuietly() async {

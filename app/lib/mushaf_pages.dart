@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'accessibility.dart';
 import 'focus_mode.dart';
 import 'i18n.dart';
+import 'local_store.dart';
 import 'notifications.dart' show SharedPrefsNotificationSettingsStore;
 import 'quran_data.dart';
 import 'settings.dart' show MushafTextSettings, SharedPrefsSettingsStore;
@@ -75,8 +76,15 @@ int? parsePageNumber(String raw, int pageCount) {
           : r,
     ),
   );
-  final page = int.tryParse(western);
-  if (page == null || page < 1 || page > pageCount) return null;
+  // أرقام فقط: int.tryParse وحده يقبل «+5» و«0x10» فيقفز
+  // القارئ لصفحة لم يكتبها.
+  if (western.isEmpty ||
+      western.length > 9 ||
+      !western.codeUnits.every((u) => u >= 0x30 && u <= 0x39)) {
+    return null;
+  }
+  final page = int.parse(western);
+  if (page < 1 || page > pageCount) return null;
   return page;
 }
 
@@ -383,12 +391,17 @@ class MushafPageReaderPage extends StatefulWidget {
     required this.initialPage,
     this.palette,
     this.onPosition,
+    this.bookmarkController,
   });
 
   final QuranData data;
   final int initialPage;
   final MushafPagesPalette? palette;
   final MushafPositionCallback? onPosition;
+
+  /// علامات مرجعية بترقيم حفص نفسه كقارئ السور (صفحة المصحف
+  /// حفص)؛ قابل للحقن للاختبار، والافتراضي متحكم التطبيق.
+  final LocalStateController? bookmarkController;
 
   @override
   State<MushafPageReaderPage> createState() => _MushafPageReaderPageState();
@@ -421,12 +434,36 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
   FocusReadingSettings _focus = FocusReadingSettings();
   DoNotDisturbSettings _dnd = DoNotDisturbSettings();
 
+  LocalStateController get _bookmarks =>
+      widget.bookmarkController ?? LocalStateController.instance;
+
   @override
   void initState() {
     super.initState();
     _prefetchNeighbors();
     _reportFirstAyah();
     _loadSettings();
+    // حالة العلامات المحفوظة تصل فتُحدَّث الأيقونات؛ فشل قراءتها
+    // لا يمنع القراءة ولا يدّعي علامات غير مؤكدة.
+    _bookmarks
+        .load()
+        .then((_) {
+          if (mounted) setState(() {});
+        })
+        .catchError((Object _) {});
+  }
+
+  @override
+  void didUpdateWidget(MushafPageReaderPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialPage != oldWidget.initialPage ||
+        !identical(widget.data, oldWidget.data)) {
+      _ayahsCache.clear();
+      _page = widget.initialPage.clamp(1, widget.data.pageCount);
+      _prefetchNeighbors();
+      if (_scrollController.hasClients) _scrollController.jumpTo(0);
+      _reportFirstAyah();
+    }
   }
 
   @override
@@ -644,33 +681,85 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
                         ),
                       ),
                     // الآية زر: تُقرأ كاملة، والتلميح يشرح أثر الضغط.
-                    Semantics(
-                      button: widget.onPosition != null,
-                      hint: widget.onPosition == null
-                          ? null
-                          : s.mushafAyahTapHint,
-                      child: MergeSemantics(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () => widget.onPosition?.call(
-                            ayahs[i].surah.number,
-                            ayahs[i].ayah,
-                          ),
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 4 + _text.ayahSpacing / 2,
-                            ),
-                            child: Directionality(
-                              textDirection: TextDirection.rtl,
-                              child: Text(
-                                '${ayahs[i].text}  ۝${ayahs[i].ayah}',
-                                style: _text.ayahTextStyle(color: p.text),
+                    // وبجانبها علامة مرجعية كقارئ السور: القراءة
+                    // بالصفحات لا تقل عن القراءة بالسورة.
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Semantics(
+                            button: widget.onPosition != null,
+                            hint: widget.onPosition == null
+                                ? null
+                                : s.mushafAyahTapHint,
+                            child: MergeSemantics(
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => widget.onPosition?.call(
+                                  ayahs[i].surah.number,
+                                  ayahs[i].ayah,
+                                ),
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 4 + _text.ayahSpacing / 2,
+                                  ),
+                                  child: Directionality(
+                                    textDirection: TextDirection.rtl,
+                                    child: Text(
+                                      '${ayahs[i].text}  ۝${ayahs[i].ayah}',
+                                      style: _text.ayahTextStyle(color: p.text),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
+                        AccessibleIconButton(
+                          label:
+                              '${s.mushafBookmarkTooltip} — '
+                              '${s.ayahLabel(ayahs[i].ayah)}',
+                          tooltip: s.mushafBookmarkTooltip,
+                          selected: _bookmarks.isBookmarked(
+                            AyahPosition(
+                              surah: ayahs[i].surah.number,
+                              ayah: ayahs[i].ayah,
+                            ),
+                          ),
+                          icon:
+                              _bookmarks.isBookmarked(
+                                AyahPosition(
+                                  surah: ayahs[i].surah.number,
+                                  ayah: ayahs[i].ayah,
+                                ),
+                              )
+                              ? Icons.bookmark
+                              : Icons.bookmark_border,
+                          color: ensureContrast(p.accent, p.surface),
+                          onPressed: () async {
+                            final position = AyahPosition(
+                              surah: ayahs[i].surah.number,
+                              ayah: ayahs[i].ayah,
+                            );
+                            final messenger = ScaffoldMessenger.of(context);
+                            final language = context.language;
+                            try {
+                              await _bookmarks.toggleBookmark(position);
+                            } catch (_) {
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'
+                                        .tr(language),
+                                  ),
+                                ),
+                              );
+                            }
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      ],
                     ),
                   ],
                 ],

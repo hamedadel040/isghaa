@@ -32,6 +32,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'accessibility.dart' show ensureContrastOnAll;
 import 'account_auth.dart';
 import 'audio_library.dart';
 import 'backup_restore.dart';
@@ -366,26 +367,31 @@ class _SettingsPageState extends State<SettingsPage> {
               Text(valueLabel, style: TextStyle(color: p.muted, fontSize: 13)),
             ],
           ),
-          Slider(
-            key: key,
-            value: value,
-            min: min,
-            max: max,
-            divisions: divisions,
-            label: valueLabel,
-            onChanged: (v) {
-              _draggingFont = true;
-              onChanged(v);
-            },
-            onChangeEnd: (_) async {
-              _draggingFont = false;
-              await _saveSettings(
-                _controller.settings.copyWith(
-                  mushafText: _draftText,
-                  focusReading: _draftFocus,
-                ),
-              );
-            },
+          // اسم السلايدر لقارئ الشاشة هو عنوانه الظاهر نفسه؛
+          // label وحده قيمة (مثل حجم خط) بلا معنى منفردًا.
+          Semantics(
+            label: label,
+            child: Slider(
+              key: key,
+              value: value,
+              min: min,
+              max: max,
+              divisions: divisions,
+              label: valueLabel,
+              onChanged: (v) {
+                _draggingFont = true;
+                onChanged(v);
+              },
+              onChangeEnd: (_) async {
+                _draggingFont = false;
+                await _saveSettings(
+                  _controller.settings.copyWith(
+                    mushafText: _draftText,
+                    focusReading: _draftFocus,
+                  ),
+                );
+              },
+            ),
           ),
         ],
       );
@@ -1419,7 +1425,16 @@ class _SettingsPageState extends State<SettingsPage> {
                   _lang == AppLanguage.ar ? '، ' : ', ',
                 ),
               }),
-              style: TextStyle(color: p.accent, fontSize: 13, height: 1.6),
+              style: TextStyle(
+                // accent الخام كنص 13px: 2.90:1 على خلفية dawn
+                // و4.06:1 على خلفية paper — تحت حد AA للنص.
+                color: ensureContrastOnAll(p.accent, [
+                  Theme.of(context).scaffoldBackgroundColor,
+                  p.surface,
+                ]),
+                fontSize: 13,
+                height: 1.6,
+              ),
             ),
         ],
         const SizedBox(height: 16),

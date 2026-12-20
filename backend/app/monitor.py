@@ -42,9 +42,18 @@ def is_loopback_peer(peer: str | None) -> bool:
         # so this value cannot arrive over the network.
         return True
     try:
-        return ipaddress.ip_address(peer).is_loopback
+        address = ipaddress.ip_address(peer)
     except ValueError:
         return False
+    # A dual-stack stack may report an IPv4 loopback peer in
+    # IPv4-mapped form (::ffff:127.0.0.1), whose is_loopback is
+    # False; it is the same local peer. (main.py's client_ip
+    # already normalises this, but the gate must not depend on
+    # every caller remembering to.)
+    if isinstance(address, ipaddress.IPv6Address) \
+            and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return address.is_loopback
 
 
 def _presented_token(authorization: str | None,

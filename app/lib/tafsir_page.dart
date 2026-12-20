@@ -198,14 +198,18 @@ class _TafsirPageState extends State<TafsirPage> {
               return const Center(child: CircularProgressIndicator());
             }
             final count = data.ayahCount(widget.surah);
+            // آية ابتدائية خارج السورة (رابط قديم/مرجع شاذ) تُحصر
+            // في أقرب حد بدل عرض «999 / 4» وتنقّل يزحف آية آية
+            // نحو النطاق؛ العرض والتنقل من القيمة المحصورة نفسها.
+            final ayah = count == 0 ? _ayah : _ayah.clamp(1, count);
             return Column(
               children: [
                 Expanded(
                   child: TafsirAyahView(
                     surah: widget.surah,
-                    ayah: _ayah,
+                    ayah: ayah,
                     surahName: widget.surahName,
-                    ayahText: widget.ayahTextOf?.call(_ayah),
+                    ayahText: widget.ayahTextOf?.call(ayah),
                     data: data,
                   ),
                 ),
@@ -220,16 +224,16 @@ class _TafsirPageState extends State<TafsirPage> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           TextButton.icon(
-                            onPressed: _ayah > 1
-                                ? () => setState(() => _ayah--)
+                            onPressed: ayah > 1
+                                ? () => setState(() => _ayah = ayah - 1)
                                 : null,
                             icon: const Icon(Icons.arrow_forward),
                             label: Text('الآية السابقة'.tr(context.language)),
                           ),
-                          Text('$_ayah / $count'),
+                          Text('$ayah / $count'),
                           TextButton.icon(
-                            onPressed: _ayah < count
-                                ? () => setState(() => _ayah++)
+                            onPressed: ayah < count
+                                ? () => setState(() => _ayah = ayah + 1)
                                 : null,
                             icon: const Icon(Icons.arrow_back),
                             label: Text('الآية التالية'.tr(context.language)),

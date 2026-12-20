@@ -1281,6 +1281,11 @@ def test_health_survives_store_outage(tmp_path, monkeypatch):
     monkeypatch.setattr(
         main_module, "build_store_backend",
         lambda s: build_store_backend(s, redis_client=fake))
+    # The ops queue/store snapshot is cached for 1s in production
+    # (bounded scrape cost); disable the cache here so the outage
+    # flip is observable on the next request.
+    monkeypatch.setattr(
+        main_module, "_QUEUE_SNAPSHOT_TTL_SECONDS", 0.0)
     with TestClient(create_app(settings)) as client:
         assert client.get("/health").json()["store_ok"] is True
         fake.fail_zcard = True

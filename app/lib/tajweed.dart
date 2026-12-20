@@ -399,9 +399,10 @@ class TajweedData {
         if (lesson.errorTypes.contains(type)) lesson,
     ];
     result.sort((a, b) {
-      if (a.id == type.lessonId) return -1;
-      if (b.id == type.lessonId) return 1;
-      return 0;
+      final aPrimary = a.id == type.lessonId;
+      final bPrimary = b.id == type.lessonId;
+      if (aPrimary == bPrimary) return 0;
+      return aPrimary ? -1 : 1;
     });
     return result;
   }
@@ -439,6 +440,22 @@ class TajweedData {
             'duplicate tajweed exercise id: ${exercise.id}',
           );
         }
+      }
+    }
+    // ربط أخطاء التسميع بالدروس عقدٌ لا تلميح: كل نوع خطأ معروف
+    // يجب أن يوجد درسه الأساسي في البيانات وأن يعلن الدرس نفسه
+    // معالجة النوع، وإلا فتح زر «الدرس» من تقرير خطأ قائمةً عامة
+    // صامتًا بدل الدرس المقصود.
+    for (final type in TajweedErrorType.values) {
+      TajweedLesson? primary;
+      for (final lesson in lessons) {
+        if (lesson.id == type.lessonId) primary = lesson;
+      }
+      if (primary == null || !primary.errorTypes.contains(type)) {
+        throw FormatException(
+          'tajweed error ${type.code} has no primary lesson '
+          '${type.lessonId} treating it',
+        );
       }
     }
     return TajweedData(
@@ -566,10 +583,22 @@ class TajweedProgress {
   /// يسجل نتيجة محاولة تمارين منتهية ويحدّث أفضل نتيجة.
   /// إتمام الدرس يكون بإنهاء تمارينه كلها مرة واحدة على الأقل.
   void recordAttempt(String lessonId, int correct, int total) {
+    // نتيجة مستحيلة (صحيحة أكثر من الكل أو سالبة) لا تُسجَّل
+    // أصلًا: حفظها كان ينتج تقدمًا يرفضه fromJson عند إعادة
+    // التحميل فيضيع الدرس كله صامتًا.
+    if (total <= 0 || correct < 0 || correct > total) return;
     final previous = of(lessonId);
-    final isBest = total > 0 && correct >= previous.bestCorrect;
+    // «الأفضل» بنسبة الإجابة لا بعددها الخام: عدد التمارين قد
+    // يتغير بين إصدارات البيانات، فـ6/20 ليست أفضل من 5/5
+    // لمجرد أن 6 أكبر من 5. المقارنة بضرب تبادلي بلا كسور،
+    // وعند تساوي النسبة يفوز المجموع الأكبر (دليل أوسع).
+    final isBest =
+        previous.bestTotal == 0 ||
+        correct * previous.bestTotal > previous.bestCorrect * total ||
+        (correct * previous.bestTotal == previous.bestCorrect * total &&
+            total >= previous.bestTotal);
     lessons[lessonId] = TajweedLessonProgress(
-      completed: previous.completed || total > 0,
+      completed: true,
       bestCorrect: isBest ? correct : previous.bestCorrect,
       bestTotal: isBest ? total : previous.bestTotal,
       attempts: previous.attempts + 1,

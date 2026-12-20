@@ -156,9 +156,14 @@ class AlertEvaluator:
                     or now - self._samples[-1][0]
                     >= self._MIN_SAMPLE_GAP_SECONDS):
                 self._samples.append(sample)
-            else:
-                # Coalesce a polling burst into the newest values.
-                self._samples[-1] = sample
+            # Else: coalesce by *dropping* the sample, never by
+            # replacing the previous one. Replacing moved the
+            # window anchor forward on every poll, so polling
+            # faster than the gap (several dashboard tabs, a tight
+            # checker loop) kept the span at ~0 and the counter
+            # checks in warming_up forever, however long it ran.
+            # Nothing is lost by dropping: this evaluation's
+            # deltas use the current counters, not the sample.
             cutoff = now - t.window_seconds
             while len(self._samples) > 1 and self._samples[0][0] < cutoff:
                 self._samples.popleft()

@@ -109,6 +109,7 @@ from .model_port import (
     ModelPort,
     RecitationError,
     WordPosition,
+    validate_analysis_result,
 )
 from .muaalem_model import MuaalemModelPort
 from .ports import (
@@ -122,6 +123,15 @@ from .store_backends import build_store_backend
 
 VERSION = "0.1.0"
 _CHUNK = 64 * 1024
+# Queue/store snapshot behind /health, /ready, /metrics and
+# /admin/monitor.json is cached this long (see _queue_snapshot):
+# on a durable backend each read is a store round-trip, and
+# /health+/ready are unauthenticated, so uncached scrapes let a
+# polling flood serialise the API behind the store (Postgres:
+# the single shared-connection lock). 1s bounds store reads to
+# one per second per process; readiness/store state can lag a
+# real change by at most this much.
+_QUEUE_SNAPSHOT_TTL_SECONDS = 1.0
 install_log_safety()
 log = logging.getLogger("isghaa.api")
 # X-Client-Id (legacy shared-token path only) is a quota key, not a
@@ -835,6 +845,7 @@ def create_app(
         job.started_at = datetime.now(timezone.utc)
         analysis_started = time.monotonic()
         outcome = "failed"
+        analysis_deadline: asyncio.Timeout | None = None
         try:
             if (
                 time.monotonic() - job.enqueued_monotonic
@@ -854,22 +865,44 @@ def create_app(
                              job.quota_day)
                 return
             job_store.update(job)
-            job.result = await asyncio.wait_for(
-                model.analyze(job.audio_path, job.request),
-                timeout=settings.analysis_timeout_seconds,
-            )
+            async with asyncio.timeout(
+                settings.analysis_timeout_seconds
+            ) as analysis_deadline:
+                raw_result = await model.analyze(
+                    job.audio_path, job.request)
+            # Boundary check before anything is stored or charged
+            # as success: a structurally invalid result fails the
+            # job (refunded, below) instead of succeeding and then
+            # 500ing on every poll; fake labelling is enforced here
+            # rather than trusted from the adapter.
+            job.result = validate_analysis_result(
+                raw_result, job.request, model_is_fake=model.is_fake)
             job.status = "succeeded"
             outcome = "succeeded"
         except TimeoutError:
-            outcome = "timeout"
-            # Hung/slow model: fail terminally, refund, and free the
-            # worker for the next job instead of pinning it forever.
-            job.status = "failed"
-            job.error = "ANALYSIS_TIMEOUT"
-            log.warning("analysis timed out for job %s after %.3fs",
-                        job.id, settings.analysis_timeout_seconds)
-            refund_quota(job.identity, job.request.duration_seconds,
-                         job.quota_day)
+            if analysis_deadline is None or not analysis_deadline.expired():
+                # The model raised TimeoutError itself (e.g. an
+                # inner ffmpeg/library deadline) well before our
+                # ceiling: that is a model failure, not our timeout
+                # — labelling it ANALYSIS_TIMEOUT would send the
+                # user/operator chasing the wrong limit.
+                job.status = "failed"
+                job.error = "ANALYSIS_FAILED"
+                log.exception(
+                    "model raised TimeoutError spontaneously for job %s",
+                    job.id)
+                refund_quota(job.identity, job.request.duration_seconds,
+                             job.quota_day)
+            else:
+                outcome = "timeout"
+                # Hung/slow model: fail terminally, refund, and free
+                # the worker instead of pinning it forever.
+                job.status = "failed"
+                job.error = "ANALYSIS_TIMEOUT"
+                log.warning("analysis timed out for job %s after %.3fs",
+                            job.id, settings.analysis_timeout_seconds)
+                refund_quota(job.identity, job.request.duration_seconds,
+                             job.quota_day)
         except asyncio.CancelledError:
             task = asyncio.current_task()
             if task is None or task.cancelling() == 0:
@@ -991,6 +1024,7 @@ def create_app(
             # inference succeeds. A failure is terminal for this
             # process (restart to retry) and makes /v1/analyze fail
             # fast instead of spending quota on unrunnable jobs.
+            warmup_deadline: asyncio.Timeout | None = None
             try:
                 warmup = getattr(model, "warmup", None)
                 if warmup is not None:
@@ -1000,19 +1034,29 @@ def create_app(
                     # never becomes ready. Cancelling cannot kill
                     # a load thread already running (to_thread);
                     # it frees readiness to report the failure.
-                    await asyncio.wait_for(
-                        warmup(),
-                        timeout=settings.model_warmup_timeout_seconds,
-                    )
+                    async with asyncio.timeout(
+                        settings.model_warmup_timeout_seconds
+                    ) as warmup_deadline:
+                        await warmup()
             except TimeoutError:
                 readiness.mark_failed()
                 metrics.record_warmup("failed")
                 metrics.record_error("warmup_failed")
-                log.error(
-                    "model warmup timed out after %.3fs; replica is "
-                    "not ready (restart to retry)",
-                    settings.model_warmup_timeout_seconds,
-                )
+                if warmup_deadline is not None and warmup_deadline.expired():
+                    log.error(
+                        "model warmup timed out after %.3fs; replica "
+                        "is not ready (restart to retry)",
+                        settings.model_warmup_timeout_seconds,
+                    )
+                else:
+                    # Inner/library TimeoutError before our ceiling:
+                    # still a warmup failure, but say so honestly
+                    # instead of blaming the configured timeout.
+                    log.exception(
+                        "model warmup raised TimeoutError "
+                        "spontaneously; replica is not ready "
+                        "(restart to retry)"
+                    )
             except asyncio.CancelledError:
                 task = asyncio.current_task()
                 if task is not None and task.cancelling() > 0:
@@ -1425,13 +1469,18 @@ def create_app(
     app.state.alert_evaluator = alert_evaluator
     app.state.device_revocation = revocation
 
-    _queue_snapshot_last_log = [0.0]
+    _queue_snapshot_last_log: list[float | None] = [None]
+    _queue_snapshot_cache: dict = {
+        "cached_at": None, "value": None, "task": None}
 
-    def _queue_snapshot() -> tuple[int | None, int | None, bool]:
+    def _read_queue_snapshot() -> tuple[int | None, int | None, bool]:
         # With a durable backend, depth reads the shared store; if
         # it is unreachable health/readiness/metrics must still
         # answer (and say so) instead of 500ing. The backend name
-        # is safe to expose; its URL/DSN never is.
+        # is safe to expose; its URL/DSN never is. Runs in a
+        # worker thread (see _queue_snapshot): the adapters are
+        # thread-safe for this read (Redis client, Postgres under
+        # its shared lock, in-memory counters).
         try:
             return queue.depth, queue.running, True
         except Exception:
@@ -1439,10 +1488,41 @@ def create_app(
             # seconds, so a down store must not turn into a
             # traceback-per-scrape log flood.
             now = time.monotonic()
-            if now - _queue_snapshot_last_log[0] >= 60.0:
+            last = _queue_snapshot_last_log[0]
+            if last is None or now - last >= 60.0:
                 _queue_snapshot_last_log[0] = now
                 log.exception("queue depth read failed")
             return None, None, False
+
+    async def _queue_snapshot() -> tuple[int | None, int | None, bool]:
+        # Cached + single-flight + off the event loop. The sync
+        # store read used to run inline in these async handlers:
+        # a hung store (10s socket/statement timeouts) froze the
+        # whole loop — /health included — on every scrape, and
+        # unauthenticated /health+/ready polling could pin the
+        # Postgres shared-connection lock. Now concurrent
+        # scrapes share one refresh in a thread and repeats
+        # inside the TTL are served from cache; the loop (and
+        # liveness) stays responsive while the store hangs, and
+        # the first scrape after the timeout reports store_ok
+        # false instead of timing out itself.
+        cached_at = _queue_snapshot_cache["cached_at"]
+        if (_queue_snapshot_cache["value"] is not None
+                and cached_at is not None
+                and time.monotonic() - cached_at
+                < _QUEUE_SNAPSHOT_TTL_SECONDS):
+            return _queue_snapshot_cache["value"]
+        task = _queue_snapshot_cache["task"]
+        if task is None or task.done():
+            task = asyncio.create_task(
+                asyncio.to_thread(_read_queue_snapshot))
+            _queue_snapshot_cache["task"] = task
+        # Shield: one scraper disconnecting must not cancel the
+        # refresh every other scraper is waiting on.
+        value = await asyncio.shield(task)
+        _queue_snapshot_cache["value"] = value
+        _queue_snapshot_cache["cached_at"] = time.monotonic()
+        return value
 
     @app.get("/health")
     async def health() -> dict:
@@ -1450,7 +1530,7 @@ def create_app(
         # after a failed warmup, so an orchestrator does not
         # restart-loop a process whose real problem is weights /
         # device / dtype. Use /ready to gate traffic.
-        queue_depth, running_jobs, store_ok = _queue_snapshot()
+        queue_depth, running_jobs, store_ok = await _queue_snapshot()
         return {
             "status": "ok",
             "version": VERSION,
@@ -1481,7 +1561,7 @@ def create_app(
         warmup. Carries the resolved compute device/dtype so an
         operator can verify a replica landed on the intended card
         class — never the model path, GPU name, or any secret."""
-        queue_depth, running_jobs, store_ok = _queue_snapshot()
+        queue_depth, running_jobs, store_ok = await _queue_snapshot()
         snapshot = readiness.snapshot()
         is_ready = snapshot["model_ready"] and store_ok
         return JSONResponse(
@@ -1543,7 +1623,7 @@ def create_app(
         histogram, queue/running gauges, model readiness. No
         identities, job ids, paths, or configuration values."""
         require_metrics_access(request)
-        queue_depth, running_jobs, store_ok = _queue_snapshot()
+        queue_depth, running_jobs, store_ok = await _queue_snapshot()
         return PlainTextResponse(
             metrics.render_prometheus(
                 queue_depth=queue_depth,
@@ -1553,6 +1633,7 @@ def create_app(
                 max_concurrency=settings.max_concurrency,
                 store_ok=store_ok,
                 is_fake_model=model.is_fake,
+                warmup_disabled=readiness.state == "disabled",
             ),
             media_type="text/plain; version=0.0.4; charset=utf-8",
         )
@@ -1562,7 +1643,7 @@ def create_app(
         """Aggregate JSON behind the local dashboard. Same access
         gate and same privacy contract as /metrics."""
         require_metrics_access(request)
-        queue_depth, running_jobs, store_ok = _queue_snapshot()
+        queue_depth, running_jobs, store_ok = await _queue_snapshot()
         snapshot = metrics.snapshot()
         readiness_snapshot = readiness.snapshot()
         return build_monitor_payload(

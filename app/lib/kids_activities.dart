@@ -187,9 +187,12 @@ List<KidsDhikrActivity> kidsShortAdhkar(AdhkarData data) {
   final result = <KidsDhikrActivity>[];
   for (final category in data.categories) {
     for (final dhikr in category.items) {
-      if (!seen.add(dhikr.id)) continue;
+      // Filter before deduping: the same id can appear in two
+      // categories (morning/evening) with different repeats, and an
+      // ineligible first copy must not hide an eligible later one.
       if (dhikr.repeat < 1 || dhikr.repeat > kidsDhikrMaxRepeat) continue;
       if (splitAyahWords(dhikr.text).length > kidsDhikrMaxWords) continue;
+      if (!seen.add(dhikr.id)) continue;
       result.add(
         KidsDhikrActivity(dhikr: dhikr, categoryTitle: category.title),
       );

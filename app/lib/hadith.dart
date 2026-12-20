@@ -77,8 +77,13 @@ class Hadith {
   String get preview {
     final flat = flattenedPreviewPrefix(text, 140);
     if (flat.length <= 140) return flat;
-    final cut = flat.lastIndexOf(' ', 140);
-    return '${flat.substring(0, cut > 60 ? cut : 140)}…';
+    var cut = flat.lastIndexOf(' ', 140);
+    if (cut <= 60) cut = 140;
+    // لا قطع داخل زوج سوروجيت (حرف خارج BMP) فيفسد النص المعروض،
+    // كما في معاينة المعرفة.
+    final unit = flat.codeUnitAt(cut - 1);
+    if (unit >= 0xD800 && unit <= 0xDBFF) cut--;
+    return '${flat.substring(0, cut)}…';
   }
 
   String? _normalizedText;
@@ -168,9 +173,12 @@ class HadithData {
       if (matches.isEmpty) return const [];
       scope = matches.first.items;
     }
+    // سقف كلمات الاستعلام كما في بحث المعرفة: بحث AND بعشرات
+    // الكلمات لا معنى له ويكلّف مسح كل النصوص لكل كلمة.
     final terms = normalizeArabic(query)
         .split(' ')
         .where((term) => term.isNotEmpty)
+        .take(20)
         .toList();
     if (terms.isEmpty) return List.of(scope);
     return [
@@ -293,40 +301,52 @@ class HadithData {
     required String categoryId,
     required String categoryTitle,
   }) {
-    final reference = json['reference'] as Map<String, dynamic>?;
+    final rawReference = json['reference'];
     final id = json['id'];
     final number = json['number'];
     final text = json['text'];
     final arabicNumber = json['arabicNumber'];
+    final rawGrades = json['grades'];
+    // الأرقام أعداد صحيحة حصرًا: 1.5 كان يُقتطع إلى 1 فيمر
+    // التسلسل برقم لم ينشره المصدر، والأنواع الشاذة ترمي
+    // FormatException لا TypeError من cast.
     if (id is! String ||
         id.trim().isEmpty ||
-        number is! num ||
-        number.toInt() < 1 ||
+        number is! int ||
+        number < 1 ||
         text is! String ||
         text.trim().isEmpty ||
-        (arabicNumber != null &&
-            (arabicNumber is! num || arabicNumber.toInt() < 1))) {
+        (arabicNumber != null && (arabicNumber is! int || arabicNumber < 1)) ||
+        (rawReference != null && rawReference is! Map<String, dynamic>) ||
+        (rawGrades != null && rawGrades is! List)) {
       throw FormatException('hadith entry incomplete: $id');
     }
-    final referenceBook = (reference?['book'] as num?)?.toInt();
-    final referenceHadith = (reference?['hadith'] as num?)?.toInt();
+    final reference = rawReference as Map<String, dynamic>?;
+    final referenceBook = reference?['book'];
+    final referenceHadith = reference?['hadith'];
     if (reference != null &&
-        ((referenceBook ?? 0) < 1 || (referenceHadith ?? 0) < 1)) {
+        (referenceBook is! int ||
+            referenceBook < 1 ||
+            referenceHadith is! int ||
+            referenceHadith < 1)) {
       throw FormatException('hadith $id has incomplete source reference');
     }
     return Hadith(
       id: id,
-      number: number.toInt(),
+      number: number,
       text: text,
       categoryId: categoryId,
       categoryTitle: categoryTitle,
-      arabicNumber: (arabicNumber as num?)?.toInt(),
+      arabicNumber: arabicNumber as int?,
       grades: [
-        for (final grade in (json['grades'] as List? ?? const []))
-          HadithGrade.fromJson(grade as Map<String, dynamic>),
+        for (final grade in (rawGrades as List? ?? const []))
+          if (grade is Map<String, dynamic>)
+            HadithGrade.fromJson(grade)
+          else
+            throw FormatException('hadith $id grade is not an object'),
       ],
-      referenceBook: referenceBook,
-      referenceHadith: referenceHadith,
+      referenceBook: referenceBook as int?,
+      referenceHadith: referenceHadith as int?,
     );
   }
 
@@ -408,6 +428,16 @@ String normalizeArabic(String input) {
     if (pendingSpace) {
       buffer.writeCharCode(0x20);
       pendingSpace = false;
+    }
+    // الأرقام العربية المشرقية والفارسية إلى غربية، فيطابق بحث
+    // «٢» رقم الحديث 2 ونصًا فيه «2» والعكس، كما في بقية البحث.
+    if (rune >= 0x0660 && rune <= 0x0669) {
+      buffer.writeCharCode(0x30 + rune - 0x0660);
+      continue;
+    }
+    if (rune >= 0x06F0 && rune <= 0x06F9) {
+      buffer.writeCharCode(0x30 + rune - 0x06F0);
+      continue;
     }
     buffer.writeCharCode(switch (rune) {
       0x0622 || 0x0623 || 0x0625 || 0x0671 => 0x0627, // آ أ إ ٱ ← ا
