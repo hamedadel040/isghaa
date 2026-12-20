@@ -910,7 +910,6 @@ Future<bool> scrubKeyFromLocalCopies(
       ok = await prefs.remove(copyKey) && ok;
       continue;
     }
-    if (!raw.contains(key)) continue;
     Map<String, dynamic>? decoded;
     try {
       final parsed = jsonDecode(raw);
@@ -920,9 +919,18 @@ Future<bool> scrubKeyFromLocalCopies(
     }
     final entries = decoded?['entries'];
     if (decoded == null || entries is! Map<String, dynamic>) {
-      ok = await prefs.remove(copyKey) && ok;
+      // نسخة تالفة الشكل: تُحذف كلها إن حملت المفتاح، ولو
+      // مكتوبًا بهروب JSON ‏(‎\u002e‎ بدل النقطة) فالنص الخام
+      // لا يحتوي المفتاح حرفيًا بينما فكّها عند الاسترجاع
+      // كان سيعيده. فكّ الهروب للكشف فقط.
+      if (_mentionsKey(raw, key)) {
+        ok = await prefs.remove(copyKey) && ok;
+      }
       continue;
     }
+    // الشكل سليم: الحكم للمدخلات المفكوكة نفسها، فمفتاح مكتوب
+    // بهروب JSON داخل entries يُكشف ويُزال، وذكر المفتاح داخل
+    // قيمة نصية لا يدمّر نسخة أمان لا تحمل مدخله.
     if (!entries.containsKey(key)) continue;
     entries.remove(key);
     final rewritten = jsonEncode(decoded);
@@ -934,4 +942,15 @@ Future<bool> scrubKeyFromLocalCopies(
     }
   }
   return ok;
+}
+
+/// هل يذكر نص خام [key] حرفيًا أو بهروب JSON ‏(‎\uXXXX‎)؟
+/// للكشف في نسخة تالفة لا تقبل الفكّ الكامل فقط.
+bool _mentionsKey(String raw, String key) {
+  if (raw.contains(key)) return true;
+  final unescaped = raw.replaceAllMapped(
+    RegExp(r'\\u([0-9a-fA-F]{4})'),
+    (m) => String.fromCharCode(int.parse(m.group(1)!, radix: 16)),
+  );
+  return unescaped.contains(key);
 }

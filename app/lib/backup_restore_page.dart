@@ -471,6 +471,12 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
         _setError('تعذّر حذف نسخة الأمان؛ ما تزال محفوظة على الجهاز.');
       }
       await _load();
+    } catch (_) {
+      // بلا إعادة تحميل: الحالة المعروضة (النسخة موجودة) ما
+      // تزال صحيحة، وإعادة قراءة فاشلة كانت ستدهس هذا الخطأ.
+      if (mounted) {
+        _setError('تعذّر حذف نسخة الأمان؛ ما تزال محفوظة على الجهاز.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -495,6 +501,10 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
         _setError('تعذّر حذف نسخة ما قبل الترقية؛ ما تزال محفوظة على الجهاز.');
       }
       await _load();
+    } catch (_) {
+      if (mounted) {
+        _setError('تعذّر حذف نسخة ما قبل الترقية؛ ما تزال محفوظة على الجهاز.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

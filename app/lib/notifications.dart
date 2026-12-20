@@ -958,7 +958,11 @@ class SharedPrefsNotificationSettingsStore
   @override
   Future<void> save(NotificationSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(key, settings.encode());
+    // نتيجة false = لم تصل القرص: تُرمى فتتراجع الواجهة
+    // وتعلن الفشل بدل إعداد يختفي عند إغلاق التطبيق.
+    if (!await prefs.setString(key, settings.encode())) {
+      throw StateError('notification settings save failed');
+    }
   }
 }
 

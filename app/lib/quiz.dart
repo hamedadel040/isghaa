@@ -918,6 +918,13 @@ class QuizSession {
     if (questions.isEmpty) {
       throw ArgumentError.value(questions, 'questions', 'must not be empty');
     }
+    if (secondsPerQuestion != null && secondsPerQuestion! <= 0) {
+      throw ArgumentError.value(
+        secondsPerQuestion,
+        'secondsPerQuestion',
+        'must be positive when set',
+      );
+    }
   }
 
   final List<QuizQuestion> questions;
@@ -988,7 +995,13 @@ class QuizSession {
     return !isFinished;
   }
 
+  /// سجل الجلسة المنتهية لحفظه في التاريخ المحلي. جلسة لم تنتهِ
+  /// لا تُسجَّل: نتيجتها الجزئية بمقام أسئلتها كلها تسمّم التاريخ
+  /// وأفضل نتيجة كأنها جلسة كاملة.
   QuizResultRecord toRecord(DateTime finishedAt, {Duration? duration}) {
+    if (!isFinished) {
+      throw StateError('لا يُسجَّل إلا جلسة منتهية');
+    }
     return QuizResultRecord(
       finishedAt: finishedAt,
       difficulty: questions.first.difficulty,

@@ -46,6 +46,19 @@ class _LoadFailStore implements CirclesStore {
   Future<void> save(CirclesState state) async {}
 }
 
+class _FlakyCirclesStore extends MemoryCirclesStore {
+  _FlakyCirclesStore(super.initial, {this.failLoads = 0});
+  int failLoads;
+  @override
+  Future<CirclesState> load() async {
+    if (failLoads > 0) {
+      failLoads--;
+      throw StateError('load failed');
+    }
+    return super.load();
+  }
+}
+
 class _SaveFailStore extends MemoryCirclesStore {
   _SaveFailStore(super.initial);
   @override
@@ -730,7 +743,7 @@ void main() {
   });
 
   group('robustness: CirclesPage failures', () {
-    testWidgets('load failure shows notice instead of spinning forever', (
+    testWidgets('load failure blocks creation instead of overwriting data', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -740,8 +753,27 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.textContaining('تعذّرت قراءة'), findsOneWidget);
-      expect(find.textContaining('لا حلقات بعد'), findsOneWidget);
+      expect(find.byKey(const Key('circles-load-error')), findsOneWidget);
+      // No empty state and no create button: saving over unread
+      // on-disk data would silently destroy existing circles.
+      expect(find.textContaining('لا حلقات بعد'), findsNothing);
+      expect(find.text('حلقة جديدة'), findsNothing);
+      expect(find.byKey(const Key('circles-retry')), findsOneWidget);
+    });
+
+    testWidgets('load failure retry recovers existing circles', (tester) async {
+      final store = _FlakyCirclesStore(sampleState(), failLoads: 1);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CirclesPage(store: store, today: monday),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('circles-load-error')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('circles-retry')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('circles-load-error')), findsNothing);
+      expect(find.text('حلقة الفجر'), findsOneWidget);
     });
 
     testWidgets('save failure is reported, not announced as success', (

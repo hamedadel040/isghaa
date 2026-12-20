@@ -55,6 +55,12 @@ class VolunteersPage extends StatefulWidget {
   State<VolunteersPage> createState() => _VolunteersPageState();
 }
 
+/// أرقام عربية (٠-٩) ومشرقية (۰-۹) مقبولة كاللاتينية في الحقول
+/// الرقمية، كما في صفحة الحلقات؛ لوحة مفاتيح عربية لا تُرفض صامتة.
+final _localizedDigitsFormatter = FilteringTextInputFormatter.allow(
+  RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9]'),
+);
+
 class _VolunteersPageState extends State<VolunteersPage> {
   late final VolunteersStore _store =
       widget.store ?? SharedPrefsVolunteersStore();
@@ -231,8 +237,8 @@ class _VolunteersPageState extends State<VolunteersPage> {
         sheikhId: sheikhId,
         title: _titleController.text,
         startsAt: _startsAt ?? _now().add(const Duration(days: 1)),
-        durationMinutes: int.tryParse(_durationController.text) ?? 0,
-        capacity: int.tryParse(_capacityController.text) ?? 0,
+        durationMinutes: parseLocalizedInt(_durationController.text) ?? 0,
+        capacity: parseLocalizedInt(_capacityController.text) ?? 0,
         audience: _audience,
         recordingRequested: _recordingRequested,
         now: _now(),
@@ -455,9 +461,7 @@ class _VolunteersPageState extends State<VolunteersPage> {
                         child: TextField(
                           controller: _durationController,
                           keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                          ],
+                          inputFormatters: [_localizedDigitsFormatter],
                           decoration: InputDecoration(
                             labelText: 'المدة بالدقائق (١٠–١٨٠)'.tr(
                               context.language,
@@ -470,9 +474,7 @@ class _VolunteersPageState extends State<VolunteersPage> {
                         child: TextField(
                           controller: _capacityController,
                           keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                          ],
+                          inputFormatters: [_localizedDigitsFormatter],
                           decoration: InputDecoration(
                             labelText: 'السعة القصوى للمقاعد'.tr(
                               context.language,
@@ -894,8 +896,12 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
     try {
       final booking = widget.state.bookSeat(
         sessionId: session.id,
-        // معرّف محلي مؤقت من الاسم؛ الحسابات الحقيقية مع الخادم.
-        participantId: 'local:${name.toLowerCase()}',
+        // معرّف محلي مؤقت من الاسم المُطبَّع (مسافات موحدة) حتى لا
+        // يُتجاوز الحظر/الإخراج/منع التكرار بمسافة زائدة، وبنطاق
+        // participant حتى لا يصطدم باسم مثل «me» بمعرّف المُبلِّغ.
+        // الحسابات الحقيقية مع الخادم.
+        participantId:
+            'local:participant:${name.toLowerCase().replaceAll(RegExp(r'\s+'), ' ')}',
         displayName: name,
         declaredMinor: _isMinor,
         ageYears: parseLocalizedInt(_ageController.text),
@@ -1043,7 +1049,7 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
     try {
       widget.state.fileReport(
         sessionId: session.id,
-        reporterId: 'local:me',
+        reporterId: 'local:reporter',
         reportedId: booking.participantId,
         category: result.$1,
         details: result.$2,
@@ -1182,7 +1188,7 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
                 controller: _ageController,
                 onChanged: (_) => setState(() {}),
                 keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                inputFormatters: [_localizedDigitsFormatter],
                 decoration: InputDecoration(
                   labelText: 'العمر (إلزامي — أقل من ١٨ يعني قاصرًا)'.tr(
                     context.language,
@@ -1211,7 +1217,7 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
                   key: const Key('book-guardian-age'),
                   controller: _guardianAgeController,
                   keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [_localizedDigitsFormatter],
                   decoration: InputDecoration(
                     labelText: 'عمر ولي الأمر (إلزامي — يجب أن يكون بالغًا)'.tr(
                       context.language,
@@ -1319,8 +1325,8 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
       child: ListTile(
         title: Text(
           '${booking.displayName}'
-          '${booking.isMinor ? ' (قاصر — وليه ${booking.guardianName})' : ''}'
-          '${booking.muted ? ' — مكتوم' : ''}',
+          '${booking.isMinor ? ' (قاصر — وليه {0})'.trf(context.language, [booking.guardianName]) : ''}'
+          '${booking.muted ? ' — مكتوم'.tr(context.language) : ''}',
           style: TextStyle(color: p.text),
         ),
         subtitle: Text(
@@ -1361,6 +1367,15 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
                 await _moderate(session, booking, ModerationAction.ban);
               case 'report':
                 await _report(session, booking);
+              case 'withdraw-consent':
+                try {
+                  state.setRecordingConsent(booking.id, consent: false);
+                  await _changed('سُحبت موافقة تسجيل {0}.', [
+                    booking.displayName,
+                  ]);
+                } catch (e) {
+                  _showError(e);
+                }
             }
           },
           itemBuilder: (_) => [
@@ -1388,6 +1403,13 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
               value: 'report',
               child: Text('بلاغ إساءة'.tr(context.language)),
             ),
+            // سحب موافقة التسجيل متاح دائمًا من الواجهة، لا عند
+            // الحجز فقط؛ رفضٌ واحد يوقف أهلية التسجيل فورًا.
+            if (session.recordingRequested && booking.recordingConsent)
+              PopupMenuItem(
+                value: 'withdraw-consent',
+                child: Text('سحب موافقة التسجيل'.tr(context.language)),
+              ),
           ],
         ),
       ),

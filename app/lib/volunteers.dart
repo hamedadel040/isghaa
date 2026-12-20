@@ -21,6 +21,7 @@
 // حسابات وهوية حقيقية، لجنة اعتماد تدخل الفحوصات من جهة موثوقة،
 // إشعارات، وتسجيل فعلي بموافقة (هنا الموافقة فقط، بلا تسجيل).
 
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:math';
 
@@ -64,6 +65,7 @@ enum VolunteersError {
   reportNoteRequired,
   cannotReportSelf,
   recordingConsentByGuardianOnly,
+  localStorageFull,
 }
 
 class VolunteersException implements Exception {
@@ -109,6 +111,7 @@ class VolunteersException implements Exception {
     VolunteersError.cannotReportSelf => 'لا يمكن الإبلاغ عن نفسك.',
     VolunteersError.recordingConsentByGuardianOnly =>
       'موافقة تسجيل القاصر من ولي أمره فقط.',
+    VolunteersError.localStorageFull => 'بلغت البيانات المحلية حدها الأقصى على هذا الجهاز؛ احذف بيانات قديمة أو انتظر الخادم.',
   };
 
   String messageFor(AppLanguage language) => arabicMessage.tr(language);
@@ -122,6 +125,16 @@ Never _fail(VolunteersError e) => throw VolunteersException(e);
 String _newId(Random random) {
   final bytes = [for (var i = 0; i < 12; i++) random.nextInt(256)];
   return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+}
+
+/// معرّف لا يصطدم بموجود: الاصطدام كان يجعل decode يرفض الحالة
+/// كلها عند أول قراءة (معرّفات مكررة) فيضيع كل شيء بصمت.
+String _uniqueId(Random random, Set<String> taken) {
+  for (var attempt = 0; attempt < 100; attempt++) {
+    final id = _newId(random);
+    if (!taken.contains(id)) return id;
+  }
+  throw StateError('could not generate a unique id');
 }
 
 /// معرّف صالح الشكل من JSON غير موثوق: غير فارغ ومحصور الطول.
@@ -167,10 +180,15 @@ class SheikhProfile {
     required this.id,
     required String displayName,
     Set<VerificationCheck>? checks,
-    this.revoked = false,
-    this.revocationReason,
+    this._revoked = false,
+    String? revocationReason,
   }) : displayName = _cleanName(displayName),
-       checks = checks ?? <VerificationCheck>{} {
+       // نسخة غير قابلة للتعديل: الاعتماد لا يُمنح ذاتيًا بتعديل
+       // المجموعة من خارج الطبقة ولا بتعديل مجموعة المتصل بعد البناء.
+       checks = Set.unmodifiable(checks ?? const <VerificationCheck>{}),
+       _revocationReason = revocationReason == null
+           ? null
+           : _cleanName(revocationReason, max: 200) {
     if (id.trim().isEmpty) _fail(VolunteersError.invalidInput);
   }
 
@@ -180,8 +198,11 @@ class SheikhProfile {
   /// الفحوصات المسجلة فعلًا. الشارة تُشتق منها دائمًا.
   final Set<VerificationCheck> checks;
 
-  bool revoked;
-  String? revocationReason;
+  bool _revoked;
+  String? _revocationReason;
+
+  bool get revoked => _revoked;
+  String? get revocationReason => _revocationReason;
 
   bool has(VerificationCheck c) => checks.contains(c);
 
@@ -337,7 +358,7 @@ class LiveSession {
     required this.audience,
     this.isPrivate = false,
     this.recordingRequested = false,
-    this.status = SessionStatus.scheduled,
+    this._status = SessionStatus.scheduled,
     required this.createdAt,
   }) : title = _cleanName(title, max: 80) {
     if (id.trim().isEmpty || sheikhId.trim().isEmpty) {
@@ -377,7 +398,8 @@ class LiveSession {
   /// إلا بموافقة كل مشارك مؤكد (ولي القاصر عنه).
   final bool recordingRequested;
 
-  SessionStatus status;
+  SessionStatus _status;
+  SessionStatus get status => _status;
   final DateTime createdAt;
 
   bool get isCancelled => status == SessionStatus.cancelled;
@@ -480,24 +502,25 @@ class Booking {
     required this.participantId,
     required String displayName,
     required this.isMinor,
-    this.guardianName,
+    String? guardianName,
     this.guardianPresent = false,
-    this.recordingConsent = false,
-    this.status = BookingStatus.confirmed,
-    this.muted = false,
+    this._recordingConsent = false,
+    this._status = BookingStatus.confirmed,
+    this._muted = false,
     required this.bookedAt,
     required this.seq,
-  }) : displayName = _cleanName(displayName) {
+  }) : displayName = _cleanName(displayName),
+       guardianName = (guardianName == null || guardianName.trim().isEmpty)
+           ? null
+           : _cleanName(guardianName) {
     if (id.trim().isEmpty ||
         sessionId.trim().isEmpty ||
         participantId.trim().isEmpty) {
       _fail(VolunteersError.invalidInput);
     }
     // ثابت لا يُكسر حتى من JSON معدَّل: قاصر نشط بلا ولي حاضر ممنوع.
-    if (isMinor && status.isActive) {
-      if (!guardianPresent ||
-          guardianName == null ||
-          guardianName!.trim().isEmpty) {
+    if (isMinor && _status.isActive) {
+      if (!guardianPresent || this.guardianName == null) {
         _fail(VolunteersError.guardianRequired);
       }
     }
@@ -514,10 +537,14 @@ class Booking {
   final bool guardianPresent;
 
   /// موافقة تسجيل صريحة، افتراضها الرفض. للقاصر من وليه فقط.
-  bool recordingConsent;
+  /// تتغير عبر [VolunteersState.setRecordingConsent] فقط.
+  bool _recordingConsent;
+  bool get recordingConsent => _recordingConsent;
 
-  BookingStatus status;
-  bool muted;
+  BookingStatus _status;
+  BookingStatus get status => _status;
+  bool _muted;
+  bool get muted => _muted;
   final DateTime bookedAt;
 
   /// ترتيب وصول ثابت لقائمة الانتظار حتى لو تساوت الأوقات.
@@ -613,7 +640,7 @@ class LocalBan {
     this.sheikhId,
     required String reason,
     required this.createdAt,
-    this.active = true,
+    this._active = true,
   }) : reason = _cleanName(reason, max: 200) {
     if (participantId.trim().isEmpty) _fail(VolunteersError.invalidInput);
   }
@@ -622,7 +649,8 @@ class LocalBan {
   final String? sheikhId;
   final String reason;
   final DateTime createdAt;
-  bool active;
+  bool _active;
+  bool get active => _active;
 
   bool appliesTo(String participant, String sheikh) =>
       active &&
@@ -663,14 +691,18 @@ class LocalBan {
 
 /// سجل إشراف محلي للمساءلة: من فعل ماذا ومتى ولماذا.
 class ModerationEvent {
-  const ModerationEvent({
+  ModerationEvent({
     required this.sessionId,
     required this.participantId,
     required this.action,
     required this.actorRole,
-    required this.reason,
+    required String reason,
     required this.at,
-  });
+  }) : reason = _cleanName(reason, max: 200) {
+    if (sessionId.trim().isEmpty || participantId.trim().isEmpty) {
+      _fail(VolunteersError.invalidInput);
+    }
+  }
 
   final String sessionId;
   final String participantId;
@@ -704,14 +736,18 @@ class ModerationEvent {
     if (reason is! String || at == null || action == null || role == null) {
       return null;
     }
-    return ModerationEvent(
-      sessionId: sessionId,
-      participantId: participantId,
-      action: action,
-      actorRole: role,
-      reason: reason,
-      at: at,
-    );
+    try {
+      return ModerationEvent(
+        sessionId: sessionId,
+        participantId: participantId,
+        action: action,
+        actorRole: role,
+        reason: reason,
+        at: at,
+      );
+    } on VolunteersException {
+      return null;
+    }
   }
 }
 
@@ -766,10 +802,13 @@ class AbuseReport {
     required this.category,
     required String details,
     required this.createdAt,
-    this.status = ReportStatus.newReport,
-    this.reviewerNote,
-    this.reviewedAt,
-  }) : details = _cleanName(details, max: 1000) {
+    this._status = ReportStatus.newReport,
+    String? reviewerNote,
+    this._reviewedAt,
+  }) : details = _cleanName(details, max: 1000),
+       _reviewerNote = (reviewerNote == null || reviewerNote.trim().isEmpty)
+           ? null
+           : _cleanName(reviewerNote, max: 1000) {
     if (id.trim().isEmpty ||
         reporterId.trim().isEmpty ||
         reportedId.trim().isEmpty) {
@@ -777,6 +816,10 @@ class AbuseReport {
     }
     if (details.trim().length < 10) _fail(VolunteersError.invalidInput);
     if (reporterId == reportedId) _fail(VolunteersError.cannotReportSelf);
+    // بلاغ مغلق بلا ملاحظة مراجعة أو وقت مراجعة لا يُقبل حتى من JSON.
+    if (_status.isTerminal && (_reviewerNote == null || _reviewedAt == null)) {
+      _fail(VolunteersError.reportNoteRequired);
+    }
   }
 
   final String id;
@@ -788,9 +831,12 @@ class AbuseReport {
   final ReportCategory category;
   final String details;
   final DateTime createdAt;
-  ReportStatus status;
-  String? reviewerNote;
-  DateTime? reviewedAt;
+  ReportStatus _status;
+  ReportStatus get status => _status;
+  String? _reviewerNote;
+  String? get reviewerNote => _reviewerNote;
+  DateTime? _reviewedAt;
+  DateTime? get reviewedAt => _reviewedAt;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -864,20 +910,51 @@ class VolunteersState {
     List<AbuseReport>? reports,
     List<ModerationEvent>? moderationLog,
     this.nextSeq = 1,
-  }) : sheikhs = sheikhs ?? [],
-       sessions = sessions ?? [],
-       bookings = bookings ?? [],
-       bans = bans ?? [],
-       reports = reports ?? [],
-       moderationLog = moderationLog ?? [];
+  }) : _sheikhs = List.of(sheikhs ?? const []),
+       _sessions = List.of(sessions ?? const []),
+       _bookings = List.of(bookings ?? const []),
+       _bans = List.of(bans ?? const []),
+       _reports = List.of(reports ?? const []),
+       _moderationLog = List.of(moderationLog ?? const []) {
+    // سقوف الحفظ المحلي مفروضة عند البناء وكل عملية نمو، لا عند
+    // القراءة فقط: تجاوزها كان يُحفظ ثم يرفضه decode فيضيع الكل.
+    if (_sheikhs.length > maxSheikhs ||
+        _sessions.length > maxSessions ||
+        _bookings.length > maxBookings ||
+        _bans.length > maxBans ||
+        _reports.length > maxReports ||
+        _moderationLog.length > maxModerationLog ||
+        nextSeq < 1 ||
+        nextSeq > maxNextSeq) {
+      throw ArgumentError('volunteers state exceeds local storage caps');
+    }
+  }
 
-  final List<SheikhProfile> sheikhs;
-  final List<LiveSession> sessions;
-  final List<Booking> bookings;
-  final List<LocalBan> bans;
-  final List<AbuseReport> reports;
-  final List<ModerationEvent> moderationLog;
+  static const maxSheikhs = 500;
+  static const maxSessions = 2000;
+  static const maxBookings = 20000;
+  static const maxBans = 5000;
+  static const maxReports = 5000;
+  static const maxModerationLog = 10000;
+  static const maxNextSeq = 100000000;
+
+  final List<SheikhProfile> _sheikhs;
+  final List<LiveSession> _sessions;
+  final List<Booking> _bookings;
+  final List<LocalBan> _bans;
+  final List<AbuseReport> _reports;
+  final List<ModerationEvent> _moderationLog;
   int nextSeq;
+
+  /// عروض غير قابلة للتعديل: النمو عبر عمليات الحالة فقط حتى
+  /// لا تُتجاوز السقوف وقواعد السلامة بإضافة مباشرة.
+  List<SheikhProfile> get sheikhs => UnmodifiableListView(_sheikhs);
+  List<LiveSession> get sessions => UnmodifiableListView(_sessions);
+  List<Booking> get bookings => UnmodifiableListView(_bookings);
+  List<LocalBan> get bans => UnmodifiableListView(_bans);
+  List<AbuseReport> get reports => UnmodifiableListView(_reports);
+  List<ModerationEvent> get moderationLog =>
+      UnmodifiableListView(_moderationLog);
 
   SheikhProfile? sheikhById(String id) =>
       sheikhs.where((s) => s.id == id).firstOrNull;
@@ -942,11 +1019,16 @@ class VolunteersState {
   /// الفحوصات تصل من لجنة/خادم لاحقًا؛ هنا للعرض والجدولة التجريبية فقط
   /// بعد حقن حالة موثقة (كما في الاختبارات).
   SheikhProfile addSheikh({required String displayName, Random? random}) {
+    if (_sheikhs.length >= maxSheikhs) {
+      _fail(VolunteersError.localStorageFull);
+    }
     final sheikh = SheikhProfile(
-      id: _newId(random ?? Random.secure()),
+      id: _uniqueId(random ?? Random.secure(), {
+        for (final s in _sheikhs) s.id,
+      }),
       displayName: displayName,
     );
-    sheikhs.add(sheikh);
+    _sheikhs.add(sheikh);
     return sheikh;
   }
 
@@ -955,8 +1037,8 @@ class VolunteersState {
     final sheikh = sheikhById(sheikhId);
     if (sheikh == null) return false;
     sheikh
-      ..revoked = true
-      ..revocationReason = _cleanName(reason, max: 200);
+      .._revoked = true
+      .._revocationReason = _cleanName(reason, max: 200);
     return true;
   }
 
@@ -985,8 +1067,13 @@ class VolunteersState {
       _fail(VolunteersError.capacityTooLargeForProbation);
     }
     if (!startsAt.isAfter(now)) _fail(VolunteersError.sessionInPast);
+    if (_sessions.length >= maxSessions) {
+      _fail(VolunteersError.localStorageFull);
+    }
     final session = LiveSession(
-      id: _newId(random ?? Random.secure()),
+      id: _uniqueId(random ?? Random.secure(), {
+        for (final s in _sessions) s.id,
+      }),
       sheikhId: sheikhId,
       title: title,
       startsAt: startsAt,
@@ -1001,7 +1088,7 @@ class VolunteersState {
       (s) => s.sheikhId == sheikhId && !s.isCancelled && s.overlaps(session),
     );
     if (conflict) _fail(VolunteersError.sheikhTimeConflict);
-    sessions.add(session);
+    _sessions.add(session);
     return session;
   }
 
@@ -1023,11 +1110,11 @@ class VolunteersState {
     if (session.phaseAt(now) == RoomPhase.ended) {
       _fail(VolunteersError.sessionEnded);
     }
-    session.status = SessionStatus.cancelled;
+    session._status = SessionStatus.cancelled;
     var affected = 0;
     for (final booking in bookingsFor(sessionId)) {
       if (booking.status.isActive) {
-        booking.status = BookingStatus.cancelled;
+        booking._status = BookingStatus.cancelled;
         affected++;
       }
     }
@@ -1056,11 +1143,15 @@ class VolunteersState {
     required DateTime now,
     Random? random,
   }) {
+    participantId = participantId.trim();
     final session = sessionById(sessionId);
     if (session == null) _fail(VolunteersError.sessionNotFound);
     final sheikh = sheikhById(session.sheikhId);
     if (sheikh == null) _fail(VolunteersError.sheikhNotFound);
-    if (participantId.trim().isEmpty) _fail(VolunteersError.invalidInput);
+    if (participantId.isEmpty) _fail(VolunteersError.invalidInput);
+    if (_bookings.length >= maxBookings || nextSeq >= maxNextSeq) {
+      _fail(VolunteersError.localStorageFull);
+    }
     // الشيخ المضيف لا يحجز مقعد مشارك في جلسته.
     if (participantId == session.sheikhId) {
       _fail(VolunteersError.invalidInput);
@@ -1129,7 +1220,9 @@ class VolunteersState {
       status = BookingStatus.waitlisted;
     }
     final booking = Booking(
-      id: _newId(random ?? Random.secure()),
+      id: _uniqueId(random ?? Random.secure(), {
+        for (final b in _bookings) b.id,
+      }),
       sessionId: sessionId,
       participantId: participantId,
       displayName: displayName,
@@ -1141,7 +1234,7 @@ class VolunteersState {
       bookedAt: now,
       seq: nextSeq++,
     );
-    bookings.add(booking);
+    _bookings.add(booking);
     return booking;
   }
 
@@ -1152,7 +1245,7 @@ class VolunteersState {
     if (booking == null) _fail(VolunteersError.bookingNotFound);
     if (!booking.status.isActive) return null;
     final wasConfirmed = booking.status == BookingStatus.confirmed;
-    booking.status = BookingStatus.cancelled;
+    booking._status = BookingStatus.cancelled;
     if (!wasConfirmed) return null;
     return _promoteNext(booking.sessionId, now: now);
   }
@@ -1170,10 +1263,11 @@ class VolunteersState {
       sessionId,
       status: BookingStatus.waitlisted,
     )) {
+      if (candidate.participantId == session.sheikhId) continue;
       if (isBanned(candidate.participantId, session.sheikhId)) continue;
       if (candidate.isMinor && !sheikh.isFullyVerified) continue;
       if (candidate.isMinor && !candidate.guardianPresent) continue;
-      candidate.status = BookingStatus.confirmed;
+      candidate._status = BookingStatus.confirmed;
       return candidate;
     }
     return null;
@@ -1217,7 +1311,17 @@ class VolunteersState {
     if (consent && booking.isMinor && !byGuardian) {
       _fail(VolunteersError.recordingConsentByGuardianOnly);
     }
-    booking.recordingConsent = consent;
+    if (consent) {
+      // منحٌ لحجز غير نشط أو جلسة لم تطلب التسجيل لا معنى له وقد
+      // يُقرأ لاحقًا موافقةً لم تُعطَ لهذه الجلسة. السحب دائمًا متاح.
+      final session = sessionById(booking.sessionId);
+      if (!booking.status.isActive ||
+          session == null ||
+          !session.recordingRequested) {
+        _fail(VolunteersError.invalidInput);
+      }
+    }
+    booking._recordingConsent = consent;
   }
 
   /// أهلية بدء التسجيل مستقبلًا: طلب صريح + جلسة جارية + موافقة كل
@@ -1228,7 +1332,11 @@ class VolunteersState {
     if (session.phaseAt(now) != RoomPhase.live) return false;
     final confirmed = bookingsFor(sessionId, status: BookingStatus.confirmed);
     if (confirmed.isEmpty) return false;
-    return confirmed.every((b) => b.recordingConsent);
+    // كل مؤكد يجب أن يكون مؤهلًا للدخول الآن فعلًا (لا حظر، لا
+    // سحب اعتماد، قاصر بولي وشيخ موثق بالكامل) وموافقًا على التسجيل.
+    return confirmed.every(
+      (b) => b.recordingConsent && canJoin(b.id, now: now),
+    );
   }
 
   /// المؤكدون الذين لم يوافقوا على التسجيل بعد (لعرض السبب بصدق).
@@ -1251,6 +1359,7 @@ class VolunteersState {
     required String reason,
     required DateTime now,
   }) {
+    participantId = participantId.trim();
     final session = sessionById(sessionId);
     if (session == null) _fail(VolunteersError.sessionNotFound);
     final isHost =
@@ -1271,21 +1380,26 @@ class VolunteersState {
         )
         .firstOrNull;
     if (booking == null) _fail(VolunteersError.bookingNotFound);
+    if (action == ModerationAction.ban && _bans.length >= maxBans) {
+      // الحظر المرفوع تاريخٌ يُقصّ أولًا قبل رفض حظر جديد.
+      _bans.removeWhere((b) => !b.active);
+      if (_bans.length >= maxBans) _fail(VolunteersError.localStorageFull);
+    }
 
     Booking? promoted;
     switch (action) {
       case ModerationAction.mute:
-        booking.muted = true;
+        booking._muted = true;
       case ModerationAction.unmute:
-        booking.muted = false;
+        booking._muted = false;
       case ModerationAction.kick:
         final wasConfirmed = booking.status == BookingStatus.confirmed;
-        booking.status = BookingStatus.kicked;
+        booking._status = BookingStatus.kicked;
         if (wasConfirmed) promoted = _promoteNext(sessionId, now: now);
       case ModerationAction.ban:
         final wasConfirmed = booking.status == BookingStatus.confirmed;
-        booking.status = BookingStatus.kicked;
-        bans.add(
+        booking._status = BookingStatus.kicked;
+        _bans.add(
           LocalBan(
             participantId: participantId,
             // حظر الشيخ المضيف نطاقه جلساته؛ حظر المشرف عام محليًا.
@@ -1296,7 +1410,15 @@ class VolunteersState {
         );
         if (wasConfirmed) promoted = _promoteNext(sessionId, now: now);
     }
-    moderationLog.add(
+    // سجل الإشراف يدور عند السقف (الأحدث يبقى) حتى لا يمنع
+    // امتلاؤه إجراء سلامة ولا يرفض decode الحالة كلها.
+    if (_moderationLog.length >= maxModerationLog) {
+      _moderationLog.removeRange(
+        0,
+        _moderationLog.length - maxModerationLog + 1,
+      );
+    }
+    _moderationLog.add(
       ModerationEvent(
         sessionId: sessionId,
         participantId: participantId,
@@ -1311,12 +1433,13 @@ class VolunteersState {
 
   /// رفع حظر محلي (مشرف فقط في هذه الطبقة المحلية).
   bool liftBan(String participantId, {String? sheikhId}) {
+    participantId = participantId.trim();
     var lifted = false;
-    for (final ban in bans) {
+    for (final ban in _bans) {
       if (ban.active &&
           ban.participantId == participantId &&
           ban.sheikhId == sheikhId) {
-        ban.active = false;
+        ban._active = false;
         lifted = true;
       }
     }
@@ -1337,16 +1460,21 @@ class VolunteersState {
     if (sessionId != null && sessionById(sessionId) == null) {
       _fail(VolunteersError.sessionNotFound);
     }
+    if (_reports.length >= maxReports) {
+      _fail(VolunteersError.localStorageFull);
+    }
     final report = AbuseReport(
-      id: _newId(random ?? Random.secure()),
+      id: _uniqueId(random ?? Random.secure(), {
+        for (final r in _reports) r.id,
+      }),
       sessionId: sessionId,
-      reporterId: reporterId,
-      reportedId: reportedId,
+      reporterId: reporterId.trim(),
+      reportedId: reportedId.trim(),
       category: category,
       details: details,
       createdAt: now,
     );
-    reports.add(report);
+    _reports.add(report);
     return report;
   }
 
@@ -1370,9 +1498,11 @@ class VolunteersState {
       _fail(VolunteersError.reportNoteRequired);
     }
     report
-      ..status = to
-      ..reviewerNote = note?.trim()
-      ..reviewedAt = now;
+      .._status = to
+      .._reviewerNote = (note == null || note.trim().isEmpty)
+          ? report._reviewerNote
+          : _cleanName(note, max: 1000)
+      .._reviewedAt = now;
     return report;
   }
 
@@ -1412,12 +1542,12 @@ class VolunteersState {
     // سقوف قوائم ضد حالة مصنوعة متضخمة: فحوص الثوابت بعدها
     // (تعارض جلسات/سعة) تربيعية تقريبًا، فلا تُغذّى بلا حد.
     const caps = <String, int>{
-      'sheikhs': 500,
-      'sessions': 2000,
-      'bookings': 20000,
-      'bans': 5000,
-      'reports': 5000,
-      'moderationLog': 10000,
+      'sheikhs': maxSheikhs,
+      'sessions': maxSessions,
+      'bookings': maxBookings,
+      'bans': maxBans,
+      'reports': maxReports,
+      'moderationLog': maxModerationLog,
     };
     List<T>? parseList<T>(String key, T? Function(Object?) parse) {
       final raw = json[key];
@@ -1446,7 +1576,7 @@ class VolunteersState {
         log == null ||
         nextSeq is! int ||
         nextSeq < 1 ||
-        nextSeq > 100000000) {
+        nextSeq > maxNextSeq) {
       return null;
     }
     // معرّفات فريدة ومراجع سليمة.
@@ -1509,6 +1639,43 @@ class VolunteersState {
           return null;
         }
       }
+    }
+    // ثوابت عمليات الحجز/الإشراف نفسها: نشطٌ هو المضيف نفسه أو
+    // محظور، أو انتظار فوق سقفه، أو مراجع مجهولة = JSON معدَّل.
+    final waitlistedBySession = <String, int>{};
+    for (final booking in bookings) {
+      final session = state.sessionById(booking.sessionId)!;
+      if (booking.status.isActive &&
+          (booking.participantId == session.sheikhId ||
+              state.isBanned(booking.participantId, session.sheikhId))) {
+        return null;
+      }
+      if (booking.status == BookingStatus.waitlisted) {
+        waitlistedBySession.update(
+          booking.sessionId,
+          (count) => count + 1,
+          ifAbsent: () => 1,
+        );
+      }
+    }
+    for (final session in sessions) {
+      if ((waitlistedBySession[session.id] ?? 0) > session.capacity * 2) {
+        return null;
+      }
+    }
+    for (final report in reports) {
+      if (report.sessionId != null &&
+          state.sessionById(report.sessionId!) == null) {
+        return null;
+      }
+    }
+    for (final ban in bans) {
+      if (ban.sheikhId != null && state.sheikhById(ban.sheikhId!) == null) {
+        return null;
+      }
+    }
+    for (final event in log) {
+      if (state.sessionById(event.sessionId) == null) return null;
     }
     final confirmedBySession = <String, int>{};
     for (final booking in bookings) {

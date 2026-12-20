@@ -382,6 +382,8 @@ void main() {
         ),
       );
       expect(find.text('٨ رجب ١٤٤٨ هـ'), findsOneWidget);
+      // التاريخ الميلادي العربي بأرقام مشرقية كالهجري، لا غربية.
+      expect(find.text('الجمعة ١٨ ديسمبر ٢٠٢٦ م'), findsOneWidget);
       expect(find.textContaining('الإسراء والمعراج'), findsOneWidget);
       expect(find.textContaining('رمضان ١٤٤٨ هـ بعد ٥٢ يومًا'), findsOneWidget);
       expect(find.textContaining('قد يفرق يومًا عن أم القرى'), findsOneWidget);
@@ -396,15 +398,18 @@ void main() {
       expect(find.text('التقويم الهجري'), findsOneWidget);
       expect(find.text('٨ رجب ١٤٤٨ هـ'), findsOneWidget);
 
-      await tester.tap(find.text('-1'));
+      await tester.tap(find.text('-١'));
       await tester.pump();
       expect(find.text('٧ رجب ١٤٤٨ هـ'), findsOneWidget);
 
       await tester.scrollUntilVisible(
-        find.textContaining('وردك اليومي: 20–21 صفحة'),
+        find.textContaining('وردك اليومي: ٢٠–٢١ صفحة (نحو ١٫٠ جزء)'),
         300,
       );
-      expect(find.textContaining('وردك اليومي: 20–21 صفحة'), findsOneWidget);
+      expect(
+        find.textContaining('وردك اليومي: ٢٠–٢١ صفحة (نحو ١٫٠ جزء)'),
+        findsOneWidget,
+      );
 
       await tester.scrollUntilVisible(
         find.textContaining('لا بهذا الحساب'),
@@ -442,6 +447,25 @@ void main() {
 
     test('اسم شهر غير صالح يرمي ArgumentError لا RangeError', () {
       expect(() => const HijriDate(1448, 13, 1).monthName, throwsArgumentError);
+    });
+
+    test('أرقام عربية مشرقية في التسميات العربية، غربية في en/id', () {
+      expect(
+        formatGregorianArabic(DateTime(2026, 12, 18)),
+        'الجمعة ١٨ ديسمبر ٢٠٢٦ م',
+      );
+      expect(
+        formatGregorianForCode(DateTime(2026, 12, 18), 'en'),
+        'Friday, 18 December 2026',
+      );
+      expect(
+        formatGregorianForCode(DateTime(2026, 12, 18), 'id'),
+        'Jumat, 18 Desember 2026',
+      );
+      const occasion = IslamicOccasion(name: 'x', month: 9, day: 27);
+      expect(occasion.hijriLabel, '٢٧ رمضان');
+      expect(occasion.hijriLabelFor(true), '27 Ramadan');
+      expect(occasion.hijriLabelForCode('id'), '27 Ramadan');
     });
 
     test('ميلادي استباقي قبل -4800 متسق ذهابًا وعودة عبر JDN', () {

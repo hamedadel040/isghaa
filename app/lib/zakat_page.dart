@@ -59,7 +59,11 @@ class _ZakatPageState extends State<ZakatPage> {
   final _currencyController = TextEditingController();
 
   _NisabMode _mode = _NisabMode.directAmount;
-  String? _error;
+
+  /// رسالة الخطأ دالةَ ترجمة تُقيَّم عند العرض حتى تتبع لغة
+  /// الواجهة إن بُدّلت والصفحة حية في درج المجمع، وتبقى النصوص
+  /// العربية ملفوفة بـ.tr فيراها حارس تغطية الترجمة.
+  String Function(AppLanguage)? _error;
   ZakatResult? _result;
 
   @override
@@ -87,19 +91,25 @@ class _ZakatPageState extends State<ZakatPage> {
   }
 
   void _calculate() {
-    final wealth = parseAmount(_wealthController.text);
+    // الإندونيسية تكتب «100.000» مئة ألف (النقطة فاصل آلاف)؛
+    // قراءتها بالوضع الافتراضي تصغّر المبلغ ألف مرة بصمت.
+    final dotThousands = context.language == AppLanguage.id;
+    final wealth = parseAmount(
+      _wealthController.text,
+      dotThousands: dotThousands,
+    );
     if (wealth == null) {
       setState(() {
-        _error = 'أدخل مبلغ المال المدّخر رقمًا صحيحًا.'.tr(context.language);
+        _error = (language) =>
+            'أدخل مبلغ المال المدّخر رقمًا صحيحًا.'.tr(language);
         _result = null;
       });
       return;
     }
     if (wealth < 0) {
       setState(() {
-        _error = 'المال لا يكون سالبًا؛ راجع المبلغ المدخل.'.tr(
-          context.language,
-        );
+        _error = (language) =>
+            'المال لا يكون سالبًا؛ راجع المبلغ المدخل.'.tr(language);
         _result = null;
       });
       return;
@@ -107,34 +117,43 @@ class _ZakatPageState extends State<ZakatPage> {
 
     final double nisab;
     if (_mode == _NisabMode.directAmount) {
-      final entered = parseAmount(_nisabController.text);
+      final entered = parseAmount(
+        _nisabController.text,
+        dotThousands: dotThousands,
+      );
       if (entered == null || entered <= 0) {
         setState(() {
-          _error = 'أدخل مبلغ النصاب بعملة مالك، أكبر من صفر.'.tr(
-            context.language,
-          );
+          _error = (language) =>
+              'أدخل مبلغ النصاب بعملة مالك، أكبر من صفر.'.tr(language);
           _result = null;
         });
         return;
       }
       nisab = entered;
     } else {
-      final price = parseAmount(_goldPriceController.text);
-      final grams = parseAmount(_gramsController.text);
+      final price = parseAmount(
+        _goldPriceController.text,
+        dotThousands: dotThousands,
+      );
+      final grams = parseAmount(
+        _gramsController.text,
+        dotThousands: dotThousands,
+      );
       if (price == null || price <= 0) {
         setState(() {
-          _error =
+          _error = (language) =>
               'أدخل سعر جرام الذهب اليوم بعملتك بنفسك؛ التطبيق لا يجلب أسعارًا.'
-                  .tr(context.language);
+                  .tr(language);
           _result = null;
         });
         return;
       }
       if (grams == null || grams <= 0) {
         setState(() {
-          _error = 'أدخل عدد جرامات النصاب أكبر من صفر، أو اتركه كما هو.'.tr(
-            context.language,
-          );
+          _error = (language) =>
+              'أدخل عدد جرامات النصاب أكبر من صفر، أو اتركه كما هو.'.tr(
+                language,
+              );
           _result = null;
         });
         return;
@@ -143,8 +162,10 @@ class _ZakatPageState extends State<ZakatPage> {
         nisab = nisabFromGoldPrice(goldPricePerGram: price, grams: grams);
       } on ArgumentError {
         setState(() {
-          _error = 'سعر الجرام أو الجرامات خارج النطاق القابل للحساب؛ راجعهما.'
-              .tr(context.language);
+          _error = (language) =>
+              'سعر الجرام أو الجرامات خارج النطاق القابل للحساب؛ راجعهما.'.tr(
+                language,
+              );
           _result = null;
         });
         return;
@@ -159,9 +180,8 @@ class _ZakatPageState extends State<ZakatPage> {
       });
     } on ArgumentError {
       setState(() {
-        _error = 'الأرقام المدخلة خارج النطاق القابل للحساب؛ راجعها.'.tr(
-          context.language,
-        );
+        _error = (language) =>
+            'الأرقام المدخلة خارج النطاق القابل للحساب؛ راجعها.'.tr(language);
         _result = null;
       });
     }
@@ -411,7 +431,7 @@ class _ZakatPageState extends State<ZakatPage> {
               helper:
                   'الافتراضي {0} جرامًا وهو الشائع، ولك تغييره أو مراجعة عالم.'
                       .trf(context.language, [
-                        formatAmount(defaultNisabGoldGrams),
+                        _localizedAmount(defaultNisabGoldGrams),
                       ]),
             ),
           ],
@@ -441,7 +461,7 @@ class _ZakatPageState extends State<ZakatPage> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      _error!,
+                      _error!(context.language),
                       key: const ValueKey('zakat-error'),
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.error,
@@ -460,6 +480,24 @@ class _ZakatPageState extends State<ZakatPage> {
         ],
       ),
     );
+  }
+
+  /// مبلغ معروض بأرقام لغة الواجهة وفواصلها (terminology §6/§9):
+  /// العربية مشرقية بفاصل آلاف «٬» وعشرية «٫»، والإندونيسية نقطة
+  /// للآلاف وفاصلة عشرية، والإنجليزية كما [formatAmount]. تمرير
+  /// نص [formatAmount] حرفيًا إلى trf كان يسرّب أرقامًا غربية
+  /// وفواصل إنجليزية إلى نتيجتَي العربية والإندونيسية.
+  String _localizedAmount(double value) {
+    final formatted = formatAmount(value);
+    return switch (context.language) {
+      AppLanguage.ar => context.language.digits(formatted.replaceAll(',', '٬')),
+      AppLanguage.id =>
+        formatted
+            .replaceAll(',', '\u0001')
+            .replaceAll('.', ',')
+            .replaceAll('\u0001', '.'),
+      AppLanguage.en => formatted,
+    };
   }
 
   Widget _resultBox(ZakatPalette p, ZakatResult result) {
@@ -489,13 +527,23 @@ class _ZakatPageState extends State<ZakatPage> {
                 'الزكاة التقديرية (٢٫٥٪ من {0}{1}): {2}{3}'.trf(
                   context.language,
                   [
-                    formatAmount(result.wealth),
+                    _localizedAmount(result.wealth),
                     currency,
-                    formatAmount(result.zakatDue),
+                    _localizedAmount(result.zakatDue),
                     currency,
                   ],
                 ),
                 style: TextStyle(fontSize: 17, color: p.text, height: 1.6),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'المال: {0}{1} — النصاب المضبوط: {2}{3}'.trf(context.language, [
+                  _localizedAmount(result.wealth),
+                  currency,
+                  _localizedAmount(result.nisab),
+                  currency,
+                ]),
+                style: TextStyle(color: p.text, height: 1.6),
               ),
             ] else ...[
               Text(
@@ -506,9 +554,9 @@ class _ZakatPageState extends State<ZakatPage> {
               const SizedBox(height: 8),
               Text(
                 'المال: {0}{1} — النصاب المضبوط: {2}{3}'.trf(context.language, [
-                  formatAmount(result.wealth),
+                  _localizedAmount(result.wealth),
                   currency,
-                  formatAmount(result.nisab),
+                  _localizedAmount(result.nisab),
                   currency,
                 ]),
                 style: TextStyle(color: p.text, height: 1.6),

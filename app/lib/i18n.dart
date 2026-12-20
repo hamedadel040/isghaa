@@ -5066,6 +5066,11 @@ const Map<String, String> kEnglishUi = {
   'قائمة الانتظار': 'Waitlist',
   'قائمة الانتظار رقم {0}': 'Waitlist number {0}',
   'قائمة الانتظار ممتلئة.': 'The waitlist is full.',
+  'بلغت البيانات المحلية حدها الأقصى على هذا الجهاز؛ احذف بيانات قديمة أو انتظر الخادم.': 'Local data has reached its limit on this device; delete old data or wait for the server.',
+  'سحب موافقة التسجيل': 'Withdraw recording consent',
+  'سُحبت موافقة تسجيل {0}.': 'Recording consent withdrawn for {0}.',
+  ' (قاصر — وليه {0})': ' (minor — guardian {0})',
+  ' — مكتوم': ' — muted',
   'قابل للضبط بالكامل؛ التطبيق لا يفرض مبلغًا.':
       'Fully adjustable; the app does not impose an amount.',
   'قادمة': 'Upcoming',
@@ -6885,6 +6890,11 @@ const Map<String, String> kIndonesianUi = {
   'قائمة الانتظار': 'Daftar tunggu',
   'قائمة الانتظار رقم {0}': 'Daftar tunggu nomor {0}',
   'قائمة الانتظار ممتلئة.': 'Daftar tunggu penuh.',
+  'بلغت البيانات المحلية حدها الأقصى على هذا الجهاز؛ احذف بيانات قديمة أو انتظر الخادم.': 'Data lokal telah mencapai batasnya di perangkat ini; hapus data lama atau tunggu server.',
+  'سحب موافقة التسجيل': 'Tarik persetujuan perekaman',
+  'سُحبت موافقة تسجيل {0}.': 'Persetujuan perekaman ditarik untuk {0}.',
+  ' (قاصر — وليه {0})': ' (anak — wali {0})',
+  ' — مكتوم': ' — dibisukan',
   'قابل للضبط بالكامل؛ التطبيق لا يفرض مبلغًا.':
       'Sepenuhnya dapat disesuaikan; aplikasi tidak memaksakan jumlah.',
   'قادمة': 'Mendatang',

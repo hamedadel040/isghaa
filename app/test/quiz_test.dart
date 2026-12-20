@@ -297,6 +297,21 @@ void main() {
       expect(session.answer(1)!.correct, isTrue);
     });
 
+    test('invalid timer and recording an unfinished session are refused', () {
+      expect(
+        () => QuizSession([manualQuestion()], secondsPerQuestion: 0),
+        throwsArgumentError,
+      );
+      expect(
+        () => QuizSession([manualQuestion()], secondsPerQuestion: -5),
+        throwsArgumentError,
+      );
+      final session = QuizSession([manualQuestion(), manualQuestion()]);
+      session.answer(1);
+      // نتيجة جزئية لا تُسجَّل في التاريخ كجلسة كاملة.
+      expect(() => session.toRecord(DateTime(2026, 12, 18)), throwsStateError);
+    });
+
     test('points are for correctness only, never for speed', () {
       // مؤقت مفعّل أو لا: الصواب بنقاط السؤال كاملة دائمًا، فلا
       // يُظلم البطيء المتقن ولا تُكافأ العجلة. وبهذا لا تتجاوز
@@ -592,5 +607,43 @@ void main() {
     expect(find.byKey(const Key('quiz-feedback')), findsOneWidget);
     expect(find.textContaining('انتهى الوقت'), findsOneWidget);
     expect(find.byKey(const Key('quiz-next')), findsOneWidget);
+  });
+
+  testWidgets('question timer pauses while the page is hidden', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    Widget app({required bool visible}) => MaterialApp(
+      home: TickerMode(
+        enabled: visible,
+        child: QuizPage(
+          store: MemoryQuizScoreStore(),
+          quranLoader: () async => quran,
+          adhkarLoader: () async => adhkar,
+          seedFactory: () => 11,
+        ),
+      ),
+    );
+    await tester.pumpWidget(app(visible: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('quiz-start')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1)); // تبقى 44 ثانية
+
+    // إخفاء الصفحة (قسم آخر في درج المجمع) دقيقة كاملة:
+    // لا ينتهي وقت السؤال والمستخدم غائب عنها.
+    await tester.pumpWidget(app(visible: false));
+    await tester.pump(const Duration(seconds: 60));
+    expect(find.byKey(const Key('quiz-feedback')), findsNothing);
+
+    await tester.pumpWidget(app(visible: true));
+    await tester.pump(const Duration(seconds: 43));
+    expect(find.byKey(const Key('quiz-feedback')), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byKey(const Key('quiz-feedback')), findsOneWidget);
+    expect(find.textContaining('انتهى الوقت'), findsOneWidget);
   });
 }

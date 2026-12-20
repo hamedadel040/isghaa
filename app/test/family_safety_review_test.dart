@@ -20,6 +20,23 @@ void tallSurface(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
+/// Import derives an Argon2id key in real async time; pumpAndSettle
+/// alone (fake time) can return before the derivation completes, so
+/// wait in real time until [finder] appears.
+Future<void> waitForRealAsync(
+  WidgetTester tester,
+  Finder finder,
+) async {
+  for (var attempt = 0; attempt < 100; attempt++) {
+    await tester.pump();
+    if (finder.evaluate().isNotEmpty) return;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+  }
+  await tester.pump();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -100,7 +117,10 @@ void main() {
 
     // Without consent: nothing is imported, not even the guardian.
     await tester.tap(find.text('استيراد'));
-    await tester.pumpAndSettle();
+    await waitForRealAsync(
+      tester,
+      find.textContaining('يلزم تأكيد موافقة ولي الأمر'),
+    );
     expect(find.textContaining('يلزم تأكيد موافقة ولي الأمر'), findsOneWidget);
     expect((await store.load()).members, isEmpty);
 
@@ -108,6 +128,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('family-import-consent')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('استيراد'));
+    // Dialog closes only after the real-async derivation finishes.
+    await waitForRealAsync(tester, find.text('نور'));
     await tester.pumpAndSettle();
     final after = await store.load();
     expect(after.children.single.name, 'نور');

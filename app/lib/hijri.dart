@@ -481,10 +481,12 @@ DateTime gregorianFromHijri(HijriDate date, {int offsetDays = 0}) {
   return gregorianFromJdn(hijriToJdn(date) - offsetDays);
 }
 
-/// «الجمعة 18 ديسمبر 2026 م» لتاريخ ميلادي.
+/// «الجمعة ١٨ ديسمبر ٢٠٢٦ م» لتاريخ ميلادي (أرقام عربية مشرقية
+/// كالتاريخ الهجري، terminology §6؛ كانت غربية فاختلطت الصفحتان).
 String formatGregorianArabic(DateTime date, {bool withWeekday = true}) {
   final base =
-      '${date.day} ${gregorianMonthNamesArabic[date.month - 1]} ${date.year} م';
+      '${_arabicDigits(date.day)} ${gregorianMonthNamesArabic[date.month - 1]} '
+      '${_arabicDigits(date.year)} م';
   return withWeekday ? '${weekdayNamesArabic[date.weekday]} $base' : base;
 }
 
@@ -616,7 +618,7 @@ class IslamicOccasion {
     final monthName = english
         ? hijriMonthNamesEnglish[month - 1]
         : hijriMonthNames[month - 1];
-    return '$day $monthName';
+    return english ? '$day $monthName' : '${_arabicDigits(day)} $monthName';
   }
 
   String hijriLabelForCode(String code) {
@@ -628,7 +630,9 @@ class IslamicOccasion {
       'id' => hijriMonthNamesIndonesian[month - 1],
       _ => hijriMonthNames[month - 1],
     };
-    return '$day $monthName';
+    return code == 'en' || code == 'id'
+        ? '$day $monthName'
+        : '${_arabicDigits(day)} $monthName';
   }
 
   @override

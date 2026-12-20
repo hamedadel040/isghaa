@@ -56,6 +56,7 @@ class _CirclesPageState extends State<CirclesPage> {
   late final CirclesStore _store = widget.store ?? SharedPrefsCirclesStore();
 
   CirclesState? _state;
+  bool _loadFailed = false;
   String? _selectedCircleId;
   String? _noticeTemplate;
   List<Object?> _noticeArgs = const [];
@@ -125,18 +126,17 @@ class _CirclesPageState extends State<CirclesPage> {
   Future<void> _load() async {
     try {
       final state = await _store.load();
-      if (mounted) setState(() => _state = state);
-    } catch (_) {
-      // فشل قراءة المخزن لا يترك مؤشر تحميل أبديًا ولا ينهار:
-      // حالة فارغة مع تنبيه صريح (البيانات على القرص لم تُمس).
       if (mounted) {
         setState(() {
-          _state = CirclesState();
-          _noticeTemplate =
-              'تعذّرت قراءة حالة البيانات المحلية على هذا الجهاز.';
-          _noticeArgs = const [];
+          _state = state;
+          _loadFailed = false;
         });
       }
+    } catch (_) {
+      // فشل القراءة حالة خطأ صريحة مع إعادة محاولة، لا حالة فارغة:
+      // إنشاء حلقة فوق حالة فارغة وهمية كان سيحفظ فوق بيانات
+      // القرص التي لم تُقرأ فيطمسها. لا إنشاء قبل نجاح التحميل.
+      if (mounted) setState(() => _loadFailed = true);
     }
   }
 
@@ -229,7 +229,9 @@ class _CirclesPageState extends State<CirclesPage> {
                   children: [
                     for (var day = 1; day <= 7; day++)
                       FilterChip(
-                        label: Text(circleWeekdayLabels[day]!),
+                        label: Text(
+                          circleWeekdayLabels[day]!.tr(context.language),
+                        ),
                         selected: selectedDays.contains(day),
                         onSelected: (selected) => setDialogState(() {
                           if (selected) {
@@ -606,7 +608,31 @@ class _CirclesPageState extends State<CirclesPage> {
                       : 'عضو جديد'.tr(context.language),
                 ),
               ),
-        body: state == null
+        body: _loadFailed
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'تعذّرت قراءة حالة البيانات المحلية على هذا الجهاز.'.tr(
+                          context.language,
+                        ),
+                        key: const Key('circles-load-error'),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        key: const Key('circles-retry'),
+                        onPressed: _load,
+                        child: Text('إعادة المحاولة'.tr(context.language)),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : state == null
             ? const Center(child: CircularProgressIndicator())
             : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),

@@ -432,7 +432,13 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                 for (final value in const [-1, 0, 1])
                   ChoiceChip(
                     label: Text(
-                      value == 0 ? 'بلا تصحيح'.tr(context.language) : '$value',
+                      // الإشارة صريحة في الجهتين كما في النص الشارح
+                      // («-1»/«+1») وبأرقام لغة الواجهة.
+                      value == 0
+                          ? 'بلا تصحيح'.tr(context.language)
+                          : context.language.digits(
+                              value > 0 ? '+$value' : '$value',
+                            ),
                     ),
                     selected: _offsetDays == value,
                     onSelected: (_) => _setOffset(value),
@@ -601,13 +607,19 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                     Text(
                       'وردك اليومي: {0} صفحة (نحو {1} جزء)، أي نحو {2} صفحات بعد كل صلاة من الصلوات الخمس.'
                           .trf(context.language, [
-                            wird.minPagesPerDay == wird.maxPagesPerDay
-                                ? '${wird.maxPagesPerDay}'
-                                : '${wird.minPagesPerDay}–${wird.maxPagesPerDay}',
-                            wird.averageJuzPerDay.toStringAsFixed(1),
-                            minPerPrayer == maxPerPrayer
-                                ? '$maxPerPrayer'
-                                : '$minPerPrayer–$maxPerPrayer',
+                            context.language.digits(
+                              wird.minPagesPerDay == wird.maxPagesPerDay
+                                  ? '${wird.maxPagesPerDay}'
+                                  : '${wird.minPagesPerDay}–${wird.maxPagesPerDay}',
+                            ),
+                            context.language.digits(
+                              wird.averageJuzPerDay.toStringAsFixed(1),
+                            ),
+                            context.language.digits(
+                              minPerPrayer == maxPerPrayer
+                                  ? '$maxPerPrayer'
+                                  : '$minPerPrayer–$maxPerPrayer',
+                            ),
                           ]),
                       style: TextStyle(color: p.text, height: 1.6),
                     ),

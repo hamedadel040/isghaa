@@ -83,10 +83,31 @@ class _QuizPageState extends State<QuizPage> {
   bool _savedResult = false;
   bool _isNewBest = false;
 
+  /// الصفحة حية في درج المجمع (IndexedStack): الانتقال لقسم آخر
+  /// يخفيها ولا يدمّرها، وTimer.periodic لا يقف وحده عند الإخفاء،
+  /// فكان سؤال المؤقت ينتهي والمستخدم في قسم آخر. نتتبع الظهور
+  /// عبر TickerMode ونوقف المؤقت وساعة الجلسة حتى العودة.
+  bool _visible = true;
+
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible == _visible) return;
+    _visible = visible;
+    if (!visible) {
+      _timer?.cancel();
+      _sessionWatch.stop();
+    } else if (_phase == _Phase.question) {
+      _sessionWatch.start();
+      if (_outcome == null) _startQuestionTimer(reset: false);
+    }
   }
 
   @override
@@ -153,11 +174,13 @@ class _QuizPageState extends State<QuizPage> {
     _startQuestionTimer();
   }
 
-  void _startQuestionTimer() {
+  void _startQuestionTimer({bool reset = true}) {
     _timer?.cancel();
     final limit = _session?.secondsPerQuestion;
     if (limit == null) return;
-    _secondsLeft = limit;
+    if (reset) _secondsLeft = limit;
+    // مخفية الآن: يُسلَّح عند عودة الظهور بما تبقى، لا ينقضي غيابًا.
+    if (!_visible) return;
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
@@ -496,7 +519,8 @@ class _QuizPageState extends State<QuizPage> {
         Semantics(
           label: 'تقدم المسابقة'.tr(context.language),
           value:
-              '${context.digits(((session.index + (outcome == null ? 0 : 1)) / session.total * 100).round())}٪',
+              '${context.digits(((session.index + (outcome == null ? 0 : 1)) / session.total * 100).round())}'
+              '${context.language == AppLanguage.ar ? '٪' : '%'}',
           child: LinearProgressIndicator(
             value: (session.index + (outcome == null ? 0 : 1)) / session.total,
           ),

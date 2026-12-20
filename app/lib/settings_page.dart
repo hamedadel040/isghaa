@@ -331,7 +331,14 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _saveSettings(AppSettings settings) async {
-    await _controller.update(settings);
+    try {
+      await _controller.update(settings);
+    } catch (_) {
+      // فشل الحفظ: المتحكم تراجع في الذاكرة، والمستخدم يُعلَم
+      // صراحة بدل خطأ غير معالَج وتغيير يبدو محفوظًا ثم يختفي.
+      _snack('تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(_lang));
+      return;
+    }
     widget.onSettingsChanged?.call(settings);
     await _refreshInventory();
   }
@@ -530,9 +537,19 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _onNotifChanged(NotificationSettings settings) async {
     if (!_notifControlled) {
+      final previous = _notifSettings;
       setState(() => _notifSettings = settings);
-      await (widget.notificationStore ?? SharedPrefsNotificationSettingsStore())
-          .save(settings);
+      try {
+        await (widget.notificationStore ??
+                SharedPrefsNotificationSettingsStore())
+            .save(settings);
+      } catch (_) {
+        // فشل الحفظ: عودة للسابق وإعلان، لا واجهة تدّعي إعدادًا
+        // ليس على القرص ولا منسّق يُبلَّغ بتغيير لم يُحفظ.
+        if (mounted) setState(() => _notifSettings = previous);
+        _snack('تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(_lang));
+        return;
+      }
       await _refreshInventory();
     }
     if (settings.anyEnabled) {
@@ -647,9 +664,18 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _changeCap(int capBytes) async {
     await _saveSettings(_controller.settings.copyWith(cacheCapBytes: capBytes));
+    // إن فشل حفظ السقف تراجع المتحكم؛ فرض سقف غير محفوظ على
+    // الكاش حذفٌ بلا قرار محفوظ يقابله.
+    if (_controller.settings.cacheCapBytes != capBytes) return;
     final manager = widget.manager;
     if (manager != null) {
-      final result = await enforceCacheCapBytes(manager, capBytes);
+      final CacheClearResult result;
+      try {
+        result = await enforceCacheCapBytes(manager, capBytes);
+      } catch (_) {
+        _snack(_s.settingsCacheClearError);
+        return;
+      }
       if (result.deletedSurahs > 0) {
         _snack(
           _s.fmt(_s.settingsCacheCapAppliedTemplate, {
@@ -1257,6 +1283,9 @@ class _SettingsPageState extends State<SettingsPage> {
             ? 'حُذفت بيانات {0}.'.trf(_lang, [title])
             : 'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(_lang),
       );
+    } catch (_) {
+      // رمي من التخزين نفسه: لا نجاح مُدّعى ولا خطأ غير معالَج.
+      _snack('تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(_lang));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

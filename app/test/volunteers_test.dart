@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -76,6 +77,19 @@ void expectError(void Function() fn, VolunteersError error) {
   );
 }
 
+/// Random scripted byte-by-byte to force id collisions.
+class _ScriptedRandom implements Random {
+  _ScriptedRandom(this.values);
+  final List<int> values;
+  int _index = 0;
+  @override
+  int nextInt(int max) => values[_index++ % values.length] % max;
+  @override
+  bool nextBool() => false;
+  @override
+  double nextDouble() => 0;
+}
+
 class _FlakyStore implements VolunteersStore {
   _FlakyStore(this.inner, {this.failLoads = 0, this.failSaves = false});
   final MemoryVolunteersStore inner;
@@ -122,7 +136,8 @@ void main() {
       expect(full.badgeLabel, 'شيخ موثق بالكامل');
       expect(full.isFullyVerified, isTrue);
 
-      full.revoked = true;
+      final revokedState = stateWith(full);
+      revokedState.revokeSheikh(full.id, reason: 'تحقيق');
       expect(full.badgeLabel, 'اعتماد مسحوب');
       expect(full.isFullyVerified, isFalse);
     });
@@ -894,6 +909,160 @@ void main() {
     });
   });
 
+  group('specialist review: caps, encapsulation, decode invariants', () {
+    test('verification checks and state lists cannot be mutated outside', () {
+      final source = {VerificationCheck.identity};
+      final sheikh = SheikhProfile(
+        id: 'x',
+        displayName: 'متطوع',
+        checks: source,
+      );
+      source.addAll(VerificationCheck.values);
+      expect(sheikh.isFullyVerified, isFalse);
+      expect(
+        () => sheikh.checks.add(VerificationCheck.ijaza),
+        throwsUnsupportedError,
+      );
+      final state = stateWith(sheikh);
+      expect(() => state.sheikhs.add(fullyVerified()), throwsUnsupportedError);
+      expect(() => state.bookings.clear(), throwsUnsupportedError);
+    });
+
+    test('sheikh cap refuses growth instead of wiping state on reload', () {
+      final state = VolunteersState(
+        sheikhs: [
+          for (var i = 0; i < VolunteersState.maxSheikhs; i++)
+            SheikhProfile(id: 's$i', displayName: 'شيخ $i'),
+        ],
+      );
+      expectError(
+        () => state.addSheikh(displayName: 'زائد'),
+        VolunteersError.localStorageFull,
+      );
+      // What is saved still decodes fully; nothing silently vanishes.
+      expect(
+        VolunteersState.decode(state.encode()).sheikhs,
+        hasLength(VolunteersState.maxSheikhs),
+      );
+    });
+
+    test('id collision is regenerated, not duplicated', () {
+      final state = VolunteersState();
+      // First sheikh consumes 12 zeros; second attempt repeats zeros
+      // (collision) then ones.
+      final random = _ScriptedRandom([
+        ...List.filled(24, 0),
+        ...List.filled(12, 1),
+      ]);
+      final a = state.addSheikh(displayName: 'أ', random: random);
+      final b = state.addSheikh(displayName: 'ب', random: random);
+      expect(a.id, isNot(b.id));
+      expect(VolunteersState.decode(state.encode()).sheikhs, hasLength(2));
+    });
+
+    test('canRecord requires join-eligible participants, not just consent', () {
+      final state = stateWith(fullyVerified());
+      final session = schedule(state, capacity: 2, recording: true);
+      book(state, session, 'a', consent: true);
+      expect(state.canRecord(session.id, now: session.startsAt), isTrue);
+      state.revokeSheikh('sheikh-1', reason: 'تحقيق جارٍ');
+      expect(state.canRecord(session.id, now: session.startsAt), isFalse);
+    });
+
+    test('consent grant needs active booking and recording request', () {
+      final state = stateWith(fullyVerified());
+      final plain = schedule(state, capacity: 2);
+      final a = book(state, plain, 'a');
+      expectError(
+        () => state.setRecordingConsent(a.id, consent: true),
+        VolunteersError.invalidInput,
+      );
+      final recorded = schedule(
+        state,
+        startsAt: now.add(const Duration(hours: 5)),
+        capacity: 2,
+        recording: true,
+      );
+      final b = book(state, recorded, 'b', consent: true);
+      state.cancelBooking(b.id, now: now);
+      expectError(
+        () => state.setRecordingConsent(b.id, consent: true),
+        VolunteersError.invalidInput,
+      );
+      // Withdrawal is always allowed, even after cancellation.
+      state.setRecordingConsent(b.id, consent: false);
+      expect(b.recordingConsent, isFalse);
+    });
+
+    test('decode rejects host/banned active bookings and unknown refs', () {
+      final state = stateWith(fullyVerified());
+      final session = schedule(state, capacity: 3);
+      book(state, session, 'a');
+      Map<String, dynamic> tampered() =>
+          jsonDecode(state.encode()) as Map<String, dynamic>;
+
+      final host = tampered();
+      ((host['bookings'] as List).single
+              as Map<String, dynamic>)['participantId'] =
+          'sheikh-1';
+      expect(VolunteersState.decode(jsonEncode(host)).sessions, isEmpty);
+
+      final banned = tampered();
+      (banned['bans'] as List).add({
+        'participantId': 'a',
+        'sheikhId': 'sheikh-1',
+        'reason': 'إساءة',
+        'createdAt': now.toIso8601String(),
+        'active': true,
+      });
+      expect(VolunteersState.decode(jsonEncode(banned)).sessions, isEmpty);
+
+      final waitlist = tampered();
+      final bookings = waitlist['bookings'] as List;
+      for (var i = 0; i < 7; i++) {
+        final copy = Map<String, dynamic>.from(bookings.first as Map);
+        copy['id'] = 'w$i';
+        copy['participantId'] = 'w$i';
+        copy['status'] = 'waitlisted';
+        copy['seq'] = 100 + i;
+        bookings.add(copy);
+      }
+      waitlist['nextSeq'] = 200;
+      expect(VolunteersState.decode(jsonEncode(waitlist)).sessions, isEmpty);
+
+      final report = tampered();
+      (report['reports'] as List).add({
+        'id': 'r1',
+        'sessionId': 'no-such-session',
+        'reporterId': 'a',
+        'reportedId': 'b',
+        'category': 'harassment',
+        'details': 'تفاصيل كافية للبلاغ هنا',
+        'createdAt': now.toIso8601String(),
+        'status': 'newReport',
+        'reviewerNote': null,
+        'reviewedAt': null,
+      });
+      expect(VolunteersState.decode(jsonEncode(report)).sessions, isEmpty);
+
+      // Closed report without a review note is not a valid record.
+      final closed = tampered();
+      (closed['reports'] as List).add({
+        'id': 'r2',
+        'sessionId': null,
+        'reporterId': 'a',
+        'reportedId': 'b',
+        'category': 'other',
+        'details': 'تفاصيل كافية للبلاغ هنا',
+        'createdAt': now.toIso8601String(),
+        'status': 'dismissed',
+        'reviewerNote': null,
+        'reviewedAt': null,
+      });
+      expect(VolunteersState.decode(jsonEncode(closed)).sessions, isEmpty);
+    });
+  });
+
   group('widget', () {
     Future<MemoryVolunteersStore> pumpPage(
       WidgetTester tester,
@@ -1071,18 +1240,20 @@ void main() {
     testWidgets('session time phase does not claim a live broadcast', (
       tester,
     ) async {
-      final state = stateWith(fullyVerified());
-      state.sessions.add(
-        LiveSession(
-          id: 's-now',
-          sheikhId: 'sheikh-1',
-          title: 'حلقة الآن',
-          startsAt: now.subtract(const Duration(minutes: 10)),
-          endsAt: now.add(const Duration(minutes: 35)),
-          capacity: 5,
-          audience: SessionAudience.adults,
-          createdAt: now.subtract(const Duration(days: 1)),
-        ),
+      final state = VolunteersState(
+        sheikhs: [fullyVerified()],
+        sessions: [
+          LiveSession(
+            id: 's-now',
+            sheikhId: 'sheikh-1',
+            title: 'حلقة الآن',
+            startsAt: now.subtract(const Duration(minutes: 10)),
+            endsAt: now.add(const Duration(minutes: 35)),
+            capacity: 5,
+            audience: SessionAudience.adults,
+            createdAt: now.subtract(const Duration(days: 1)),
+          ),
+        ],
       );
       await pumpPage(tester, state);
       await reveal(tester, find.text('وقت الجلسة الآن — بلا بث'));
@@ -1147,6 +1318,84 @@ void main() {
       expect(find.byKey(const Key('booking-unavailable')), findsOneWidget);
       expect(find.text('هذه الجلسة ملغاة.'), findsOneWidget);
       expect(find.byKey(const Key('book-submit')), findsNothing);
+    });
+
+    testWidgets('Arabic-Indic digits accepted for duration and capacity', (
+      tester,
+    ) async {
+      final store = await pumpPage(
+        tester,
+        VolunteersState(sheikhs: [fullyVerified()]),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'عنوان الجلسة'),
+        'حلقة',
+      );
+      await reveal(
+        tester,
+        find.widgetWithText(TextField, 'المدة بالدقائق (١٠–١٨٠)'),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'المدة بالدقائق (١٠–١٨٠)'),
+        '٤٥',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'السعة القصوى للمقاعد'),
+        '٢',
+      );
+      await reveal(tester, find.byKey(const Key('schedule-submit')));
+      await tester.tap(find.byKey(const Key('schedule-submit')));
+      await tester.pumpAndSettle();
+      final saved = await store.load();
+      expect(saved.sessions.single.capacity, 2);
+      expect(
+        saved.sessions.single.endsAt
+            .difference(saved.sessions.single.startsAt)
+            .inMinutes,
+        45,
+      );
+    });
+
+    testWidgets('recording consent can be withdrawn from the session page', (
+      tester,
+    ) async {
+      final state = stateWith(fullyVerified());
+      final session = schedule(state, capacity: 2, recording: true);
+      final booking = book(state, session, 'نور', consent: true);
+      final store = await pumpPage(tester, state);
+      await reveal(tester, find.byKey(Key('open-session-${session.id}')));
+      await tester.tap(find.byKey(Key('open-session-${session.id}')));
+      await tester.pumpAndSettle();
+      await reveal(tester, find.byKey(Key('booking-menu-${booking.id}')));
+      await tester.tap(find.byKey(Key('booking-menu-${booking.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('سحب موافقة التسجيل'));
+      await tester.pumpAndSettle();
+      final saved = await store.load();
+      expect(saved.bookings.single.recordingConsent, isFalse);
+    });
+
+    testWidgets('extra spaces in a name do not bypass duplicate booking', (
+      tester,
+    ) async {
+      final state = stateWith(fullyVerified());
+      final session = schedule(state, capacity: 3);
+      final store = await pumpPage(tester, state);
+      await reveal(tester, find.byKey(Key('open-session-${session.id}')));
+      await tester.tap(find.byKey(Key('open-session-${session.id}')));
+      await tester.pumpAndSettle();
+      await reveal(tester, find.byKey(const Key('book-name')));
+      await tester.enterText(find.byKey(const Key('book-name')), 'أحمد  علي');
+      await tester.enterText(find.byKey(const Key('book-age')), '٣٠');
+      await reveal(tester, find.byKey(const Key('book-submit')));
+      await tester.tap(find.byKey(const Key('book-submit')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('book-name')), 'أحمد علي');
+      await tester.tap(find.byKey(const Key('book-submit')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('لديك حجز نشط'), findsWidgets);
+      final saved = await store.load();
+      expect(saved.bookings, hasLength(1));
     });
   });
 }

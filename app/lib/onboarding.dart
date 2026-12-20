@@ -294,11 +294,17 @@ Future<OnboardingApplyResult> applyOnboardingProfile(
   var hifzCreated = false;
   var wirdCreated = false;
   if (hifz != null && existingHifz == null) {
-    await prefs.setString(kHifzPlanKey, hifz.encode());
+    // نتيجة false = لم تُحفظ: تُرمى فيعلن ملخص الإنهاء فشل
+    // الإنشاء بدل «خطتك جاهزة» لخطة ليست على القرص.
+    if (!await prefs.setString(kHifzPlanKey, hifz.encode())) {
+      throw StateError('hifz plan save failed');
+    }
     hifzCreated = true;
   }
   if (wird != null && existingWird == null) {
-    await prefs.setString(kWirdPlanKey, wird.encode());
+    if (!await prefs.setString(kWirdPlanKey, wird.encode())) {
+      throw StateError('wird plan save failed');
+    }
     wirdCreated = true;
   }
   return OnboardingApplyResult(
@@ -330,7 +336,9 @@ class SharedPrefsOnboardingStore implements OnboardingStore {
   @override
   Future<void> markSeen() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(kOnboardingSeenKey, 'seen');
+    if (!await prefs.setString(kOnboardingSeenKey, 'seen')) {
+      throw StateError('onboarding seen save failed');
+    }
   }
 
   @override
@@ -344,7 +352,11 @@ class SharedPrefsOnboardingStore implements OnboardingStore {
   @override
   Future<void> saveProfile(OnboardingProfile profile) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(kOnboardingProfileKey, profile.encode());
+    // فشل الحفظ يُرمى فيعلنه ملخص الإنهاء صراحة (مسار
+    // _saveFailed القائم) بدل ادعاء اختيارات محفوظة.
+    if (!await prefs.setString(kOnboardingProfileKey, profile.encode())) {
+      throw StateError('onboarding profile save failed');
+    }
   }
 }
 

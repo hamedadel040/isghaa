@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:muaalem_app/i18n.dart';
 import 'package:muaalem_app/zakat.dart';
 import 'package:muaalem_app/zakat_page.dart';
 
@@ -185,7 +186,9 @@ void main() {
       await tapCalculate(tester);
       expect(find.byKey(const ValueKey('zakat-result')), findsOneWidget);
       expect(find.textContaining('بلغ مالك النصاب'), findsOneWidget);
-      expect(find.textContaining('2,500'), findsWidgets);
+      expect(find.textContaining('٢٬٥٠٠'), findsWidgets);
+      // النصاب المضبوط ظاهر في النتيجة بأرقام الواجهة العربية.
+      expect(find.textContaining('النصاب المضبوط: ١٠٬٠٠٠'), findsOneWidget);
     });
 
     testWidgets('below nisab and zero wealth show no zakat', (tester) async {
@@ -247,7 +250,63 @@ void main() {
       );
       await tapCalculate(tester);
       expect(find.textContaining('بلغ مالك النصاب'), findsOneWidget);
-      expect(find.textContaining('2,500'), findsWidgets);
+      expect(find.textContaining('٢٬٥٠٠'), findsWidgets);
+      // النصاب المشتق من سعر الجرام (100 × 85) ظاهر للمستخدم،
+      // لا رقم خفي بُني عليه التقدير.
+      expect(find.textContaining('النصاب المضبوط: ٨٬٥٠٠'), findsOneWidget);
+    });
+
+    testWidgets('Indonesian amounts: dot thousands in, dot grouping out', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(900, 4200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AppLanguageScope(language: AppLanguage.id, child: ZakatPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // «100.000» بالإندونيسية مئة ألف، لا مئة.
+      await tester.enterText(
+        find.byKey(const ValueKey('zakat-wealth-field')),
+        '100.000',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('zakat-nisab-field')),
+        '10.000',
+      );
+      await tapCalculate(tester);
+      expect(find.byKey(const ValueKey('zakat-result')), findsOneWidget);
+      expect(find.textContaining('2.500'), findsWidgets);
+    });
+
+    testWidgets('error follows a UI language switch while page stays alive', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(900, 4200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Widget app(AppLanguage language) => MaterialApp(
+        home: AppLanguageScope(language: language, child: const ZakatPage()),
+      );
+      await tester.pumpWidget(app(AppLanguage.ar));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('zakat-wealth-field')),
+        '-500',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('zakat-nisab-field')),
+        '10000',
+      );
+      await tapCalculate(tester);
+      expect(find.textContaining('لا يكون سالبًا'), findsOneWidget);
+      await tester.pumpWidget(app(AppLanguage.en));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('لا يكون سالبًا'), findsNothing);
+      expect(find.byKey(const ValueKey('zakat-error')), findsOneWidget);
     });
   });
 
@@ -265,6 +324,18 @@ void main() {
       expect(parseAmount('Infinity'), isNull);
       expect(parseAmount('.5'), 0.5);
       expect(parseAmount('9' * 65), isNull);
+    });
+
+    test('parseAmount بوضع النقطة فاصل آلاف (إندونيسي) لا يصغّر المبلغ', () {
+      expect(parseAmount('100.000', dotThousands: true), 100000);
+      expect(parseAmount('1.500.000,50', dotThousands: true), 1500000.5);
+      expect(parseAmount('12,5', dotThousands: true), 12.5);
+      expect(parseAmount('100000', dotThousands: true), 100000);
+      // مجموعة غير منتظمة تُرفض ولا تُخمَّن عشرية.
+      expect(parseAmount('85.5', dotThousands: true), isNull);
+      expect(parseAmount('1.00.000', dotThousands: true), isNull);
+      // الوضع الافتراضي باقٍ كما هو للعربية/الإنجليزية.
+      expect(parseAmount('100.000'), 100);
     });
 
     test('formatAmount عند 1e21 نظيف والسالب المقرّب لصفر بلا إشارة', () {

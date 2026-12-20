@@ -338,7 +338,12 @@ class SharedPrefsSettingsStore implements SettingsStore {
   @override
   Future<void> save(AppSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(key, settings.encode());
+    // نتيجة false تعني أن القيمة لم تصل القرص: رميها يجعل
+    // المتحكم يتراجع في الذاكرة والواجهة تعلن الفشل، بدل
+    // ادعاء حفظ يختفي عند إغلاق التطبيق.
+    if (!await prefs.setString(key, settings.encode())) {
+      throw StateError('settings save failed');
+    }
   }
 }
 

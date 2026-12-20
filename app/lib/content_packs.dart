@@ -1399,9 +1399,13 @@ class ContentPackManager extends ChangeNotifier {
       await _persistManifest();
 
       started = true;
+      // الحالة الحالية لا لقطة ما قبل الانتظار: تثبيت قيد
+      // الاستخدام أو تسجيل استخدام حدث أثناء فحص الشبكة/حفظ
+      // المانيفست لا يُدهس هنا فيضيع من الذاكرة والمانيفست معًا
+      // وتصبح حزمة قيد الاستخدام قابلة للحذف/الإخلاء.
       _setState(
         packId,
-        before.copyWith(
+        _states[packId]!.copyWith(
           status: PackStatus.downloading,
           downloadedBytes: saved,
           clearError: true,

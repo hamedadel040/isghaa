@@ -111,7 +111,13 @@ double nisabFromGoldPrice({
 ///
 /// يقبل إشارة سالبة في البداية عمدًا لتلتقطها رسائل التحقق في
 /// الواجهة برسالة واضحة بدل رفض صامت.
-double? parseAmount(String raw) {
+///
+/// [dotThousands] لواجهة تكتب المبلغ بالنقطة فاصلَ آلاف والفاصلة
+/// عشرية (الإندونيسية: «100.000» مئة ألف و«12,5» اثنا عشر ونصف):
+/// بلا هذا يقرأ الوضع الافتراضي «100.000» مئةً فقط، فيصغر المبلغ
+/// ألف مرة بصمت. في هذا الوضع مجموعات النقطة ثلاثات منتظمة فقط،
+/// و«85.5» مرفوضة لا تُخمَّن.
+double? parseAmount(String raw, {bool dotThousands = false}) {
   var text = raw.trim();
   if (text.isEmpty || text.length > 64) return null;
   const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
@@ -126,7 +132,9 @@ double? parseAmount(String raw) {
     } else if (persianIndex >= 0) {
       buffer.write(persianIndex);
     } else if (char == '٫') {
-      buffer.write('.');
+      // علامة عشرية صريحة: تُكتب بعلامة الوضع الجاري حتى لا
+      // تلتبس بنقطة الآلاف في وضع dotThousands.
+      buffer.write(dotThousands ? ',' : '.');
     } else if (char == '٬' || char == ' ' || char == '_') {
       // فواصل آلاف/مسافات: تُتجاهل.
     } else {
@@ -134,6 +142,18 @@ double? parseAmount(String raw) {
     }
   }
   text = buffer.toString();
+  if (dotThousands) {
+    // النقطة فاصل آلاف بثلاثات منتظمة، والفاصلة عشرية وحيدة.
+    final grouped = RegExp(r'^-?\d{1,3}(\.\d{3})+(,\d*)?$');
+    final plain = RegExp(r'^-?(\d+(,\d*)?|,\d+)$');
+    if (grouped.hasMatch(text)) {
+      text = text.replaceAll('.', '').replaceFirst(',', '.');
+    } else if (plain.hasMatch(text)) {
+      text = text.replaceFirst(',', '.');
+    } else {
+      return null;
+    }
+  }
   // الفاصلة اللاتينية ملتبسة: "100,000" فاصل آلاف، و"12,5" عشرية.
   // مجموعات آلاف منتظمة (ثلاثات) تُحذف، وفاصلة وحيدة غيرها عشرية.
   if (text.contains(',')) {
