@@ -1282,7 +1282,12 @@ class HifzPlan {
     Set<AyahPosition> memorized, {
     required DateTime on,
   }) {
-    final today = _dateOnly(on);
+    // ساعة رجعت لما قبل إنشاء الخطة: الضمّ يُؤرَّخ بيوم البدء لا
+    // بيوم لم توجد فيه الخطة، وإلا وُلدت نطاقات باستحقاق فائت
+    // أصلًا فظهرت «متأخرة» فور ضمّها. (الإنشاء نفسه يمرّ هنا
+    // بيوم البدء فلا يتغير.)
+    final onDay = _dateOnly(on);
+    final today = onDay.isBefore(startDate) ? startDate : onDay;
     final covered = _coveredGlobals();
     final fresh = <int>{};
     for (final position in memorized) {

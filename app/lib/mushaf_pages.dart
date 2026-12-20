@@ -143,6 +143,11 @@ class _PageJumpFieldState extends State<_PageJumpField> {
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9٠-٩۰-۹]')),
                 ],
+                // تصحيح الرقم يزيل رسالة الرفض فورًا؛ بقاؤها فوق
+                // رقم صالح جديد يوحي أن الرفض ما زال قائمًا.
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
                 onSubmitted: (_) => _submit(),
                 decoration: InputDecoration(
                   hintText: context.strings.fmt(

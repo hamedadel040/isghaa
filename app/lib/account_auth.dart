@@ -298,12 +298,14 @@ class AccountSession {
     final cap = now.add(const Duration(days: 30));
     final epoch = json['expires_at'];
     if (epoch is num && epoch.isFinite && epoch > 0) {
-      final parsed = DateTime.fromMillisecondsSinceEpoch(
+      // الحد قبل البناء: epoch ضخم (رد خادم/وسيط مشوّه) كان
+      // يرمي RangeError من DateTime بدل FormatException التي
+      // يعالجها المستدعي، فينهار الدخول بدل رفض الرد.
+      if (epoch * 1000 >= cap.millisecondsSinceEpoch) return null;
+      return DateTime.fromMillisecondsSinceEpoch(
         (epoch * 1000).round(),
         isUtc: true,
       );
-      if (parsed.isBefore(cap)) return parsed;
-      return null;
     }
     final seconds = json['expires_in'];
     if (seconds is num &&

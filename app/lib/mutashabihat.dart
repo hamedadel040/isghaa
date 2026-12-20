@@ -130,22 +130,55 @@ class MutashabihatIndex {
 
   static MutashabihatIndex? _cached;
 
-  static Future<MutashabihatIndex> load() async =>
-      _cached ??= MutashabihatIndex.build(await QuranData.load());
+  /// تحميل جارٍ يُشارَك بين النداءات المتزامنة: بدونه نداءان
+  /// معًا يبنيان الفهرس مرتين (أحدهما في isolate خلفي) ويعيدان
+  /// نسختين مختلفتين. و[_generation] يرتفع عند الإخلاء حتى لا
+  /// يعيد بناءٌ بدأ قبل ضغط الذاكرة ملءَ الكاش بعده، كما في
+  /// QuranData/RiwayaData؛ المتصلون به يتلقون الفهرس عاديًا.
+  static Future<MutashabihatIndex>? _loading;
+  static var _generation = 0;
+
+  static Future<MutashabihatIndex> load() => _sharedLoad(background: false);
 
   /// إخلاء عند ضغط الذاكرة: الفهرس يُعاد بناؤه عند الحاجة
   /// التالية، ومن يحتفظ بمرجع له لا يتأثر.
-  static void releaseCache() => _cached = null;
+  static void releaseCache() {
+    _generation++;
+    _cached = null;
+  }
 
   /// Like [load], but builds the index in a background isolate so
   /// first use never blocks the UI thread (build is a few hundred
   /// milliseconds on a desktop; more on a low-end phone). Prefer
   /// this at the wiring point, with a loading state.
-  static Future<MutashabihatIndex> loadInBackground() async {
+  static Future<MutashabihatIndex> loadInBackground() =>
+      _sharedLoad(background: true);
+
+  static Future<MutashabihatIndex> _sharedLoad({required bool background}) {
     final cached = _cached;
-    if (cached != null) return cached;
-    final built = await compute(_buildIndex, await QuranData.load());
-    return _cached = built;
+    if (cached != null) return Future.value(cached);
+    final loading = _loading;
+    if (loading != null) return loading;
+    final future = _load(background: background, generation: _generation);
+    _loading = future;
+    future.then((_) => _forget(future), onError: (_) => _forget(future));
+    return future;
+  }
+
+  static void _forget(Future<MutashabihatIndex> future) {
+    if (identical(_loading, future)) _loading = null;
+  }
+
+  static Future<MutashabihatIndex> _load({
+    required bool background,
+    required int generation,
+  }) async {
+    final data = await QuranData.load();
+    final built = background
+        ? await compute(_buildIndex, data)
+        : MutashabihatIndex.build(data);
+    if (generation == _generation) _cached = built;
+    return built;
   }
 
   factory MutashabihatIndex.build(QuranData data) {

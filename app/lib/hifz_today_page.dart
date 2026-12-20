@@ -214,23 +214,26 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            IconButton(
-              icon: const Icon(Icons.remove_circle_outline),
-              tooltip: s.hifzDecreaseAmount,
+            // تسمية دلالية صريحة لا tooltip وحده، والقيمة منطقة
+            // حية تُعلن عند تغيّرها، كما في مقدار الورد وخطوتي
+            // السبقي/المنزل أدناه.
+            AccessibleIconButton(
+              icon: Icons.remove_circle_outline,
+              label: s.hifzDecreaseAmount,
               onPressed: _amount > 1 ? () => setState(() => _amount--) : null,
             ),
             // النص يلفّ بين الزرين بدل دفع أحدهما خارج البطاقة
             // عند عرض ضيق/خط كبير.
             Flexible(
-              child: Text(
+              child: LiveRegionText(
                 '${_digits(_amount)} $unitLabel',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleMedium,
               ),
             ),
-            IconButton(
-              icon: const Icon(Icons.add_circle_outline),
-              tooltip: s.hifzIncreaseAmount,
+            AccessibleIconButton(
+              icon: Icons.add_circle_outline,
+              label: s.hifzIncreaseAmount,
               onPressed: _amount >= (_mode == HifzAmountMode.ayahs ? 6236 : 604)
                   ? null
                   : () => setState(() => _amount++),

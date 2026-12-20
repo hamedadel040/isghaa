@@ -167,7 +167,14 @@ void main() {
       counter.tap();
       expect(counter.finished, isTrue);
       expect(DhikrCounter.saneRepeatValue(1000000000), 100000);
-      expect(Dhikr.fromJson({'id': 'x', 'text': 'س', 'repeat': 0}).repeat, 1);
+      // العدّاد يثبّت قيم البناء المباشر الشاذة، لكن فكّ JSON
+      // صارم بنفس حارس AdhkarData.parse (حزمة ac): تكرار صفري
+      // في البيانات يرمي ولا يُصحَّح صامتًا إلى 1، فلا يتغير
+      // العدد المنشور عن مصدره دون أن يظهر خلل التحميل.
+      expect(
+        () => Dhikr.fromJson({'id': 'x', 'text': 'س', 'repeat': 0}),
+        throwsFormatException,
+      );
     });
   });
 

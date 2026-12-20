@@ -934,12 +934,18 @@ class QuizSession {
     }
     // سؤال مبني يدويًا بخيارات فارغة أو مؤشر صواب خارجها أو
     // نقاط سالبة كان ينهار عند العرض/الإجابة أو يسمّم النتيجة؛
-    // الرفض هنا صريح قبل بدء الجلسة.
+    // الرفض هنا صريح قبل بدء الجلسة. نقاط صفرية كذلك: سجلّ
+    // جلسة حدّها الأقصى صفر يرفضه QuizResultRecord.fromJson
+    // فيضيع من التاريخ صامتًا بعد الحفظ. وخيار مكرر/فارغ يجعل
+    // الصواب ملتبسًا (نصان متماثلان أحدهما «خطأ») كما في
+    // تمارين التجويد.
     for (final question in questions) {
       if (question.options.length < 2 ||
+          question.options.any((option) => option.trim().isEmpty) ||
+          question.options.toSet().length != question.options.length ||
           question.correctIndex < 0 ||
           question.correctIndex >= question.options.length ||
-          question.points < 0) {
+          question.points <= 0) {
         throw ArgumentError.value(
           question.id,
           'questions',

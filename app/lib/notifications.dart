@@ -266,6 +266,12 @@ class NotificationSettings {
   /// فلا تعيق بيانات قديمة فتح التطبيق.
   static NotificationSettings fromJson(Object? json) {
     if (json is! Map<String, dynamic>) return NotificationSettings();
+    // إصدار مستقبلي معلن لا يُقرأ كأنه الحالي (شكل مختلف قد
+    // يعني عكس الحقول)؛ غياب الحقل وحده يُتسامح معه لبيانات
+    // أقدم، والقيم التالفة فرادى ترجع لافتراضيها كما كان.
+    if (json.containsKey('v') && json['v'] != 1) {
+      return NotificationSettings();
+    }
     final rawPrayers = json['prayers'];
     final prayers = <Prayer, bool>{};
     if (rawPrayers is Map<String, dynamic>) {

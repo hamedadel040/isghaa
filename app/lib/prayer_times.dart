@@ -453,14 +453,39 @@ class PrayerCalculator {
     // مُنشئ DateTime بتجاوز الدقائق يطبّع التاريخ ويحفظ الحائط.
     DateTime at(double h) =>
         DateTime(day.year, day.month, day.day, 0, ((h + shift) * 60).round());
+    // التقريب لأقرب دقيقة قد يساوي وقتين متتاليين رغم ترتيبهما
+    // الخام الصارم: شتاء خطوط العرض العالية يقع العصر بعد الظهر
+    // بثوانٍ فيُعرضان الدقيقة نفسها ويتزامن إشعاراهما. الترتيب
+    // الصارم بعد التقريب بدفع اللاحق دقيقة واحدة عند التصادم
+    // فقط، داخل حدود دقة العرض المعلنة (دقيقة أو دقيقتين).
+    final rounded = [
+      at(hours.fajr),
+      at(hours.sunrise),
+      at(hours.dhuhr),
+      at(hours.asr),
+      at(hours.maghrib),
+      at(hours.isha),
+    ];
+    for (var i = 1; i < rounded.length; i++) {
+      if (!rounded[i].isAfter(rounded[i - 1])) {
+        final prev = rounded[i - 1];
+        rounded[i] = DateTime(
+          prev.year,
+          prev.month,
+          prev.day,
+          prev.hour,
+          prev.minute + 1,
+        );
+      }
+    }
     return PrayerTimes(
       date: day,
-      fajr: at(hours.fajr),
-      sunrise: at(hours.sunrise),
-      dhuhr: at(hours.dhuhr),
-      asr: at(hours.asr),
-      maghrib: at(hours.maghrib),
-      isha: at(hours.isha),
+      fajr: rounded[0],
+      sunrise: rounded[1],
+      dhuhr: rounded[2],
+      asr: rounded[3],
+      maghrib: rounded[4],
+      isha: rounded[5],
       method: method,
       madhab: madhab,
       fajrEstimated: hours.fajrEstimated,

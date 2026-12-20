@@ -478,6 +478,9 @@ class WirdPlan {
   /// يرجع null عند أي بيانات تالفة أو غير متصلة، فلا تعيق فتح المصحف.
   static WirdPlan? fromJson(Object? json) {
     if (json is! Map<String, dynamic>) return null;
+    // إصدار مستقبلي معلن لا يُقرأ كأنه الحالي، كبقية المخازن
+    // الصارمة؛ غياب الحقل وحده يُتسامح معه لبيانات أقدم.
+    if (json.containsKey('v') && json['v'] != 1) return null;
     final rawDays = json['days'];
     // خطة ختمة: يوم على الأقل لكل آية كحد أقصى نظري.
     if (rawDays is! List<dynamic> || rawDays.isEmpty || rawDays.length > 6236) {

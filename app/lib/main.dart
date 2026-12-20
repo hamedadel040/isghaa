@@ -2231,8 +2231,12 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
                             ),
                           ),
                           AccessibleIconButton(
+                            // باسم السورة أيضًا كقارئ الصفحات:
+                            // تنقّل قارئ الشاشة بالأزرار وحدها كان
+                            // يسمع «إشارة مرجعية — آية ٥» بلا سورة.
                             label:
-                                '${s.mushafBookmarkTooltip} — ${s.ayahLabel(i + 1)}',
+                                '${s.mushafBookmarkTooltip} — '
+                                '${s.surahAyah(context.language.surahName(surah.number, surah.name, surah.englishName), i + 1)}',
                             tooltip: s.mushafBookmarkTooltip,
                             selected: _local.isBookmarked(_position(i + 1)),
                             icon: _local.isBookmarked(_position(i + 1))
@@ -2245,7 +2249,8 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
                           ),
                           AccessibleIconButton(
                             label:
-                                '${s.mushafMemorizedTooltip} — ${s.ayahLabel(i + 1)}',
+                                '${s.mushafMemorizedTooltip} — '
+                                '${s.surahAyah(context.language.surahName(surah.number, surah.name, surah.englishName), i + 1)}',
                             tooltip: s.mushafMemorizedTooltip,
                             selected: _local.isMemorized(_position(i + 1)),
                             icon: _local.isMemorized(_position(i + 1))
@@ -3102,6 +3107,18 @@ class _HifzSectionState extends State<_HifzSection> {
   HifzPlan? _plan;
   Set<AyahPosition> _memorized = {};
   bool _loaded = false;
+  bool _loadFailed = false;
+  bool _wasVisible = false;
+
+  /// نص الخطة المحفوظة كما قُرئ/كُتب آخر مرة، كما في قسم
+  /// الورد: العودة للظهور تقارن النص أولًا فلا يُفكّ ترميز
+  /// الخطة في كل تبديل تبويب ما لم تتغير فعلًا.
+  String? _planRaw;
+
+  /// حفظات متسلسلة: تقييمات سريعة متتابعة لا تهبط على القرص
+  /// بترتيب معكوس، وإعادة القراءة تنتظر آخرها حتى لا تقرأ ما
+  /// قبل كتابته وتردّ التقدم المعروض.
+  Future<void> _saveChain = Future<void>.value();
 
   @override
   void initState() {
@@ -3109,40 +3126,133 @@ class _HifzSectionState extends State<_HifzSection> {
     _load();
   }
 
-  Future<void> _load() async {
-    final data = await QuranData.load();
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // القسم حيّ في IndexedStack، والخطة المحفوظة تتغير خلفه:
+    // إشارة AI من تبويب التسميع تُكتب على القرص مباشرة،
+    // واستعادة/حذف من الإعدادات يستبدلانها، وتعليم آية محفوظة
+    // في القارئ يغيّر المحفوظ. بلا إعادة قراءة عند العودة كان
+    // أول تقييم هنا يدهس إشارة AI/المستعادة بالخطة القديمة
+    // في الذاكرة، وزر ضمّ المحفوظ لا يرى الجديد.
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible && !_wasVisible && _loaded) _reload();
+    _wasVisible = visible;
+  }
+
+  Future<void> _reload() async {
+    await _saveChain;
+    final data = _data;
+    if (data == null) return;
     final prefs = await SharedPreferences.getInstance();
+    final raw = safePrefsString(prefs, _key);
     final local = await LocalStateController.instance.load();
-    final index = WirdMushafIndex.fromData(data);
-    var plan = HifzPlan.decode(index, safePrefsString(prefs, _key));
-    if (plan == null) {
-      // اختيارات إعداد محفوظة بلا خطة حفظ: تُنشأ الخطة من الهدف
-      // والمستوى مبذورة بالمحفوظ، ولا تُستبدل خطة موجودة.
-      final profile = await const SharedPrefsOnboardingStore()
-          .loadProfile()
-          .catchError((Object _) => null);
-      if (profile != null) {
-        plan = onboardingHifzPlan(
-          profile: profile,
-          index: index,
-          memorized: local.memorized,
-        );
-        if (plan != null) await prefs.setString(_key, plan.encode());
-      }
-    }
     if (!mounted) return;
+    if (raw == null && _planRaw != null) {
+      // اختفت الخطة (حذف/استعادة بلا خطة): مسار التحميل
+      // الكامل ينشئها من اختيارات الإعداد إن وُجدت كما عند
+      // أول فتح، بدل إبقاء المحذوفة معروضة قابلة للبعث.
+      _planRaw = null;
+      await _load();
+      return;
+    }
+    final planChanged = raw != _planRaw;
+    final memorizedChanged =
+        local.memorized.length != _memorized.length ||
+        !local.memorized.containsAll(_memorized);
+    if (!planChanged && !memorizedChanged) return;
+    _planRaw = raw;
     setState(() {
-      _data = data;
-      _plan = plan;
-      _memorized = local.memorized;
-      _loaded = true;
+      if (planChanged) {
+        _plan = HifzPlan.decode(WirdMushafIndex.fromData(data), raw);
+      }
+      // نسخة جديدة دائمًا: HifzTodayPage يقارن بالهوية ليعرف
+      // أن المحفوظ تغيّر فيعيد حساب زر الضمّ.
+      _memorized = {...local.memorized};
     });
   }
 
-  Future<void> _save(HifzPlan plan) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, plan.encode());
-    if (mounted) setState(() => _plan = plan);
+  Future<void> _load() async {
+    try {
+      final data = await QuranData.load();
+      final prefs = await SharedPreferences.getInstance();
+      final local = await LocalStateController.instance.load();
+      final index = WirdMushafIndex.fromData(data);
+      _planRaw = safePrefsString(prefs, _key);
+      var plan = HifzPlan.decode(index, _planRaw);
+      if (plan == null) {
+        // اختيارات إعداد محفوظة بلا خطة حفظ: تُنشأ الخطة من الهدف
+        // والمستوى مبذورة بالمحفوظ، ولا تُستبدل خطة موجودة.
+        final profile = await const SharedPrefsOnboardingStore()
+            .loadProfile()
+            .catchError((Object _) => null);
+        if (profile != null) {
+          plan = onboardingHifzPlan(
+            profile: profile,
+            index: index,
+            memorized: local.memorized,
+          );
+          if (plan != null) {
+            _planRaw = plan.encode();
+            await prefs.setString(_key, _planRaw!);
+          }
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _data = data;
+        _plan = plan;
+        _memorized = {...local.memorized};
+        _loaded = true;
+        _loadFailed = false;
+      });
+    } catch (_) {
+      // فشل التحميل لا يترك مؤشرًا يدور للأبد بلا مخرج.
+      if (mounted) {
+        setState(() {
+          _loaded = true;
+          _loadFailed = true;
+        });
+      }
+    }
+  }
+
+  /// أحدث خطة طُلب حفظها: صدى حفظ أقدم اكتمل أثناء انتظار
+  /// الأحدث لا يُعاد للواجهة، وإلا دهس خطة التقييم الأحدث
+  /// المعروضة وتراجع بها التقييم التالي.
+  HifzPlan? _latestSave;
+
+  void _save(HifzPlan plan) {
+    _latestSave = plan;
+    // خطأ في خطوة لاحقة للحفظ لا يكسر السلسلة فيمنع حفظات تالية.
+    _saveChain = _saveChain
+        .then((_) => _saveNow(plan))
+        .catchError((Object _) {});
+  }
+
+  Future<void> _saveNow(HifzPlan plan) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _planRaw = plan.encode();
+      await prefs.setString(_key, _planRaw!);
+    } catch (_) {
+      // لا ندّعي حفظ تقدم لم يصل القرص: إعلان صريح، وإعادة
+      // القراءة عند العودة التالية تردّ المعروض لما هو محفوظ.
+      _planRaw = null;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(context.language),
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    if (mounted && identical(plan, _latestSave)) {
+      setState(() => _plan = plan);
+    }
     // تقييم مراجعة يزيل استحقاقها؛ إعادة الجدولة تلغي تذكيرها
     // قبل إطلاقه بدل تذكير بسبب أُنجز.
     await _rescheduleNotificationsFromPrefs();
@@ -3150,8 +3260,33 @@ class _HifzSectionState extends State<_HifzSection> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded || _data == null) {
+    if (!_loaded) {
       return const Center(child: CircularProgressIndicator());
+    }
+    if (_loadFailed || _data == null) {
+      final s = context.strings;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LiveRegionText(
+            s.mushafLoadError,
+            textAlign: TextAlign.center,
+            style: const TextStyle(height: 1.6),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: () {
+              setState(() {
+                _loaded = false;
+                _loadFailed = false;
+              });
+              _load();
+            },
+            icon: const Icon(Icons.refresh),
+            label: Text(s.tasmeeTryAgain),
+          ),
+        ],
+      );
     }
     return HifzTodayPage(
       data: _data!,
@@ -3176,19 +3311,60 @@ class _MutashabihatSectionState extends State<_MutashabihatSection> {
   List<MutashabihMatch>? _matches;
   AyahPosition? _position;
   bool _loading = false;
+  bool _loadFailed = false;
+  bool _wasVisible = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // القسم حيّ في IndexedStack: قراءة آية أخرى في المصحف ثم
+    // العودة كانت تبقي متشابهات الموضع القديم معروضة كأنها
+    // لآخر موضع، بلا زر تحديث. تغيّر الموضع يصفّر النتائج
+    // فيعود زر العرض ليحسبها للموضع الحالي.
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible && !_wasVisible && _matches != null) {
+      final controller = LocalStateController.instance;
+      if (controller.loaded) {
+        final current =
+            controller.state.lastPosition ??
+            const AyahPosition(surah: 1, ayah: 1);
+        if (current != _position) {
+          setState(() {
+            _matches = null;
+            _position = null;
+            _loadFailed = false;
+          });
+        }
+      }
+    }
+    _wasVisible = visible;
+  }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final local = await LocalStateController.instance.load();
-    final position =
-        local.lastPosition ?? const AyahPosition(surah: 1, ayah: 1);
-    final index = await MutashabihatIndex.loadInBackground();
-    if (!mounted) return;
     setState(() {
-      _position = position;
-      _matches = index.similarTo(position.surah, position.ayah);
-      _loading = false;
+      _loading = true;
+      _loadFailed = false;
     });
+    try {
+      final local = await LocalStateController.instance.load();
+      final position =
+          local.lastPosition ?? const AyahPosition(surah: 1, ayah: 1);
+      final index = await MutashabihatIndex.loadInBackground();
+      if (!mounted) return;
+      setState(() {
+        _position = position;
+        _matches = index.similarTo(position.surah, position.ayah);
+        _loading = false;
+      });
+    } catch (_) {
+      // فشل تحميل المصحف/الفهرس لا يعلّق الزر على «جارٍ البحث»
+      // للأبد؛ رسالة وزر إعادة محاولة.
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadFailed = true;
+      });
+    }
   }
 
   @override
@@ -3216,14 +3392,25 @@ class _MutashabihatSectionState extends State<_MutashabihatSection> {
             style: TextStyle(color: p.muted, height: 1.6),
           ),
           const SizedBox(height: 12),
-          if (_matches == null)
+          if (_matches == null) ...[
+            if (_loadFailed) ...[
+              LiveRegionText(
+                s.mushafLoadError,
+                style: TextStyle(color: p.muted, height: 1.6),
+              ),
+              const SizedBox(height: 8),
+            ],
             FilledButton(
               onPressed: _loading ? null : _load,
               child: Text(
-                _loading ? s.progressSearching : s.progressShowMutashabihat,
+                _loading
+                    ? s.progressSearching
+                    : _loadFailed
+                    ? s.tasmeeTryAgain
+                    : s.progressShowMutashabihat,
               ),
-            )
-          else
+            ),
+          ] else
             MutashabihatList(matches: _matches!),
         ],
       ),

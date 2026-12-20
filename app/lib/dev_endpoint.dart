@@ -1090,12 +1090,10 @@ class DevTunnelClient {
     }
   }
 
-  /// اسم ملف بلا مسار: لا يتسرب مسار الجهاز أو اسم مستخدمه إلى
-  /// خادم النفق في ترويسة multipart.
-  String _safeFilename(String filename) {
-    final base = filename.split(RegExp(r'[/\\]')).last.trim();
-    return base.isEmpty ? 'recitation.wav' : base;
-  }
+  /// نفس تنقية عميل التحليل الإنتاجي: بلا مسار يتسرب لخادم
+  /// النفق، وبلا اقتباس/محارف تحكم تُحقن في ترويسة multipart،
+  /// واسم لا هوية له بعد التنقية يرجع `recitation.wav`.
+  String _safeFilename(String filename) => safeMultipartFilename(filename);
 
   void _validateRange(int surah, int ayahStart, int ayahEnd, String riwaya) {
     // النفق يقبل hafs بعد strip/lower فقط (لا أسماء عربية كما في
@@ -1281,20 +1279,8 @@ class DevTunnelClient {
     );
   }
 
-  Duration? _parseRetryAfter(String? value) {
-    final raw = value?.trim() ?? '';
-    if (raw.isEmpty) return null;
-    final seconds = int.tryParse(raw);
-    if (seconds != null) {
-      return seconds <= 0 ? Duration.zero : Duration(seconds: seconds);
-    }
-    try {
-      final wait = HttpDate.parse(raw).difference(_now().toUtc());
-      return wait <= Duration.zero ? Duration.zero : wait;
-    } on FormatException {
-      return null;
-    }
-  }
+  Duration? _parseRetryAfter(String? value) =>
+      parseRetryAfterHeader(value, now: _now());
 
   String _sanitizeServerText(String text) {
     var cleaned = text;

@@ -259,9 +259,18 @@ class AdhkarData {
 /// عدّاد تسبيح لفئة واحدة: ينقص بالضغط، ويتقدم تلقائيًا للذكر التالي
 /// عند اكتمال التكرار، حتى ينتهي آخر ذكر.
 class DhikrCounter {
-  DhikrCounter(this.items)
-    : assert(items.isNotEmpty),
-      remaining = saneRepeatValue(items.first.repeat);
+  DhikrCounter(this.items) : remaining = _initialRemaining(items);
+
+  /// فئة فارغة مبنية يدويًا كانت تنهار بـStateError على
+  /// items.first في الإصدار (الـassert للتصحيح فقط)؛ الواجهة
+  /// تعرض حالة الفئة الفارغة قبل بناء العدّاد، والرفض هنا
+  /// صريح لأي مستدعٍ آخر.
+  static int _initialRemaining(List<Dhikr> items) {
+    if (items.isEmpty) {
+      throw ArgumentError.value(items, 'items', 'فئة أذكار بلا أذكار');
+    }
+    return saneRepeatValue(items.first.repeat);
+  }
 
   /// استئناف من حالة محفوظة: يُبحث عن الذكر بمعرّفه أولًا (ترتيب
   /// البيانات قد يتغير بين إصدارين) ثم بالمؤشر المثبَّت داخل

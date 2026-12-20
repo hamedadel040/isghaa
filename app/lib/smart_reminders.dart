@@ -291,16 +291,32 @@ class SmartReminderLedger {
     try {
       final json = jsonDecode(raw);
       if (json is! Map<String, dynamic>) return empty;
+      // إصدار مستقبلي معلن لا يُقرأ كأنه الحالي، كبقية المخازن
+      // الصارمة؛ غياب الحقل وحده يُتسامح معه لبيانات أقدم.
+      if (json.containsKey('v') && json['v'] != 1) return empty;
       final rawEntries = json['entries'];
       if (rawEntries is! Map<String, dynamic>) return empty;
       // مفاتيح أسباب بصيغة معروفة فقط وعدد محصور: سجلّ مصنع
       // متضخم لا يبقى في الذاكرة ولا يعطّل حساب السقف اليومي.
-      final reasonPattern = RegExp(r'^(review|wirdBehind):\d{4}-\d{2}-\d{2}$');
+      final reasonPattern = RegExp(
+        r'^(review|wirdBehind):(\d{4})-(\d{2})-(\d{2})$',
+      );
       final entries = <String, DateTime>{};
       var scanned = 0;
       for (final entry in rawEntries.entries) {
         if (++scanned > 4000 || entries.length >= 1000) break;
-        if (!reasonPattern.hasMatch(entry.key)) continue;
+        final match = reasonPattern.firstMatch(entry.key);
+        if (match == null) continue;
+        // تاريخ سبب مستحيل (2026-02-31) لا يطابق سببًا حقيقيًا
+        // أبدًا، لكن قيمته كانت تُحسب ضمن سقف يوم تسليمها
+        // فتكتم تذكيرًا مشروعًا؛ يُسقط وحده.
+        final year = int.parse(match.group(2)!);
+        final month = int.parse(match.group(3)!);
+        final day = int.parse(match.group(4)!);
+        final probe = DateTime.utc(year, month, day);
+        if (probe.year != year || probe.month != month || probe.day != day) {
+          continue;
+        }
         final value = entry.value;
         if (value is! String || value.length > 64) continue;
         final at = DateTime.tryParse(value);

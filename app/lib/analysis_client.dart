@@ -74,9 +74,66 @@ const String kDefaultAnalysisBaseUrl = String.fromEnvironment(
   defaultValue: kDebugMode ? 'http://10.0.2.2:8000' : '',
 );
 
+/// تحليل ترويسة `Retry-After` (ثوانٍ أو تاريخ HTTP) بسقف سنة.
+///
+/// ثوانٍ ضخمة من خادم/وسيط مشوّه كانت تفيض [Duration] عند
+/// تحويلها ميكروثانية فتصبح سالبة: إرشاد «بعد قليل» وإعادة
+/// تلقائية فورية بدل انتظار طويل لا يُعاد ضمن سقف السياسة.
+/// السقف هنا يحفظ المعنى (انتظار أطول من أي إعادة تلقائية)
+/// بلا فيض، ويشترك فيه عميل الإنتاج ونفق التطوير.
+Duration? parseRetryAfterHeader(String? value, {required DateTime now}) {
+  const cap = Duration(days: 366);
+  final raw = value?.trim() ?? '';
+  if (raw.isEmpty) return null;
+  final seconds = int.tryParse(raw);
+  if (seconds != null) {
+    if (seconds <= 0) return Duration.zero;
+    return seconds >= cap.inSeconds ? cap : Duration(seconds: seconds);
+  }
+  try {
+    final wait = HttpDate.parse(raw).difference(now.toUtc());
+    if (wait <= Duration.zero) return Duration.zero;
+    return wait > cap ? cap : wait;
+  } on FormatException {
+    return null;
+  }
+}
+
 /// سقف رفع العميل (يطابق حد الباك إند الافتراضي) وسقف قراءة الرد.
 const int kMaxAnalysisUploadBytes = 10 * 1024 * 1024;
 const int kMaxAnalysisResponseBytes = 5 * 1024 * 1024;
+
+/// اسم ملف آمن لترويسة multipart: اسم فقط بلا فواصل مسار (لا
+/// يتسرب مسار الجهاز)، وبلا اقتباس/محارف تحكم تُحقن في الترويسة.
+///
+/// اسم لا يبقى منه بعد التنقية إلا محارف بديلة/نائبة (`__` من
+/// محارف تحكم، أو `...`) لا هوية له: يرجع `recitation.wav`
+/// بدل اسم فارغ المعنى قد يرفضه الخادم أو يخفي نوع الملف.
+/// الطول مقصوص عند ١٢٨ محرفًا مع حفظ امتداد قصير، فلا تنتفخ
+/// الترويسة باسم مزروع طويل.
+String safeMultipartFilename(String filename) {
+  var safe = filename
+      .split(RegExp(r'[/\\]'))
+      .last
+      .replaceAll(RegExp(r'["\x00-\x1F\x7F]'), '_')
+      .trim();
+  if (safe.replaceAll(RegExp(r'[_\.\-\s]'), '').isEmpty) {
+    return 'recitation.wav';
+  }
+  final runes = safe.runes.toList();
+  if (runes.length > 128) {
+    final dot = safe.lastIndexOf('.');
+    final ext = dot > 0 ? safe.substring(dot) : '';
+    final keepExt = ext.runes.length <= 10 ? ext : '';
+    final head = String.fromCharCodes(runes.take(128 - keepExt.runes.length))
+        .trimRight();
+    safe = '$head$keepExt';
+    if (safe.replaceAll(RegExp(r'[_\.\-\s]'), '').isEmpty) {
+      return 'recitation.wav';
+    }
+  }
+  return safe;
+}
 
 // --- نماذج البيانات ---
 
@@ -1574,13 +1631,7 @@ class AnalysisClient {
         'حجم التسجيل خارج الحد المسموح للرفع.',
       );
     }
-    // اسم ملف فقط: لا فواصل مسار ولا اقتباس/أسطر تُحقن في multipart.
-    var safeName = filename
-        .split(RegExp(r'[/\\]'))
-        .last
-        .replaceAll(RegExp(r'["\x00-\x1F\x7F]'), '_')
-        .trim();
-    if (safeName.isEmpty) safeName = 'recitation.wav';
+    final safeName = safeMultipartFilename(filename);
     final fingerprint = await _submissionFingerprint(
       bytes: bytes,
       surah: surah,
@@ -2615,21 +2666,8 @@ class AnalysisClient {
     return cleaned;
   }
 
-  Duration? _parseRetryAfter(String? value) {
-    final raw = value?.trim() ?? '';
-    if (raw.isEmpty) return null;
-    final seconds = int.tryParse(raw);
-    if (seconds != null) {
-      return seconds <= 0 ? Duration.zero : Duration(seconds: seconds);
-    }
-    try {
-      final date = HttpDate.parse(raw);
-      final wait = date.difference(_now().toUtc());
-      return wait <= Duration.zero ? Duration.zero : wait;
-    } on FormatException {
-      return null;
-    }
-  }
+  Duration? _parseRetryAfter(String? value) =>
+      parseRetryAfterHeader(value, now: _now());
 
   /// يغلق عميل HTTP إن كان هذا العميل مالكه (لم يُحقن من الخارج).
   void close() {

@@ -768,8 +768,29 @@ class TajweedAnswerResult {
 /// لا يمكن تغيير إجابة بعد اختيارها، ولا الانتقال للتمرين التالي قبل
 /// الإجابة عن الحالي، حتى تكون النتيجة صادقة.
 class TajweedQuizSession {
-  TajweedQuizSession(this.lesson)
-    : assert(lesson.exercises.isNotEmpty, 'الدرس بلا تمارين');
+  TajweedQuizSession(this.lesson) {
+    // درس مبني يدويًا بلا تمارين أو بتمرين مستحيل (خيارات أقل
+    // من اثنين/مكررة/فارغة أو مؤشر صواب خارجها) كان ينهار عند
+    // current في الإصدار (الـassert للتصحيح فقط) أو يجعل
+    // الصواب غير قابل للبلوغ؛ بيانات الـasset يرفضها التحليل
+    // أصلًا، والرفض هنا صريح قبل بدء الجلسة كجلسة المسابقات.
+    if (lesson.exercises.isEmpty) {
+      throw ArgumentError.value(lesson.id, 'lesson', 'الدرس بلا تمارين');
+    }
+    for (final exercise in lesson.exercises) {
+      if (exercise.choices.length < 2 ||
+          exercise.choices.any((choice) => choice.trim().isEmpty) ||
+          exercise.choices.toSet().length != exercise.choices.length ||
+          exercise.correctIndex < 0 ||
+          exercise.correctIndex >= exercise.choices.length) {
+        throw ArgumentError.value(
+          exercise.id,
+          'lesson',
+          'تمرين بخيارات/مؤشر صواب غير صالح',
+        );
+      }
+    }
+  }
 
   final TajweedLesson lesson;
   final List<TajweedAnswerResult> _results = [];

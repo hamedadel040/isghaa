@@ -136,12 +136,26 @@ double? parseAmount(String raw, {bool dotThousands = false}) {
       // تلتبس بنقطة الآلاف في وضع dotThousands.
       buffer.write(dotThousands ? ',' : '.');
     } else if (char == '٬' || char == ' ' || char == '_') {
-      // فواصل آلاف/مسافات: تُتجاهل.
+      // فاصل آلاف بمسافة/شرطة سفلية/٬: يُوحَّد مسافةً ويُتحقق
+      // من انتظامه أدناه بدل تجاهله أينما وقع («12 34» كانت
+      // تُقرأ 1234 صامتة، و«1_0» عشرة).
+      buffer.write(' ');
     } else {
       buffer.write(char);
     }
   }
   text = buffer.toString();
+  if (text.contains(' ')) {
+    // تجميع منتظم فقط: مجموعة أولى 1..3 أرقام ثم ثلاثات،
+    // والكسر بعد العلامة العشرية بلا فواصل. مسافات متكررة
+    // بين المجموعات تُطوى واحدة.
+    final collapsed = text.replaceAll(RegExp(r' +'), ' ');
+    final grouped = dotThousands
+        ? RegExp(r'^-?\d{1,3}( \d{3})+(,\d*)?$')
+        : RegExp(r'^-?\d{1,3}( \d{3})+([.,]\d*)?$');
+    if (!grouped.hasMatch(collapsed)) return null;
+    text = collapsed.replaceAll(' ', '');
+  }
   if (dotThousands) {
     // النقطة فاصل آلاف بثلاثات منتظمة، والفاصلة عشرية وحيدة.
     final grouped = RegExp(r'^-?\d{1,3}(\.\d{3})+(,\d*)?$');

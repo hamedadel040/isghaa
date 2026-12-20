@@ -1408,6 +1408,18 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     session.addListener(_persistSnapshot);
   }
 
+  /// عمليات اللقطة متسلسلة بترتيب حدوثها: حفظات غير مرتبة
+  /// كانت قد تهبط بترتيب معكوس فتدهس لقطة أقدم الأحدث، وحفظ
+  /// معلّق يهبط بعد مسح الإنهاء كان يُبعث جلسة منتهية
+  /// للاستئناف عند الفتح التالي.
+  Future<void> _snapshotChain = Future<void>.value();
+
+  void _enqueueSnapshot(Future<void> Function() operation) {
+    _snapshotChain = _snapshotChain
+        .then((_) => operation())
+        .catchError((Object _) {});
+  }
+
   /// يحفظ لقطة الجلسة الجارية عند كل تغيير فيها (تنقّل/كشف/
   /// تقييم/مؤقت). فشل الحفظ لا يعطّل التسميع؛ الاستئناف عندها
   /// على آخر لقطة ناجحة.
@@ -1416,32 +1428,29 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     final session = _session;
     if (store == null || session == null || session.isFinished) return;
     if (_phase != _Phase.session) return;
-    unawaited(
-      store
-          .save(
-            TasmeeSessionSnapshot(
-              riwaya: session.riwaya,
-              surahNumber: session.surahNumber,
-              fromAyah: session.fromAyah,
-              toAyah: session.toAyah,
-              currentIndex: session.currentIndex,
-              marks: session.marksSnapshot,
-              revealed: session.revealedSnapshot,
-              extraRevealedWords: _hiding.extraRevealedSnapshot,
-              hiding: _hiding.settings,
-              elapsedSeconds: session.elapsed.inSeconds,
-              timerRunning: session.isRunning || _timerAutoPaused,
-            ),
-          )
-          .catchError((Object _) {}),
+    // اللقطة تُبنى الآن لا عند تنفيذها في السلسلة، حتى تحمل
+    // حالة لحظة التغيير لا حالة لاحقة أحدث منها.
+    final snapshot = TasmeeSessionSnapshot(
+      riwaya: session.riwaya,
+      surahNumber: session.surahNumber,
+      fromAyah: session.fromAyah,
+      toAyah: session.toAyah,
+      currentIndex: session.currentIndex,
+      marks: session.marksSnapshot,
+      revealed: session.revealedSnapshot,
+      extraRevealedWords: _hiding.extraRevealedSnapshot,
+      hiding: _hiding.settings,
+      elapsedSeconds: session.elapsed.inSeconds,
+      timerRunning: session.isRunning || _timerAutoPaused,
     );
+    _enqueueSnapshot(() => store.save(snapshot));
   }
 
   void _clearSnapshot() {
     _pendingRestore = null;
     final store = widget.sessionStore;
     if (store == null) return;
-    unawaited(store.clear().catchError((Object _) {}));
+    _enqueueSnapshot(store.clear);
   }
 
   Future<void> _loadHidingSettings() async {

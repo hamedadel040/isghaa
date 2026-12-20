@@ -135,12 +135,13 @@ void main() {
       MaterialApp(home: HijriPage(today: DateTime(2026, 12, 18))),
     );
     await tester.scrollUntilVisible(
-      find.textContaining('وردك اليومي: 20–21 صفحة'),
+      find.textContaining('وردك اليومي: ٢٠–٢١ صفحة'),
       300,
     );
     // ورد اليوم ٢٠–٢١ صفحة موزعة ٤ أو ٥ بعد كل صلاة؛ عرض ٥
     // وحدها يعني ٢٥ صفحة في اليوم، أكثر من الورد نفسه.
-    expect(find.textContaining('نحو 4–5 صفحات بعد كل صلاة'), findsOneWidget);
-    expect(find.textContaining('نحو 5 صفحات بعد كل صلاة'), findsNothing);
+    // الأرقام عربية مشرقية كما تعرضها الواجهة (terminology §6).
+    expect(find.textContaining('نحو ٤–٥ صفحات بعد كل صلاة'), findsOneWidget);
+    expect(find.textContaining('نحو ٥ صفحات بعد كل صلاة'), findsNothing);
   });
 }
