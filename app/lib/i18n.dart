@@ -4452,6 +4452,8 @@ const Map<String, String> kEnglishUi = {
   'استُؤنف التسجيل…': 'Recording resumed…',
   'أُلغي التسجيل وحُذف ما سُجّل منه.':
       'Recording canceled and what was recorded was deleted.',
+  'أُلغي التسجيل، لكن تعذّر حذف ملفه من الجهاز؛ احذفه من زر حذف الملف المتبقي.': 'Recording canceled, but its file could not be deleted from the device; delete it with the leftover-file delete button.',
+  'حذف الملف المتبقي': 'Delete leftover file',
   'إلغاء التسجيل': 'Cancel recording',
   'توقّف التسجيل بسبب مقاطعة (مكالمة أو خروج من التطبيق). ما سُجّل قبلها محفوظ على جهازك؛ يمكنك تشغيله أو تحليله أو تسجيل جديد.': 'Recording stopped because of an interruption (a call or leaving the app). What was recorded before it is saved on your device; you can play it, analyze it, or record again.',
   'توقّف التسجيل بسبب مقاطعة (مكالمة أو خروج من التطبيق)، ولم يكتمل حفظه. سجّل مجددًا.': 'Recording stopped because of an interruption (a call or leaving the app), and it could not be saved completely. Please record again.',
@@ -6281,6 +6283,8 @@ const Map<String, String> kIndonesianUi = {
   'استُؤنف التسجيل…': 'Perekaman dilanjutkan…',
   'أُلغي التسجيل وحُذف ما سُجّل منه.':
       'Perekaman dibatalkan dan yang telah direkam dihapus.',
+  'أُلغي التسجيل، لكن تعذّر حذف ملفه من الجهاز؛ احذفه من زر حذف الملف المتبقي.': 'Perekaman dibatalkan, tetapi berkasnya tidak dapat dihapus dari perangkat; hapus dengan tombol hapus berkas tersisa.',
+  'حذف الملف المتبقي': 'Hapus berkas tersisa',
   'إلغاء التسجيل': 'Batalkan perekaman',
   'توقّف التسجيل بسبب مقاطعة (مكالمة أو خروج من التطبيق). ما سُجّل قبلها محفوظ على جهازك؛ يمكنك تشغيله أو تحليله أو تسجيل جديد.': 'Perekaman berhenti karena gangguan (panggilan atau keluar dari aplikasi). Yang direkam sebelumnya tersimpan di perangkat Anda; Anda dapat memutarnya, menganalisisnya, atau merekam lagi.',
   'توقّف التسجيل بسبب مقاطعة (مكالمة أو خروج من التطبيق)، ولم يكتمل حفظه. سجّل مجددًا.': 'Perekaman berhenti karena gangguan (panggilan atau keluar dari aplikasi), dan tidak dapat disimpan sepenuhnya. Silakan rekam lagi.',

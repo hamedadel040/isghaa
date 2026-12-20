@@ -440,7 +440,7 @@ class _FamilyPageState extends State<FamilyPage> {
                       ),
                       Text(
                         '${member.role.labelFor(context.language)}'
-                        '${member.age != null ? ' • ${member.age} سنة' : ''}',
+                        '${member.age != null ? ' • ${'{0} سنة'.trf(context.language, [member.age])}' : ''}',
                         style: TextStyle(color: palette.muted),
                       ),
                     ],

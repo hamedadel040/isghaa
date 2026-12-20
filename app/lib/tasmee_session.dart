@@ -3083,10 +3083,15 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                 onPressed: controller.isBusy
                     ? null
                     : () async {
-                        await controller.cancelRecording();
-                        _lastRecordingPath = null;
-                        _clearDevOutcome(clearAmbiguous: true);
-                        analysis?.reset();
+                        final cancelled = await controller.cancelRecording();
+                        // إلغاء فشل والميكروفون ما زال حيًا لا يمسح
+                        // نسبة التسجيل ولا نتيجة سابقة: المسح كان
+                        // يقدّم فشلًا كأنه إلغاء تمّ.
+                        if (cancelled || !controller.hasLiveRecording) {
+                          _lastRecordingPath = null;
+                          _clearDevOutcome(clearAmbiguous: true);
+                          analysis?.reset();
+                        }
                         if (mounted) setState(() {});
                       },
                 icon: const Icon(Icons.close),
@@ -3104,6 +3109,31 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
               color: theme.colorScheme.onSurfaceVariant,
               height: 1.6,
             ),
+          ),
+        ],
+        // ملف مرفوض/ملغي فشل حذفه التلقائي: زر حذف يدوي صريح،
+        // وإلا بقي على الجهاز بلا طريق لحذفه (لا يظهر في قسم
+        // التسجيل الصالح أدناه لأنه ليس تسجيلًا قابلًا لشيء).
+        if (controller.hasInvalidRecordingFile &&
+            !controller.hasLiveRecording) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const ValueKey('tasmeeDeleteInvalidRecording'),
+            onPressed: controller.isBusy || controller.isPlaying
+                ? null
+                : () async {
+                    await controller.deleteInvalidRecordingFiles();
+                    if (!controller.hasInvalidRecordingFile &&
+                        !controller.hasRecording) {
+                      _lastRecordingPath = null;
+                      _recordingRangeKey = null;
+                      _clearDevOutcome(clearAmbiguous: true);
+                      analysis?.reset();
+                    }
+                    if (mounted) setState(() {});
+                  },
+            icon: const Icon(Icons.delete_outline),
+            label: Text('حذف الملف المتبقي'.tr(context.language)),
           ),
         ],
         if (controller.hasRecording && !controller.isRecording) ...[
@@ -3139,14 +3169,25 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
               OutlinedButton.icon(
                 key: const ValueKey('tasmeeDeleteRecording'),
                 onPressed:
-                    _analyzeInFlight || _devBusy || (analysis?.isBusy ?? false)
+                    _analyzeInFlight ||
+                        _devBusy ||
+                        controller.isBusy ||
+                        (analysis?.isBusy ?? false)
                     ? null
                     : () async {
-                        await controller.deleteRecording();
-                        _lastRecordingPath = null;
-                        _recordingRangeKey = null;
-                        _clearDevOutcome(clearAmbiguous: true);
-                        analysis?.reset();
+                        final deleted = await controller.deleteRecording();
+                        // حذف فشل والتسجيل باقٍ لا يقطع نسبته
+                        // لجلسته ولا يمسح تقريره: القطع كان يجعله
+                        // «من جلسة سابقة» غير قابل للتحليل وهو
+                        // تسجيل هذه الجلسة نفسه. الحذف الذي انتهى
+                        // بغياب الملف أصلًا يصفّر المتحكم مساره،
+                        // فيمرّ هنا بلا تسجيل باقٍ.
+                        if (deleted || !controller.hasRecording) {
+                          _lastRecordingPath = null;
+                          _recordingRangeKey = null;
+                          _clearDevOutcome(clearAmbiguous: true);
+                          analysis?.reset();
+                        }
                         if (mounted) setState(() {});
                       },
                 icon: const Icon(Icons.delete_outline),
@@ -3561,6 +3602,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
         // ومن حلّل يبقى تقريره ودرس كل ملحوظة في متناوله.
         if (widget.recordingController != null &&
             (widget.recordingController!.hasRecording ||
+                widget.recordingController!.hasInvalidRecordingFile ||
                 (widget.analysisController?.phase ?? AnalysisPhase.idle) !=
                     AnalysisPhase.idle ||
                 _devBusy ||

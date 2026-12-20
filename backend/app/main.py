@@ -617,47 +617,58 @@ class _GuardMiddleware:
             )
             seen = 0
             deadline = time.monotonic() + self._body_timeout
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    spool.close()
-                    self._metrics.record_error("request_timeout")
-                    await self._send_error(
-                        send, 408, "REQUEST_TIMEOUT",
-                        "استغرق إرسال الطلب وقتًا طويلًا؛ حاول مجددًا.",
-                        "Request body took too long to arrive; "
-                        "retry.")
-                    return
-                try:
-                    message = await asyncio.wait_for(
-                        receive(), timeout=remaining)
-                except TimeoutError:
-                    spool.close()
-                    self._metrics.record_error("request_timeout")
-                    await self._send_error(
-                        send, 408, "REQUEST_TIMEOUT",
-                        "استغرق إرسال الطلب وقتًا طويلًا؛ حاول مجددًا.",
-                        "Request body took too long to arrive; "
-                        "retry.")
-                    return
-                if message["type"] == "http.disconnect":
-                    spool.close()
-                    return  # client went away mid-upload
-                if message["type"] != "http.request":
-                    continue
-                chunk = message.get("body", b"")
-                seen += len(chunk)
-                if seen > body_cap:
-                    spool.close()
-                    self._metrics.record_error("audio")
-                    await self._send_error(
-                        send, 413, too_large_code,
-                        "حجم الطلب يتجاوز الحد المسموح.",
-                        "Request body exceeds the size limit.")
-                    return
-                spool.write(chunk)
-                if not message.get("more_body", False):
-                    break
+            # Cancellation (shutdown / transport teardown)
+            # while awaiting the body must close the spool
+            # too: it carries the recording, and an unclosed
+            # spool kept the audio on disk until the next
+            # startup sweep instead of deleting it with the
+            # request. The refused/disconnect returns below
+            # already closed it; close() is idempotent.
+            try:
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        spool.close()
+                        self._metrics.record_error("request_timeout")
+                        await self._send_error(
+                            send, 408, "REQUEST_TIMEOUT",
+                            "استغرق إرسال الطلب وقتًا طويلًا؛ حاول مجددًا.",
+                            "Request body took too long to arrive; "
+                            "retry.")
+                        return
+                    try:
+                        message = await asyncio.wait_for(
+                            receive(), timeout=remaining)
+                    except TimeoutError:
+                        spool.close()
+                        self._metrics.record_error("request_timeout")
+                        await self._send_error(
+                            send, 408, "REQUEST_TIMEOUT",
+                            "استغرق إرسال الطلب وقتًا طويلًا؛ حاول مجددًا.",
+                            "Request body took too long to arrive; "
+                            "retry.")
+                        return
+                    if message["type"] == "http.disconnect":
+                        spool.close()
+                        return  # client went away mid-upload
+                    if message["type"] != "http.request":
+                        continue
+                    chunk = message.get("body", b"")
+                    seen += len(chunk)
+                    if seen > body_cap:
+                        spool.close()
+                        self._metrics.record_error("audio")
+                        await self._send_error(
+                            send, 413, too_large_code,
+                            "حجم الطلب يتجاوز الحد المسموح.",
+                            "Request body exceeds the size limit.")
+                        return
+                    spool.write(chunk)
+                    if not message.get("more_body", False):
+                        break
+            except BaseException:
+                spool.close()
+                raise
             spool.seek(0)
             exhausted = False
 

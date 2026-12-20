@@ -139,6 +139,23 @@ class _KnowledgePageState extends State<KnowledgePage> {
   String _query = '';
   Timer? _debounce;
 
+  /// آخر بحث منفَّذ ونتائجه: إعادة البناء الفورية عند كل ضغطة
+  /// (لزر المسح) كانت تعيد مسح النصوص كلها بالاستعلام القديم
+  /// قبل انقضاء التأجيل، فيضيع مقصد التأجيل أصلًا. النتائج
+  /// صالحة ما دام الاستعلام والبيانات لم يتغيرا.
+  KnowledgeData? _searchedData;
+  String? _searchedQuery;
+  List<KnowledgeItem> _searchResults = const [];
+
+  List<KnowledgeItem> _search(KnowledgeData data) {
+    if (!identical(_searchedData, data) || _searchedQuery != _query) {
+      _searchedData = data;
+      _searchedQuery = _query;
+      _searchResults = data.search(_query);
+    }
+    return _searchResults;
+  }
+
   @override
   void dispose() {
     _debounce?.cancel();
@@ -219,7 +236,7 @@ class _KnowledgePageState extends State<KnowledgePage> {
 
   Widget _content(KnowledgePalette p, KnowledgeData data) {
     final searching = _query.trim().isNotEmpty;
-    final results = searching ? data.search(_query) : const <KnowledgeItem>[];
+    final results = searching ? _search(data) : const <KnowledgeItem>[];
     return Column(
       children: [
         Padding(
@@ -396,6 +413,22 @@ class _KnowledgeSectionPageState extends State<KnowledgeSectionPage> {
   String _query = '';
   Timer? _debounce;
 
+  /// آخر بحث منفَّذ ونتائجه، كصفحة المعرفة: إعادة البناء عند كل
+  /// ضغطة لا تعيد مسح أبواب القسم الطويلة بالاستعلام القديم.
+  KnowledgeSection? _searchedSection;
+  String? _searchedQuery;
+  List<KnowledgeItem> _searchResults = const [];
+
+  List<KnowledgeItem> _search(KnowledgeSection section) {
+    if (!identical(_searchedSection, section) || _searchedQuery != _query) {
+      _searchedSection = section;
+      _searchedQuery = _query;
+      _searchResults = KnowledgeData(sections: [section])
+          .search(_query, sectionId: section.id);
+    }
+    return _searchResults;
+  }
+
   @override
   void dispose() {
     _debounce?.cancel();
@@ -448,8 +481,7 @@ class _KnowledgeSectionPageState extends State<KnowledgeSectionPage> {
   }
 
   Widget _availableBody(KnowledgePalette p, KnowledgeSection section) {
-    final data = KnowledgeData(sections: [section]);
-    final results = data.search(_query, sectionId: section.id);
+    final results = _search(section);
     return Column(
       children: [
         Padding(
@@ -573,6 +605,10 @@ class KnowledgeDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette ?? KnowledgePalette.fromTheme(context);
+    // يُحسب مرة واحدة: أبواب الكتب بعشرات آلاف الحروف، ومسحها
+    // مرتين (الاتجاه والمحاذاة) في كل بناء إهدار بلا مقابل.
+    final textLatin = _isMostlyLatin(item.text);
+    final noteLatin = item.note == null ? false : _isMostlyLatin(item.note!);
     return Directionality(
       textDirection: context.language.textDirection,
       child: Scaffold(
@@ -601,11 +637,11 @@ class KnowledgeDetailPage extends StatelessWidget {
               // معاني الأسماء إنجليزية كما في المصدر: تُعرض LTR حتى لا
               // تنعكس علامات الترقيم وترتيب الجمل داخل صفحة RTL.
               Directionality(
-                textDirection: _isMostlyLatin(item.text)
+                textDirection: textLatin
                     ? TextDirection.ltr
                     : TextDirection.rtl,
                 child: Align(
-                  alignment: _isMostlyLatin(item.text)
+                  alignment: textLatin
                       ? Alignment.centerLeft
                       : Alignment.centerRight,
                   child: Text(
@@ -631,11 +667,11 @@ class KnowledgeDetailPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Directionality(
-                  textDirection: _isMostlyLatin(item.note!)
+                  textDirection: noteLatin
                       ? TextDirection.ltr
                       : TextDirection.rtl,
                   child: Align(
-                    alignment: _isMostlyLatin(item.note!)
+                    alignment: noteLatin
                         ? Alignment.centerLeft
                         : Alignment.centerRight,
                     child: Text(

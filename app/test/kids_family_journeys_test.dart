@@ -231,7 +231,7 @@ void main() {
       await tester.tap(find.text('ابدأ وضع الأطفال'));
       await tester.pumpAndSettle();
       expect(find.text('أهلًا نور'), findsOneWidget);
-      expect(find.text('5'), findsOneWidget);
+      expect(find.text('٥'), findsOneWidget);
       final saved = await store.load();
       expect(saved.profile!.stars, 5);
       expect(saved.profile!.completedAyahs, {'112:1'});
@@ -470,7 +470,7 @@ void main() {
       final after = await store.load();
       expect(after.children.single.progress.memorizedAyahs, 120);
       expect(after.totalPoints, 20);
-      expect(find.text('120'), findsWidgets);
+      expect(find.text('١٢٠'), findsWidgets);
 
       // Confirmed deletion removes only the child.
       await tester.ensureVisible(find.byIcon(Icons.delete_outline).last);

@@ -158,6 +158,13 @@ class _AccountSectionState extends State<AccountSection> {
   late final bool _ownsFamilySyncController;
   late final AccountRecoveryPort _recoveryPort =
       widget.recoveryPort ?? SupabaseAccountRecoveryPort.fromEnvironment();
+
+  // متحكم الاستعادة يعيش بعمر القسم لا بعمر الحوار: إغلاق
+  // الحوار وإعادة فتحه كان يصفّر تهدئة إعادة الإرسال وسقف
+  // الطلبات، فيُرسل طلب جديد فورًا ويقتل مُتحقق PKCE للرسالة
+  // السابقة التي قد تصل فعلًا.
+  late final PasswordResetController _passwordResetController =
+      PasswordResetController(port: _recoveryPort);
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _creating = false;
@@ -191,6 +198,7 @@ class _AccountSectionState extends State<AccountSection> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _passwordResetController.dispose();
     if (_ownsFamilySyncController) _familySyncController.dispose();
     if (_ownsSyncController) _syncController.dispose();
     if (_ownsController) _controller.dispose();
@@ -213,7 +221,7 @@ class _AccountSectionState extends State<AccountSection> {
     return showDialog<void>(
       context: context,
       builder: (_) => _PasswordResetDialog(
-        port: _recoveryPort,
+        controller: _passwordResetController,
         initialEmail: _emailController.text.trim(),
       ),
     );
@@ -626,9 +634,14 @@ class _AccountSectionState extends State<AccountSection> {
 /// تؤكد وجود حساب، وعدّ تنازلي لإعادة الإرسال. منفذ غير مفعّل
 /// = إعلان صريح بلا نموذج ولا ادعاء إرسال.
 class _PasswordResetDialog extends StatefulWidget {
-  const _PasswordResetDialog({required this.port, required this.initialEmail});
+  const _PasswordResetDialog({
+    required this.controller,
+    required this.initialEmail,
+  });
 
-  final AccountRecoveryPort port;
+  /// مملوك لقسم الحساب (تهدئته تنجو من إغلاق الحوار)؛
+  /// الحوار لا يتخلص منه.
+  final PasswordResetController controller;
   final String initialEmail;
 
   @override
@@ -636,9 +649,7 @@ class _PasswordResetDialog extends StatefulWidget {
 }
 
 class _PasswordResetDialogState extends State<_PasswordResetDialog> {
-  late final PasswordResetController _controller = PasswordResetController(
-    port: widget.port,
-  );
+  PasswordResetController get _controller => widget.controller;
   late final TextEditingController _emailController = TextEditingController(
     text: widget.initialEmail,
   );
@@ -648,6 +659,8 @@ class _PasswordResetDialogState extends State<_PasswordResetDialog> {
   void initState() {
     super.initState();
     _controller.addListener(_syncTicker);
+    // تهدئة جارية من فتح سابق: العدّ التنازلي يعمل من أول إطار.
+    _syncTicker();
   }
 
   void _syncTicker() {
@@ -666,7 +679,6 @@ class _PasswordResetDialogState extends State<_PasswordResetDialog> {
   void dispose() {
     _ticker?.cancel();
     _controller.removeListener(_syncTicker);
-    _controller.dispose();
     _emailController.dispose();
     super.dispose();
   }
@@ -769,7 +781,7 @@ class _PasswordResetDialogState extends State<_PasswordResetDialog> {
             onPressed: () => Navigator.of(context).pop(),
             child: Text('إغلاق'.tr(lang)),
           ),
-          if (widget.port.isPasswordResetAvailable)
+          if (_controller.isAvailable)
             ListenableBuilder(
               listenable: _controller,
               builder: (context, _) => FilledButton.icon(

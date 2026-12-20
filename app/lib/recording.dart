@@ -438,8 +438,11 @@ class RecordingController extends ChangeNotifier {
   RecordingPhase _phase = RecordingPhase.idle;
   String? _recordingPath;
 
-  /// ملف مرفوض (تالف/قصير) بقي على الجهاز لحذفه فقط.
-  String? _invalidPath;
+  /// ملفات مرفوضة (تالفة/قصيرة) فشل حذفها التلقائي وبقيت على
+  /// الجهاز لحذف يدوي لاحق. قائمة لا مسار واحد: بدء تسجيل جديد
+  /// أو إلغاؤه أو نجاحه كان يصفّر المسار الواحد فيبقى الملف
+  /// يتيمًا بلا أي طريق لحذفه من الواجهة.
+  final List<String> _pendingDeletePaths = [];
   WavRecordingProblem? _problem;
   String? _messageTemplate;
   List<Object?> _messageArgs = const [];
@@ -494,6 +497,10 @@ class RecordingController extends ChangeNotifier {
   WavUploadPreview? _uploadPreview;
   WavUploadPreview? get uploadPreview => _uploadPreview;
   bool get hasRecording => _recordingPath != null;
+
+  /// ملف مرفوض بقي على الجهاز بعد فشل حذفه التلقائي، فيعرض
+  /// له حذف يدوي؛ لا يصلح للتشغيل ولا التحليل أبدًا.
+  bool get hasInvalidRecordingFile => _pendingDeletePaths.isNotEmpty;
 
   /// رسالة عربية للمستخدم (حالة أو خطأ)، أو null.
   String? get messageAr => messageFor(AppLanguage.ar);
@@ -601,7 +608,6 @@ class RecordingController extends ChangeNotifier {
       _accumulated = Duration.zero;
       _lastDuration = Duration.zero;
       _recordingPath = null;
-      _invalidPath = null;
       _problem = null;
       _uploadPreview = null;
       _ticker?.cancel();
@@ -720,17 +726,30 @@ class RecordingController extends ChangeNotifier {
       _accumulated = Duration.zero;
       _lastDuration = Duration.zero;
       _recordingPath = null;
-      _invalidPath = null;
       _problem = null;
       _uploadPreview = null;
       // إلغاء المنصة يحذف ملفه عادة؛ حذف احتياطي مقيد بمجلد
       // التسجيلات إن بقي، وفشله لا يعيد إحياء تسجيل أُلغي.
+      var deletePending = false;
       if (livePath != null) {
         try {
-          await recorder.deleteRecording(livePath);
-        } catch (_) {}
+          if (!await recorder.deleteRecording(livePath) &&
+              await File(livePath).exists()) {
+            deletePending = true;
+          }
+        } catch (_) {
+          deletePending = true;
+        }
+        if (deletePending && !_pendingDeletePaths.contains(livePath)) {
+          _pendingDeletePaths.add(livePath);
+        }
       }
-      _set(RecordingPhase.idle, messageAr: 'أُلغي التسجيل وحُذف ما سُجّل منه.');
+      _set(
+        RecordingPhase.idle,
+        messageAr: deletePending
+            ? 'أُلغي التسجيل، لكن تعذّر حذف ملفه من الجهاز؛ احذفه من زر حذف الملف المتبقي.'
+            : 'أُلغي التسجيل وحُذف ما سُجّل منه.',
+      );
       return true;
     } catch (e) {
       _failLiveOperation(
@@ -863,9 +882,14 @@ class RecordingController extends ChangeNotifier {
       // أفضل-جهد ومقيد بمجلد التسجيلات في التنفيذ الحقيقي،
       // وفشله يبقي المسار لحذف يدوي لاحق.
       try {
-        _invalidPath = await recorder.deleteRecording(path) ? null : path;
+        if (!await recorder.deleteRecording(path) &&
+            await File(path).exists()) {
+          _pendingDeletePaths.add(path);
+        }
       } catch (_) {
-        _invalidPath = path;
+        if (!_pendingDeletePaths.contains(path)) {
+          _pendingDeletePaths.add(path);
+        }
       }
       _problem = problem;
       _uploadPreview = null;
@@ -879,7 +903,6 @@ class RecordingController extends ChangeNotifier {
       return null;
     }
     _recordingPath = path;
-    _invalidPath = null;
     _problem = null;
     _uploadPreview = await _previewFor(path);
     // حد تحليل الباك إند الافتراضي ١٨٠ ثانية: تسجيل أطول يبقى
@@ -980,33 +1003,97 @@ class RecordingController extends ChangeNotifier {
     }
   }
 
+  Future<void> _deletePendingFiles() async {
+    for (final pending in [..._pendingDeletePaths]) {
+      try {
+        if (await recorder.deleteRecording(pending) ||
+            !await File(pending).exists()) {
+          _pendingDeletePaths.remove(pending);
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// يحذف الملفات المتبقية وحدها دون مسّ تسجيل صالح قائم:
+  /// زر «حذف الملف المتبقي» لا يجوز أن يحذف تسجيل الجلسة
+  /// الصالح معه. يعيد true إن لم يبقَ ملف متبقٍّ.
+  Future<bool> deleteInvalidRecordingFiles() async {
+    if (_disposed || _busy || isPlaying || _pendingDeletePaths.isEmpty) {
+      return _pendingDeletePaths.isEmpty;
+    }
+    _busy = true;
+    try {
+      await _deletePendingFiles();
+      final gone = _pendingDeletePaths.isEmpty;
+      _set(
+        gone
+            ? (_recordingPath != null
+                  ? RecordingPhase.recorded
+                  : RecordingPhase.idle)
+            : RecordingPhase.error,
+        // تسجيل صالح باقٍ: «حُذف التسجيل» كذب عليه، فتُمسح
+        // الرسالة ويبقى هو ظاهرًا بأزراره.
+        messageAr: gone
+            ? (_recordingPath != null ? null : 'حُذف التسجيل.')
+            : 'تعذّر حذف التسجيل: {0}',
+        messageArgs: gone ? const [] : [_pendingDeletePaths.first],
+      );
+      return gone;
+    } finally {
+      _endBusy();
+    }
+  }
+
   /// يحذف آخر تسجيل من الجهاز (يوقف التشغيل أولًا؛ وإن كان التسجيل
-  /// جاريًا يوقفه ثم يحذف). يعيد true إن حُذف فعلًا.
+  /// جاريًا يوقفه ثم يحذف)، ومعه أي ملف مرفوض بقي بعد فشل حذفه
+  /// التلقائي. بلا تسجيل صالح يحذف الملفات المتبقية وحدها.
+  /// يعيد true إن حُذف التسجيل الصالح فعلًا، أو إن حُذفت
+  /// المتبقية كلها عند غيابه.
   Future<bool> deleteRecording() async {
     if (_disposed || _busy) return false;
     _playbackGeneration++;
     if (hasLiveRecording) await stopRecording();
-    final path = _recordingPath ?? _invalidPath;
-    if (path == null) return false;
+    final path = _recordingPath;
+    if (path == null && _pendingDeletePaths.isEmpty) return false;
     _busy = true;
     try {
       await playback?.stop();
-      final deleted = await recorder.deleteRecording(path);
-      if (deleted) {
-        _recordingPath = null;
-        _invalidPath = null;
-        _problem = null;
-        _uploadPreview = null;
-        _lastDuration = Duration.zero;
-        _set(RecordingPhase.idle, messageAr: 'حُذف التسجيل.');
-      } else {
-        // لا ملف أصلًا: لا يبقى «تسجيل» وهمي قابل للتحليل.
-        _recordingPath = null;
-        _invalidPath = null;
-        _problem = null;
-        _uploadPreview = null;
-        _set(RecordingPhase.idle, messageAr: 'لم يُعثر على ملف التسجيل.');
+      var deleted = false;
+      if (path != null) {
+        deleted = await recorder.deleteRecording(path);
+        // محذوف فعلًا أو لا ملف أصلًا: لا يبقى «تسجيل» وهمي
+        // قابل للتحليل. بقاء الملف مع false يبقيه تسجيلًا
+        // قائمًا قابلًا لإعادة المحاولة، لا وهميًا يُنسى.
+        if (deleted || !await File(path).exists()) {
+          _recordingPath = null;
+          _problem = null;
+          _uploadPreview = null;
+          _lastDuration = Duration.zero;
+        } else {
+          _set(
+            RecordingPhase.error,
+            messageAr: 'تعذّر حذف التسجيل: {0}',
+            messageArgs: [path],
+          );
+          return false;
+        }
       }
+      // الملفات المتبقية تُحاول معه؛ فشل واحد يبقيه وحده
+      // لحذف يدوي تالٍ ولا يعيد إحياء ما حُذف.
+      await _deletePendingFiles();
+      if (path == null) {
+        deleted = _pendingDeletePaths.isEmpty;
+        _set(
+          deleted ? RecordingPhase.idle : RecordingPhase.error,
+          messageAr: deleted ? 'حُذف التسجيل.' : 'تعذّر حذف التسجيل: {0}',
+          messageArgs: deleted ? const [] : [_pendingDeletePaths.first],
+        );
+        return deleted;
+      }
+      _set(
+        RecordingPhase.idle,
+        messageAr: deleted ? 'حُذف التسجيل.' : 'لم يُعثر على ملف التسجيل.',
+      );
       return deleted;
     } catch (e) {
       _set(

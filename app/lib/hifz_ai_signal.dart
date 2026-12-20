@@ -80,7 +80,13 @@ HifzAiSignal? aiSignalFromJob(AnalysisJob job, {required DateTime date}) {
   // صراحة بأنه مؤكد (uncertain غائب/true) لا يُحسب مؤكدًا هنا
   // ولو قال الملخص غير ذلك.
   final certainFromErrors = report.errors.where((e) => e.isCertain).length;
-  if (certainFromErrors != summary.certainErrors) return null;
+  // غير المؤكد أيضًا: ملخص يقول صفرًا وأخطاؤه تحمل غير مؤكد
+  // كان يمرّ فيُستنتج إتقان/نجاح رغم شكّ قائم، خلاف قاعدة
+  // «شكّ واحد يمنع الزيادة» أعلاه.
+  if (certainFromErrors != summary.certainErrors ||
+      summary.uncertainErrors != report.errors.length - certainFromErrors) {
+    return null;
+  }
 
   final coverage = summary.coverageRatio;
   final words = summary.referenceWordCount;

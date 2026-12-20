@@ -815,20 +815,27 @@ class HifzPlan {
         isRestDay: true,
       );
     }
-    final doneToday = {
+    final doneToday = [
       for (final e in events)
         if (_dateOnly(e.date) == today) e.chunkStartGlobal,
-    };
-    final manzilDoneToday = {
+    ];
+    final manzilDoneToday = [
       for (final e in events)
         if (_dateOnly(e.date) == today && e.kind == HifzTaskKind.manzil)
           e.chunkStartGlobal,
-    };
+    ];
+    // حدث اليوم قد يبدأ داخل نطاق لا عند بدايته: دمج مزامنة
+    // متداخل يبقي حدث بداية النطاق الأصغر داخل نطاق الاتحاد
+    // (انظر _parseParts)، ومطابقة البداية وحدها كانت تعرض
+    // النطاق غير منجز بأزرار تقيّمه ثانية في اليوم نفسه.
+    bool doneIn(HifzChunk chunk, List<int> starts) =>
+        starts.any((g) => g >= chunk.startGlobal && g <= chunk.endGlobal);
 
     HifzRange rangeOf(
       HifzChunk chunk,
       HifzTaskKind kind, {
       bool overdue = false,
+      bool? done,
     }) => HifzRange(
       kind: kind,
       startGlobal: chunk.startGlobal,
@@ -837,7 +844,7 @@ class HifzPlan {
       end: index.positionAt(chunk.endGlobal),
       startPage: index.pageAt(chunk.startGlobal),
       endPage: index.pageAt(chunk.endGlobal),
-      done: doneToday.contains(chunk.startGlobal),
+      done: done ?? doneIn(chunk, doneToday),
       chunk: chunk,
       overdue: overdue,
     );
@@ -845,10 +852,25 @@ class HifzPlan {
     // السبق: درس اليوم المنجز إن وجد، وإلا أول فجوة غير محفوظة.
     HifzRange? sabaq;
     final learnedToday = chunks.where((c) => _dateOnly(c.learnedOn) == today);
-    if (learnedToday.isNotEmpty) {
-      // درس اليوم هو آخر ما حُفظ اليوم في اتجاه الخطة.
-      final chunk = _ordered(learnedToday.toList()).last;
-      sabaq = rangeOf(chunk, HifzTaskKind.sabaq);
+    // درس مؤرخ بعد اليوم (ساعة رجعت بعد إنجازه) يمنع سبقًا
+    // ثانيًا في completeSabaq؛ عرض فجوة جديدة بأزرار إنجاز
+    // لا أثر لها كان يبدو تعطّلًا، فيُعرض الدرس نفسه منجزًا.
+    final learnedLater = chunks.where(
+      (c) => _dateOnly(c.learnedOn).isAfter(today),
+    );
+    if (learnedToday.isNotEmpty || learnedLater.isNotEmpty) {
+      // درس اليوم هو آخر ما حُفظ اليوم في اتجاه الخطة؛ وبلا
+      // درس اليوم فأقرب درس لاحق هو الذي يحجز سبق اليوم.
+      final pool = learnedToday.isNotEmpty
+          ? learnedToday.toList()
+          : (learnedLater.toList()..sort(
+              (a, b) =>
+                  _dateOnly(a.learnedOn).compareTo(_dateOnly(b.learnedOn)),
+            ));
+      final chunk = learnedToday.isNotEmpty ? _ordered(pool).last : pool.first;
+      // محفوظ اليوم منجز بتعريفه ولو غاب حدثه (دمج/استعادة):
+      // completeSabaq يرفض سبقًا ثانيًا، فلا أزرار ميتة عليه.
+      sabaq = rangeOf(chunk, HifzTaskKind.sabaq, done: true);
     } else {
       final next = _nextSabaqRange();
       if (next != null) {
@@ -932,7 +954,7 @@ class HifzPlan {
       final gradedExtras = [
         for (final chunk in ordered)
           if (!inSlice.contains(chunk.startGlobal) &&
-              manzilDoneToday.contains(chunk.startGlobal))
+              doneIn(chunk, manzilDoneToday))
             chunk,
       ];
       final pendingCap = math.max(0, extrasCap - gradedExtras.length);
@@ -1027,9 +1049,15 @@ class HifzPlan {
         (lastReviewed != null && today.isBefore(_dateOnly(lastReviewed)))) {
       return this;
     }
+    // حدث اليوم داخل النطاق يمنع تقييمه ثانية ولو لم يبدأ عند
+    // بدايته: حدث نطاق أصغر اندمج متداخلًا في المزامنة يبقى
+    // داخل نطاق الاتحاد، ومطابقة البداية وحدها كانت تضخّم
+    // الفاصل بتقييمين في اليوم نفسه.
     if (events.any(
       (e) =>
-          _dateOnly(e.date) == today && e.chunkStartGlobal == chunkStartGlobal,
+          _dateOnly(e.date) == today &&
+          e.chunkStartGlobal >= chunks[i].startGlobal &&
+          e.chunkStartGlobal <= chunks[i].endGlobal,
     )) {
       return this;
     }

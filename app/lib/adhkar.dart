@@ -325,7 +325,27 @@ class DhikrCounter {
   /// عدد الأذكار المكتملة.
   int get completed => finished ? items.length : index;
 
-  double get progress => items.isEmpty ? 0 : completed / items.length;
+  /// نسبة التقدم موزونة بالتكرار لا بعدد الأذكار وحده: ذكر واحد
+  /// بتكرار ١٠٠ كان يبقي الشريط عند صفر حتى الضغطة الأخيرة ثم
+  /// يقفز إلى الامتلاء، فلا يرى المستخدم تقدمه داخل الذكر الطويل.
+  /// الأذكار قبل الحالي مكتملة (كما تعرضها القائمة)، وداخل الحالي
+  /// ما قيل من تكراره.
+  double get progress {
+    if (items.isEmpty) return 0;
+    if (finished) return 1;
+    var total = 0;
+    var done = 0;
+    for (var i = 0; i < items.length; i++) {
+      final repeat = saneRepeatValue(items[i].repeat);
+      total += repeat;
+      if (i < index) {
+        done += repeat;
+      } else if (i == index) {
+        done += repeat - remaining.clamp(0, repeat);
+      }
+    }
+    return total == 0 ? 0 : done / total;
+  }
 
   void tap() {
     if (finished) return;
