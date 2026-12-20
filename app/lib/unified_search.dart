@@ -1925,9 +1925,12 @@ class UnifiedSearchIndex {
           ref: 'hadith:${item.id}',
           title: '${category.title} — حديث رقم ${item.number}',
           location: '${category.title}$reference',
-          displayText: item.text,
+          // فواصل `<br>` في نص المصدر أسطر عرض لا حروف تُطبع
+          // أو تُبحث ككلمة «br» (انظر Hadith.displayText).
+          displayText: item.displayText,
           searchTitle: '',
-          searchBody: 'حديث رقم ${item.number} ${item.number} ${item.text}',
+          searchBody:
+              'حديث رقم ${item.number} ${item.number} ${item.displayText}',
           attribution: data.attribution,
         );
       }

@@ -451,13 +451,14 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
     final s = context.strings;
     final adaptive = plan.adaptive;
     final lastOn = adaptive.lastAdjustmentOn;
+    // فرق أيام تقويمي لا مدة: عبر انتقال التوقيت الصيفي قد
+    // يكون بين منتصفي الليل المحليين 14 يومًا و23 ساعة لعمر
+    // تقويمي 15 يومًا، فيبقى شرح «الأيام الأخيرة» يومًا زائدًا.
     final adjustmentAgeDays = lastOn == null
         ? null
-        : DateTime(
-            _today.year,
-            _today.month,
-            _today.day,
-          ).difference(DateTime(lastOn.year, lastOn.month, lastOn.day)).inDays;
+        : DateTime.utc(_today.year, _today.month, _today.day)
+              .difference(DateTime.utc(lastOn.year, lastOn.month, lastOn.day))
+              .inDays;
     // تعديل مؤرخ في المستقبل (ساعة رجعت/استعادة) ليس «حديثًا»:
     // فرق سالب كان يجتاز <= 14 فيُعرض شرحه كأنه حدث توًا.
     final recentAdjustment =

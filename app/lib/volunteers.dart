@@ -1364,8 +1364,12 @@ class VolunteersState {
       recordingConsent: recordingConsent,
       status: status,
       bookedAt: now,
-      seq: nextSeq++,
+      // لا ++ هنا: منشئ Booking قد يرمي (اسم خفي/طويل) فيُستهلك
+      // رقم تسلسل بلا حجز، وتكرار المحاولات الفاشلة يقرّب
+      // nextSeq من سقفه بلا أي حجز فعلي.
+      seq: nextSeq,
     );
+    nextSeq++;
     _bookings.add(booking);
     return booking;
   }

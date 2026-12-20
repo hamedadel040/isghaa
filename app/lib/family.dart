@@ -24,7 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'safe_prefs.dart';
 
-import 'kids.dart' show sha256Hex;
+import 'kids.dart' show isBidiControlOrInvisibleRune, sha256Hex;
 import 'i18n.dart';
 
 enum FamilyRole { guardian, child }
@@ -139,20 +139,16 @@ class MemberProgress {
 }
 
 /// اسم عضو كما يُخزَّن ويُعرض: محارف التحكم والاتجاه (U+202A–202E
-/// وU+2066–2069 والعلامات وBOM) تُسقط، وبقية محارف التحكم/الأسطر
+/// وU+2066–2069 والعلامات وBOM) والمحارف الخفية (U+200B وU+2060
+/// ومحدّدات التنويع والوسوم وفراغ برايل...، مطابقة لمجموعة
+/// family_sync ومigration 13) تُسقط، وبقية محارف التحكم/الأسطر
 /// تنهار لمسافة واحدة. على نمط لقب الأطفال واسم عائلة الخادم:
 /// اسم مستورد من ملف عائلة أو ملصوق لا يعيد ترتيب الواجهة حوله
-/// ولا ينتحل نصًّا. يُطبق في المنشئ والمُسند فلا مسار كتابة يتجاوزه.
-String cleanFamilyMemberName(String raw) => raw
-    .replaceAll(
-      RegExp(
-        r'[\u0000-\u001F\u007F\u061C\u200E\u200F\u202A-\u202E'
-        r'\u2066-\u2069\uFEFF]',
-      ),
-      ' ',
-    )
-    .replaceAll(RegExp(r'\s+'), ' ')
-    .trim();
+/// ولا ينتحل نصًّا ولا يكون فارغًا بصريًا. U+200C/U+200D يبقيان
+/// (إملاء مشروع). يُطبق في المنشئ والمُسند فلا مسار يتجاوزه.
+String cleanFamilyMemberName(String raw) => String.fromCharCodes(
+  raw.runes.map((r) => isBidiControlOrInvisibleRune(r) ? 0x20 : r),
+).replaceAll(RegExp(r'\s+'), ' ').trim();
 
 class FamilyMember {
   FamilyMember({

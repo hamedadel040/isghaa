@@ -604,6 +604,8 @@ class LocalPlayerController extends ChangeNotifier {
         await _stopInternal();
         return false;
       }
+      // ملف قصير اكتمل قبل عودة play(): «انتهى» أحدث من «جارٍ».
+      if (_phase == LocalPlayerPhase.completed) return true;
       _set(
         LocalPlayerPhase.playing,
         messageAr: 'جارٍ تشغيل «{0}».',
@@ -611,7 +613,9 @@ class LocalPlayerController extends ChangeNotifier {
       );
       return true;
     } on Object catch (e) {
-      if (generation != _generation) return false;
+      if (generation != _generation || _phase == LocalPlayerPhase.completed) {
+        return false;
+      }
       _set(
         LocalPlayerPhase.error,
         messageAr:
@@ -647,10 +651,15 @@ class LocalPlayerController extends ChangeNotifier {
 
   Future<void> pause() async {
     if (_phase != LocalPlayerPhase.playing) return;
+    final generation = _generation;
     try {
       await player.pause();
+      // اكتمل الملف أو بدأ غيره أثناء الانتظار: حالته أحدث،
+      // و«متوقف مؤقتًا» بعدها كانت تُحيي ملفًا منتهيًا.
+      if (!_still(generation, LocalPlayerPhase.playing)) return;
       _set(LocalPlayerPhase.paused, messageAr: 'متوقف مؤقتًا.');
     } on Object catch (e) {
+      if (!_still(generation, LocalPlayerPhase.playing)) return;
       _set(
         LocalPlayerPhase.error,
         messageAr: 'تعذّر الإيقاف المؤقت. ({0})',
@@ -661,14 +670,17 @@ class LocalPlayerController extends ChangeNotifier {
 
   Future<void> resume() async {
     if (_phase != LocalPlayerPhase.paused) return;
+    final generation = _generation;
     try {
       await player.resume();
+      if (!_still(generation, LocalPlayerPhase.paused)) return;
       _set(
         LocalPlayerPhase.playing,
         messageAr: 'جارٍ تشغيل «{0}».',
         messageArgs: [_current?.name],
       );
     } on Object catch (e) {
+      if (!_still(generation, LocalPlayerPhase.paused)) return;
       _set(
         LocalPlayerPhase.error,
         messageAr: 'تعذّر الاستئناف. ({0})',
@@ -676,6 +688,10 @@ class LocalPlayerController extends ChangeNotifier {
       );
     }
   }
+
+  /// هل ما زالت الحالة هي نفسها التي بدأت عندها عملية معلّقة؟
+  bool _still(int generation, LocalPlayerPhase phase) =>
+      generation == _generation && _phase == phase;
 
   Future<void> _stopInternal() async {
     try {
@@ -689,8 +705,10 @@ class LocalPlayerController extends ChangeNotifier {
   /// تشغيله بزر التشغيل.
   Future<void> stop() async {
     if (_current == null) return;
-    _generation++;
+    final generation = ++_generation;
     await _stopInternal();
+    // بدأ تشغيل جديد أثناء الإيقاف: لا نصفّر حالته.
+    if (generation != _generation) return;
     _position = Duration.zero;
     _set(LocalPlayerPhase.idle, messageAr: 'أُوقف التشغيل.');
   }
@@ -706,8 +724,12 @@ class LocalPlayerController extends ChangeNotifier {
       return;
     }
     final clamped = _clampToDuration(target);
+    final generation = _generation;
+    final phase = _phase;
     try {
       await player.seek(clamped);
+      // اكتمل/تغيّر الملف أثناء التقديم: موضعه أحدث من هدفنا.
+      if (!_still(generation, phase)) return;
       _position = clamped;
       if (_phase == LocalPlayerPhase.completed && clamped < _duration) {
         _phase = LocalPlayerPhase.paused;
@@ -716,6 +738,7 @@ class LocalPlayerController extends ChangeNotifier {
       }
       notifyListeners();
     } on Object catch (e) {
+      if (!_still(generation, phase)) return;
       _set(
         LocalPlayerPhase.error,
         messageAr: 'تعذّر التقديم/التأخير. ({0})',
@@ -730,6 +753,9 @@ class LocalPlayerController extends ChangeNotifier {
   /// تغيير سرعة التشغيل. القيم خارج [localPlayerRates] تُقيَّد
   /// لأقرب حد آمن 0.5..2.0. تطبق فورًا إن كان هناك ملف حالي.
   Future<void> setRate(double rate) async {
+    // clamp(NaN) يعيد الحد الأقصى في Dart: سرعة تالفة كانت
+    // تقفز بالتشغيل لأسرع حد صامتة؛ تبقى السرعة الحالية.
+    if (rate.isNaN) return;
     final clamped = rate.clamp(0.5, 2.0);
     if (clamped == _rate) return;
     _rate = clamped;
@@ -739,9 +765,12 @@ class LocalPlayerController extends ChangeNotifier {
         _phase == LocalPlayerPhase.completed) {
       return;
     }
+    final generation = _generation;
+    final phase = _phase;
     try {
       await player.setRate(clamped);
     } on Object catch (e) {
+      if (!_still(generation, phase)) return;
       _set(
         LocalPlayerPhase.error,
         messageAr: 'تعذّر تغيير سرعة التشغيل. ({0})',

@@ -197,7 +197,7 @@ class PreflightTest(unittest.TestCase):
                     sa.load_migrations(d)
 
     def test_real_migrations_pass_preflight_in_order(self):
-        self.assertEqual(len(MIGRATIONS), 12)
+        self.assertEqual(len(MIGRATIONS), 13)
         versions = [m.version for m in MIGRATIONS]
         self.assertEqual(versions, sorted(versions))
         for m in MIGRATIONS:

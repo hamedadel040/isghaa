@@ -39,26 +39,64 @@ List<Surah> kidsSurahs(QuranData data) => [
   for (final n in kidsSurahNumbers) data.surah(n),
 ];
 
+/// محارف تحكم/اتجاه/خفية لا تدخل اسمًا يُعرض في طبقة
+/// العائلة/الأطفال/الحسابات كلها (لقب طفل، عضو عائلة محلية،
+/// اسم عائلة/مقعد خادمي): تُرفض في إدخال المستخدم وتُجرَّد من
+/// الأسماء القادمة قبل العرض، حتى لا ينتحل اسمٌ واجهةَ
+/// التطبيق أو يخفي نصًا أو يكون فارغًا بصريًا. الخفية (مسافة
+/// صفرية العرض U+200B، رابط كلمات U+2060 ومشغّلاته، محدّدات
+/// تنويع، محارف وسوم، فراغ برايل، واصلة ناعمة...) كانت تمرّ
+/// في منظّفات هذه الطبقة وحدها (دوائر/متطوعون يجرّدون بعضها)
+/// فتصنع اسمًا فارغًا، وخادميًا تنجو من تنظيف migration 12
+/// فتسمّم لقطة العائلة كلها عند تجريدها هنا — migration 13
+/// تطابق هذه المجموعة حرفيًا. U+200C/U+200D (ZWNJ/ZWJ)
+/// يبقيان: إملاء مشروع في أسماء بخط عربي وتسلسلات إيموجي.
+/// محمول runes لا RegExp: نطاقات خارج BMP (وسوم/تنسيق) لا
+/// يقبلها RegExp دارت بلا علم unicode.
+bool isBidiControlOrInvisibleRune(int rune) =>
+    rune < 0x20 ||
+    rune == 0x7f ||
+    rune == 0xad ||
+    rune == 0x34f ||
+    rune == 0x61c ||
+    rune == 0x115f ||
+    rune == 0x1160 ||
+    (rune >= 0x17b4 && rune <= 0x17b5) ||
+    (rune >= 0x180b && rune <= 0x180f) ||
+    rune == 0x200b ||
+    rune == 0x200e ||
+    rune == 0x200f ||
+    (rune >= 0x202a && rune <= 0x202e) ||
+    (rune >= 0x2060 && rune <= 0x2064) ||
+    (rune >= 0x2066 && rune <= 0x2069) ||
+    rune == 0x2800 ||
+    rune == 0x3164 ||
+    (rune >= 0xfe00 && rune <= 0xfe0f) ||
+    rune == 0xfeff ||
+    rune == 0xffa0 ||
+    (rune >= 0xfff0 && rune <= 0xfffb) ||
+    (rune >= 0x1bca0 && rune <= 0x1bca3) ||
+    (rune >= 0x1d173 && rune <= 0x1d17a) ||
+    rune == 0xe0001 ||
+    (rune >= 0xe0020 && rune <= 0xe007f);
+
 /// Nickname as stored/shown: trimmed, control characters (including
 /// newlines a paste could smuggle into the greeting) collapsed to
 /// single spaces, capped at 30 characters. Bidi/format controls
-/// (U+202A–202E, U+2066–2069, marks, BOM, Arabic letter mark) are
-/// dropped outright: a pasted override could otherwise reorder the
-/// greeting around the nickname. The cap counts runes, so it never
-/// splits a surrogate pair into a lone half. Applied on every write
-/// path — setup, parent settings, and JSON salvage — so no path can
-/// store an unbounded or layout-breaking nickname.
+/// (U+202A–202E, U+2066–2069, marks, BOM, Arabic letter mark) and
+/// invisible format characters (U+200B, U+2060, variation
+/// selectors, tag characters, braille blank... — the family_sync
+/// set) are dropped outright: a pasted override could otherwise
+/// reorder the greeting around the nickname, and an invisible-only
+/// nickname would greet a blank. ZWNJ/ZWJ stay (legitimate
+/// orthography). The cap counts runes, so it never splits a
+/// surrogate pair into a lone half. Applied on every write path —
+/// setup, parent settings, and JSON salvage — so no path can store
+/// an unbounded or layout-breaking nickname.
 String _clampNickname(String raw) {
-  final cleaned = raw
-      .replaceAll(
-        RegExp(
-          r'[\u0000-\u001F\u007F\u061C\u200E\u200F\u202A-\u202E'
-          r'\u2066-\u2069\uFEFF]',
-        ),
-        ' ',
-      )
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
+  final cleaned = String.fromCharCodes(
+    raw.runes.map((r) => isBidiControlOrInvisibleRune(r) ? 0x20 : r),
+  ).replaceAll(RegExp(r'\s+'), ' ').trim();
   final runes = cleaned.runes.toList();
   return runes.length <= 30
       ? cleaned

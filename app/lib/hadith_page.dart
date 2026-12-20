@@ -284,7 +284,8 @@ class HadithDetailPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
             children: [
               Text(
-                hadith.text,
+                // فواصل `<br>` في نص المصدر أسطرٌ لا حروف تُطبع.
+                hadith.displayText,
                 textDirection: TextDirection.rtl,
                 style: TextStyle(color: p.text, fontSize: 20, height: 2),
               ),

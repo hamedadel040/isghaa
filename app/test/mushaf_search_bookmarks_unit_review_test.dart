@@ -176,7 +176,7 @@ void main() {
       }
     });
 
-    test('approximate flag survives source filtering', () {
+    test('approximate flag describes displayed hits after filtering', () {
       final index = UnifiedSearchIndex.fromEntries([
         SearchEntry(
           source: SearchSource.knowledge,
@@ -187,12 +187,16 @@ void main() {
         ),
       ]);
       // «الكتااب» خطأ إملائي لا مطابقة حرفية له؛ النتيجة التقريبية
-      // في المعرفة، والفلتر على المصحف يخفيها لكن العدّ والعلم
-      // يجب أن يقولا إن ما وُجد تقريبي لا مؤكد.
+      // في المعرفة. العدّ قبل الفلتر يبقى في شريحة المعرفة، لكن
+      // العلم يصف المعروض وحده فلا إشعار تقريبي فوق قائمة فارغة؛
+      // وبلا فلتر يظهر العلم مع النتيجة نفسها.
       final outcome = index.search('الكتااب', sources: {SearchSource.quran});
       expect(outcome.hits, isEmpty);
       expect(outcome.countsBySource[SearchSource.knowledge], 1);
-      expect(outcome.isApproximate, isTrue);
+      expect(outcome.isApproximate, isFalse);
+      final unfiltered = index.search('الكتااب');
+      expect(unfiltered.hits, isNotEmpty);
+      expect(unfiltered.isApproximate, isTrue);
     });
   });
 }

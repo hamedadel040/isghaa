@@ -72,10 +72,18 @@ class Hadith {
   final int? referenceBook;
   final int? referenceHadith;
 
+  /// النص كما يُعرض: المصدر ينشر فواصل أسطر بصيغة HTML
+  /// (`<br>`) داخل النص، وهي ترميز عرض لا جزء من الحديث؛
+  /// عرضها حرفيًا كان يطبع «<br>» وسط النص في ٣١ حديثًا من
+  /// البيانات المدمجة. [text] نفسه يبقى حرفيًا كما نُشر،
+  /// وهنا يُستبدل الوسم وحده بسطر جديد دون مساس بأي حرف آخر.
+  String get displayText =>
+      text.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
+
   /// معاينة قصيرة للقوائم: أول جزء من النص دون قطع كلمة إن أمكن.
   /// تُفلطح أول 141 حرفًا فقط لا النص كله في كل إعادة بناء قائمة.
   String get preview {
-    final flat = flattenedPreviewPrefix(text, 140);
+    final flat = flattenedPreviewPrefix(displayText, 140);
     if (flat.length <= 140) return flat;
     var cut = flat.lastIndexOf(' ', 140);
     if (cut <= 60) cut = 140;
@@ -92,7 +100,9 @@ class Hadith {
   /// النص مطبّعًا للبحث، يُبنى مرة واحدة: قبل ذلك كان كل بحث
   /// (كل ضغطة في حقل البحث) يعيد تطبيع نص كل حديث وعنوان
   /// مجموعته من الصفر.
-  String get normalizedText => _normalizedText ??= normalizeArabic(text);
+  // من [displayText] لا [text]: وسم `<br>` الخام كان يدخل
+  // البحث كلمةَ «br» وهمية تطابق ٣١ حديثًا لا علاقة لها بها.
+  String get normalizedText => _normalizedText ??= normalizeArabic(displayText);
 
   /// عنوان المجموعة مطبّعًا، بنفس كاش [normalizedText].
   String get normalizedTitle =>

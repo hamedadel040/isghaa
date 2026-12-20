@@ -984,6 +984,20 @@ class _ContinueReadingCardState extends State<_ContinueReadingCard> {
   late Future<(SurahIndex, LocalState)> _future = _load();
   bool _opening = false;
 
+  /// البطاقة حية في IndexedStack: استعادة نسخة أو دمج مزامنة
+  /// أثناء إخفاء الرئيسية يستبدل الحالة كلها، وبقاء الموضع
+  /// القديم معروضًا يعني أن ضغطه يعيد حفظه فوق المستعاد.
+  /// العودة للظهور تعيد القراءة (المخزنة) كأقسام أخرى.
+  bool _wasVisible = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible && !_wasVisible) _future = _load();
+    _wasVisible = visible;
+  }
+
   Future<(SurahIndex, LocalState)> _load() async {
     // بالتوازي: فهرس السور من asset وحالة المستخدم من التخزين
     // المحلي مستقلان، فلا تنتظر البطاقة مجموعهما متسلسلًا.
@@ -1126,10 +1140,24 @@ class _MushafPageState extends State<MushafPage> {
   List<AyahPosition> _bookmarks = const [];
   bool _bookmarksLoaded = false;
 
+  /// القسم حي في IndexedStack: استعادة نسخة أو دمج مزامنة
+  /// أثناء إخفائه (وتبويب العلامات مفتوح أصلًا) كان يبقي
+  /// علامات ما قبل الاستعادة معروضة عند العودة. العودة
+  /// للظهور تعيد القراءة كأقسام أخرى.
+  bool _wasVisible = true;
+
   @override
   void initState() {
     super.initState();
     _refreshBookmarks();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible && !_wasVisible) _refreshBookmarks();
+    _wasVisible = visible;
   }
 
   void _refreshBookmarks() {

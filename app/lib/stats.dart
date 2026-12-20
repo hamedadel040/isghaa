@@ -220,7 +220,10 @@ class StatsData {
 ///   عنده مؤرخ رجعيًا عمدًا ليدخل المنزل لا السبقي، فليس تاريخ
 ///   حفظ حقيقيًا؛ يظهر في يوم إنشاء الخطة كما تنبّه الواجهة،
 ///   لا قبل وجود الخطة فيصنع نشاطًا وسلسلة في الماضي.
-/// - أحداث السبقي/المنزل = مراجعات بعدد آيات نطاقها.
+/// - دمج مزامنة متداخل يبقي حدث النطاق الأصغر داخل نطاق
+///   الاتحاد لا عند بدايته: يُحلّ الحدث بنطاقه الحاوي، وتُقسم
+///   آيات الاتحاد عند بداية السبق الأصلي داخله.
+/// - أحداث السبقي/المنزل = مراجعات بعدد آيات نطاقها الحاوي.
 /// - حدث السبق لا يضيف آيات (نطاقه محسوب أصلًا أعلاه)
 ///   ويُحسب جلسة إنجاز فقط حتى لا يتضاعف الحفظ.
 List<StatsEvent> statsEventsFromHifzJson(String? raw) {
@@ -233,7 +236,6 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
     if (rawChunks is! List || rawEvents is! List) return const [];
 
     final events = <StatsEvent>[];
-    final chunkAyahsByStart = <int, int>{};
     final planStart = _parseDate(json['startDate']);
     // أحداث الخطة أولًا لتمييز نطاق السبق الحقيقي (له حدث سبق)
     // من المحفوظ السابق المضوم. السقف بسقف الخطة نفسها (٥٠٠٠٠)
@@ -247,7 +249,6 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
     // تالفة لا يضاعف جلسة أو مراجعة في الإحصاء.
     final seenEvents = <(String, int)>{};
     final planEvents = <HifzEvent>[];
-    final sabaqDateByChunk = <int, DateTime>{};
     for (final entry in tailEvents) {
       final event = HifzEvent.fromJson(entry);
       if (event == null) continue;
@@ -255,12 +256,6 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
         continue;
       }
       planEvents.add(event);
-      if (event.kind == HifzTaskKind.sabaq) {
-        final known = sabaqDateByChunk[event.chunkStartGlobal];
-        if (known == null || event.date.isBefore(known)) {
-          sabaqDateByChunk[event.chunkStartGlobal] = event.date;
-        }
-      }
     }
     // حدود ضد خطة مصنوعة متضخمة: نطاقات لا تتجاوز آيات المصحف.
     final chunks = <HifzChunk>[];
@@ -268,8 +263,6 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
       final chunk = HifzChunk.fromJson(entry);
       if (chunk == null) continue;
       chunks.add(chunk);
-      // للمراجعة: طول النطاق كما هو، وأول نطاق عند بداية مكررة.
-      chunkAyahsByStart.putIfAbsent(chunk.startGlobal, () => chunk.ayahCount);
     }
     // نطاقات متداخلة (بيانات مصنوعة/دمج؛ خطة سليمة لا تتداخل
     // أبدًا وHifzPlan.decode يرفضها) لا تضاعف آيات الحفظ: يُحسب
@@ -278,30 +271,97 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
       final byStart = a.startGlobal.compareTo(b.startGlobal);
       return byStart != 0 ? byStart : b.endGlobal.compareTo(a.endGlobal);
     });
+    // النطاق الحاوي لكل موضع: دمج مزامنة متداخل يبقي حدث
+    // النطاق الأصغر داخل نطاق الاتحاد لا عند بدايته، ومطابقة
+    // البداية وحدها كانت تحسب مراجعته صفر آية وتنسب آيات
+    // سبقه ليوم إنشاء الخطة قبل حدوثه. أول نطاق حاوٍ بترتيب
+    // الفرز يملك الموضع، واتحاد-بحث «التالي غير المغطى» يبقي
+    // الملء خطيًا مهما تداخلت نطاقات مصنوعة.
+    final chunkIndexByGlobal = List<int?>.filled(6236, null);
+    final nextUnfilled = [for (var i = 0; i <= 6236; i++) i];
+    int findUnfilled(int x) {
+      var root = x;
+      while (nextUnfilled[root] != root) {
+        root = nextUnfilled[root];
+      }
+      while (nextUnfilled[x] != root) {
+        final next = nextUnfilled[x];
+        nextUnfilled[x] = root;
+        x = next;
+      }
+      return root;
+    }
+
+    for (var i = 0; i < chunks.length; i++) {
+      var global = findUnfilled(chunks[i].startGlobal);
+      while (global <= chunks[i].endGlobal) {
+        chunkIndexByGlobal[global] = i;
+        nextUnfilled[global] = global + 1;
+        global = findUnfilled(global);
+      }
+    }
+    // حدث لا يغطيه نطاق، أو مؤرخ قبل حفظ نطاقه الحاوي، لا
+    // تنتجه عملية شرعية وترفضه قراءة الخطة نفسها؛ بقاؤه هنا
+    // كان يصنع جلسة/مراجعة لعمل لم يحدث.
+    final validEvents = <(HifzEvent, int)>[];
+    // بدايات سبق كل نطاق حاوٍ وأبكر يوم لكل بداية، لتقسيم
+    // آيات الاتحاد عند بداية السبق الأصلي داخلها.
+    final sabaqByChunk = <int, Map<int, DateTime>>{};
+    for (final event in planEvents) {
+      final chunkIndex = chunkIndexByGlobal[event.chunkStartGlobal];
+      if (chunkIndex == null ||
+          event.date.isBefore(chunks[chunkIndex].learnedOn)) {
+        continue;
+      }
+      validEvents.add((event, chunkIndex));
+      if (event.kind == HifzTaskKind.sabaq) {
+        final byStart = sabaqByChunk.putIfAbsent(chunkIndex, () => {});
+        final known = byStart[event.chunkStartGlobal];
+        if (known == null || event.date.isBefore(known)) {
+          byStart[event.chunkStartGlobal] = event.date;
+        }
+      }
+    }
     var coveredEnd = -1;
-    for (final chunk in chunks) {
+    for (var i = 0; i < chunks.length; i++) {
+      final chunk = chunks[i];
       final freshStart = chunk.startGlobal > coveredEnd
           ? chunk.startGlobal
           : coveredEnd + 1;
       if (chunk.endGlobal >= freshStart) {
-        events.add(
-          StatsEvent(
-            // سبق حقيقي بيوم حدثه؛ محفوظ سابق مضوم بيوم إنشاء
-            // الخطة (لا learnedOn الرجعي المصنوع لتوجيه المنزل).
-            // بلا startDate صالح يبقى learnedOn كما كان.
-            date:
-                sabaqDateByChunk[chunk.startGlobal] ??
-                planStart ??
-                chunk.learnedOn,
-            kind: StatsKind.memorized,
-            ayahs: chunk.endGlobal - freshStart + 1,
-            count: 0,
-          ),
-        );
+        final sabaqStarts = (sabaqByChunk[i]?.keys.toList() ?? <int>[])..sort();
+        // مقاطع الجزء الجديد: ما قبل أول بداية سبق داخله محفوظ
+        // سابق مضوم بيوم إنشاء الخطة (لا learnedOn الرجعي
+        // المصنوع لتوجيه المنزل؛ وبلا startDate صالح يبقى
+        // learnedOn كما كان)، وكل مقطع من بداية سبق بيوم حدثه.
+        final segmentStarts = [
+          freshStart,
+          for (final start in sabaqStarts)
+            if (start > freshStart && start <= chunk.endGlobal) start,
+        ];
+        for (var s = 0; s < segmentStarts.length; s++) {
+          final segmentStart = segmentStarts[s];
+          final segmentEnd = s + 1 < segmentStarts.length
+              ? segmentStarts[s + 1] - 1
+              : chunk.endGlobal;
+          DateTime? sabaqDate;
+          for (final start in sabaqStarts) {
+            if (start > segmentStart) break;
+            sabaqDate = sabaqByChunk[i]![start];
+          }
+          events.add(
+            StatsEvent(
+              date: sabaqDate ?? planStart ?? chunk.learnedOn,
+              kind: StatsKind.memorized,
+              ayahs: segmentEnd - segmentStart + 1,
+              count: 0,
+            ),
+          );
+        }
       }
       if (chunk.endGlobal > coveredEnd) coveredEnd = chunk.endGlobal;
     }
-    for (final event in planEvents) {
+    for (final (event, chunkIndex) in validEvents) {
       switch (event.kind) {
         case HifzTaskKind.sabaq:
           events.add(
@@ -312,7 +372,7 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
             StatsEvent(
               date: event.date,
               kind: StatsKind.review,
-              ayahs: chunkAyahsByStart[event.chunkStartGlobal] ?? 0,
+              ayahs: chunks[chunkIndex].ayahCount,
               count: 1,
             ),
           );

@@ -129,11 +129,16 @@ class FamilyNameBoundsTest(unittest.TestCase):
         self.assertIn(
             "clean_display_name(display_name) <> ''", SQL_LOWER)
 
-    def test_migration_12_is_last(self):
+    def test_migration_12_precedes_13(self):
+        # Migration 13 (invisible-format name chars) extends
+        # 12's clean_display_name and applies after it.
         migrations = sorted(
             (SUPABASE / "migrations").glob("*.sql"))
-        self.assertEqual(migrations[-1].name, MIGRATION.name)
-        self.assertEqual(len(migrations), 12)
+        self.assertEqual(
+            migrations[-1].name,
+            "20261221020000_family_invisible_name_chars.sql")
+        self.assertEqual(migrations[-2].name, MIGRATION.name)
+        self.assertEqual(len(migrations), 13)
 
 
 if __name__ == "__main__":

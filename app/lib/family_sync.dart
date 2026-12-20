@@ -56,7 +56,7 @@ import 'package:http/http.dart' as http;
 
 import 'account_auth.dart';
 import 'family.dart';
-import 'kids.dart' show sha256Hex;
+import 'kids.dart' show isBidiControlOrInvisibleRune, sha256Hex;
 import 'progress_sync.dart' show ProgressSyncCredentials;
 
 /// إصدار نص الموافقة المعروض في الواجهة؛ يُسجَّل خادميًا مع كل
@@ -84,18 +84,11 @@ const int kFamilyMinAgeYears = 1;
 const int kFamilyMaxAgeYears = 120;
 const int kFamilyAdultAgeYears = 18;
 
-/// محارف تحكم/اتجاه لا تدخل اسمًا يُعرض: تُرفض في إدخال
-/// المستخدم وتُجرَّد من أسماء الخادم قبل العرض، حتى لا ينتحل
-/// اسمُ عضوٍ واجهةَ التطبيق أو يخفي نصًا.
-bool _isBidiOrControl(int rune) =>
-    rune < 0x20 ||
-    rune == 0x7f ||
-    rune == 0x61c ||
-    (rune >= 0x202a && rune <= 0x202e) ||
-    (rune >= 0x2066 && rune <= 0x2069) ||
-    rune == 0x200e ||
-    rune == 0x200f ||
-    rune == 0xfeff;
+/// محارف تحكم/اتجاه/خفية لا تدخل اسمًا يُعرض: المجموعة
+/// المشتركة نفسها في kids.dart (مطابقة migration 13 خادميًا)،
+/// تُرفض في إدخال المستخدم وتُجرَّد من أسماء الخادم قبل
+/// العرض. تفويض لا نسخ، فلا تنحرف المجموعتان.
+bool _isBidiOrControl(int rune) => isBidiControlOrInvisibleRune(rune);
 
 /// تنقية اسم قادم من الخادم للعرض: تجريد محارف التحكم بالاتجاه
 /// وقصّ الطول. الاسم الفارغ بعد التنقية يعني بيانات مشوّهة.

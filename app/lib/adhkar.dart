@@ -633,6 +633,12 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
   /// فشل قراءة الحالة (قرص/قناة) يعني بداية جديدة لا شاشة معطلة.
   Future<AdhkarData> _load() async {
     final generation = ++_loadGeneration;
+    // أي تحميل (أولي أو استبدال بيانات/مخزن من الوالد والشاشة
+    // حية تعرض الحالة القديمة): الحفظ يُعلَّق حتى وصول محفوظ
+    // المخزن الجديد، وإلا دهست أول ضغطة أثناء القراءة محفوظَه
+    // بحالة المخزن السابق ثم دهس المحفوظُ العائد الضغطةَ.
+    final interactionGeneration = _generation;
+    _initialLoadPending = true;
     final data = widget.data ?? await AdhkarData.load();
     if (generation != _loadGeneration) return data;
     _knownCategoryIds = {for (final c in data.categories) c.id};
@@ -656,8 +662,6 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
       // زالت جارية: عند وصولها تُطبَّق إن لم يتفاعل المستخدم،
       // أو تُدمج فئاتها غير الملموسة تحت تفاعله، والحفظ
       // المعلَّق يُطلق بعد الدمج لا قبله.
-      _initialLoadPending = true;
-      final interactionGeneration = _generation;
       unawaited(
         loadFuture.then(
           (late) =>
@@ -667,9 +671,17 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
         ),
       );
     }
+    _loaded = true;
+    if (_generation != interactionGeneration) {
+      // تفاعل أثناء التحميل (شاشة حية أُعيد تحميلها): نفس دمج
+      // القراءة المتأخرة — التفاعل يكسب في فئته، وبقية فئات
+      // المحفوظ تبقى، والحفظ المعلَّق يُطلق بعد الدمج.
+      _applyLateInitialLoad(generation, interactionGeneration, saved);
+      return data;
+    }
+    _initialLoadPending = false;
     _lastKnownEncoded = saved?.encode();
     _applySaved(saved);
-    _loaded = true;
     return data;
   }
 
@@ -685,6 +697,14 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
     if (_generation == interactionGeneration) {
       setState(() => _applySaved(saved));
     } else if (saved != null && saved.isForDay(_now())) {
+      // عدّادات فئات لم تعد في البيانات الجديدة لا تُحفظ في
+      // المخزن الجديد، واختيارها لا يبقى معلّقًا.
+      _counters.removeWhere((id, _) => !_knownCategoryIds.contains(id));
+      if (!_knownCategoryIds.contains(_selectedId)) {
+        _selectedId = _knownCategoryIds.contains(saved.selectedCategoryId)
+            ? saved.selectedCategoryId
+            : null;
+      }
       // تفاعل سبق الوصول يكسب في فئته، وفئات المحفوظ الأخرى
       // تبقى كما كانت على القرص بدل محوها بحفظ من الصفر.
       _savedCategories = {

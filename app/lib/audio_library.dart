@@ -46,7 +46,12 @@ abstract final class AudioBudget {
 
 /// Estimated encoded size of [duration] of audio at [tier].
 int estimateBytes(Duration duration, AudioTier tier) {
-  final bits = duration.inSeconds * tier.kbps * 1000;
+  if (duration.isNegative) {
+    throw ArgumentError.value(duration, 'duration', 'must not be negative');
+  }
+  // Microseconds, not inSeconds: a sub-second clip estimated
+  // as 0 bytes, so cache/download accounting saw it as free.
+  final bits = duration.inMicroseconds * tier.kbps * 1000 / 1000000;
   return (bits / 8).ceil();
 }
 
@@ -57,9 +62,12 @@ int fullMushafBytes(AudioTier tier) =>
 /// Human-readable size, e.g. `216 MB`, `7.2 MB`, `30 KB`.
 String formatBytes(int bytes) {
   if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
-  if (bytes < 1024 * 1024 * 1024) {
-    final mb = bytes / (1024 * 1024);
+  // Promote when rounding would print 1024 of the smaller unit
+  // (1 MiB - 1 byte showed as "1024 KB", 1 GiB - 1 as "1024 MB").
+  final kb = bytes / 1024;
+  if (kb < 1023.5) return '${kb.toStringAsFixed(0)} KB';
+  final mb = bytes / (1024 * 1024);
+  if (mb < 1023.5) {
     return '${mb >= 100 ? mb.toStringAsFixed(0) : mb.toStringAsFixed(1)} MB';
   }
   return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
