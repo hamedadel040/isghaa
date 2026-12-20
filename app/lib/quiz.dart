@@ -1086,7 +1086,7 @@ class QuizResultRecord {
 
   static QuizResultRecord? fromJson(Object? json) {
     if (json is! Map<String, dynamic>) return null;
-    final finishedAt = DateTime.tryParse('${json['finishedAt']}');
+    final finishedAt = _parseRecordDate(json['finishedAt']);
     final difficulty = QuizDifficulty.values
         .where((d) => d.name == json['difficulty'])
         .firstOrNull;
@@ -1132,6 +1132,34 @@ class QuizResultRecord {
           ? duration
           : null,
     );
+  }
+
+  /// تاريخ إنهاء بصيغة الحفظ وحدها (ISO كامل): `tryParse` كان
+  /// يطبّع تاريخًا مستحيلًا (2026-02-31 ← 3 مارس، وساعة 25 ←
+  /// اليوم التالي) فيدخل سجل مصنع بترتيب «أحدث» لم يحدث،
+  /// ويقبل أنواعًا غير نصية بعد تحويلها نصًا.
+  static DateTime? _parseRecordDate(Object? raw) {
+    if (raw is! String || raw.length > 64) return null;
+    final match = RegExp(
+      r'^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?$',
+    ).firstMatch(raw);
+    if (match == null) return null;
+    final year = int.parse(match.group(1)!);
+    final month = int.parse(match.group(2)!);
+    final day = int.parse(match.group(3)!);
+    final hour = int.parse(match.group(4)!);
+    final minute = int.parse(match.group(5)!);
+    final second = int.parse(match.group(6) ?? '0');
+    final probe = DateTime.utc(year, month, day, hour, minute, second);
+    if (probe.year != year ||
+        probe.month != month ||
+        probe.day != day ||
+        probe.hour != hour ||
+        probe.minute != minute ||
+        probe.second != second) {
+      return null;
+    }
+    return DateTime.tryParse(raw);
   }
 }
 

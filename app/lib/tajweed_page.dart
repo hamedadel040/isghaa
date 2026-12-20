@@ -58,7 +58,23 @@ class _TajweedPageState extends State<TajweedPage> {
     int total,
   ) async {
     progress.recordAttempt(lessonId, correct, total);
-    await _store.save(progress);
+    try {
+      await _store.save(progress);
+    } catch (_) {
+      // فشل الحفظ لا يصعد خطأً غير ملتقط ولا يجمّد الواجهة على
+      // تقدم قديم: النتيجة ظاهرة في الجلسة، ويُعلن أنها قد لا
+      // تبقى بعد الإغلاق (نفس صياغة بقية الصفحات المترجمة).
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تعذّر الحفظ على هذا الجهاز؛ التغيير ظاهر الآن لكنه قد لا يبقى بعد إغلاق التطبيق.'
+                  .tr(context.language),
+            ),
+          ),
+        );
+      }
+    }
     if (mounted) setState(() {});
   }
 

@@ -113,10 +113,11 @@ Uri? passwordResetLinkFromRouteName(String routeName, Uri? redirectBase) {
   if (parsed.hasScheme) {
     return _sameOriginAndPath(parsed, redirectBase) ? parsed : null;
   }
+  // Raw query, not queryParameters: the map collapses duplicate
+  // keys (last wins), which would hide a second code/type from
+  // _resetCodeFromLink's duplicate check downstream.
   return redirectBase.replace(
-    queryParameters: parsed.queryParameters.isEmpty
-        ? null
-        : parsed.queryParameters,
+    query: parsed.hasQuery ? parsed.query : null,
     fragment: parsed.hasFragment ? parsed.fragment : null,
   );
 }

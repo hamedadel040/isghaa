@@ -947,7 +947,9 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
             // قد تكون خارج الشاشة عند ضغط بلاطة بعيدة.
             title: Text(category.items[i].text),
             trailing: Text(
-              '×${DhikrCounter.saneRepeatValue(category.items[i].repeat)}',
+              // أرقام لغة الواجهة كبقية الشاشة؛ الغربية الخام
+              // كانت تسرّب إلى العربية المشرقية هنا وحدها.
+              '×${context.digits(DhikrCounter.saneRepeatValue(category.items[i].repeat))}',
             ),
             onTap: () => _interact(category, (c) => c.jumpTo(i)),
           ),

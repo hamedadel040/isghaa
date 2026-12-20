@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// مراجعة مصحف/تسميع/حفظ: بحث سور متناقض الاسمين، إصدار حالة
+// محلية مستقبلي، ساعة خادم شاذة في إحصاء الأخطاء، سباق حفظ
+// إعدادات الإخفاء، ودلالات أزرار التقييم/الملحوظات وإدخال آية
+// بأرقام عربية. كل البيانات هنا وهمية للاختبار فقط.
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:muaalem_app/analysis_client.dart';
+import 'package:muaalem_app/error_stats.dart';
+import 'package:muaalem_app/error_stats_page.dart';
+import 'package:muaalem_app/hifz_plan.dart';
+import 'package:muaalem_app/hifz_today_page.dart';
+import 'package:muaalem_app/local_store.dart';
+import 'package:muaalem_app/quran_data.dart';
+import 'package:muaalem_app/tajweed.dart';
+import 'package:muaalem_app/tasmee_hiding.dart';
+import 'package:muaalem_app/tasmee_session.dart';
+import 'package:muaalem_app/wird.dart';
+
+final _now = DateTime(2026, 12, 20, 12);
+
+AnalysisJob _job({String jobId = 'job-1', DateTime? finishedAt}) => AnalysisJob(
+  jobId: jobId,
+  status: AnalysisJobStatus.succeeded,
+  priority: AnalysisPriority.normal,
+  overQuota: false,
+  request: const AnalysisRequestEcho(
+    surah: 2,
+    ayahStart: 1,
+    ayahEnd: 5,
+    riwaya: 'hafs',
+    durationSeconds: 60,
+  ),
+  report: const AnalysisReport(
+    modelName: 'test-model',
+    isFake: false,
+    errors: [
+      RecitationErrorReport(
+        ayah: 2,
+        type: 'nun_ikhfa',
+        severity: 'medium',
+        messageAr: 'ملحوظة اختبار وهمية.',
+        messageEn: 'Fake test note.',
+        wordIndex: 1,
+        isFake: false,
+        alignmentUncertain: false,
+      ),
+    ],
+    warnings: [],
+  ),
+  error: null,
+  audioDeleted: true,
+  createdAt: null,
+  startedAt: null,
+  finishedAt: finishedAt,
+);
+
+/// مخزن إخفاء أول حفظ فيه معلّق: يحاكي حفظًا بطيئًا يهبط بعد
+/// حفظ اختيار أحدث منه.
+class _GatedHidingStore implements TasmeeHidingStore {
+  final Completer<void> gate = Completer<void>();
+  TasmeeHidingSettings stored = const TasmeeHidingSettings();
+  int saves = 0;
+
+  @override
+  Future<TasmeeHidingSettings> load() async => stored;
+
+  @override
+  Future<void> save(TasmeeHidingSettings settings) async {
+    saves++;
+    if (saves == 1) await gate.future;
+    stored = settings;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late QuranData data;
+  late WirdMushafIndex index;
+
+  setUpAll(() async {
+    data = await QuranData.load();
+    index = WirdMushafIndex.fromData(data);
+  });
+
+  test('بحث السور: اسم عربي ولاتيني متناقضان لا يعيدان سورتين', () {
+    expect(data.searchSurahs('الفاتحة baqara'), isEmpty);
+    expect(data.searchSurahs('البقرة cow').map((s) => s.number), [
+      2,
+    ], reason: 'الاسمان معًا لسورة واحدة يطابقانها');
+    expect(data.searchSurahs('الفاتحة').map((s) => s.number), contains(1));
+    expect(data.searchSurahs('baqara').map((s) => s.number), [2]);
+  });
+
+  test('حالة المصحف المحلية بإصدار مستقبلي لا تُفسَّر كـv1', () {
+    final future = LocalState.decode(
+      jsonEncode({
+        'v': 2,
+        'lastPosition': {'surah': 2, 'ayah': 255},
+        'bookmarks': ['2:255'],
+        'memorized': ['1:1'],
+        'futureField': true,
+      }),
+    );
+    expect(future.lastPosition, isNull);
+    expect(future.bookmarks, isEmpty);
+    expect(future.memorized, isEmpty);
+    // نوع إصدار شاذ كذلك، وغيابه وحده متسامح لبيانات أقدم.
+    expect(
+      LocalState.decode('{"v":"1","bookmarks":["1:1"]}').bookmarks,
+      isEmpty,
+    );
+    expect(LocalState.decode('{"bookmarks":["1:1"]}').bookmarks, {
+      const AyahPosition(surah: 1, ayah: 1),
+    });
+  });
+
+  test('إحصاء الأخطاء: ساعة خادم شاذة لا تقصي الجلسة ولا تمحوها', () {
+    for (final finishedAt in [
+      _now.add(const Duration(days: 365)),
+      DateTime(2200, 1, 1),
+      DateTime(1990, 1, 1),
+    ]) {
+      final log = ErrorStatsLog();
+      final outcome = log.recordAnalysisJob(
+        _job(finishedAt: finishedAt),
+        now: _now,
+      );
+      expect(outcome.recorded, isTrue);
+      expect(log.sessions.single.at, _now);
+      expect(log.records.single.at, _now);
+      // تصمد بعد إعادة الفتح فلا تُسجَّل المهمة نفسها من جديد.
+      final restored = ErrorStatsLog.decode(log.encode());
+      expect(restored.sessions, hasLength(1));
+      expect(restored.records, hasLength(1));
+    }
+    // اكتمال قديم مشروع يبقى بتاريخه.
+    final old = ErrorStatsLog();
+    old.recordAnalysisJob(
+      _job(finishedAt: _now.subtract(const Duration(days: 40))),
+      now: _now,
+    );
+    expect(old.sessions.single.at, _now.subtract(const Duration(days: 40)));
+  });
+
+  test('إحصاء الأخطاء: معرف مهمة أطول من سقف السجلّ يُرفض صراحة', () {
+    final log = ErrorStatsLog();
+    final outcome = log.recordAnalysisJob(
+      _job(jobId: 'j' * 191, finishedAt: _now),
+      now: _now,
+    );
+    expect(outcome.status, ErrorStatsRecordStatus.incomplete);
+    expect(log.isEmpty, isTrue);
+  });
+
+  testWidgets('حفظ إعدادات الإخفاء متسلسل بترتيب الاختيار', (tester) async {
+    tester.view.physicalSize = const Size(1200, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = _GatedHidingStore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TasmeeSessionView(
+              data: data,
+              hidingStore: store,
+              devTunnelEnabled: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('tasmeeHideMode-words')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('tasmeeHideMode-firstWord')));
+    await tester.pump();
+    store.gate.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      store.stored.mode,
+      TasmeeHideMode.firstWord,
+      reason: 'الحفظ البطيء الأول لا يدهس الاختيار الأحدث',
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('أزرار تقييم الحفظ تسمّي النطاق دلاليًا', (tester) async {
+    tester.view.physicalSize = const Size(1000, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final handle = tester.ensureSemantics();
+    final plan = HifzPlan.create(
+      index: index,
+      settings: HifzSettings(amountPerDay: 5),
+      startDate: _now,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HifzTodayPage(data: data, plan: plan, today: _now),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.bySemanticsLabel(RegExp('الفاتحة.*١.*٥.*أنجزت السبق: متقن')),
+      findsOneWidget,
+    );
+    handle.dispose();
+  });
+
+  testWidgets('إحصاء الأخطاء: أزرار بسياقها وآية يدوية بأرقام عربية', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final handle = tester.ensureSemantics();
+    final store = MemoryErrorStatsStore(
+      ErrorStatsLog(
+        records: [
+          ErrorNoteRecord(
+            id: 'manual-1',
+            code: 'nun_ikhfa',
+            surah: 2,
+            ayah: 255,
+            source: ErrorNoteSource.manual,
+            at: _now,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ErrorStatsPage(
+          store: store,
+          quran: data,
+          tajweed: const TajweedData(lessons: [], attribution: 'test'),
+          now: () => _now,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsLabel(RegExp('حذف هذه الملحوظة.*البقرة.*٢٥٥')),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel(RegExp('درس:.*البقرة.*٢٥٥')), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('errorStatsAddManual')),
+    );
+    await tester.tap(find.byKey(const ValueKey('errorStatsAddManual')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('errorStatsManualAyah')),
+      '٥',
+    );
+    await tester.tap(find.byKey(const ValueKey('errorStatsManualSave')));
+    await tester.pumpAndSettle();
+    final restored = await store.load();
+    expect(restored.records, hasLength(2));
+    expect(restored.records.last.ayah, 5);
+    handle.dispose();
+  });
+}

@@ -818,12 +818,16 @@ class QuranData {
       number = _digitTokenValue(needleTokens.first);
       needleTokens = needleTokens.sublist(1);
     }
-    needle = needleTokens.join(' ');
+    // الإبرة العربية من التوكنات العربية وحدها: «البقرة cow»
+    // اسم عربي واسم لاتيني، وبقاء cow داخل الإبرة كان يفسد
+    // مطابقة الاسم العربي فيعتمد البحث على اللاتيني وحده.
     // لا حرف عربيًا في الاستعلام: لا مطابقة أسماء عربية (رموز
     // مثل «---» كانت تبقى إبرة غير فارغة لا تطابق ولا تُرفض).
-    if (!needle.codeUnits.any((u) => u >= 0x0621 && u <= 0x064A)) {
-      needle = '';
-    }
+    needle = needleTokens
+        .where(
+          (token) => token.codeUnits.any((u) => u >= 0x0621 && u <= 0x064A),
+        )
+        .join(' ');
     // اللاتيني كلمات: بادئة surah/sura/surat تُحذف كما تُحذف
     // «سورة»، ورقم أخير يُفصل كما في العربي («surah 2»).
     final latinWords = query
@@ -863,12 +867,15 @@ class QuranData {
     return [
       for (var i = 0; i < surahs.length; i++)
         if ((() {
-          final nameMatch =
-              (needle.isNotEmpty && names[i].contains(needle)) ||
-              (latin.isNotEmpty && folded[i].contains(latin)) ||
-              (latin.isNotEmpty &&
-                  i < alsoFolded.length &&
-                  alsoFolded[i].contains(latin));
+          // اسم عربي واسم لاتيني معًا يجب أن يصفا السورة نفسها:
+          // «الفاتحة baqara» اسمان متناقضان لا نتيجتان، كما في
+          // اسم ورقم معًا. الاسم الواحد وحده يكفي كالمعتاد.
+          final arabicMatch = needle.isEmpty || names[i].contains(needle);
+          final latinMatch =
+              latin.isEmpty ||
+              folded[i].contains(latin) ||
+              (i < alsoFolded.length && alsoFolded[i].contains(latin));
+          final nameMatch = arabicMatch && latinMatch;
           // اسم ورقم معًا: كلاهما. رقم وحده أو اسم وحده: أيهما.
           return number == null
               ? nameMatch

@@ -658,8 +658,12 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
                       context.strings.hifzOutcomeStruggled,
                     ),
                   ])
-                    OutlinedButton(
-                      onPressed: () => _apply(
+                    // تسمية دلالية تحمل النطاق: «إتقان/نجاح/تعثر»
+                    // وحدها تتكرر لكل مهمة، فلا يميّز قارئ الشاشة
+                    // أي نطاق يقيّمه الزر.
+                    Semantics(
+                      button: true,
+                      onTap: () => _apply(
                         range.kind == HifzTaskKind.sabaq
                             ? plan.completeSabaq(_today, outcome)
                             : plan.gradeChunk(
@@ -668,13 +672,29 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
                                 _today,
                               ),
                       ),
-                      child: Text(
-                        range.kind == HifzTaskKind.sabaq
-                            ? context.strings.fmt(
-                                context.strings.hifzSabaqDoneTemplate,
-                                {'label': label},
-                              )
-                            : label,
+                      label:
+                          '${_rangeLabel(range)} — '
+                          '${range.kind == HifzTaskKind.sabaq ? context.strings.fmt(context.strings.hifzSabaqDoneTemplate, {'label': label}) : label}',
+                      child: ExcludeSemantics(
+                        child: OutlinedButton(
+                          onPressed: () => _apply(
+                            range.kind == HifzTaskKind.sabaq
+                                ? plan.completeSabaq(_today, outcome)
+                                : plan.gradeChunk(
+                                    range.startGlobal,
+                                    outcome,
+                                    _today,
+                                  ),
+                          ),
+                          child: Text(
+                            range.kind == HifzTaskKind.sabaq
+                                ? context.strings.fmt(
+                                    context.strings.hifzSabaqDoneTemplate,
+                                    {'label': label},
+                                  )
+                                : label,
+                          ),
+                        ),
                       ),
                     ),
                 ],

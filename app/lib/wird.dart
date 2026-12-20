@@ -790,6 +790,21 @@ class _WirdPageState extends State<WirdPage> {
     if (!identical(widget.data, oldWidget.data)) _index = null;
   }
 
+  /// فشل حفظ الخطة يُعلن ولا يصعد خطأً غير ملتقط: الخطة ظاهرة
+  /// في الجلسة، لكنها قد لا تبقى بعد الإغلاق فيجب أن يعرف
+  /// المستخدم بدل اكتشاف رجوع تقدمه عند الفتح التالي.
+  void _announceSaveFailure() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'تعذّر الحفظ على هذا الجهاز؛ التغيير ظاهر الآن لكنه قد لا يبقى بعد إغلاق التطبيق.'
+              .tr(context.language),
+        ),
+      ),
+    );
+  }
+
   Future<void> _apply(WirdPlan plan) async {
     // حفظ جارٍ (إنجاز/تراجع/إنشاء/إعادة جدولة): تطبيق ثانٍ أثناءه
     // كان يدهس الخطة الأحدث بخطة مبنية على ما قبل الحفظ، ويصل
@@ -802,6 +817,8 @@ class _WirdPageState extends State<WirdPage> {
     });
     try {
       await widget.onPlanChanged?.call(plan);
+    } catch (_) {
+      _announceSaveFailure();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -845,8 +862,19 @@ class _WirdPageState extends State<WirdPage> {
     try {
       // حفظ التقدم أولًا ثم تسجيل النشاط: انقطاع بينهما يفقد سطر
       // إحصاء واحدًا ولا يضاعفه عند إعادة الإنجاز بعد الرجوع.
+      // فشل الحفظ نفسه يُعلن ولا يُسجَّل النشاط بعده، وإلا
+      // تضاعف الإحصاء حين يعود المستخدم فينجز اليوم نفسه من
+      // الخطة غير المحفوظة.
       await widget.onPlanChanged?.call(updated);
+    } catch (_) {
+      _announceSaveFailure();
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+    try {
       await widget.onCompleteToday?.call(updated);
+    } catch (_) {
+      // الإحصاء تابع للتقدم المحفوظ؛ فشله لا يلغي الإنجاز.
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -862,7 +890,17 @@ class _WirdPageState extends State<WirdPage> {
     });
     try {
       await widget.onPlanChanged?.call(updated);
+    } catch (_) {
+      // كالإنجاز: فشل الحفظ يُعلن ولا يُحذف تسجيل الإحصاء،
+      // وإلا اختلف السجل عن خطة لم تُحفظ أصلًا.
+      _announceSaveFailure();
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+    try {
       await widget.onUndoCompletion?.call(updated);
+    } catch (_) {
+      // الإحصاء تابع للتراجع المحفوظ؛ فشله لا يلغيه.
     } finally {
       if (mounted) setState(() => _busy = false);
     }

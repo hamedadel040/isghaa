@@ -9,6 +9,7 @@
 // الوهمية الموسومة في الاختبارات فقط.
 import 'package:material_ui/material_ui.dart';
 
+import 'accessibility.dart';
 import 'error_report.dart' show kAiNotSheikhDisclaimerAr;
 import 'error_stats.dart';
 import 'i18n.dart';
@@ -572,9 +573,12 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
           if (lessonId != null)
-            IconButton(
+            // tooltip وحده لا يصل قارئ الشاشة تسميةً؛ تسمية
+            // صريحة باسم النوع كما في بقية أزرار الأيقونات.
+            AccessibleIconButton(
+              label: '${_lessonButtonLabel(stat)} — ${_typeLabel(stat)}',
               tooltip: _lessonButtonLabel(stat),
-              icon: const Icon(Icons.menu_book_outlined),
+              icon: Icons.menu_book_outlined,
               onPressed: () => _openLesson(lessonId),
             ),
         ],
@@ -653,16 +657,26 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (lessonId != null)
-            IconButton(
+            AccessibleIconButton(
+              // تسمية بسياق الملحوظة: أزرار الدرس/الحذف تتكرر
+              // لكل ملحوظة، وtooltip وحده لا يصل قارئ الشاشة.
+              label:
+                  '${'درس: {0}'.trf(context.language, [_recordTypeLabel(record)])} — '
+                  '${_surahName(record.surah)} · '
+                  '${'السورة {0}، الآية {1}'.trf(context.language, [context.digits(record.surah), context.digits(record.ayah)])}',
               tooltip: 'درس: {0}'.trf(context.language, [
                 _recordTypeLabel(record),
               ]),
-              icon: const Icon(Icons.menu_book_outlined),
+              icon: Icons.menu_book_outlined,
               onPressed: () => _openLesson(lessonId),
             ),
-          IconButton(
+          AccessibleIconButton(
+            label:
+                '${'حذف هذه الملحوظة'.tr(context.language)} — '
+                '${_recordTypeLabel(record)} · ${_surahName(record.surah)} · '
+                '${'السورة {0}، الآية {1}'.trf(context.language, [context.digits(record.surah), context.digits(record.ayah)])}',
             tooltip: 'حذف هذه الملحوظة'.tr(context.language),
-            icon: const Icon(Icons.delete_outline),
+            icon: Icons.delete_outline,
             onPressed: () async {
               if (_log?.removeRecord(record.id) ?? false) {
                 await _saveAndRefresh('حُذفت الملحوظة.');
@@ -792,7 +806,25 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
               FilledButton(
                 key: const ValueKey('errorStatsManualSave'),
                 onPressed: () {
-                  final ayah = int.tryParse(ayahController.text.trim());
+                  // أرقام عربية مشرقية/فارسية كما يكتبها المستخدم
+                  // بلوحة مفاتيح عربية، وأرقام فقط: int.tryParse
+                  // وحده يرفض «٥» ويقبل «+5» و«0x5» فيُحفظ موضع
+                  // لم يكتبه.
+                  final western = String.fromCharCodes(
+                    ayahController.text.trim().runes.map(
+                      (r) => (r >= 0x0660 && r <= 0x0669)
+                          ? 0x30 + (r - 0x0660)
+                          : (r >= 0x06F0 && r <= 0x06F9)
+                          ? 0x30 + (r - 0x06F0)
+                          : r,
+                    ),
+                  );
+                  final ayah =
+                      western.isNotEmpty &&
+                          western.length <= 9 &&
+                          western.codeUnits.every((u) => u >= 0x30 && u <= 0x39)
+                      ? int.parse(western)
+                      : null;
                   // بلا بيانات مصحف لا نعرف عدد آيات السورة،
                   // فلا نخترع سقف ٢٨٦ يسمح بآية غير موجودة
                   // في سورة قصيرة: نرفض الحفظ ونقول السبب.

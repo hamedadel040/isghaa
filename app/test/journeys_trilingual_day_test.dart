@@ -260,7 +260,8 @@ void main() {
         await tapAndPump(tester, ayahText.first, milliseconds: 200);
 
         final bookmark = find.bySemanticsLabel(
-          '${s.mushafBookmarkTooltip} — ${s.ayahLabel(journey.ayah)}',
+          '${s.mushafBookmarkTooltip} — '
+          '${s.surahAyah(journey.displayName, journey.ayah)}',
         );
         await pumpUntilFound(tester, bookmark);
         await tapAndPump(tester, bookmark, milliseconds: 200);
@@ -268,7 +269,8 @@ void main() {
         await tapAndPump(
           tester,
           find.bySemanticsLabel(
-            '${s.mushafMemorizedTooltip} — ${s.ayahLabel(journey.ayah)}',
+            '${s.mushafMemorizedTooltip} — '
+            '${s.surahAyah(journey.displayName, journey.ayah)}',
           ),
           milliseconds: 200,
         );

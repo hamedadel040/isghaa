@@ -1060,6 +1060,11 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
   /// الاختيار يعمل في الجلسة رغم فشل الحفظ، لكن لا ندّعي حفظه.
   String? _hidingStoreErrorKey;
 
+  /// حفظات طريقة الإخفاء متسلسلة بترتيب اختيارها: تغييرات
+  /// سريعة متتابعة كانت حفظاتها تهبط بترتيب معكوس فيبقى على
+  /// الجهاز اختيار أقدم من المعروض، ويعود عند الفتح التالي.
+  Future<void> _hidingSaveChain = Future<void>.value();
+
   /// نص الرواية اليدوية المختارة بعد تحميله، وحالة تحميله. قبل
   /// اكتماله لا يبدأ تسميع غير حفص ولا يُعرض عدّ آيات حفص مكانه.
   RiwayaData? _riwayaData;
@@ -1493,15 +1498,19 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     // hideAll بلا مكشوف لا يُعلم أحدًا؛ اللقطة يجب أن تحمل
     // طريقة الإخفاء الجديدة على أي حال.
     _persistSnapshot();
-    unawaited(
-      (widget.hidingStore ?? const SharedPrefsTasmeeHidingStore())
-          .save(settings)
-          .catchError((Object _) {
-            if (mounted) {
-              setState(() => _hidingStoreErrorKey = 'save');
-            }
-          }),
-    );
+    final store = widget.hidingStore ?? const SharedPrefsTasmeeHidingStore();
+    _hidingSaveChain = _hidingSaveChain.then((_) async {
+      try {
+        await store.save(settings);
+      } catch (_) {
+        // فشل حفظ اختيار تجاوزه اختيار أحدث لا يُعلن: الأحدث
+        // يُحفظ بعده في السلسلة نفسها، وإعلانه يوحي أن الحالي
+        // غير محفوظ وهو في طريقه للقرص.
+        if (mounted && _hiding.settings == settings) {
+          setState(() => _hidingStoreErrorKey = 'save');
+        }
+      }
+    });
   }
 
   /// إخفاء آية من جديد يعيدها لحالة الوضع الكاملة، فلا تبقى كلمات

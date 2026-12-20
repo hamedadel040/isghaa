@@ -332,13 +332,28 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
   }
 
   Future<void> _setOffset(int value) async {
+    final previous = _offsetDays;
     setState(() => _offsetDays = value);
+    var saved = false;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(kHijriOffsetPrefsKey, value);
+      saved = await prefs.setInt(kHijriOffsetPrefsKey, value);
     } catch (_) {
-      // الحفظ تحسين لا شرط؛ العرض الحالي مضبوط على أي حال.
+      saved = false;
     }
+    if (saved || !mounted || _offsetDays != value) return;
+    // فشل الحفظ لا يبقي عرضًا مختلفًا عن المحفوظ: المواقيت
+    // والإشعارات تقرأ التصحيح من القرص، فبقاء الصفحة على قيمة
+    // لم تُحفظ يعني تاريخًا هنا ورمضانَ عشاءٍ آخر هناك حتى
+    // إعادة الفتح. التراجع للسابق وإعلان الفشل.
+    setState(() => _offsetDays = previous);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(context.language),
+        ),
+      ),
+    );
   }
 
   int _khatmas = 1;

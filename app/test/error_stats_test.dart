@@ -616,7 +616,7 @@ void main() {
       expect(baqarah.notesPer100Ayahs, 30);
     });
 
-    test('مستقبل بعيد لا يدخل فترة ولا أسبوعًا ولا اتجاهًا', () {
+    test('مستقبل بعيد مستعاد لا يدخل فترة، واكتمال خادم مستقبلي يُثبَّت على الوصول', () {
       final log = ErrorStatsLog();
       log.addManual(
         type: TajweedErrorType.waqf,
@@ -639,10 +639,12 @@ void main() {
         now: _now.add(const Duration(hours: 12)),
       );
       final period = buildErrorStatsSummary(log, now: _now, periodDays: 30);
-      expect(period.totalNotes, 1);
-      expect(period.sessions, 0);
-      expect(period.weeks.last.totalNotes, 1);
-      expect(period.trend.currentSessions, 0);
+      // اليدوية المستقبلية البعيدة خارج الفترة، وجلسة التحليل
+      // التي وصلت الآن بساعة خادم مستقبلية مؤرخة بيوم الوصول.
+      expect(period.totalNotes, 2);
+      expect(period.sessions, 1);
+      expect(period.weeks.last.totalNotes, 2);
+      expect(period.trend.currentSessions, 1);
       // «كل الوقت» يُظهر الكل ليتمكن المستخدم من حذف الشاذ.
       expect(buildErrorStatsSummary(log, now: _now).totalNotes, 3);
     });

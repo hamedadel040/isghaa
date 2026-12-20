@@ -2039,6 +2039,20 @@ def create_app(
                     "File content does not match the declared audio format.",
                 )
             duration = wav_duration_seconds(audio_path)
+            if duration is None and suffix == ".wav":
+                # A .wav whose header the stdlib cannot parse must
+                # not fall back to the client-declared duration:
+                # that would let a crafted header (which a decoder
+                # may still read as long audio) buy quota and the
+                # max-duration cap at a declared fraction of a
+                # second. WAV duration is server-authoritative or
+                # the upload is refused.
+                raise _error(
+                    422, "UNSUPPORTED_AUDIO_FORMAT",
+                    "ملف WAV تالف أو غير قابل للقراءة؛ أعد التسجيل أو أرسله بصيغة أخرى.",
+                    "The WAV file is corrupt or unreadable; re-record "
+                    "it or send another format.",
+                )
             if duration is None:
                 duration = duration_seconds
             # NaN/inf would slip past <= and > checks and poison quota.

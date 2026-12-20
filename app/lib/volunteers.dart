@@ -404,8 +404,13 @@ class LiveSession {
     if (capacity < 1 || capacity > maxCapacity) {
       _fail(VolunteersError.invalidInput);
     }
-    final minutes = endsAt.difference(startsAt).inMinutes;
-    if (minutes < minDurationMinutes || minutes > maxDurationMinutes) {
+    // Exact bounds, not inMinutes truncation: 180m59s used to pass
+    // the 180-minute cap (and 10m59s counted as a 10-minute
+    // session), so a crafted/restored session could exceed the
+    // declared maximum by almost a minute.
+    final span = endsAt.difference(startsAt);
+    if (span < const Duration(minutes: minDurationMinutes) ||
+        span > const Duration(minutes: maxDurationMinutes)) {
       _fail(VolunteersError.invalidDuration);
     }
     if (isPrivate && audience.allowsMinors) {
@@ -563,6 +568,9 @@ class Booking {
         this.participantId.isEmpty) {
       _fail(VolunteersError.invalidInput);
     }
+    // seq يبدأ من ١ دائمًا (nextSeq الافتراضي)؛ صفر/سالب من JSON
+    // معدَّل كان يقفز بصاحبه أول قائمة الانتظار عند الاستعادة.
+    if (seq < 1) _fail(VolunteersError.invalidInput);
     // ثابت لا يُكسر حتى من JSON معدَّل: قاصر نشط بلا ولي حاضر ممنوع.
     if (isMinor && _status.isActive) {
       if (!guardianPresent || this.guardianName == null) {

@@ -425,6 +425,11 @@ class LocationChoice {
   /// بدل أن تعطّل فتح التطبيق (نفس مبدأ `LocalState.decode`).
   static LocationChoice? fromJson(Object? json) {
     if (json is! Map<String, dynamic>) return null;
+    // إصدار مستقبلي معلن لا يُقرأ كأنه الحالي، كبقية مخازن
+    // الطبقة الصارمة؛ غياب الحقل وحده يُتسامح معه لبيانات
+    // أقدم. كان هذا المخزن وحده بلا فحص، فشكل v2 مختلف كان
+    // يُفسَّر بتخمين ويحرّك المواقيت والقبلة صامتًا.
+    if (json.containsKey('v') && json['v'] != 1) return null;
     final coordinates = GeoCoordinates.fromJson(json);
     if (coordinates == null) return null;
     final source = LocationSource.values.firstWhere(
@@ -468,7 +473,7 @@ class LocationChoice {
                 ? '${city.arabicName} (افتراضيًا حتى تختار موقعك)'
                 : city.arabicName)
           : label is String && label.trim().isNotEmpty
-          ? (label.length > 80 ? label.substring(0, 80) : label)
+          ? _truncateLabel(label)
           : source.arabicName,
       // معرّف مدينة مع مصدر جهاز/يدوي بقايا لا معنى لها؛
       // إسقاطه يمنع تسمية وبحث مدينة لم يخترها المستخدم.
@@ -507,6 +512,16 @@ class LocationChoice {
 
   @override
   String toString() => 'LocationChoice($labelArabic, $coordinates, $source)';
+}
+
+/// اقتطاع تسمية محفوظة لثمانين وحدة ترميز دون قطع زوج سوروجيت
+/// (حرف خارج BMP عند الحد كان يترك نصف حرف مشوّهًا في العرض).
+String _truncateLabel(String label) {
+  if (label.length <= 80) return label;
+  var cut = 80;
+  final unit = label.codeUnitAt(cut - 1);
+  if (unit >= 0xD800 && unit <= 0xDBFF) cut--;
+  return label.substring(0, cut);
 }
 
 /// تحويل الاختيار مباشرة لحاسبة المواقيت والقبلة دون نسخ أرقام في الواجهة.

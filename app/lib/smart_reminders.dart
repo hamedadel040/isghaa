@@ -319,6 +319,31 @@ class SmartReminderLedger {
         }
         final value = entry.value;
         if (value is! String || value.length > 64) continue;
+        // وقت تسليم مستحيل (2026-02-31T10:00) كان tryParse
+        // يطبّعه ليوم آخر فيُحسب ضمن سقف يوم لم يُسلَّم فيه
+        // ويكتم تذكيرًا مشروعًا؛ يُسقط وحده كتاريخ السبب أعلاه.
+        final stamp = RegExp(
+          r'^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?$',
+        ).firstMatch(value);
+        if (stamp == null) continue;
+        final stampParts = [
+          for (var i = 1; i <= 5; i++) int.parse(stamp.group(i)!),
+        ];
+        final stampProbe = DateTime.utc(
+          stampParts[0],
+          stampParts[1],
+          stampParts[2],
+          stampParts[3],
+          stampParts[4],
+          int.parse(stamp.group(6) ?? '0'),
+        );
+        if (stampProbe.year != stampParts[0] ||
+            stampProbe.month != stampParts[1] ||
+            stampProbe.day != stampParts[2] ||
+            stampProbe.hour != stampParts[3] ||
+            stampProbe.minute != stampParts[4]) {
+          continue;
+        }
         final at = DateTime.tryParse(value);
         if (at != null) entries[entry.key] = at;
       }

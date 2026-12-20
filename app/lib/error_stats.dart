@@ -285,7 +285,11 @@ class ErrorStatsLog {
     final report = job.report;
     if (job.status != AnalysisJobStatus.succeeded ||
         report == null ||
-        job.jobId.isEmpty) {
+        job.jobId.isEmpty ||
+        // معرف أطول من سقف قراءة السجلّ (مع لاحقة «#i» لكل
+        // ملحوظة) كان يُحفظ ثم يختفي عند إعادة الفتح فيُسجَّل
+        // من جديد؛ رفضه هنا أصدق من حفظ لا يصمد.
+        job.jobId.length > 190) {
       return const ErrorStatsRecordOutcome(
         status: ErrorStatsRecordStatus.incomplete,
       );
@@ -320,7 +324,19 @@ class ErrorStatsLog {
         status: ErrorStatsRecordStatus.alreadyRecorded,
       );
     }
-    final at = job.finishedAt ?? now;
+    // ساعة خادم شاذة لا تُبنى عليها إحصاءات: اكتمال مستقبلي
+    // بعيد كان يُقصى من كل فترة واتجاه حتى يحين، واكتمال خارج
+    // نطاق قراءة السجلّ (قبل ٢٠٠٠/بعد ٢١٠٠) كان يختفي عند
+    // إعادة الفتح. القريب ضمن سماح اختلاف الساعة يبقى كما هو،
+    // والقديم المشروع (استئناف متابعة) يبقى بتاريخه.
+    final finishedAt = job.finishedAt;
+    final at =
+        finishedAt == null ||
+            finishedAt.isAfter(now.add(kErrorStatsFutureTolerance)) ||
+            finishedAt.year < 2000 ||
+            finishedAt.year > 2100
+        ? now
+        : finishedAt;
     var added = 0;
     var skipped = 0;
     for (var i = 0; i < report.errors.length; i++) {

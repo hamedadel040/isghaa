@@ -119,6 +119,11 @@ class LocalState {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return LocalState();
+      // إصدار حاضر غير الحالي لا يُفسَّر بتخمين: شكل مستقبلي قد
+      // يحمل حقولًا لا نعرفها، وقراءته ثم إعادة حفظه كـv1 يمحوها
+      // ويغيّر معنى العلامات/المحفوظ. غياب الحقل وحده يُتسامح
+      // معه لبيانات أقدم، كما في خطة الحفظ وإعدادات الإخفاء.
+      if (decoded['v'] != null && decoded['v'] != 1) return LocalState();
       // إنقاذ جزئي: قائمة واحدة بنوع خاطئ لا تُفقد بقية الحالة
       // السليمة، والفحص محصور العدد ضد قائمة مصنوعة متضخمة.
       Set<AyahPosition> positions(String key) {
