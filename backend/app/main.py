@@ -952,6 +952,22 @@ def create_app(
                     job.identity, job.request.duration_seconds,
                     job.quota_day)
                 return
+            if readiness.warmup_failed:
+                # Queued while warmup was still pending, claimed
+                # after it failed terminally: fail fast like a new
+                # submission (MODEL_NOT_READY there) instead of
+                # re-attempting the broken model load once per
+                # queued job, pinning workers behind load failures
+                # the process already knows are terminal.
+                job.status = "failed"
+                job.error = "ANALYSIS_FAILED"
+                log.warning(
+                    "job %s not analysed: model warmup failed; "
+                    "audio deleted, quota refunded", job.id)
+                refund_quota_quietly(
+                    job.identity, job.request.duration_seconds,
+                    job.quota_day)
+                return
             job_store.update(job)
             async with asyncio.timeout(
                 settings.analysis_timeout_seconds
@@ -2275,6 +2291,47 @@ def create_app(
         )
         try:
             submission = await queue.submit(job)
+        except asyncio.CancelledError:
+            # Client disconnect / shutdown while submit was in
+            # flight. If the job never landed in the store it was
+            # never accepted: delete the recording, refund, and
+            # release the claim exactly like a submit failure —
+            # otherwise the audio leaked on disk until the next
+            # startup sweep and the charge/claim stuck. If it did
+            # land, the accepted job owns the audio and charge:
+            # complete the idempotency claim so the client's
+            # retry replays it, and touch nothing else. A store
+            # lookup failure is treated as accepted (fail safe:
+            # never delete/refund under a possibly-live job; the
+            # pending claim stale-adopts on retry).
+            try:
+                accepted_job = job_store.get(job.id)
+            except Exception:
+                log.exception(
+                    "job lookup failed after submit cancellation "
+                    "for job %s", job.id)
+                accepted_job = job
+            if accepted_job is None or accepted_job.identity != identity:
+                delete_audio_file(audio_path)
+                refund_quota_quietly(
+                    identity, duration, snapshot.quota_day)
+                release_claim()
+            elif claimed_job_id is not None:
+                try:
+                    idempotency.complete(
+                        identity_hash=idem_identity_hash,
+                        fingerprint=idem_fingerprint,
+                        job_id=claimed_job_id,
+                        priority=priority,
+                        over_quota=snapshot.over_quota,
+                        queue_position=0,
+                        quota=asdict(snapshot),
+                    )
+                except Exception:
+                    log.exception(
+                        "idempotency complete failed after submit "
+                        "cancellation")
+            raise
         except Exception:
             # Delete first, refund quietly: if the refund store is
             # the thing that just failed, the recording must not

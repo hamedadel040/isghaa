@@ -914,9 +914,28 @@ class QuizAnswerOutcome {
 /// باختلاف الناس وظروفهم، ومكافأتها تظلم البطيء المتقن وتدفع
 /// لعجلة لا تناسب التلاوة. المؤقت الاختياري لتنظيم الوقت وحده.
 class QuizSession {
-  QuizSession(this.questions, {this.secondsPerQuestion}) {
+  QuizSession(List<QuizQuestion> questions, {this.secondsPerQuestion})
+    // نسخة دفاعية غير قابلة للتعديل: تعديل قائمة المتصل بعد
+    // البناء كان يبدّل الأسئلة تحت النتائج المسجلة أو يفرّغها
+    // فينهار current/maxScore وسط الجلسة.
+    : questions = List.unmodifiable(questions) {
     if (questions.isEmpty) {
       throw ArgumentError.value(questions, 'questions', 'must not be empty');
+    }
+    // سؤال مبني يدويًا بخيارات فارغة أو مؤشر صواب خارجها أو
+    // نقاط سالبة كان ينهار عند العرض/الإجابة أو يسمّم النتيجة؛
+    // الرفض هنا صريح قبل بدء الجلسة.
+    for (final question in questions) {
+      if (question.options.length < 2 ||
+          question.correctIndex < 0 ||
+          question.correctIndex >= question.options.length ||
+          question.points < 0) {
+        throw ArgumentError.value(
+          question.id,
+          'questions',
+          'invalid options/correctIndex/points',
+        );
+      }
     }
     if (secondsPerQuestion != null && secondsPerQuestion! <= 0) {
       throw ArgumentError.value(
@@ -1075,8 +1094,13 @@ class QuizResultRecord {
         correctCount < 0 ||
         correctCount > questionCount ||
         score < 0 ||
-        maxScore < 0 ||
+        maxScore <= 0 ||
         score > maxScore ||
+        // تركيبات مستحيلة من جلسة حقيقية (النقاط على الصواب
+        // فقط): صفر صواب بنقاط، أو صواب كامل دون الحد الأقصى،
+        // سجل مصنع يسمّم «أفضل نتيجة».
+        (correctCount == 0 && score != 0) ||
+        (correctCount == questionCount && score != maxScore) ||
         maxScore > 1000000) {
       return null;
     }
@@ -1116,7 +1140,8 @@ class QuizHistory {
   bool get isEmpty => _records.isEmpty;
   int get totalSessions => _records.length;
 
-  List<QuizResultRecord> recent(int count) => _records.take(count).toList();
+  List<QuizResultRecord> recent(int count) =>
+      count <= 0 ? const [] : _records.take(count).toList();
 
   /// أفضل نتيجة (بالنقاط، ثم بالنسبة) عمومًا أو لمستوى بعينه.
   QuizResultRecord? best({QuizDifficulty? difficulty}) {
@@ -1149,7 +1174,11 @@ class QuizHistory {
     if (raw == null || raw.isEmpty) return QuizHistory();
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return QuizHistory();
+      // إصدار غير معروف لا يُقرأ كأنه الحالي، كبقية المخازن
+      // الصارمة: شكل مستقبلي مختلف كان يُنقَذ جزئيًا بصمت.
+      if (decoded is! Map<String, dynamic> || decoded['v'] != 1) {
+        return QuizHistory();
+      }
       final rawRecords = decoded['records'];
       if (rawRecords is! List) return QuizHistory();
       return QuizHistory([

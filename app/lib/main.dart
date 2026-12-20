@@ -170,12 +170,16 @@ Future<void> _rescheduleNotificationsFromPrefs({
     // يُحفظان في صفحة الإعدادات ولا يصلان الحاسبة أصلًا.
     final appSettings = await const SharedPrefsSettingsStore().load();
     final (hifzPlan, wirdPlan) = await _loadSmartPlans(settings);
+    // تصحيح رؤية الهلال المحفوظ يحكم تمديد عشاء أم القرى في
+    // رمضان، فإشعار حدّي الشهر يتبع رمضان بلد المستخدم.
+    final hijriOffsetDays = await loadSavedHijriOffsetDays();
     final calculator = PrayerCalculator(
       latitude: location.latitude,
       longitude: location.longitude,
       timezoneOffsetHours: DateTime.now().timeZoneOffset.inMinutes / 60,
       method: appSettings.calculationMethod,
       madhab: appSettings.asrMadhab,
+      hijriOffsetDays: hijriOffsetDays,
     );
     // إزاحة كل يوم داخل الأفق بإزاحته هو: أيام ما بعد انتقال
     // التوقيت الصيفي لا تُحسب بإزاحة اليوم.
@@ -184,6 +188,7 @@ Future<void> _rescheduleNotificationsFromPrefs({
       longitude: location.longitude,
       method: appSettings.calculationMethod,
       madhab: appSettings.asrMadhab,
+      hijriOffsetDays: hijriOffsetDays,
     );
     if (onlyIfNeeded) {
       // بدء العملية/العودة من الخلفية/عبور منتصف الليل: إعادة
@@ -2548,6 +2553,10 @@ class WorshipPage extends StatefulWidget {
 class _WorshipPageState extends State<WorshipPage> {
   LocationChoice _location = LocationChoice.defaultCairo;
   AppSettings _appSettings = AppSettings();
+
+  /// تصحيح رؤية الهلال المحفوظ: يصل لبطاقة المواقيت والإشعارات
+  /// حتى يتبع تمديد عشاء أم القرى رمضانَ بلد المستخدم.
+  int _hijriOffsetDays = 0;
   bool _wasVisible = false;
   final _notifPort = _sharedNotifPort;
   final _notifications = _sharedNotifications;
@@ -2572,6 +2581,7 @@ class _WorshipPageState extends State<WorshipPage> {
     timezoneOffsetHours: DateTime.now().timeZoneOffset.inMinutes / 60,
     method: _appSettings.calculationMethod,
     madhab: _appSettings.asrMadhab,
+    hijriOffsetDays: _hijriOffsetDays,
   );
 
   PrayerCalculatorForDate _calcForDate() => deviceCalculatorForDate(
@@ -2579,6 +2589,7 @@ class _WorshipPageState extends State<WorshipPage> {
     longitude: _location.longitude,
     method: _appSettings.calculationMethod,
     madhab: _appSettings.asrMadhab,
+    hijriOffsetDays: _hijriOffsetDays,
   );
 
   Future<void> _refreshNotifPermission() async {
@@ -2615,6 +2626,9 @@ class _WorshipPageState extends State<WorshipPage> {
     // استعادة نسخة أو حذف البيانات كان يترك مفاتيح هذا القسم على
     // قيمها القديمة، وأول تبديل بعدها يدهس المحفوظ الجديد بها.
     final notifSettings = await _notifications.store.load();
+    // تغيير تصحيح الرؤية في صفحة الهجري ثم الرجوع: عشاء أم القرى
+    // عند حدّي رمضان والإشعارات يجب أن يتبعاه فورًا.
+    final hijriOffsetDays = await loadSavedHijriOffsetDays();
     if (!mounted) return;
     // لا موقع محفوظ (حذف بيانات مثلًا) يعني الافتراضي، لا بقاء
     // مدينة سابقة معروضة بينما الإشعارات تُجدول بالافتراضي.
@@ -2622,12 +2636,14 @@ class _WorshipPageState extends State<WorshipPage> {
     final locationOrMethodChanged =
         effectiveLocation != _location ||
         appSettings.calculationMethod != _appSettings.calculationMethod ||
-        appSettings.asrMadhab != _appSettings.asrMadhab;
+        appSettings.asrMadhab != _appSettings.asrMadhab ||
+        hijriOffsetDays != _hijriOffsetDays;
     if (locationOrMethodChanged || notifSettings != _notifSettings) {
       setState(() {
         _location = effectiveLocation;
         _appSettings = appSettings;
         _notifSettings = notifSettings;
+        _hijriOffsetDays = hijriOffsetDays;
       });
     } else {
       _appSettings = appSettings;
@@ -2644,6 +2660,7 @@ class _WorshipPageState extends State<WorshipPage> {
   Future<void> _initLocationAndNotifications() async {
     final saved = await const SharedPrefsLocationChoiceStore().load();
     _appSettings = await const SharedPrefsSettingsStore().load();
+    _hijriOffsetDays = await loadSavedHijriOffsetDays();
     if (!mounted) return;
     if (saved != null) setState(() => _location = saved);
     _notifSettings = await _notifications.store.load();
@@ -2722,6 +2739,7 @@ class _WorshipPageState extends State<WorshipPage> {
           longitude: _location.longitude,
           method: _appSettings.calculationMethod,
           madhab: _appSettings.asrMadhab,
+          hijriOffsetDays: _hijriOffsetDays,
           locationName: _location.displayLabelForLanguage(context.language),
           palette: PrayerTimesPalette(
             surface: p.surface,

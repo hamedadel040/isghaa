@@ -619,7 +619,27 @@ class PostgresJobQueue(_Base):
                     raise
         except BaseException:
             self._registry.pop(job.id, None)
+            # COMMIT may have applied before its acknowledgement
+            # was lost (connection dropped): the row would
+            # otherwise stay queued with no live registry entry
+            # while the caller refunds quota and deletes the
+            # audio — occupying capacity and the identity's
+            # waiting cap, and the worker's missing-registry
+            # path would refund a second time. Roll the row back
+            # best-effort (mirrors the Redis adapter); if the
+            # transaction truly rolled back there is no row and
+            # the delete is a no-op.
+            self._delete_record_quietly(job.id)
             raise
+
+    def _delete_record_quietly(self, job_id: str) -> None:
+        delete = getattr(self.store, "delete", None)
+        if delete is None:
+            return
+        try:
+            delete(job_id)
+        except Exception:
+            log.exception("could not roll back job record %s", job_id)
 
     def get(self, job_id: str) -> Job | None:
         return self.store.get(job_id)

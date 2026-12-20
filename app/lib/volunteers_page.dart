@@ -900,8 +900,10 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
         // يُتجاوز الحظر/الإخراج/منع التكرار بمسافة زائدة، وبنطاق
         // participant حتى لا يصطدم باسم مثل «me» بمعرّف المُبلِّغ.
         // الحسابات الحقيقية مع الخادم.
+        // الاسم المنظّف نفسه الذي سيُخزَّن: حرف اتجاه/خفاء في
+        // الاسم لا يصنع معرّفًا ثانيًا يتجاوز الحظر والإخراج.
         participantId:
-            'local:participant:${name.toLowerCase().replaceAll(RegExp(r'\s+'), ' ')}',
+            'local:participant:${cleanVolunteersText(name).toLowerCase()}',
         displayName: name,
         declaredMinor: _isMinor,
         ageYears: parseLocalizedInt(_ageController.text),

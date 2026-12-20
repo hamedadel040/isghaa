@@ -1253,6 +1253,8 @@ const Map<String, String> kBackupMessagesIndonesian = {
       'Cadangan kosong; tempel isi berkas cadangan secara utuh.',
   'الملف أكبر من أن يكون نسخة إصغاء صالحة.':
       'Berkas terlalu besar untuk menjadi cadangan Isghaa yang valid.',
+  'بياناتك أكبر من أن تدخل نسخة احتياطية واحدة قابلة للاسترجاع؛ لم يُنتج ملف.':
+      'Data Anda terlalu besar untuk muat dalam satu cadangan yang dapat dipulihkan; tidak ada berkas yang dibuat.',
   'الملف تالف أو ليس JSON صالحًا؛ لم يُستعد أي شيء.':
       'Berkas rusak atau bukan JSON yang valid; tidak ada yang dipulihkan.',
   'الملف ليس نسخة احتياطية من إصغاء.': 'Berkas ini bukan cadangan Isghaa.',

@@ -494,6 +494,19 @@ class _KidsPageState extends State<KidsPage> {
                 );
                 return;
               }
+              // قفل قائم بلا ملف (إنقاذ جزئي بعد تلف الملف أو
+              // استعادة نسخة جزئية): الإعداد هنا يستبدل رقم
+              // ولي الأمر، فلا يتم إلا بعد التحقق من الرقم
+              // الحالي — وإلا فتح أي ممسك بالجهاز الإعداد وعيّن
+              // رقمه هو متجاوزًا قفل الوالدين كليًا.
+              if (state.lock.hasPin &&
+                  !await _askPin(
+                    p,
+                    'الرقم السري لولي الأمر'.tr(context.language),
+                  )) {
+                return;
+              }
+              if (!mounted) return;
               // ملف قائم بلا قفل (إنقاذ جزئي بعد تلف): الإعداد
               // يضيف القفل ويحدّث الاسم/العمر فقط، ولا يستبدل
               // الملف فيمسح نجوم الطفل وتقدمه.
@@ -1632,8 +1645,10 @@ class _KidsPageState extends State<KidsPage> {
 
   Future<bool> _askPin(KidsPalette p, String title) async {
     // قبل حسم القفل (تحميل جارٍ) لا حوار PIN: لا حالة للتحقق
-    // منها بعد، والرجوع نفسه محجوب حتى يستقر التحميل.
-    if (_pinDialogOpen || !_locked) return false;
+    // منها بعد، والرجوع نفسه محجوب حتى يستقر التحميل. الشرط
+    // وجود قفل فعلي لا اكتمال الإعداد: قفل بلا ملف (إنقاذ
+    // جزئي) ما زال رقم ولي أمر يجب التحقق منه قبل استبداله.
+    if (_pinDialogOpen || _state?.lock.hasPin != true) return false;
     _pinDialogOpen = true;
     try {
       return await _askPinDialog(p, title);

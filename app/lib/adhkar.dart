@@ -706,6 +706,17 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
                     }),
                     style: theme.textTheme.titleLarge,
                   ),
+                  const SizedBox(height: 12),
+                  // زر صريح لا أيقونة إعادة صغيرة وحدها: أذكار بعد
+                  // الصلاة تُعاد بعد كل صلاة في اليوم نفسه، وحالة
+                  // اليوم تبقيها «مكتملة» حتى الغد، فالبدء من جديد
+                  // يجب أن يكون ظاهرًا لا مخفيًا في أيقونة بلا نص.
+                  OutlinedButton.icon(
+                    key: const ValueKey('adhkar-restart-finished'),
+                    onPressed: () => _interact(category, (c) => c.reset()),
+                    icon: const Icon(Icons.replay),
+                    label: Text(s.adhkarResetTooltip),
+                  ),
                 ],
               ),
             ),

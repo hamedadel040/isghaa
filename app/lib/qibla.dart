@@ -372,7 +372,10 @@ class _QiblaPageState extends State<QiblaPage> {
                 children: [
                   if (widget.locationName != null)
                     Text(
-                      widget.locationName!,
+                      // الافتراضية العربية («القاهرة (افتراضيًا...)»)
+                      // تُترجم؛ تسمية محلية جاهزة من المنسّق تمر كما
+                      // هي (لا مدخل لها في جداول الترجمة).
+                      widget.locationName!.tr(context.language),
                       textAlign: TextAlign.center,
                       style: TextStyle(color: palette.muted, fontSize: 14),
                     ),

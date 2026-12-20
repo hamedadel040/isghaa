@@ -81,10 +81,25 @@ int? _asInt(Object? raw) {
   return null;
 }
 
+/// نص معروض كما يُخزَّن: محارف التحكم والاتجاه والصفر-العرض
+/// تنهار لمسافة والأسطر لمسافة واحدة، على نمط لقب الأطفال
+/// واسم العائلة — اسم حلقة/عضو ملصوق لا يعيد ترتيب الواجهة
+/// حوله ولا ينتحل نصًّا. يُطبق في البناء والإنقاذ معًا.
+String _cleanCircleText(String raw) => raw
+    .replaceAll(
+      RegExp(
+        r'[\u0000-\u001F\u007F\u00AD\u061C\u200B-\u200F'
+        r'\u202A-\u202E\u2060-\u2069\uFEFF]',
+      ),
+      ' ',
+    )
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
 /// قصّ نص متجاوز للحد عند الإنقاذ من بيانات تالفة بدل إسقاط
 /// الحلقة كلها، دون كسر زوج surrogate في آخر النص.
 String _truncate(String text, int maxLength) {
-  final trimmed = text.trim();
+  final trimmed = _cleanCircleText(text);
   if (trimmed.length <= maxLength) return trimmed;
   var cut = trimmed.substring(0, maxLength);
   final last = cut.codeUnitAt(cut.length - 1);
@@ -95,7 +110,7 @@ String _truncate(String text, int maxLength) {
 }
 
 String _validateName(String name, int maxLength, String field) {
-  final trimmed = name.trim();
+  final trimmed = _cleanCircleText(name);
   if (trimmed.isEmpty || trimmed.length > maxLength) {
     throw ArgumentError.value(name, field, 'must be 1..$maxLength characters');
   }
@@ -409,7 +424,7 @@ class Circle {
     List<CircleCheckIn>? checkIns,
     DateTime? createdAt,
   }) : name = _validateName(name, 60, 'name'),
-       description = description.trim(),
+       description = _cleanCircleText(description),
        _members = _checkedMembers(members ?? const []),
        _checkIns = _checkedCheckIns(checkIns ?? const [], members ?? const []),
        createdAt = createdAt ?? DateTime.now() {

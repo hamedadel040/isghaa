@@ -464,12 +464,14 @@ extension LocationChoiceCalculators on LocationChoice {
     required double timezoneOffsetHours,
     CalculationMethod method = CalculationMethod.egyptian,
     AsrMadhab madhab = AsrMadhab.shafi,
+    int hijriOffsetDays = 0,
   }) => PrayerCalculator(
     latitude: latitude,
     longitude: longitude,
     timezoneOffsetHours: timezoneOffsetHours,
     method: method,
     madhab: madhab,
+    hijriOffsetDays: hijriOffsetDays,
   );
 
   QiblaResult qibla() =>
@@ -869,20 +871,80 @@ KnownCity? knownCityById(String? id) {
   return null;
 }
 
-/// بحث بسيط بالاسم العربي أو الدولة؛ نص فارغ يعيد القائمة كلها.
+/// بحث بالاسم أو الدولة بكل اللغات الثلاث؛ نص فارغ يعيد القائمة
+/// كلها. المطابقة متسامحة مع صور الكتابة الشائعة: «القاهره» و«مكه»
+/// و«اسكندريه» تجد مدنها (ة/ه، همزات الألف، ي/ى، تشكيل وتطويل)،
+/// و«turkiye» تجد Türkiye (طيّ علامات اللاتينية) — بحث حرفي كان
+/// يرجع قائمة فارغة لكتابة صحيحة المعنى فيظن المستخدم مدينته غائبة.
 List<KnownCity> searchKnownCities(String query) {
-  final needle = query.trim();
+  final needle = _foldCitySearch(query.trim());
   if (needle.isEmpty) return knownCities;
   return [
     for (final city in knownCities)
-      if (city.arabicName.contains(needle) ||
-          city.countryArabic.contains(needle) ||
-          city.englishName.toLowerCase().contains(needle.toLowerCase()) ||
-          city.countryEnglish.toLowerCase().contains(needle.toLowerCase()) ||
-          city.indonesianName.toLowerCase().contains(needle.toLowerCase()) ||
-          city.countryIndonesian.toLowerCase().contains(needle.toLowerCase()))
+      if (_foldCitySearch(city.arabicName).contains(needle) ||
+          _foldCitySearch(city.countryArabic).contains(needle) ||
+          _foldCitySearch(city.englishName).contains(needle) ||
+          _foldCitySearch(city.countryEnglish).contains(needle) ||
+          _foldCitySearch(city.indonesianName).contains(needle) ||
+          _foldCitySearch(city.countryIndonesian).contains(needle))
         city,
   ];
+}
+
+/// طيّ صور الحروف لبحث المدن فقط (لا يغيّر أي اسم معروض):
+/// عربيًا تُحذف الحركات والتطويل وتُوحَّد ة→ه، ى→ي، إ/أ/آ→ا،
+/// ؤ→و، ئ→ي؛ ولاتينيًا تُطوى العلامات الشائعة لحروفها المجردة.
+String _foldCitySearch(String text) {
+  const latinFold = {
+    'à': 'a',
+    'á': 'a',
+    'â': 'a',
+    'ä': 'a',
+    'ã': 'a',
+    'å': 'a',
+    'è': 'e',
+    'é': 'e',
+    'ê': 'e',
+    'ë': 'e',
+    'ì': 'i',
+    'í': 'i',
+    'î': 'i',
+    'ï': 'i',
+    'ı': 'i',
+    'ò': 'o',
+    'ó': 'o',
+    'ô': 'o',
+    'ö': 'o',
+    'õ': 'o',
+    'ù': 'u',
+    'ú': 'u',
+    'û': 'u',
+    'ü': 'u',
+    'ç': 'c',
+    'ş': 's',
+    'ğ': 'g',
+    'ñ': 'n',
+    'ÿ': 'y',
+  };
+  final buffer = StringBuffer();
+  for (final rune in text.toLowerCase().runes) {
+    // حركات عربية (064B–0652، 0670) وتطويل (0640): تُحذف.
+    if ((rune >= 0x064B && rune <= 0x0652) ||
+        rune == 0x0670 ||
+        rune == 0x0640) {
+      continue;
+    }
+    final char = String.fromCharCode(rune);
+    buffer.write(switch (char) {
+      'ة' => 'ه',
+      'ى' => 'ي',
+      'إ' || 'أ' || 'آ' => 'ا',
+      'ؤ' => 'و',
+      'ئ' => 'ي',
+      _ => latinFold[char] ?? char,
+    });
+  }
+  return buffer.toString();
 }
 
 // ---------------------------------------------------------------------------

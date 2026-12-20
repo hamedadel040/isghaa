@@ -886,5 +886,12 @@ class MuaalemModelPort:
         self, audio_path: Path, request: AnalysisRequest
     ) -> AnalysisResult:
         # Inference is CPU/GPU-bound: keep it off the event loop.
-        raw = await asyncio.to_thread(self._runner, audio_path, request)
-        return map_raw_output(raw, request)
+        # Mapping too: word alignment scans the reference words
+        # per error, so a large ayah range with many errors
+        # blocked the loop (health, auth, every other request)
+        # for the whole mapping when it ran inline here.
+        def run_and_map() -> AnalysisResult:
+            raw = self._runner(audio_path, request)
+            return map_raw_output(raw, request)
+
+        return await asyncio.to_thread(run_and_map)

@@ -141,13 +141,47 @@ String _uniqueId(Random random, Set<String> taken) {
 bool _isValidId(Object? value) =>
     value is String && value.isNotEmpty && value.length <= 128;
 
+/// نص معروض كما يُخزَّن: محارف التحكم والاتجاه والصفر-العرض
+/// (U+202A–202E وU+2066–2069 وU+200B–200F وU+061C وU+00AD
+/// وBOM) تنهار لمسافة، والأسطر والمسافات المتتالية لمسافة
+/// واحدة — على نمط لقب الأطفال واسم العائلة. اسم شيخ/مشارك/
+/// ولي ملصوق أو مستورد لا يعيد ترتيب الواجهة حوله ولا ينتحل
+/// نصًّا (شارة اعتماد مثلًا)، وحرف خفي في الاسم لا يصنع هوية
+/// ثانية تتجاوز الحظر/الإخراج حين يُشتق معرّف المشارك من الاسم.
+/// يُطبق في كل منشئ عبر [_cleanName] فلا مسار كتابة يتجاوزه.
+String cleanVolunteersText(String raw) => raw
+    .replaceAll(
+      RegExp(
+        r'[\u0000-\u001F\u007F\u00AD\u061C\u200B-\u200F'
+        r'\u202A-\u202E\u2060-\u2069\uFEFF]',
+      ),
+      ' ',
+    )
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
 String _cleanName(String raw, {int max = 60}) {
-  final name = raw.trim();
+  final name = cleanVolunteersText(raw);
   if (name.isEmpty || name.length > max) {
     _fail(VolunteersError.invalidInput);
   }
   return name;
 }
+
+/// معرّف كما يُخزَّن ويُقارن: المحارف الخفية/الاتجاهية تُحذف
+/// كليًا لا تُستبدل بمسافة، فمعرّف «x» و«x + حرف صفري» هوية
+/// واحدة — الحظر والإخراج ومنع التكرار وبلاغ النفس لا تُتجاوز
+/// بحرف لا يُرى. المسافات الداخلية تبقى (معرّف المشارك المحلي
+/// مشتق من الاسم المنظّف وفيه مسافات).
+String _cleanId(String raw) => raw
+    .replaceAll(
+      RegExp(
+        r'[\u0000-\u001F\u007F\u00AD\u061C\u200B-\u200F'
+        r'\u202A-\u202E\u2060-\u2069\uFEFF]',
+      ),
+      '',
+    )
+    .trim();
 
 // ---------------------------------------------------------------------------
 // اعتماد الشيخ وشارات صادقة
@@ -177,19 +211,20 @@ extension VerificationCheckLabel on VerificationCheck {
 
 class SheikhProfile {
   SheikhProfile({
-    required this.id,
+    required String id,
     required String displayName,
     Set<VerificationCheck>? checks,
     this._revoked = false,
     String? revocationReason,
-  }) : displayName = _cleanName(displayName),
+  }) : id = _cleanId(id),
+       displayName = _cleanName(displayName),
        // نسخة غير قابلة للتعديل: الاعتماد لا يُمنح ذاتيًا بتعديل
        // المجموعة من خارج الطبقة ولا بتعديل مجموعة المتصل بعد البناء.
        checks = Set.unmodifiable(checks ?? const <VerificationCheck>{}),
        _revocationReason = revocationReason == null
            ? null
            : _cleanName(revocationReason, max: 200) {
-    if (id.trim().isEmpty) _fail(VolunteersError.invalidInput);
+    if (this.id.isEmpty) _fail(VolunteersError.invalidInput);
   }
 
   final String id;
@@ -349,8 +384,8 @@ extension RoomPhaseLabel on RoomPhase {
 
 class LiveSession {
   LiveSession({
-    required this.id,
-    required this.sheikhId,
+    required String id,
+    required String sheikhId,
     required String title,
     required this.startsAt,
     required this.endsAt,
@@ -360,8 +395,10 @@ class LiveSession {
     this.recordingRequested = false,
     this._status = SessionStatus.scheduled,
     required this.createdAt,
-  }) : title = _cleanName(title, max: 80) {
-    if (id.trim().isEmpty || sheikhId.trim().isEmpty) {
+  }) : id = _cleanId(id),
+       sheikhId = _cleanId(sheikhId),
+       title = _cleanName(title, max: 80) {
+    if (this.id.isEmpty || this.sheikhId.isEmpty) {
       _fail(VolunteersError.invalidInput);
     }
     if (capacity < 1 || capacity > maxCapacity) {
@@ -373,6 +410,11 @@ class LiveSession {
     }
     if (isPrivate && audience.allowsMinors) {
       _fail(VolunteersError.privateSessionWithMinor);
+    }
+    // «خاصة» تعني واحدًا لواحد: سعة أكبر كانت تجعلها جلسة جماعية
+    // باسم خاص، فيُقرأ إشرافها وموافقاتها على غير حقيقتها.
+    if (isPrivate && capacity != 1) {
+      _fail(VolunteersError.invalidInput);
     }
   }
 
@@ -497,9 +539,9 @@ extension BookingStatusLabel on BookingStatus {
 
 class Booking {
   Booking({
-    required this.id,
-    required this.sessionId,
-    required this.participantId,
+    required String id,
+    required String sessionId,
+    required String participantId,
     required String displayName,
     required this.isMinor,
     String? guardianName,
@@ -509,13 +551,16 @@ class Booking {
     this._muted = false,
     required this.bookedAt,
     required this.seq,
-  }) : displayName = _cleanName(displayName),
+  }) : id = _cleanId(id),
+       sessionId = _cleanId(sessionId),
+       participantId = _cleanId(participantId),
+       displayName = _cleanName(displayName),
        guardianName = (guardianName == null || guardianName.trim().isEmpty)
            ? null
            : _cleanName(guardianName) {
-    if (id.trim().isEmpty ||
-        sessionId.trim().isEmpty ||
-        participantId.trim().isEmpty) {
+    if (this.id.isEmpty ||
+        this.sessionId.isEmpty ||
+        this.participantId.isEmpty) {
       _fail(VolunteersError.invalidInput);
     }
     // ثابت لا يُكسر حتى من JSON معدَّل: قاصر نشط بلا ولي حاضر ممنوع.
@@ -636,13 +681,15 @@ extension ModerationActionLabel on ModerationAction {
 /// عام ([sheikhId] null) عند الحظر من مشرف عام.
 class LocalBan {
   LocalBan({
-    required this.participantId,
-    this.sheikhId,
+    required String participantId,
+    String? sheikhId,
     required String reason,
     required this.createdAt,
     this._active = true,
-  }) : reason = _cleanName(reason, max: 200) {
-    if (participantId.trim().isEmpty) _fail(VolunteersError.invalidInput);
+  }) : participantId = _cleanId(participantId),
+       sheikhId = sheikhId == null ? null : _cleanId(sheikhId),
+       reason = _cleanName(reason, max: 200) {
+    if (this.participantId.isEmpty) _fail(VolunteersError.invalidInput);
   }
 
   final String participantId;
@@ -692,14 +739,16 @@ class LocalBan {
 /// سجل إشراف محلي للمساءلة: من فعل ماذا ومتى ولماذا.
 class ModerationEvent {
   ModerationEvent({
-    required this.sessionId,
-    required this.participantId,
+    required String sessionId,
+    required String participantId,
     required this.action,
     required this.actorRole,
     required String reason,
     required this.at,
-  }) : reason = _cleanName(reason, max: 200) {
-    if (sessionId.trim().isEmpty || participantId.trim().isEmpty) {
+  }) : sessionId = _cleanId(sessionId),
+       participantId = _cleanId(participantId),
+       reason = _cleanName(reason, max: 200) {
+    if (this.sessionId.isEmpty || this.participantId.isEmpty) {
       _fail(VolunteersError.invalidInput);
     }
   }
@@ -795,27 +844,31 @@ extension ReportStatusLabel on ReportStatus {
 /// الواجهة تقول ذلك صراحة حتى لا يظن المُبلِّغ أن جهة استلمته.
 class AbuseReport {
   AbuseReport({
-    required this.id,
-    this.sessionId,
-    required this.reporterId,
-    required this.reportedId,
+    required String id,
+    String? sessionId,
+    required String reporterId,
+    required String reportedId,
     required this.category,
     required String details,
     required this.createdAt,
     this._status = ReportStatus.newReport,
     String? reviewerNote,
     this._reviewedAt,
-  }) : details = _cleanName(details, max: 1000),
+  }) : id = _cleanId(id),
+       sessionId = sessionId == null ? null : _cleanId(sessionId),
+       reporterId = _cleanId(reporterId),
+       reportedId = _cleanId(reportedId),
+       details = _cleanName(details, max: 1000),
        _reviewerNote = (reviewerNote == null || reviewerNote.trim().isEmpty)
            ? null
            : _cleanName(reviewerNote, max: 1000) {
-    if (id.trim().isEmpty ||
-        reporterId.trim().isEmpty ||
-        reportedId.trim().isEmpty) {
+    if (this.id.isEmpty || this.reporterId.isEmpty || this.reportedId.isEmpty) {
       _fail(VolunteersError.invalidInput);
     }
     if (details.trim().length < 10) _fail(VolunteersError.invalidInput);
-    if (reporterId == reportedId) _fail(VolunteersError.cannotReportSelf);
+    if (this.reporterId == this.reportedId) {
+      _fail(VolunteersError.cannotReportSelf);
+    }
     // بلاغ مغلق بلا ملاحظة مراجعة أو وقت مراجعة لا يُقبل حتى من JSON.
     if (_status.isTerminal && (_reviewerNote == null || _reviewedAt == null)) {
       _fail(VolunteersError.reportNoteRequired);
@@ -957,16 +1010,16 @@ class VolunteersState {
       UnmodifiableListView(_moderationLog);
 
   SheikhProfile? sheikhById(String id) =>
-      sheikhs.where((s) => s.id == id).firstOrNull;
+      sheikhs.where((s) => s.id == _cleanId(id)).firstOrNull;
 
   LiveSession? sessionById(String id) =>
-      sessions.where((s) => s.id == id).firstOrNull;
+      sessions.where((s) => s.id == _cleanId(id)).firstOrNull;
 
   Booking? bookingById(String id) =>
-      bookings.where((b) => b.id == id).firstOrNull;
+      bookings.where((b) => b.id == _cleanId(id)).firstOrNull;
 
   AbuseReport? reportById(String id) =>
-      reports.where((r) => r.id == id).firstOrNull;
+      reports.where((r) => r.id == _cleanId(id)).firstOrNull;
 
   /// جلسات مرتبة زمنيًا (الأقرب أولًا)، الملغاة في النهاية.
   List<LiveSession> get sortedSessions {
@@ -979,10 +1032,11 @@ class VolunteersState {
   }
 
   List<Booking> bookingsFor(String sessionId, {BookingStatus? status}) {
+    final cleanSessionId = _cleanId(sessionId);
     final list = bookings
         .where(
           (b) =>
-              b.sessionId == sessionId &&
+              b.sessionId == cleanSessionId &&
               (status == null || b.status == status),
         )
         .toList();
@@ -1011,7 +1065,7 @@ class VolunteersState {
   }
 
   bool isBanned(String participantId, String sheikhId) =>
-      bans.any((b) => b.appliesTo(participantId, sheikhId));
+      bans.any((b) => b.appliesTo(_cleanId(participantId), _cleanId(sheikhId)));
 
   // --- الشيوخ ---
 
@@ -1056,6 +1110,7 @@ class VolunteersState {
     required DateTime now,
     Random? random,
   }) {
+    sheikhId = _cleanId(sheikhId);
     final sheikh = sheikhById(sheikhId);
     if (sheikh == null) _fail(VolunteersError.sheikhNotFound);
     if (sheikh.revoked) _fail(VolunteersError.sheikhRevoked);
@@ -1143,7 +1198,8 @@ class VolunteersState {
     required DateTime now,
     Random? random,
   }) {
-    participantId = participantId.trim();
+    participantId = _cleanId(participantId);
+    sessionId = _cleanId(sessionId);
     final session = sessionById(sessionId);
     if (session == null) _fail(VolunteersError.sessionNotFound);
     final sheikh = sheikhById(session.sheikhId);
@@ -1196,7 +1252,7 @@ class VolunteersState {
       if (!guardianPresent ||
           !guardianConsentsToAttend ||
           guardianName == null ||
-          guardianName.trim().isEmpty) {
+          cleanVolunteersText(guardianName).isEmpty) {
         _fail(VolunteersError.guardianRequired);
       }
       // بلوغ الولي يجب أن يُصرَّح بعمره، لا يُفترض من غياب المعلومة.
@@ -1359,7 +1415,8 @@ class VolunteersState {
     required String reason,
     required DateTime now,
   }) {
-    participantId = participantId.trim();
+    participantId = _cleanId(participantId);
+    sessionId = _cleanId(sessionId);
     final session = sessionById(sessionId);
     if (session == null) _fail(VolunteersError.sessionNotFound);
     final isHost =
@@ -1433,7 +1490,8 @@ class VolunteersState {
 
   /// رفع حظر محلي (مشرف فقط في هذه الطبقة المحلية).
   bool liftBan(String participantId, {String? sheikhId}) {
-    participantId = participantId.trim();
+    participantId = _cleanId(participantId);
+    sheikhId = sheikhId == null ? null : _cleanId(sheikhId);
     var lifted = false;
     for (final ban in _bans) {
       if (ban.active &&

@@ -19,9 +19,10 @@
 ///   لم تُمرَّر، فلا حاجة لمعرفة قواعد DST هنا.
 /// - أم القرى: العشاء بعد المغرب بـ90 دقيقة، و120 في رمضان. يُعرف
 ///   رمضان من التقويم الهجري الحسابي المدني (`hijri.dart`) لتاريخ
-///   اليوم نفسه، فقد يبدأ/ينتهي التمديد قبل الرؤية المحلية أو بعدها
-///   بيوم عند حدّي الشهر؛ تصحيح الرؤية ±يوم في صفحة الهجري لا يصل
-///   هنا بعد.
+///   اليوم نفسه مع تصحيح الرؤية المحلية الذي يضبطه المستخدم في
+///   صفحة الهجري ([PrayerCalculator.hijriOffsetDays])، فيبدأ/ينتهي
+///   التمديد مع رمضان كما يراه بلده لا مع الحسابي وحده عند حدّي
+///   الشهر. بلا تصحيح ممرَّر يبقى الحسابي وحده.
 /// - خطوط العرض العالية: إن لم تبلغ الشمس زاوية الفجر/العشاء (شفق دائم)،
 ///   يُستخدم بديل «نسبة الزاوية من الليل» (angle-based) المعروف: الفجر قبل
 ///   الشروق بـ(الزاوية/60) من مدة الليل، والعشاء بعد المغرب بالمثل،
@@ -328,6 +329,7 @@ class PrayerCalculator {
     this.method = CalculationMethod.egyptian,
     this.madhab = AsrMadhab.shafi,
     this.timezoneOffsetHoursForDate,
+    this.hijriOffsetDays = 0,
   }) {
     // isFinite أولًا: مقارنات NaN كلها false فكان يمرّ ثم ينهار الحساب.
     if (!latitude.isFinite || latitude < -90 || latitude > 90) {
@@ -351,6 +353,15 @@ class PrayerCalculator {
         timezoneOffsetHours,
         'timezoneOffsetHours',
         'يجب أن يكون بين -12 و14',
+      );
+    }
+    // نفس سقف hijri.dart لتصحيح الرؤية: أيام معدودة لا سنة كاملة
+    // تنقل رمضان لشهر آخر صامتة.
+    if (hijriOffsetDays < -366 || hijriOffsetDays > 366) {
+      throw ArgumentError.value(
+        hijriOffsetDays,
+        'hijriOffsetDays',
+        'تصحيح الرؤية أيام معدودة، لا يتجاوز سنة',
       );
     }
   }
@@ -387,6 +398,12 @@ class PrayerCalculator {
 
   final CalculationMethod method;
   final AsrMadhab madhab;
+
+  /// تصحيح الرؤية المحلية (±يوم عادة) بنفس معنى
+  /// `hijriFromGregorian(offsetDays:)`: يُضاف للتاريخ الميلادي قبل
+  /// تحديد الشهر الهجري، فيحكم تمديد عشاء أم القرى في رمضان
+  /// (90 ← 120 دقيقة) عند حدّي الشهر. لا أثر له في بقية الطرق.
+  final int hijriOffsetDays;
 
   /// خط الطول مكافئًا (بمضاعفات 360°) قرب خط زوال المنطقة الزمنية.
   /// ساموا خط طولها ‎-171‎ وإزاحتها ‎+13‎ (خط زوال ‎195‎): بلا هذا
@@ -521,13 +538,15 @@ class PrayerCalculator {
 
     var ishaEstimated = false;
     final double isha;
-    // تمديد رمضان (أم القرى 90 ← 120) بتاريخ اليوم الحسابي نفسه؛
-    // ما قبل مبدأ التقويم الهجري لا رمضان فيه فلا تمديد ولا استثناء.
+    // تمديد رمضان (أم القرى 90 ← 120) بتاريخ اليوم الحسابي مع
+    // تصحيح الرؤية المحلية؛ ما قبل مبدأ التقويم الهجري (بعد
+    // التصحيح) لا رمضان فيه فلا تمديد ولا استثناء.
     final ramadanMinutes = method.ramadanIshaMinutesAfterMaghrib;
     final ishaMinutes =
         ramadanMinutes != null &&
-            gregorianToJdn(day.year, day.month, day.day) >= hijriEpochJdn &&
-            hijriFromGregorian(day).month == 9
+            gregorianToJdn(day.year, day.month, day.day) + hijriOffsetDays >=
+                hijriEpochJdn &&
+            hijriFromGregorian(day, offsetDays: hijriOffsetDays).month == 9
         ? ramadanMinutes
         : method.ishaMinutesAfterMaghrib;
     if (ishaMinutes != null) {
@@ -844,6 +863,7 @@ class PrayerTimesCard extends StatefulWidget {
     this.timezoneOffsetHours,
     this.method = CalculationMethod.egyptian,
     this.madhab = AsrMadhab.shafi,
+    this.hijriOffsetDays = 0,
     this.locationName,
     this.palette,
     this.clock,
@@ -856,6 +876,10 @@ class PrayerTimesCard extends StatefulWidget {
   final double? timezoneOffsetHours;
   final CalculationMethod method;
   final AsrMadhab madhab;
+
+  /// تصحيح الرؤية المحلية لتمديد عشاء أم القرى في رمضان؛
+  /// انظر [PrayerCalculator.hijriOffsetDays].
+  final int hijriOffsetDays;
   final String? locationName;
   final PrayerTimesPalette? palette;
 
@@ -948,6 +972,7 @@ class _PrayerTimesCardState extends State<PrayerTimesCard> {
                   60,
         method: widget.method,
         madhab: widget.madhab,
+        hijriOffsetDays: widget.hijriOffsetDays,
       );
     } on ArgumentError {
       // إحداثيات غير صالحة (NaN/خارج الحدود): رسالة صادقة بدل انهيار

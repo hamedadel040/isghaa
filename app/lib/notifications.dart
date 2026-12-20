@@ -388,6 +388,10 @@ PrayerCalculatorForDate deviceCalculatorForDate({
   CalculationMethod method = CalculationMethod.egyptian,
   AsrMadhab madhab = AsrMadhab.shafi,
   double Function(DateTime date)? offsetHoursForDate,
+
+  /// تصحيح الرؤية المحلية: إشعار عشاء أم القرى عند حدّي رمضان
+  /// يتبع رمضان بلد المستخدم كما تعرضه البطاقة، لا الحسابي وحده.
+  int hijriOffsetDays = 0,
 }) =>
     (date) => PrayerCalculator(
       latitude: latitude,
@@ -403,11 +407,12 @@ PrayerCalculatorForDate deviceCalculatorForDate({
               60,
       method: method,
       madhab: madhab,
+      hijriOffsetDays: hijriOffsetDays,
     );
 
 /// بصمة آخر إعادة جدولة ناجحة في هذه العملية: متى، وبأي إزاحة
 /// منطقة، وبأي حالة إذن معروفة، وبأي لغة واجهة كُتبت نصوص
-/// الإشعارات. لا تُحفظ على القرص عمدًا: بدء عملية جديد (فتح بعد
+/// الإشعارات، وبأي تصحيح رؤية هلال حُسب رمضانها. لا تُحفظ على القرص عمدًا: بدء عملية جديد (فتح بعد
 /// إغلاق/تحديث/إعادة تشغيل جهاز) يعيد الجدولة دائمًا مرة، فلا
 /// تعتمد المتانة على بصمة قديمة.
 class RescheduleFingerprint {
@@ -416,6 +421,7 @@ class RescheduleFingerprint {
     required this.timezoneOffset,
     required this.permissionGranted,
     this.language,
+    this.hijriOffsetDays,
   });
 
   final DateTime at;
@@ -427,6 +433,10 @@ class RescheduleFingerprint {
   /// لغة نصوص الإشعارات المجدولة؛ null في بصمات قديمة البناء فقط،
   /// فلا تولّد إعادة جدولة وحدها (كالإذن المجهول).
   final AppLanguage? language;
+
+  /// تصحيح رؤية الهلال الذي حُسب به تمديد عشاء أم القرى في
+  /// رمضان؛ null في بصمات قديمة البناء فقط فلا يولّد إعادة وحده.
+  final int? hijriOffsetDays;
 }
 
 /// سبب إعادة جدولة لازمة عند العودة من الخلفية/عبور منتصف الليل.
@@ -445,6 +455,10 @@ enum NotificationRescheduleReason {
 
   /// تغيّرت لغة الواجهة، فنصوص المعلّق بلغة سابقة حتى تُعاد جدولتها.
   languageChanged,
+
+  /// تغيّر تصحيح رؤية الهلال، فعشاء أم القرى عند حدّي رمضان
+  /// المعلّق محسوب برمضان غير رمضان بلد المستخدم الآن.
+  hijriOffsetChanged,
 
   /// الساعة رجعت للخلف عن آخر جدولة (ضبط يدوي/منطقة أبكر).
   clockMovedBack,
@@ -465,6 +479,7 @@ NotificationRescheduleReason? rescheduleReason({
   required Duration timezoneOffset,
   required bool? permissionGranted,
   AppLanguage? language,
+  int? hijriOffsetDays,
 }) {
   if (last == null) return NotificationRescheduleReason.firstRun;
   if (now.isBefore(last.at)) {
@@ -485,6 +500,11 @@ NotificationRescheduleReason? rescheduleReason({
   }
   if (last.language != null && language != null && language != last.language) {
     return NotificationRescheduleReason.languageChanged;
+  }
+  if (last.hijriOffsetDays != null &&
+      hijriOffsetDays != null &&
+      hijriOffsetDays != last.hijriOffsetDays) {
+    return NotificationRescheduleReason.hijriOffsetChanged;
   }
   if (now.difference(last.at) >= maxRescheduleAge) {
     return NotificationRescheduleReason.stale;
@@ -1132,6 +1152,7 @@ class NotificationScheduler {
       timezoneOffset: _timezoneOffset(),
       permissionGranted: permission,
       language: await _currentLanguage(),
+      hijriOffsetDays: calculator.hijriOffsetDays,
     );
     if (reason == null) return null;
     await _rescheduleLocked(
@@ -1273,6 +1294,7 @@ class NotificationScheduler {
       timezoneOffset: _timezoneOffset(),
       permissionGranted: permission,
       language: language,
+      hijriOffsetDays: calculator.hijriOffsetDays,
     );
     return planned;
   }

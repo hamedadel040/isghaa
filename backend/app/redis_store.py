@@ -558,6 +558,16 @@ class RedisJobQueue:
             )
         except BaseException:
             self._registry.pop(job.id, None)
+            # The Lua script may have applied before its
+            # acknowledgement was lost (connection dropped): the
+            # member would otherwise stay queued with no live
+            # registry entry while the caller refunds quota and
+            # deletes the audio — occupying capacity and the
+            # identity's waiting cap until a worker claims it,
+            # and risking a second refund from the
+            # missing-registry path. Roll it back best-effort,
+            # like the record.
+            self._remove_member_quietly(job.id)
             self._delete_record_quietly(job.id)
             raise
         if not position:  # explicit refusal (capacity / identity cap)
@@ -571,6 +581,26 @@ class RedisJobQueue:
             return QueueSubmission(refusal=refusal)
         job.fair_round = int(extra)
         return QueueSubmission(position=int(position))
+
+    def _remove_member_quietly(self, job_id: str) -> None:
+        """Best-effort removal of this instance's waiting member
+        for ``job_id`` after a failed submit (see submit). A
+        malformed member is skipped, never allowed to block the
+        rollback of ours; a store failure is logged and the
+        member is left for the worker/recovery paths."""
+        try:
+            for key in (self._normal_key, self._low_key):
+                for member in self._client.zrange(key, 0, -1):
+                    parts = member.split(":")
+                    if (
+                        len(parts) >= 3
+                        and parts[1] == self.instance_id
+                        and parts[-1] == job_id
+                    ):
+                        self._client.zrem(key, member)
+        except Exception:
+            log.exception(
+                "could not roll back queue member for job %s", job_id)
 
     def _delete_record_quietly(self, job_id: str) -> None:
         delete = getattr(self.store, "delete", None)

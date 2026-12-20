@@ -85,14 +85,16 @@ String _ramadanLine(RamadanCountdown countdown, AppLanguage language) {
   ]);
 }
 
-/// مفتاح حفظ تصحيح الرؤية المحلية على الجهاز.
-const String _offsetPrefsKey = 'isghaa.hijri.offset_days.v1';
+/// مفتاح حفظ تصحيح الرؤية المحلية على الجهاز. عام لأن مواقيت
+/// الصلاة تقرأ التصحيح نفسه لتحديد رمضان في عشاء أم القرى.
+const String kHijriOffsetPrefsKey = 'isghaa.hijri.offset_days.v1';
 
 /// يقرأ تصحيح الرؤية المحفوظ (-1/0/+1)، وصفر عند غيابه أو فشل القراءة.
-Future<int> _loadSavedOffset() async {
+/// يستخدمه المنسّق أيضًا حتى يصل التصحيح لحساب المواقيت والإشعارات.
+Future<int> loadSavedHijriOffsetDays() async {
   try {
     final prefs = await SharedPreferences.getInstance();
-    final saved = safePrefsInt(prefs, _offsetPrefsKey);
+    final saved = safePrefsInt(prefs, kHijriOffsetPrefsKey);
     return (saved != null && saved >= -1 && saved <= 1) ? saved : 0;
   } catch (_) {
     return 0;
@@ -147,7 +149,7 @@ class _HijriCardState extends State<HijriCard> with _MidnightRefresh {
   bool _wasVisible = false;
 
   void _reloadOffset() {
-    _loadSavedOffset().then((value) {
+    loadSavedHijriOffsetDays().then((value) {
       if (mounted && value != _offsetDays) {
         setState(() => _offsetDays = value);
       }
@@ -315,7 +317,7 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
   @override
   void initState() {
     super.initState();
-    _loadSavedOffset().then((value) {
+    loadSavedHijriOffsetDays().then((value) {
       if (mounted && value != _offsetDays) {
         setState(() => _offsetDays = value);
       }
@@ -333,7 +335,7 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
     setState(() => _offsetDays = value);
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(_offsetPrefsKey, value);
+      await prefs.setInt(kHijriOffsetPrefsKey, value);
     } catch (_) {
       // الحفظ تحسين لا شرط؛ العرض الحالي مضبوط على أي حال.
     }
