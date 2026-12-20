@@ -230,7 +230,14 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
   if (raw == null || raw.isEmpty) return const [];
   try {
     final json = jsonDecode(raw);
-    if (json is! Map<String, dynamic> || json['v'] != 1) return const [];
+    // غياب الإصدار وحده يُتسامح معه كما في قراءة الخطة نفسها
+    // (HifzPlan._parseParts): خطة قديمة بلا حقل v تُفتح وتُقيَّم
+    // في قسم الحفظ، فلا تختفي أحداثها من الإحصاءات وحدها.
+    // إصدار حاضر غير الحالي يبقى مرفوضًا فلا يُفسَّر شكل مستقبلي.
+    if (json is! Map<String, dynamic> ||
+        (json['v'] != null && json['v'] != 1)) {
+      return const [];
+    }
     final rawChunks = json['chunks'];
     final rawEvents = json['events'];
     if (rawChunks is! List || rawEvents is! List) return const [];

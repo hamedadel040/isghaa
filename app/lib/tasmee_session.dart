@@ -202,7 +202,13 @@ class TasmeeSession extends ChangeNotifier {
     int initialIndex = 0,
     List<AyahMark>? initialMarks,
     List<bool>? initialRevealed,
-  }) : _clock = clock ?? DateTime.now {
+  }) : _clock = clock ?? DateTime.now,
+       // بلا ساعة محقونة (الإنتاج) المؤقت رتيب (monotonic) لا
+       // ساعة حائط: انتقال التوقيت الصيفي أو تعديل ساعة الجهاز
+       // أثناء الجلسة كان يقفز بالمنقضي ساعة كاملة أو يجمّده،
+       // فيفسد ملخص الجلسة ولقطة استئنافها. الساعة المحقونة
+       // للاختبارات تبقى كما هي حتى تتحكم في الزمن الوهمي.
+       _stopwatch = clock == null ? Stopwatch() : null {
     _accumulated = initialElapsed.isNegative ? Duration.zero : initialElapsed;
     if (fromAyah < 1) {
       throw ArgumentError.value(fromAyah, 'fromAyah', 'يبدأ من ١');
@@ -306,6 +312,9 @@ class TasmeeSession extends ChangeNotifier {
   final int toAyah;
 
   final DateTime Function() _clock;
+
+  /// مؤقت رتيب للإنتاج (انظر المنشئ)؛ null مع ساعة محقونة.
+  final Stopwatch? _stopwatch;
 
   late final List<AyahMark> _marks;
   late final List<bool> _revealed;
@@ -451,7 +460,9 @@ class TasmeeSession extends ChangeNotifier {
   Duration get elapsed {
     final since = _runningSince;
     if (since == null) return _accumulated;
-    // ساعة الجهاز قد ترجع (تعديل يدوي/مزامنة وقت): المنقضي لا
+    final stopwatch = _stopwatch;
+    if (stopwatch != null) return _accumulated + stopwatch.elapsed;
+    // ساعة محقونة قد ترجع (اختبار/تعديل يدوي): المنقضي لا
     // ينقص ولا يصير سالبًا فيفسد الملخص وتنسيق المدة.
     final delta = _clock().difference(since);
     return _accumulated + (delta.isNegative ? Duration.zero : delta);
@@ -460,14 +471,23 @@ class TasmeeSession extends ChangeNotifier {
   void startTimer() {
     if (isRunning || _finished) return;
     _runningSince = _clock();
+    _stopwatch?.start();
     notifyListeners();
   }
 
   void pauseTimer() {
     final since = _runningSince;
     if (since == null) return;
-    final delta = _clock().difference(since);
-    if (!delta.isNegative) _accumulated += delta;
+    final stopwatch = _stopwatch;
+    if (stopwatch != null) {
+      _accumulated += stopwatch.elapsed;
+      stopwatch
+        ..stop()
+        ..reset();
+    } else {
+      final delta = _clock().difference(since);
+      if (!delta.isNegative) _accumulated += delta;
+    }
     _runningSince = null;
     notifyListeners();
   }

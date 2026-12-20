@@ -231,16 +231,32 @@ class LocalStateController {
     _state = LocalState();
     _loaded = false;
     _loading = null;
+    _loadGeneration++;
     _queue = Future<void>.value();
   }
 
-  Future<LocalState> load() {
+  /// جيل التحميل: تصفير الاختبارات يرفعه فلا يكتب تحميل جارٍ
+  /// قبل التصفير حالته فوق حالة الاختبار التالي.
+  int _loadGeneration = 0;
+
+  Future<LocalState> load() => _ensureLoaded();
+
+  /// التحميل الأول يُشارَك بين النداءات المتزامنة، وإعادة
+  /// التحميل تنتظره إن كان جاريًا (انظر reloadFromStore):
+  /// تحميل بدأ قبل حذف شامل/استعادة قد يكتمل بعده فيعيد لقطة
+  /// ما قبل الحذف إلى الذاكرة، فيُبعث تقدم مُسح عند أول
+  /// تبديل تالٍ.
+  Future<LocalState> _ensureLoaded() {
     if (_loaded) return Future.value(_state);
     final loading = _loading;
     if (loading != null) return loading;
+    final generation = _loadGeneration;
     final future = () async {
-      _state = await _store.load();
-      _loaded = true;
+      final loaded = await _store.load();
+      if (generation == _loadGeneration) {
+        _state = loaded;
+        _loaded = true;
+      }
       return _state;
     }();
     _loading = future;
@@ -257,6 +273,15 @@ class LocalStateController {
   /// تبديل تالٍ، أو يدهس تقدمًا استُعيد للتو. متسلسلة مع طابور
   /// التعديلات حتى لا تتسابق مع حفظ جارٍ.
   Future<LocalState> reloadFromStore() => _enqueue(() async {
+    // تحميل أول جارٍ بدأ قبل الاستبدال الخارجي يُنتظر أولًا:
+    // اكتماله بعد إعادة القراءة كان يعيد لقطة ما قبل الحذف/
+    // الاستعادة فوقها. فشله لا يمنع إعادة القراءة نفسها.
+    final loading = _loading;
+    if (loading != null) {
+      try {
+        await loading;
+      } catch (_) {}
+    }
     _state = await _store.load();
     _loaded = true;
     return _state;
@@ -280,7 +305,7 @@ class LocalStateController {
   /// والحفظ معًا، حتى لا يدهس أول تبديل تالٍ نتيجة الدمج.
   /// فشل الحفظ يعيد الحالة السابقة ويرمي.
   Future<void> replaceState(LocalState state) => _enqueue(() async {
-    await load();
+    await _ensureLoaded();
     final previous = _state;
     _state = LocalState.decode(state.encode());
     try {
@@ -296,7 +321,7 @@ class LocalStateController {
   Future<void> setLastPosition(AyahPosition position) {
     if (!position.isValidPosition) return Future<void>.value();
     return _enqueue(() async {
-      await load();
+      await _ensureLoaded();
       final previous = _state.lastPosition;
       _state.lastPosition = position;
       try {
@@ -316,7 +341,7 @@ class LocalStateController {
   }
 
   Future<bool> _toggle(AyahPosition position, {required bool bookmark}) async {
-    await load();
+    await _ensureLoaded();
     // الحالة قد تُستبدل بـreplaceState بين الإدراج والتنفيذ؛
     // التبديل على مجموعة الحالة الحالية دائمًا.
     final current = bookmark ? _state.bookmarks : _state.memorized;
@@ -342,7 +367,7 @@ class LocalStateController {
   Future<bool> removeBookmark(AyahPosition position) {
     if (!position.isValidPosition) return Future<bool>.value(false);
     return _enqueue(() async {
-      await load();
+      await _ensureLoaded();
       if (!_state.bookmarks.remove(position)) return false;
       try {
         await _persist();

@@ -71,7 +71,8 @@ void main() {
     expect(m.isIdentical, isFalse);
     expect(m.onlyInSource, isNotEmpty);
     expect(m.onlyInMatch, isNotEmpty);
-    expect(m.locationLabel, contains('67'));
+    // أرقام الواجهة العربية مشرقية.
+    expect(m.locationLabel, contains('٦٧'));
     // Results are sorted best-first and all clear the threshold.
     for (var i = 0; i < matches.length; i++) {
       expect(matches[i].score, greaterThanOrEqualTo(0.55));

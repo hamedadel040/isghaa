@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -632,9 +633,23 @@ class TajweedLessonProgress {
 /// تقدم المستخدم في دروس التجويد كلها، قابل للحفظ محليًا.
 class TajweedProgress {
   TajweedProgress([Map<String, TajweedLessonProgress>? lessons])
-    : lessons = lessons ?? {};
+    // نسخة دفاعية مصفّاة بحدود الاستعادة نفسها: خريطة المتصل
+    // كانت تُحتفظ بمرجعها فيعدّلها من الخارج بعد البناء، ومدخل
+    // مستحيل (إتمام بلا محاولة/محاولات فوق السقف) كان يُحفظ ثم
+    // يسقط عند إعادة التحميل فيضيع الدرس صامتًا.
+    : _lessons = {
+        for (final entry in (lessons ?? const {}).entries)
+          if (entry.key.isNotEmpty &&
+              entry.key.length <= 128 &&
+              TajweedLessonProgress.fromJson(entry.value.toJson()) != null)
+            entry.key: entry.value,
+      };
 
-  final Map<String, TajweedLessonProgress> lessons;
+  final Map<String, TajweedLessonProgress> _lessons;
+
+  /// عرض غير قابل للتعديل؛ التسجيل عبر [recordAttempt] فقط.
+  Map<String, TajweedLessonProgress> get lessons =>
+      UnmodifiableMapView(_lessons);
 
   TajweedLessonProgress of(String lessonId) =>
       lessons[lessonId] ?? const TajweedLessonProgress();
@@ -674,7 +689,7 @@ class TajweedProgress {
         correct * previous.bestTotal > previous.bestCorrect * total ||
         (correct * previous.bestTotal == previous.bestCorrect * total &&
             total >= previous.bestTotal);
-    lessons[lessonId] = TajweedLessonProgress(
+    _lessons[lessonId] = TajweedLessonProgress(
       completed: true,
       bestCorrect: isBest ? correct : previous.bestCorrect,
       bestTotal: isBest ? total : previous.bestTotal,

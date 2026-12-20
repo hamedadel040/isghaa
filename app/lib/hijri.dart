@@ -715,7 +715,7 @@ const List<IslamicOccasion> islamicOccasions = [
     nameId: 'Mencari Lailatulqadar',
     month: 9,
     day: 27,
-    note: 'تُتحرى في الوتر من العشر الأواخر، وليلة 27 أرجاها عند كثير من العلماء لا جزمًا',
+    note: 'تُتحرى في الوتر من العشر الأواخر، وليلة ٢٧ أرجاها عند كثير من العلماء لا جزمًا',
     noteEn: 'Sought on the odd nights of the last ten; the 27th is the most hoped-for according to many scholars, not a certainty',
     noteId: 'Dicari pada malam ganjil sepuluh terakhir; malam ke-27 paling diharapkan menurut banyak ulama, bukan kepastian',
   ),

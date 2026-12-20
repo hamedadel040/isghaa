@@ -672,6 +672,13 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
       );
     }
     _loaded = true;
+    if (timedOut) {
+      // القراءة الأصلية ما زالت جارية: _initialLoadPending يبقى
+      // مرفوعًا فيُعلَّق أي حفظ حتى وصولها ودمجها في
+      // _applyLateInitialLoad. تصفيره هنا كان يطلق أول ضغطة
+      // لتكتب فوق المحفوظ قبل وصوله.
+      return data;
+    }
     if (_generation != interactionGeneration) {
       // تفاعل أثناء التحميل (شاشة حية أُعيد تحميلها): نفس دمج
       // القراءة المتأخرة — التفاعل يكسب في فئته، وبقية فئات
@@ -696,7 +703,13 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
     _lastKnownEncoded = saved?.encode();
     if (_generation == interactionGeneration) {
       setState(() => _applySaved(saved));
-    } else if (saved != null && saved.isForDay(_now())) {
+    } else if (saved != null && _resumableDateKey(saved) != null) {
+      // تاريخ المحفوظ القريب المستقبلي (ساعة رجعت) يبقى تاريخ
+      // الحفظ: كتابته بتاريخ اليوم الراجع كانت تجعله «أمس» عند
+      // عودة الساعة فيضيع تقدمه كله.
+      if (saved.dateKey.compareTo(_progressDateKey) > 0) {
+        _progressDateKey = saved.dateKey;
+      }
       // عدّادات فئات لم تعد في البيانات الجديدة لا تُحفظ في
       // المخزن الجديد، واختيارها لا يبقى معلّقًا.
       _counters.removeWhere((id, _) => !_knownCategoryIds.contains(id));
@@ -739,13 +752,32 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
     }
   }
 
-  /// تطبيق حالة مقروءة من القرص على الذاكرة: نفس اليوم تُستأنف،
-  /// غير ذلك (أمس/محذوفة) بداية جديدة لليوم.
+  /// تاريخ محفوظ قابل للاستئناف: اليوم نفسه، أو مستقبل قريب
+  /// (يومان على الأكثر) يعني ساعة الجهاز رجعت أو عبرت خط التاريخ
+  /// بعد حفظ تقدم اليوم — استئنافه بتاريخه يحفظه، وبداية صفرية
+  /// كانت تدهسه بأول ضغطة ثم يضيع نهائيًا عند عودة الساعة.
+  /// مستقبل أبعد من ذلك بيانات شاذة لا تُستأنف.
+  String? _resumableDateKey(AdhkarProgress saved) {
+    final now = _now();
+    final todayKey = AdhkarProgress.dateKeyFor(now);
+    final limitKey = AdhkarProgress.dateKeyFor(
+      DateTime(now.year, now.month, now.day + 2),
+    );
+    return saved.dateKey.compareTo(todayKey) >= 0 &&
+            saved.dateKey.compareTo(limitKey) <= 0
+        ? saved.dateKey
+        : null;
+  }
+
+  /// تطبيق حالة مقروءة من القرص على الذاكرة: نفس اليوم (أو
+  /// مستقبل قريب بساعة راجعة) تُستأنف، غير ذلك (أمس/محذوفة)
+  /// بداية جديدة لليوم.
   void _applySaved(AdhkarProgress? saved) {
     final now = _now();
-    _progressDateKey = AdhkarProgress.dateKeyFor(now);
+    final resumableKey = saved == null ? null : _resumableDateKey(saved);
+    _progressDateKey = resumableKey ?? AdhkarProgress.dateKeyFor(now);
     _counters.clear();
-    if (saved != null && saved.isForDay(now)) {
+    if (saved != null && resumableKey != null) {
       _selectedId = _knownCategoryIds.contains(saved.selectedCategoryId)
           ? saved.selectedCategoryId
           : null;
@@ -820,7 +852,9 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
   /// الخلفية وعند كل تفاعل (تطبيق بقي مفتوحًا عبر منتصف الليل).
   bool _rollDayIfNeeded() {
     final todayKey = AdhkarProgress.dateKeyFor(_now());
-    if (_progressDateKey.isEmpty || _progressDateKey == todayKey) {
+    // التصفير لتقدم اليوم فقط: ساعة رجعت ليوم سابق ليست يومًا
+    // جديدًا، وتصفيرها كان يمحو تقدم اليوم المحفوظ بأول ضغطة.
+    if (_progressDateKey.isEmpty || todayKey.compareTo(_progressDateKey) <= 0) {
       return false;
     }
     _progressDateKey = todayKey;

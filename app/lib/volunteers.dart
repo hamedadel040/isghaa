@@ -1031,7 +1031,7 @@ class VolunteersState {
     List<LocalBan>? bans,
     List<AbuseReport>? reports,
     List<ModerationEvent>? moderationLog,
-    this.nextSeq = 1,
+    this._nextSeq = 1,
   }) : _sheikhs = List.of(sheikhs ?? const []),
        _sessions = List.of(sessions ?? const []),
        _bookings = List.of(bookings ?? const []),
@@ -1046,8 +1046,8 @@ class VolunteersState {
         _bans.length > maxBans ||
         _reports.length > maxReports ||
         _moderationLog.length > maxModerationLog ||
-        nextSeq < 1 ||
-        nextSeq > maxNextSeq) {
+        _nextSeq < 1 ||
+        _nextSeq > maxNextSeq) {
       throw ArgumentError('volunteers state exceeds local storage caps');
     }
   }
@@ -1066,7 +1066,12 @@ class VolunteersState {
   final List<LocalBan> _bans;
   final List<AbuseReport> _reports;
   final List<ModerationEvent> _moderationLog;
-  int nextSeq;
+  int _nextSeq;
+
+  /// رقم تسلسل الحجز التالي؛ للقراءة فقط: تعديله من خارج
+  /// الحالة كان يكرر أرقام قائمة الانتظار أو يجعل decode
+  /// الصارم يرفض الحالة كلها عند أول فتح تالٍ.
+  int get nextSeq => _nextSeq;
 
   /// عروض غير قابلة للتعديل: النمو عبر عمليات الحالة فقط حتى
   /// لا تُتجاوز السقوف وقواعد السلامة بإضافة مباشرة.
@@ -1281,7 +1286,7 @@ class VolunteersState {
     final sheikh = sheikhById(session.sheikhId);
     if (sheikh == null) _fail(VolunteersError.sheikhNotFound);
     if (participantId.isEmpty) _fail(VolunteersError.invalidInput);
-    if (_bookings.length >= maxBookings || nextSeq >= maxNextSeq) {
+    if (_bookings.length >= maxBookings || _nextSeq >= maxNextSeq) {
       _fail(VolunteersError.localStorageFull);
     }
     // الشيخ المضيف لا يحجز مقعد مشارك في جلسته.
@@ -1367,9 +1372,9 @@ class VolunteersState {
       // لا ++ هنا: منشئ Booking قد يرمي (اسم خفي/طويل) فيُستهلك
       // رقم تسلسل بلا حجز، وتكرار المحاولات الفاشلة يقرّب
       // nextSeq من سقفه بلا أي حجز فعلي.
-      seq: nextSeq,
+      seq: _nextSeq,
     );
-    nextSeq++;
+    _nextSeq++;
     _bookings.add(booking);
     return booking;
   }
@@ -1682,7 +1687,7 @@ class VolunteersState {
     'bans': [for (final b in bans) b.toJson()],
     'reports': [for (final r in reports) r.toJson()],
     'moderationLog': [for (final e in moderationLog) e.toJson()],
-    'nextSeq': nextSeq,
+    'nextSeq': _nextSeq,
   };
 
   String encode() => jsonEncode(toJson());

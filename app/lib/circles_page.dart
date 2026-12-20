@@ -601,7 +601,9 @@ class _CirclesPageState extends State<CirclesPage> {
               ? null
               : IconButton(
                   tooltip: 'كل الحلقات'.tr(context.language),
-                  icon: const Icon(Icons.arrow_back),
+                  // سهم الرجوع باتجاه لغة الواجهة: في العربية
+                  // يشير يمينًا كبقية الصفحات، لا يسارًا ثابتًا.
+                  icon: Icon(context.language.backArrow),
                   onPressed: () => setState(() => _selectedCircleId = null),
                 ),
         ),

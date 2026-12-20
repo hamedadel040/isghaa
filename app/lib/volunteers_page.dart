@@ -69,6 +69,21 @@ class _VolunteersPageState extends State<VolunteersPage> {
   String? _noticeTemplate;
   List<Object?> _noticeArgs = const [];
 
+  /// حارس إجراءات: نقرة مزدوجة على زر يفتح حوارًا/منتقيًا أو
+  /// ينفّذ تعديلًا كانت تفتح حوارين متراكبين أو تكرر الإجراء
+  /// وخطأه فوق نجاح الأول، كما أُصلح في صفحة الحلقات.
+  bool _busy = false;
+
+  Future<void> _guarded(Future<void> Function() action) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      await action();
+    } finally {
+      _busy = false;
+    }
+  }
+
   final _sheikhNameController = TextEditingController();
   final _titleController = TextEditingController();
   final _capacityController = TextEditingController(text: '10');
@@ -183,7 +198,9 @@ class _VolunteersPageState extends State<VolunteersPage> {
     );
   }
 
-  Future<void> _pickStart() async {
+  Future<void> _pickStart() => _guarded(_pickStartInner);
+
+  Future<void> _pickStartInner() async {
     final now = _now();
     final firstDate = DateTime(now.year, now.month, now.day);
     final lastDate = DateTime(now.year, now.month, now.day + 365);
@@ -232,7 +249,9 @@ class _VolunteersPageState extends State<VolunteersPage> {
     );
   }
 
-  Future<void> _addSheikh() async {
+  Future<void> _addSheikh() => _guarded(_addSheikhInner);
+
+  Future<void> _addSheikhInner() async {
     final state = _state;
     if (state == null) return;
     try {
@@ -246,7 +265,9 @@ class _VolunteersPageState extends State<VolunteersPage> {
     }
   }
 
-  Future<void> _schedule() async {
+  Future<void> _schedule() => _guarded(_scheduleInner);
+
+  Future<void> _scheduleInner() async {
     final state = _state;
     if (state == null) return;
     final eligible = state.sheikhs.where((s) => s.canSchedule).toList();
@@ -666,7 +687,7 @@ class _VolunteersPageState extends State<VolunteersPage> {
             children: [
               FilledButton(
                 key: Key('open-session-${session.id}'),
-                onPressed: () async {
+                onPressed: () => _guarded(() async {
                   await Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => VolunteersSessionPage(
@@ -679,13 +700,13 @@ class _VolunteersPageState extends State<VolunteersPage> {
                     ),
                   );
                   if (mounted) setState(() {});
-                },
+                }),
                 child: Text('غرفة الانتظار والحجز'.tr(context.language)),
               ),
               if (!session.isCancelled && phase != RoomPhase.ended)
                 OutlinedButton(
                   key: Key('cancel-session-${session.id}'),
-                  onPressed: () async {
+                  onPressed: () => _guarded(() async {
                     try {
                       final affected = state.cancelSession(
                         session.id,
@@ -700,7 +721,7 @@ class _VolunteersPageState extends State<VolunteersPage> {
                     } catch (e) {
                       _showError(e);
                     }
-                  },
+                  }),
                   child: Text('إلغاء الجلسة'.tr(context.language)),
                 ),
             ],
@@ -747,7 +768,7 @@ class _VolunteersPageState extends State<VolunteersPage> {
               if (report.status == ReportStatus.newReport)
                 OutlinedButton(
                   key: Key('report-review-${report.id}'),
-                  onPressed: () async {
+                  onPressed: () => _guarded(() async {
                     try {
                       state.reviewReport(
                         report.id,
@@ -758,7 +779,7 @@ class _VolunteersPageState extends State<VolunteersPage> {
                     } catch (e) {
                       _showError(e);
                     }
-                  },
+                  }),
                   child: Text('بدء المراجعة'.tr(context.language)),
                 ),
               if (report.status == ReportStatus.underReview) ...[
@@ -781,6 +802,12 @@ class _VolunteersPageState extends State<VolunteersPage> {
   }
 
   Future<void> _closeReport(
+    VolunteersState state,
+    AbuseReport report,
+    bool actionTaken,
+  ) => _guarded(() => _closeReportInner(state, report, actionTaken));
+
+  Future<void> _closeReportInner(
     VolunteersState state,
     AbuseReport report,
     bool actionTaken,
@@ -853,6 +880,20 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
   String? _noticeTemplate;
   List<Object?> _noticeArgs = const [];
 
+  /// حارس إجراءات كنظيره في الصفحة الأم: نقرة مزدوجة لا تكرر
+  /// حجزًا ولا تفتح حوارَي إشراف/بلاغ متراكبين.
+  bool _busy = false;
+
+  Future<void> _guarded(Future<void> Function() action) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      await action();
+    } finally {
+      _busy = false;
+    }
+  }
+
   final _nameController = TextEditingController();
   final _ageController = TextEditingController();
   final _guardianController = TextEditingController();
@@ -919,7 +960,10 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _book(LiveSession session) async {
+  Future<void> _book(LiveSession session) =>
+      _guarded(() => _bookInner(session));
+
+  Future<void> _bookInner(LiveSession session) async {
     final name = _nameController.text.trim();
     try {
       final booking = widget.state.bookSeat(
@@ -958,6 +1002,12 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
   }
 
   Future<void> _moderate(
+    LiveSession session,
+    Booking booking,
+    ModerationAction action,
+  ) => _guarded(() => _moderateInner(session, booking, action));
+
+  Future<void> _moderateInner(
     LiveSession session,
     Booking booking,
     ModerationAction action,
@@ -1013,7 +1063,10 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
     }
   }
 
-  Future<void> _report(LiveSession session, Booking booking) async {
+  Future<void> _report(LiveSession session, Booking booking) =>
+      _guarded(() => _reportInner(session, booking));
+
+  Future<void> _reportInner(LiveSession session, Booking booking) async {
     final controller = TextEditingController();
     var category = ReportCategory.harassment;
     final result = await showDialog<(ReportCategory, String)>(

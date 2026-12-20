@@ -444,7 +444,7 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
             const SizedBox(height: 12),
             _sectionTitle(p, 'تصحيح الرؤية المحلية'.tr(context.language)),
             Text(
-              'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-1»، وإن بدأ قبله بيوم اختر «+1»، فينضبط العرض والعدّ معًا.'
+              'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-١»، وإن بدأ قبله بيوم اختر «+١»، فينضبط العرض والعدّ معًا.'
                   .tr(context.language),
               style: TextStyle(color: p.muted, fontSize: 13, height: 1.6),
             ),
@@ -456,7 +456,7 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                   ChoiceChip(
                     label: Text(
                       // الإشارة صريحة في الجهتين كما في النص الشارح
-                      // («-1»/«+1») وبأرقام لغة الواجهة.
+                      // («-١»/«+١») وبأرقام لغة الواجهة.
                       value == 0
                           ? 'بلا تصحيح'.tr(context.language)
                           : context.language.digits(

@@ -38,6 +38,22 @@ Build-environment state, missing toolchain pieces, signing steps, and
 store gates: `docs/android-build.md` (no Android build has been
 verified on the dev machine yet — no JDK/Android SDK installed there).
 
+### Trial debug APK (GitHub Actions)
+
+`.github/workflows/android-apk.yml` builds a debug APK on every push
+to `main` (and on manual dispatch) and uploads it as the
+`isghaa-debug-apk` artifact (kept 14 days). To try it on a phone:
+
+1. Open the repo's **Actions** tab → **Android debug APK** → latest
+   successful run.
+2. Download the **isghaa-debug-apk** artifact and unzip it.
+3. Install `app-debug.apk` on an Android phone, allowing install
+   from unknown sources when prompted.
+
+This is a debug-signed trial build for testing only — not a store
+release, and it carries no production backend endpoint (analysis
+fails closed unless a dev endpoint is configured in the app).
+
 - Permissions (main manifest): `RECORD_AUDIO` (recitation, on user
   tap), `INTERNET` (analysis upload + reciter downloads),
   `ACCESS_COARSE_LOCATION`/`ACCESS_FINE_LOCATION` (optional, only on

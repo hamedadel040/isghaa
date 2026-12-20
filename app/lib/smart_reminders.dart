@@ -551,12 +551,12 @@ List<SmartReminderCandidate> planSmartReminders({
     (SmartReminderKind.review, _) => (
       title: 'مراجعة هادئة',
       body: candidate.count > 20
-          ? 'فيه نطاقات جاهزة للمراجعة وهتظهر تدريجيًا. '
-                'متى ما ناسبك، بلا استعجال.'
+          ? 'توجد نطاقات جاهزة للمراجعة وستظهر تدريجيًا. '
+                'متى ناسبك، بلا استعجال.'
           // أرقام مشرقية كسياسة الواجهة العربية؛ هذا الملف
           // منطق نقي بلا i18n فالتحويل محلي صغير.
           : 'عدد النطاقات الجاهزة للمراجعة: ${_arabicDigits(candidate.count)}. '
-                'متى ما ناسبك.',
+                'متى ناسبك.',
     ),
     (SmartReminderKind.wirdBehind, 'en') => (
       title: 'Your wird is waiting',
@@ -568,7 +568,7 @@ List<SmartReminderCandidate> planSmartReminders({
     ),
     (SmartReminderKind.wirdBehind, _) => (
       title: 'وردك بانتظارك',
-      body: 'يمكنك قراءة وردك متى ما ناسبك، بلا استعجال.',
+      body: 'يمكنك قراءة وردك متى ناسبك، بلا استعجال.',
     ),
   };
 }

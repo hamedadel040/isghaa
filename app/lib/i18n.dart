@@ -4387,7 +4387,7 @@ const Map<String, String> kEnglishUi = {
   'إلغاء الجلسة': 'Cancel session',
   'إلغاء الحجز': 'Cancel booking',
   'إلغاء الكتم': 'Unmute',
-  'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-1»، وإن بدأ قبله بيوم اختر «+1»، فينضبط العرض والعدّ معًا.': 'If the month began in your country a day after this calculation, choose “-1”; if it began a day before, choose “+1”, and both the display and countdown adjust together.',
+  'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-١»، وإن بدأ قبله بيوم اختر «+١»، فينضبط العرض والعدّ معًا.': 'If the month began in your country a day after this calculation, choose “-1”; if it began a day before, choose “+1”, and both the display and countdown adjust together.',
   'إنجاز {0} اليوم': '{0}\'s progress today',
   'إنجاز الورد': 'Wird completion',
   'إنشاء الحساب غير مفعّل في هذه الشاشة التجريبية بعد':
@@ -6219,7 +6219,7 @@ const Map<String, String> kIndonesianUi = {
   'إلغاء الجلسة': 'Batalkan sesi',
   'إلغاء الحجز': 'Batalkan pemesanan',
   'إلغاء الكتم': 'Bunyikan lagi',
-  'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-1»، وإن بدأ قبله بيوم اختر «+1»، فينضبط العرض والعدّ معًا.': 'Jika bulan dimulai di negara Anda sehari setelah perhitungan ini, pilih “-1”; jika dimulai sehari sebelumnya, pilih “+1”, dan tampilan serta hitung mundur menyesuaikan bersama.',
+  'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-١»، وإن بدأ قبله بيوم اختر «+١»، فينضبط العرض والعدّ معًا.': 'Jika bulan dimulai di negara Anda sehari setelah perhitungan ini, pilih “-1”; jika dimulai sehari sebelumnya, pilih “+1”, dan tampilan serta hitung mundur menyesuaikan bersama.',
   'إنجاز {0} اليوم': 'Kemajuan {0} hari ini',
   'إنجاز الورد': 'Penyelesaian wirid',
   'إنشاء الحساب غير مفعّل في هذه الشاشة التجريبية بعد':

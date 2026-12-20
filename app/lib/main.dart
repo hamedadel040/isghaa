@@ -112,35 +112,50 @@ Future<WirdMushafIndex>? _mushafIndexFuture;
 Future<WirdMushafIndex> _mushafIndex() =>
     _mushafIndexFuture ??= QuranData.load().then(WirdMushafIndex.fromData);
 
+/// سلسلة كتابة خطة الحفظ الواحدة في التطبيق: تغذية إشارة AI
+/// (قراءة-تعديل-كتابة من تبويب التسميع) وحفظ قسم الحفظ
+/// وإعادة قراءته عند العودة للظهور كلها على المفتاح نفسه.
+/// بلا سلسلة مشتركة كان تقييم في قسم التقدم أثناء اكتمال
+/// تحليل يدهس إشارة AI أو تدهسه، وإعادة قراءة أثناء تغذية
+/// جارية تعرض خطة ما قبل الإشارة فيُبنى التقييم التالي عليها.
+Future<void> _hifzPlanWriteChain = Future<void>.value();
+
+Future<T> _enqueueHifzPlanWrite<T>(Future<T> Function() operation) {
+  final result = _hifzPlanWriteChain.then((_) => operation());
+  _hifzPlanWriteChain = result.then<void>((_) {}, onError: (_) {});
+  return result;
+}
+
 /// تغذية نتيجة تسميع AI مكتملة لخطة الحفظ المتكيفة المحفوظة:
 /// تُقرأ الخطة من التخزين لحظة النتيجة (لا نسخة صفحة قديمة)،
 /// وتُحفظ إن سُجّلت إشارة مؤكدة. غير المؤكد والتجريبي لا يغيّران
 /// شيئًا (hifz_ai_signal.dart). فشل التخزين لا يكسر التسميع:
 /// النتيجة معروضة للمستخدم أصلًا، والخطة تبقى كما هي.
-Future<AiPlanFeedback> feedAiResultToHifzPlan(AnalysisJob job) async {
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    final plan = HifzPlan.decode(
-      await _mushafIndex(),
-      safePrefsString(prefs, kHifzPlanKey),
-    );
-    final (updated, feedback) = applyAiJobToPlan(
-      plan,
-      job,
-      date: DateTime.now(),
-    );
-    if (updated != null && !identical(updated, plan)) {
-      // false = لم تصل القرص: تُرمى فيرجع «لم تُسجَّل» بدل
-      // إعلان «سُجّلت في خطتك» لإشارة تختفي عند إعادة الفتح.
-      if (!await prefs.setString(kHifzPlanKey, updated.encode())) {
-        throw StateError('hifz plan AI signal save failed');
+Future<AiPlanFeedback> feedAiResultToHifzPlan(AnalysisJob job) =>
+    _enqueueHifzPlanWrite(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final plan = HifzPlan.decode(
+          await _mushafIndex(),
+          safePrefsString(prefs, kHifzPlanKey),
+        );
+        final (updated, feedback) = applyAiJobToPlan(
+          plan,
+          job,
+          date: DateTime.now(),
+        );
+        if (updated != null && !identical(updated, plan)) {
+          // false = لم تصل القرص: تُرمى فيرجع «لم تُسجَّل» بدل
+          // إعلان «سُجّلت في خطتك» لإشارة تختفي عند إعادة الفتح.
+          if (!await prefs.setString(kHifzPlanKey, updated.encode())) {
+            throw StateError('hifz plan AI signal save failed');
+          }
+        }
+        return feedback;
+      } catch (_) {
+        return AiPlanFeedback.notRecorded;
       }
-    }
-    return feedback;
-  } catch (_) {
-    return AiPlanFeedback.notRecorded;
-  }
-}
+    });
 
 /// خطط الحفظ/الورد الحالية من التخزين المحلي لتقييم التذكيرات
 /// الذكية؛ بلا تفعيلها لا تُقرأ الخطط أصلًا.
@@ -3194,10 +3209,10 @@ class _HifzSectionState extends State<_HifzSection> {
   /// الخطة في كل تبديل تبويب ما لم تتغير فعلًا.
   String? _planRaw;
 
-  /// حفظات متسلسلة: تقييمات سريعة متتابعة لا تهبط على القرص
-  /// بترتيب معكوس، وإعادة القراءة تنتظر آخرها حتى لا تقرأ ما
-  /// قبل كتابته وتردّ التقدم المعروض.
-  Future<void> _saveChain = Future<void>.value();
+  // الحفظ وإعادة القراءة على سلسلة كتابة الخطة المشتركة
+  // (_enqueueHifzPlanWrite) مع تغذية إشارة AI: تقييمات سريعة
+  // لا تهبط بترتيب معكوس، وإعادة القراءة لا تقرأ ما قبل
+  // كتابة جارية (تقييمًا كانت أو إشارة) فتردّ التقدم المعروض.
 
   @override
   void initState() {
@@ -3219,8 +3234,11 @@ class _HifzSectionState extends State<_HifzSection> {
     _wasVisible = visible;
   }
 
-  Future<void> _reload() async {
-    await _saveChain;
+  void _reload() {
+    unawaited(_enqueueHifzPlanWrite(_reloadNow).catchError((Object _) {}));
+  }
+
+  Future<void> _reloadNow() async {
     final data = _data;
     if (data == null) return;
     final prefs = await SharedPreferences.getInstance();
@@ -3324,13 +3342,19 @@ class _HifzSectionState extends State<_HifzSection> {
 
   void _save(HifzPlan plan) {
     _latestSave = plan;
-    // خطأ في خطوة لاحقة للحفظ لا يكسر السلسلة فيمنع حفظات تالية.
-    _saveChain = _saveChain
-        .then((_) => _saveNow(plan))
-        .catchError((Object _) {});
+    // إعادة جدولة الإشعارات بعد الحفظ خارج سلسلة الكتابة:
+    // حسابها لا يجب أن يحبس إشارة AI أو حفظًا تاليًا خلفه،
+    // وهي تقرأ الخطة من القرص فترى الأحدث على أي حال.
+    unawaited(
+      _enqueueHifzPlanWrite(() => _saveNow(plan))
+          .then((saved) async {
+            if (saved) await _rescheduleNotificationsFromPrefs();
+          })
+          .catchError((Object _) {}),
+    );
   }
 
-  Future<void> _saveNow(HifzPlan plan) async {
+  Future<bool> _saveNow(HifzPlan plan) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       _planRaw = plan.encode();
@@ -3353,14 +3377,14 @@ class _HifzSectionState extends State<_HifzSection> {
           ),
         );
       }
-      return;
+      return false;
     }
     if (mounted && identical(plan, _latestSave)) {
       setState(() => _plan = plan);
     }
-    // تقييم مراجعة يزيل استحقاقها؛ إعادة الجدولة تلغي تذكيرها
-    // قبل إطلاقه بدل تذكير بسبب أُنجز.
-    await _rescheduleNotificationsFromPrefs();
+    // تقييم مراجعة يزيل استحقاقها؛ إعادة الجدولة في _save
+    // تلغي تذكيرها قبل إطلاقه بدل تذكير بسبب أُنجز.
+    return true;
   }
 
   @override
