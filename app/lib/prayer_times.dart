@@ -822,7 +822,9 @@ double _acosDeg(double x) => math.acos(x) * 180 / math.pi;
 double _atanDeg(double x) => math.atan(x) * 180 / math.pi;
 double _atan2Deg(double y, double x) => math.atan2(y, x) * 180 / math.pi;
 
-/// تنسيق وقت بصيغة 12 ساعة عربية: `5:12 ص` / `6:21 م`.
+/// تنسيق وقت بصيغة 12 ساعة عربية: `٥:١٢ ص` / `٦:٢١ م` (أرقام
+/// عربية مشرقية كسياسة الواجهة العربية، terminology §6؛ الوقت
+/// ليس من استثناءات الأرقام الغربية).
 /// English: `5:12 AM`. Indonesian convention is 24-hour with a dot
 /// separator: `05.12` / `18.21` (no AM/PM suffix).
 String formatPrayerTime(
@@ -841,16 +843,22 @@ String formatPrayerTime(
       : (time.hour < 12 ? 'ص' : 'م');
   var hour = time.hour % 12;
   if (hour == 0) hour = 12;
-  return '$hour:$minute $suffix';
+  final text = '$hour:$minute $suffix';
+  // نص جاهز يمرّ حرفيًا عبر fmt/trf فلا يُوطَّن تلقائيًا؛
+  // التوطين هنا حتى لا تسرّب الأرقام الغربية إلى البطاقة
+  // والإشعارات العربية.
+  return isEnglish ? text : AppLanguage.ar.digits(text);
 }
 
-/// تنسيق عدّ تنازلي: `1:23:45` (ساعات:دقائق:ثوانٍ).
-String formatCountdown(Duration duration) {
+/// تنسيق عدّ تنازلي: `1:23:45` (ساعات:دقائق:ثوانٍ)، وبأرقام
+/// عربية مشرقية عند تمرير لغة الواجهة العربية.
+String formatCountdown(Duration duration, {AppLanguage? language}) {
   final total = duration.isNegative ? Duration.zero : duration;
   final hours = total.inHours;
   final minutes = (total.inMinutes % 60).toString().padLeft(2, '0');
   final seconds = (total.inSeconds % 60).toString().padLeft(2, '0');
-  return '$hours:$minutes:$seconds';
+  final text = '$hours:$minutes:$seconds';
+  return language == null ? text : language.digits(text);
 }
 
 /// ألوان بسيطة للويدجت، تُبنى من Palette التطبيق عند الربط،
@@ -1100,7 +1108,10 @@ class _PrayerTimesCardState extends State<PrayerTimesCard> {
                   Flexible(
                     child: Text(
                       s.fmt(s.prayerRemainingTemplate, {
-                        'countdown': formatCountdown(remaining),
+                        'countdown': formatCountdown(
+                          remaining,
+                          language: context.language,
+                        ),
                       }),
                       textAlign: TextAlign.end,
                       style: TextStyle(

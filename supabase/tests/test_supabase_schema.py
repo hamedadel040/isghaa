@@ -792,10 +792,10 @@ class DefinerGuardApiDetectionTest(unittest.TestCase):
         self.assertIn(
             "create trigger family_invites_guard_insert", SQL_LOWER)
 
-    def test_migration_9_is_last(self):
+    def test_migration_10_is_last(self):
         self.assertEqual(
             MIGRATIONS[-1].name,
-            "20261220230000_definer_guard_api_detection.sql",
+            "20261220233000_sync_input_bounds.sql",
         )
 
 

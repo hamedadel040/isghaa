@@ -462,7 +462,8 @@ void main() {
       for (final english in [false, true]) {
         final reviewText = smartReminderText(review, english: english);
         final wirdText = smartReminderText(wird, english: english);
-        expect(reviewText.body, contains('3'));
+        // العدد بأرقام لغة النص: مشرقية عربيًا وغربية إنجليزيًا.
+        expect(reviewText.body, contains(english ? '3' : '٣'));
         expect(wirdText.body, isNot(contains('9')));
         for (final text in [reviewText, wirdText]) {
           for (final blame in [

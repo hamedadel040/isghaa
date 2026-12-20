@@ -12,7 +12,6 @@
 /// مبنية من Palette التطبيق كما في صفحتَي «العائلة» و«الأطفال».
 library;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'zakat.dart';
@@ -324,7 +323,9 @@ class _ZakatPageState extends State<ZakatPage> {
         // المسافات غير القابلة للكسر/الضيقة فواصل آلاف عند
         // اللصق من بنك/جدول؛ حذفها هنا كان يلصق الأرقام
         // («12 34» بمسافة ضيقة تصير 1234) قبل أن يراها المحلّل.
-        FilteringTextInputFormatter.allow(
+        // رفض لا حذف: حذف حرف من لصق «1e5» كان يحوّله «15»
+        // صامتًا بدل رفضه كما يرفضه parseAmount نفسه.
+        RejectDisallowedInputFormatter(
           RegExp('[0-9٠-٩۰-۹.,٫٬\\- \u00A0\u202F\u2009]'),
         ),
       ],

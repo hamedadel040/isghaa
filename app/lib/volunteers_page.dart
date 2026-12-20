@@ -15,7 +15,6 @@
 /// أو مرّر [palette] مبنية من Palette التطبيق كما في صفحات العائلة/الأطفال.
 library;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'volunteers.dart';
@@ -57,7 +56,8 @@ class VolunteersPage extends StatefulWidget {
 
 /// أرقام عربية (٠-٩) ومشرقية (۰-۹) مقبولة كاللاتينية في الحقول
 /// الرقمية، كما في صفحة الحلقات؛ لوحة مفاتيح عربية لا تُرفض صامتة.
-final _localizedDigitsFormatter = FilteringTextInputFormatter.allow(
+// رفض لا حذف: لصق «2.5» في حقل سعة/عمر صحيح كان يصير «25».
+final _localizedDigitsFormatter = RejectDisallowedInputFormatter(
   RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9]'),
 );
 
@@ -175,8 +175,12 @@ class _VolunteersPageState extends State<VolunteersPage> {
   String _formatTime(DateTime time) {
     final local = time.toLocal();
     String two(int v) => v.toString().padLeft(2, '0');
-    return '${local.year}/${two(local.month)}/${two(local.day)} '
-        '${two(local.hour)}:${two(local.minute)}';
+    // أرقام لغة الواجهة (مشرقية عربيًا) كبقية الشاشات؛ النص
+    // الجاهز يمرّ حرفيًا فلا يُوطَّن تلقائيًا.
+    return context.language.digits(
+      '${local.year}/${two(local.month)}/${two(local.day)} '
+      '${two(local.hour)}:${two(local.minute)}',
+    );
   }
 
   Future<void> _pickStart() async {

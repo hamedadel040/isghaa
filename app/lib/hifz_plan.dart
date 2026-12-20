@@ -1649,9 +1649,15 @@ class HifzPlan {
     // حدث بداية نطاق اندمج متداخلًا في المزامنة يبقى: بدايته
     // داخل نطاق الاتحاد وإن لم تعد بداية نطاق قائم.
     final covered = List<bool>.filled(totalAyahs, false);
+    // يوم حفظ النطاق المغطي لكل موضع: حدث مؤرخ قبل حفظ نطاقه
+    // مستحيل في كل عملية شرعية (إنجاز السبق يوم الحفظ نفسه،
+    // والتقييم لا يسبقه، ودمج المتداخل يأخذ أبكر يوم حفظ)،
+    // وقبوله كان يصوّت في التكييف ويبني سلسلة لعمل لم يحدث بعد.
+    final learnedByGlobal = List<DateTime?>.filled(totalAyahs, null);
     for (final chunk in chunks) {
       for (var g = chunk.startGlobal; g <= chunk.endGlobal; g++) {
         covered[g] = true;
+        learnedByGlobal[g] = _dateOnly(chunk.learnedOn);
       }
     }
     final events = <HifzEvent>[];
@@ -1669,7 +1675,9 @@ class HifzPlan {
       final event = HifzEvent.fromJson(entry);
       if (event == null) return null;
       if (event.chunkStartGlobal >= totalAyahs ||
-          !covered[event.chunkStartGlobal]) {
+          !covered[event.chunkStartGlobal] ||
+          _dateOnly(event.date)
+              .isBefore(learnedByGlobal[event.chunkStartGlobal]!)) {
         continue;
       }
       final key = (_formatDate(event.date), event.chunkStartGlobal);

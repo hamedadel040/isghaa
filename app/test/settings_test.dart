@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:muaalem_app/audio_library.dart';
 import 'package:muaalem_app/account_auth.dart';
 import 'package:muaalem_app/device_identity.dart';
+import 'package:muaalem_app/local_store.dart';
 import 'package:muaalem_app/location.dart';
 import 'package:muaalem_app/mushaf_pages.dart' show quranFontFamily;
 import 'package:muaalem_app/notifications.dart';
@@ -852,6 +853,11 @@ void main() {
       Future<Directory> Function()? wipeDir,
       MemoryDeviceTokenStore? deviceTokenStore,
     }) async {
+      // عزل singleton الحالة المحلية: سلسلة عملياته من منطقة
+      // fake-async لاختبار سابق (استعادة نسخة) لا تتقدم في هذا
+      // الاختبار فتعلّق إعادة تحميل ما بعد الحذف الشامل قبل
+      // تقريره، رغم نجاح الاختبار منفردًا.
+      LocalStateController.instance.resetForTesting();
       tester.view.physicalSize = const Size(900, 2600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -871,6 +877,10 @@ void main() {
             wipeDocumentsDirectory: wipeDir,
             wipeTemporaryDirectory: wipeDir,
             deviceTokenStore: deviceTokenStore ?? MemoryDeviceTokenStore(),
+            // مخزن جلسة الحساب الافتراضي مخزن منصة آمن لا يردّ في
+            // بيئة الاختبار فيعلّق الحذف الشامل قبل تقريره؛ الذاكرة
+            // هنا كما في توكن الجهاز أعلاه.
+            accountSessionStore: MemoryAccountSessionStore(),
           ),
         ),
       );

@@ -46,7 +46,7 @@
 //   وقبل أي تسجيل جهاز.
 // - هوية الجهاز: التوكن يُرفق Authorization: Bearer بطلبات
 //   التحليل والمهام، ويُحفظ في مخزن المنصة الآمن، ولا يُطبع أبدًا.
-//   انتهاؤه/رفضه (401 DEVICE_TOKEN_EXPIRED/INVALID) يعيد التسجيل
+//   انتهاؤه/رفضه/إلغاؤه (401 DEVICE_TOKEN_EXPIRED/INVALID/REVOKED) يعيد التسجيل
 //   مرة واحدة ثم يعيد الطلب مرة واحدة؛ الرفض الخادمي يحدث قبل
 //   إنشاء أي مهمة فلا ازدواج في التحليل. بلا مخزن هوية (اختبارات/
 //   مسار التوكن المشترك القديم) يبقى السلوك السابق كما هو.
@@ -1419,8 +1419,13 @@ class AnalysisClient {
   final Map<String, Future<AnalysisSubmission>> _submissionsInFlight = {};
 
   /// مفتاح عدم تكرار ثابت للمحاولة المنطقية نفسها عبر الإعادات
-  /// التلقائية واليدوية بعد رفض صريح. يُنسى عند النجاح.
+  /// التلقائية واليدوية بعد رفض صريح. يُنسى عند النجاح، ويُقصّ
+  /// عند [_maxRetainedIdempotencyKeys]: عميل طويل العمر وفشل
+  /// متكرر لتسجيلات متمايزة كان يراكم بصمة+مفتاحًا لكل فشل بلا
+  /// حد طوال الجلسة. الأقدم فشلًا يُنسى أولًا (إعادته اليدوية
+  /// بعدها تبدأ محاولة منطقية جديدة، كنجاح سابق تمامًا).
   final Map<String, String> _idempotencyKeys = {};
+  static const int _maxRetainedIdempotencyKeys = 32;
 
   /// السماح بعنوان http بنص صريح: debug فقط افتراضيًا (محاكي/محلي).
   /// خارج debug يجب أن يكون الباك إند https وإلا رُفض الطلب محليًا
@@ -1703,6 +1708,16 @@ class AnalysisClient {
       fingerprint,
       _idempotencyKeyFactory,
     );
+    // قصّ بعد الإضافة: لا يُقصّ مفتاح هذا الرفع ولا رفع جارٍ
+    // آخر (بصمته في _submissionsInFlight) حتى لا تنقسم محاولة
+    // منطقية؛ هذا الرفع لم يُسجَّل جاريًا بعد لحظة القصّ.
+    while (_idempotencyKeys.length > _maxRetainedIdempotencyKeys) {
+      final evictable = _idempotencyKeys.keys.where(
+        (key) => key != fingerprint && !_submissionsInFlight.containsKey(key),
+      );
+      if (evictable.isEmpty) break;
+      _idempotencyKeys.remove(evictable.first);
+    }
     var tokenRefreshUsed = false;
     return _withRetry(() async {
       // التحقق المحلي كله قبل هذه النقطة: طلب مرفوض محليًا لا
@@ -1948,8 +1963,11 @@ class AnalysisClient {
   // --- هوية الجهاز (تسجيل كسول عند أول تحليل فقط) ---
 
   /// هل هذا رفض توكن جهاز يستحق إعادة تسجيل واحدة؟ فقط في وضع
-  /// الجهاز وبعد إرسال توكن فعلًا، وبأكواد العقد الثلاثة. رفض
-  /// التوكن المشترك القديم لا يعيد تسجيلًا أبدًا.
+  /// الجهاز وبعد إرسال توكن فعلًا، وبأكواد العقد الأربعة. الإلغاء
+  /// (REVOKED) منها: الخادم يقول «سجّل من جديد» وإلغاؤه يقطع هوية
+  /// واحدة لا الشخص، وبدون إعادة التسجيل يبقى صاحب جهاز سليم
+  /// محبوسًا بتوكن ملغي حتى انتهائه (لا مسار مسح في الواجهة).
+  /// رفض التوكن المشترك القديم لا يعيد تسجيلًا أبدًا.
   bool _isDeviceTokenRejection(AnalysisClientException e, String? token) =>
       _deviceMode &&
       token != null &&
@@ -1957,6 +1975,7 @@ class AnalysisClient {
       e.statusCode == 401 &&
       (e.code == 'DEVICE_TOKEN_EXPIRED' ||
           e.code == 'DEVICE_TOKEN_INVALID' ||
+          e.code == 'DEVICE_TOKEN_REVOKED' ||
           e.code == 'UNAUTHORIZED');
 
   /// توكن جهاز صالح للطلب التالي، أو null خارج وضع الجهاز.

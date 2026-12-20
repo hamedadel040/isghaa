@@ -441,7 +441,8 @@ class _QiblaPageState extends State<QiblaPage> {
                         min: 0,
                         max: 359,
                         divisions: 359,
-                        label: '${(_manualHeading ?? 0).round()}°',
+                        label:
+                            '${context.language.digits((_manualHeading ?? 0).round())}°',
                         onChanged: (value) =>
                             setState(() => _manualHeading = value),
                       ),

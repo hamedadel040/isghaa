@@ -140,10 +140,12 @@ class WirdDay {
   int get ayahCount => endGlobal - startGlobal + 1;
   int get pageCount => endPage - startPage + 1;
 
-  /// وصف عربي للنطاق، مثل: «من الفاتحة 1 إلى البقرة 141».
+  /// وصف عربي للنطاق، مثل: «من الفاتحة ١ إلى البقرة ١٤١»
+  /// (أرقام مشرقية كسياسة الواجهة العربية؛ يُستخدم في نص
+  /// إشعار الورد حرفيًا فلا يُوطَّن تلقائيًا).
   String rangeLabel(String Function(int surahNumber) surahName) =>
-      'من ${surahName(start.surah)} ${start.ayah} '
-      'إلى ${surahName(end.surah)} ${end.ayah}';
+      'من ${surahName(start.surah)} ${AppLanguage.ar.digits(start.ayah)} '
+      'إلى ${surahName(end.surah)} ${AppLanguage.ar.digits(end.ayah)}';
 
   Map<String, dynamic> toJson() => {
     'day': dayIndex,

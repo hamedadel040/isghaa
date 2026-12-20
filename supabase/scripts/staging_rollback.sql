@@ -58,6 +58,9 @@ drop function if exists public.revoke_progress_consent(uuid);
 
 drop table if exists private.isghaa_migration_history;
 
+drop function if exists private.guard_stats_daily();
+drop function if exists private.guard_ayah_mark_insert();
+drop function if exists private.guard_sync_tombstone();
 drop function if exists private.guard_member_seat_change();
 drop function if exists private.guard_member_progress_consent();
 drop function if exists private.purge_progress_on_consent_delete();

@@ -740,7 +740,9 @@ class SharedPrefsTajweedProgressStore implements TajweedProgressStore {
   @override
   Future<void> save(TajweedProgress progress) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, progress.encode());
+    if (!await prefs.setString(_key, progress.encode())) {
+      throw StateError('tajweed progress save failed');
+    }
   }
 }
 

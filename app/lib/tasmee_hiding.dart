@@ -94,10 +94,18 @@ class TasmeeHidingSettings {
         return const TasmeeHidingSettings();
       }
       final level = json['level'];
+      // مستوى كسري («2.5») تلف لا اختيار: تقريبه كان يخترع
+      // مستوى لم يختره المستخدم، فيعود للافتراضي كما النوع
+      // الخاطئ. الصحيح المتضخم يُحصر كما كان، والحصر قبل أي
+      // تقريب فلا فيض لقيمة هائلة.
+      final clampedLevel = level is num && level.isFinite
+          ? level.clamp(minWordLevel, maxWordLevel)
+          : null;
       return TasmeeHidingSettings(
         mode: mode,
-        wordLevel: level is num
-            ? level.round().clamp(minWordLevel, maxWordLevel)
+        wordLevel:
+            clampedLevel != null && clampedLevel == clampedLevel.roundToDouble()
+            ? clampedLevel.round()
             : 1,
       );
     } catch (_) {

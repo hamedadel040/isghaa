@@ -166,7 +166,7 @@ int _jsonInt(Object? value, String what) {
 bool _jsonIsMeccan(Object? value, String what) {
   if (value == 'Meccan') return true;
   if (value == 'Medinan') return false;
-  throw FormatException('$what: expected Meccan or Medinan');
+  throw FormatException('$what: unknown surah type value');
 }
 
 /// ترتيب النزول ١..١١٤؛ خارجه تلف لا رقم يُعرض في القارئ
@@ -828,9 +828,14 @@ class QuranData {
     // مطابقة الاسم العربي فيعتمد البحث على اللاتيني وحده.
     // لا حرف عربيًا في الاستعلام: لا مطابقة أسماء عربية (رموز
     // مثل «---» كانت تبقى إبرة غير فارغة لا تطابق ولا تُرفض).
+    // كلمة «سورة» بادئة أينما وقعت («٢ سورة»/«البقرة سورة» كما
+    // «سورة ٢»): بقاؤها داخل الإبرة كان يفسد المطابقة فلا نتيجة
+    // لاستعلام مفهوم تمامًا. لا اسم سورة يحويها فحذفها آمن.
     needle = needleTokens
         .where(
-          (token) => token.codeUnits.any((u) => u >= 0x0621 && u <= 0x064A),
+          (token) =>
+              token != 'سوره' &&
+              token.codeUnits.any((u) => u >= 0x0621 && u <= 0x064A),
         )
         .join(' ');
     // اللاتيني كلمات: بادئة surah/sura/surat تُحذف كما تُحذف
@@ -840,12 +845,13 @@ class QuranData {
         .split(RegExp(r'[^a-z0-9]+'))
         .where((w) => w.isNotEmpty)
         .toList();
-    if (latinWords.isNotEmpty &&
-        const {'surah', 'sura', 'surat'}.contains(latinWords.first)) {
+    // بادئة surah/sura/surat أينما وقعت («2 surah»/«baqara
+    // surah» كما «surah 2»)، لا أولًا فقط.
+    if (latinWords.any(const {'surah', 'sura', 'surat'}.contains)) {
       if (latinWords.length == 1 && number == null && needle.isEmpty) {
         return surahs;
       }
-      latinWords.removeAt(0);
+      latinWords.removeWhere(const {'surah', 'sura', 'surat'}.contains);
     }
     if (latinWords.isNotEmpty && _isDigitToken(latinWords.last)) {
       number ??= _digitTokenValue(latinWords.last);

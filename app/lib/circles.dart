@@ -953,7 +953,9 @@ class SharedPrefsCirclesStore implements CirclesStore {
   @override
   Future<void> save(CirclesState state) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, state.encode());
+    if (!await prefs.setString(_key, state.encode())) {
+      throw StateError('circles save failed');
+    }
   }
 }
 

@@ -1896,42 +1896,52 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
     return _focusSaveChain;
   }
 
-  void _openFocus(BuildContext context) {
+  /// ضغطة مزدوجة على زر التركيز لا تكدّس صفحتي تركيز:
+  /// إغلاق إحداهما كان ينهي جلسة الكتم والأخرى ما تزال مفتوحة.
+  bool _openingFocus = false;
+
+  Future<void> _openFocus(BuildContext context) async {
+    if (_openingFocus) return;
+    _openingFocus = true;
     final p = widget.palette;
     final surah = _surah;
     final s = context.strings;
     final language = context.language;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => FocusReadingPage(
-          content: FocusContent(
-            title: s.surahLabel(
-              language.surahName(surah.number, surah.name, surah.englishName),
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => FocusReadingPage(
+            content: FocusContent(
+              title: s.surahLabel(
+                language.surahName(surah.number, surah.name, surah.englishName),
+              ),
+              ayahs: [
+                for (var i = 0; i < surah.verses.length; i++)
+                  FocusAyah(text: surah.verses[i], number: i + 1),
+              ],
             ),
-            ayahs: [
-              for (var i = 0; i < surah.verses.length; i++)
-                FocusAyah(text: surah.verses[i], number: i + 1),
-            ],
+            palette: FocusPalette(
+              background: p.background,
+              surface: p.surface,
+              primary: p.primary,
+              accent: p.accent,
+              text: p.text,
+              muted: p.muted,
+            ),
+            settings: _focus,
+            onSettingsChanged: _saveFocusSettings,
+            mutedNote: _dnd.muteDuringFocus
+                ? (_dnd.includePrayerNotifications
+                          ? 'إشعارات إصغاء مكتومة أثناء التركيز، بما فيها إشعارات الصلاة.'
+                          : 'إشعارات إصغاء مكتومة أثناء التركيز، عدا إشعارات الصلاة.')
+                      .tr(language)
+                : null,
           ),
-          palette: FocusPalette(
-            background: p.background,
-            surface: p.surface,
-            primary: p.primary,
-            accent: p.accent,
-            text: p.text,
-            muted: p.muted,
-          ),
-          settings: _focus,
-          onSettingsChanged: _saveFocusSettings,
-          mutedNote: _dnd.muteDuringFocus
-              ? (_dnd.includePrayerNotifications
-                        ? 'إشعارات إصغاء مكتومة أثناء التركيز، بما فيها إشعارات الصلاة.'
-                        : 'إشعارات إصغاء مكتومة أثناء التركيز، عدا إشعارات الصلاة.')
-                    .tr(language)
-              : null,
         ),
-      ),
-    );
+      );
+    } finally {
+      _openingFocus = false;
+    }
   }
 
   AyahPosition _position(int ayah) =>

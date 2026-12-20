@@ -420,8 +420,8 @@ void main() {
     });
 
     test('تنسيق منتصف الليل والظهر وعدّاد سالب/فوق يوم', () {
-      expect(formatPrayerTime(DateTime(2026, 1, 1)), '12:00 ص');
-      expect(formatPrayerTime(DateTime(2026, 1, 1, 12)), '12:00 م');
+      expect(formatPrayerTime(DateTime(2026, 1, 1)), '١٢:٠٠ ص');
+      expect(formatPrayerTime(DateTime(2026, 1, 1, 12)), '١٢:٠٠ م');
       expect(formatCountdown(const Duration(seconds: -5)), '0:00:00');
       expect(
         formatCountdown(const Duration(hours: 25, minutes: 1, seconds: 2)),

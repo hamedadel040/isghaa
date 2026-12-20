@@ -553,7 +553,9 @@ List<SmartReminderCandidate> planSmartReminders({
       body: candidate.count > 20
           ? 'فيه نطاقات جاهزة للمراجعة وهتظهر تدريجيًا. '
                 'متى ما ناسبك، بلا استعجال.'
-          : 'عدد النطاقات الجاهزة للمراجعة: ${candidate.count}. '
+          // أرقام مشرقية كسياسة الواجهة العربية؛ هذا الملف
+          // منطق نقي بلا i18n فالتحويل محلي صغير.
+          : 'عدد النطاقات الجاهزة للمراجعة: ${_arabicDigits(candidate.count)}. '
                 'متى ما ناسبك.',
     ),
     (SmartReminderKind.wirdBehind, 'en') => (
@@ -570,6 +572,12 @@ List<SmartReminderCandidate> planSmartReminders({
     ),
   };
 }
+
+/// أرقام عربية مشرقية (٠١٢٣) لعدد صحيح غير سالب.
+String _arabicDigits(int value) => '$value'.replaceAllMapped(
+  RegExp(r'[0-9]'),
+  (m) => '٠١٢٣٤٥٦٧٨٩'[int.parse(m.group(0)!)],
+);
 
 /// تاريخ فقط للمقارنات اليومية، بصرف النظر عن المنطقة الزمنية
 /// التي حُفظ بها التاريخ أصلًا (خطط الحفظ تحفظ UTC منتصف الليل).

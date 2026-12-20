@@ -189,9 +189,9 @@ void main() {
     });
 
     test('تنسيق الوقت والعد التنازلي عربيًا', () {
-      expect(formatPrayerTime(DateTime(2026, 1, 1, 5, 12)), '5:12 ص');
-      expect(formatPrayerTime(DateTime(2026, 1, 1, 18, 21)), '6:21 م');
-      expect(formatPrayerTime(DateTime(2026, 1, 1, 12, 5)), '12:05 م');
+      expect(formatPrayerTime(DateTime(2026, 1, 1, 5, 12)), '٥:١٢ ص');
+      expect(formatPrayerTime(DateTime(2026, 1, 1, 18, 21)), '٦:٢١ م');
+      expect(formatPrayerTime(DateTime(2026, 1, 1, 12, 5)), '١٢:٠٥ م');
       expect(
         formatCountdown(const Duration(hours: 1, minutes: 2, seconds: 3)),
         '1:02:03',

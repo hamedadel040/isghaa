@@ -1870,7 +1870,9 @@ class SharedPrefsVolunteersStore implements VolunteersStore {
   @override
   Future<void> save(VolunteersState state) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, state.encode());
+    if (!await prefs.setString(_key, state.encode())) {
+      throw StateError('volunteers save failed');
+    }
   }
 }
 

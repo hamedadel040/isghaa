@@ -158,7 +158,12 @@ def ensure_schema(connection) -> None:
 
 
 def _to_ms(seconds: float) -> int:
-    return int(round(seconds * 1000))
+    # Ceil, never round: a sub-half-millisecond segment (one WAV
+    # frame) rounded to 0 ms and was analysed free forever, while
+    # the in-memory adapter charged its exact fraction. Reserve
+    # and refund compute the same ceil from the same duration, so
+    # a refund still returns exactly what was charged.
+    return int(math.ceil(seconds * 1000))
 
 
 def _now() -> datetime:

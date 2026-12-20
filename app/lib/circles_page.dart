@@ -11,7 +11,6 @@
 /// مبنية من Palette التطبيق كما في صفحات «العائلة» و«الزكاة».
 library;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'circles.dart';
@@ -88,7 +87,8 @@ class _CirclesPageState extends State<CirclesPage> {
 
   /// أرقام عربية (٠-٩) ومشرقية (۰-۹) مقبولة كالأرقام اللاتينية:
   /// لوحة مفاتيح عربية لا يجب أن تُرفض صامتة في حقل الآيات.
-  static final _digitsFormatter = FilteringTextInputFormatter.allow(
+  // رفض لا حذف: لصق «2.5» في حقل آيات صحيح كان يصير «25».
+  static final _digitsFormatter = RejectDisallowedInputFormatter(
     RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9]'),
   );
 

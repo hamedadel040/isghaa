@@ -106,6 +106,8 @@ EXPECTED_PRIVATE_FUNCTIONS = (
     "has_active_progress_consent", "guard_member_progress_consent",
     "purge_progress_on_consent_delete",
     "guard_member_seat_change",
+    "guard_sync_tombstone", "guard_ayah_mark_insert",
+    "guard_stats_daily",
 )
 
 EXPECTED_TRIGGERS = (
@@ -121,6 +123,8 @@ EXPECTED_TRIGGERS = (
     "family_progress_consents_purge_progress",
     "member_progress_consent_guard",
     "family_members_seat_change_guard",
+    "sync_tombstones_guard", "ayah_marks_guard_insert",
+    "stats_daily_guard",
 )
 
 EXPECTED_RPCS = ("create_family", "accept_family_invite",

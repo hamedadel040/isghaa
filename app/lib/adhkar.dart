@@ -511,7 +511,11 @@ class SharedPrefsAdhkarProgressStore implements AdhkarProgressStore {
     final encoded = progress.encode();
     final run = _tail.then((_) async {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(key, encoded);
+      // false = لم تصل القرص؛ تُرمى فيُعلن الفشل بدل نجاح وهمي
+      // (كنمط مخزن إعدادات الإشعارات).
+      if (!await prefs.setString(key, encoded)) {
+        throw StateError('adhkar progress save failed');
+      }
     });
     // فشل كتابة لا يسمّم السلسلة: الضغطة التالية تحاول من جديد
     // بالحالة الأحدث كاملة.
@@ -585,6 +589,13 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
   String? _lastKnownEncoded;
   Future<void> _pendingSave = Future<void>.value();
   bool _loaded = false;
+
+  /// قراءة أولى تجاوزت المهلة وما زالت جارية في الخلفية: المهلة
+  /// ليست «لا حالة محفوظة» (كإعادة القراءة أدناه)، فلا يُكتب
+  /// فوق القرص قبل وصولها وإلا دهست أولُ ضغطةٍ تقدمَ اليوم
+  /// المحفوظ الذي لم يصل بعد. الحفظ يُعلَّق ثم يُدمج عند الوصول.
+  bool _initialLoadPending = false;
+  bool _persistQueued = false;
   bool _wasVisible = true;
 
   /// يرتفع عند كل تفاعل حتى لا تدهس إعادةُ قراءةٍ بطيئة ضغطةً
@@ -601,20 +612,69 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
     final data = widget.data ?? await AdhkarData.load();
     if (generation != _loadGeneration) return data;
     _knownCategoryIds = {for (final c in data.categories) c.id};
+    final loadFuture = _store.load();
     AdhkarProgress? saved;
+    var timedOut = false;
     try {
-      saved = await _store.load().timeout(
+      saved = await loadFuture.timeout(
         const Duration(seconds: 2),
-        onTimeout: () => null,
+        onTimeout: () {
+          timedOut = true;
+          return null;
+        },
       );
     } catch (_) {
       saved = null;
     }
     if (generation != _loadGeneration) return data;
+    if (timedOut) {
+      // العرض يبدأ من الصفر مؤقتًا، لكن القراءة الأصلية ما
+      // زالت جارية: عند وصولها تُطبَّق إن لم يتفاعل المستخدم،
+      // أو تُدمج فئاتها غير الملموسة تحت تفاعله، والحفظ
+      // المعلَّق يُطلق بعد الدمج لا قبله.
+      _initialLoadPending = true;
+      final interactionGeneration = _generation;
+      unawaited(
+        loadFuture.then(
+          (late) =>
+              _applyLateInitialLoad(generation, interactionGeneration, late),
+          onError: (_) =>
+              _applyLateInitialLoad(generation, interactionGeneration, null),
+        ),
+      );
+    }
     _lastKnownEncoded = saved?.encode();
     _applySaved(saved);
     _loaded = true;
     return data;
+  }
+
+  void _applyLateInitialLoad(
+    int loadGeneration,
+    int interactionGeneration,
+    AdhkarProgress? saved,
+  ) {
+    if (loadGeneration != _loadGeneration) return;
+    _initialLoadPending = false;
+    if (!mounted) return;
+    _lastKnownEncoded = saved?.encode();
+    if (_generation == interactionGeneration) {
+      setState(() => _applySaved(saved));
+    } else if (saved != null && saved.isForDay(_now())) {
+      // تفاعل سبق الوصول يكسب في فئته، وفئات المحفوظ الأخرى
+      // تبقى كما كانت على القرص بدل محوها بحفظ من الصفر.
+      _savedCategories = {
+        for (final entry in saved.categories.entries)
+          if (_knownCategoryIds.contains(entry.key) &&
+              !_counters.containsKey(entry.key))
+            entry.key: entry.value,
+        ..._savedCategories,
+      };
+    }
+    if (_persistQueued) {
+      _persistQueued = false;
+      _persist();
+    }
   }
 
   @override
@@ -628,6 +688,8 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
         !identical(widget.store, oldWidget.store)) {
       _storeOverride = null;
       _loaded = false;
+      _initialLoadPending = false;
+      _persistQueued = false;
       _generation++;
       _future = _load();
     }
@@ -733,6 +795,10 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
       });
 
   void _persist() {
+    if (_initialLoadPending) {
+      _persistQueued = true;
+      return;
+    }
     final progress = AdhkarProgress(
       dateKey: _progressDateKey,
       selectedCategoryId: _selectedId,

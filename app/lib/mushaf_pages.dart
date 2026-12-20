@@ -562,42 +562,52 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
     return _focusSaveChain;
   }
 
-  void _openFocus(BuildContext context) {
+  /// ضغطة مزدوجة على زر التركيز لا تكدّس صفحتي تركيز:
+  /// إغلاق إحداهما كان ينهي جلسة الكتم والأخرى ما تزال مفتوحة.
+  bool _openingFocus = false;
+
+  Future<void> _openFocus(BuildContext context) async {
+    if (_openingFocus) return;
+    _openingFocus = true;
     final language = context.language;
     final p = MushafPagesPalette.of(context, widget.palette);
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (focusContext) => FocusReadingPage(
-          content: _focusContent(focusContext, _page),
-          palette: FocusPalette(
-            background: p.background,
-            surface: p.surface,
-            primary: p.primary,
-            accent: p.accent,
-            text: p.text,
-            muted: p.muted,
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (focusContext) => FocusReadingPage(
+            content: _focusContent(focusContext, _page),
+            palette: FocusPalette(
+              background: p.background,
+              surface: p.surface,
+              primary: p.primary,
+              accent: p.accent,
+              text: p.text,
+              muted: p.muted,
+            ),
+            settings: _focus,
+            onSettingsChanged: _saveFocusSettings,
+            mutedNote: _dnd.muteDuringFocus
+                ? (_dnd.includePrayerNotifications
+                          ? 'إشعارات إصغاء مكتومة أثناء التركيز، بما فيها إشعارات الصلاة.'
+                          : 'إشعارات إصغاء مكتومة أثناء التركيز، عدا إشعارات الصلاة.')
+                      .tr(language)
+                : null,
+            onPrevious: () {
+              if (_page <= 1) return null;
+              _goTo(_page - 1);
+              return _focusContent(focusContext, _page);
+            },
+            onNext: () {
+              if (_page >= widget.data.pageCount) return null;
+              _goTo(_page + 1);
+              return _focusContent(focusContext, _page);
+            },
           ),
-          settings: _focus,
-          onSettingsChanged: _saveFocusSettings,
-          mutedNote: _dnd.muteDuringFocus
-              ? (_dnd.includePrayerNotifications
-                        ? 'إشعارات إصغاء مكتومة أثناء التركيز، بما فيها إشعارات الصلاة.'
-                        : 'إشعارات إصغاء مكتومة أثناء التركيز، عدا إشعارات الصلاة.')
-                    .tr(language)
-              : null,
-          onPrevious: () {
-            if (_page <= 1) return null;
-            _goTo(_page - 1);
-            return _focusContent(focusContext, _page);
-          },
-          onNext: () {
-            if (_page >= widget.data.pageCount) return null;
-            _goTo(_page + 1);
-            return _focusContent(focusContext, _page);
-          },
         ),
-      ),
-    );
+      );
+    } finally {
+      _openingFocus = false;
+    }
   }
 
   void _reportFirstAyah() {

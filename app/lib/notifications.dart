@@ -1038,7 +1038,9 @@ class SharedPrefsSmartReminderLedgerStore implements SmartReminderLedgerStore {
   @override
   Future<void> save(SmartReminderLedger ledger) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(key, ledger.encode());
+    if (!await prefs.setString(key, ledger.encode())) {
+      throw StateError('smart reminder ledger save failed');
+    }
   }
 }
 

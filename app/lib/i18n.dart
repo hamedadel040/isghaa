@@ -14,6 +14,8 @@
 // * No account, no network: language choice never leaves the device.
 
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/services.dart'
+    show TextEditingValue, TextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -33,6 +35,31 @@ String westernDigits(String input) =>
 /// [int.tryParse] that also accepts Arabic-Indic/Eastern digits.
 int? parseLocalizedInt(String? input) =>
     input == null ? null : int.tryParse(westernDigits(input.trim()));
+
+/// Input formatter for numeric fields that *rejects* an edit
+/// containing a disallowed character instead of stripping it:
+/// stripping silently rewrites a pasted value (`1e5` became `15`,
+/// `2.5` in an integer field became `25`), so the field ends up
+/// holding a number the user never typed. Rejecting keeps the
+/// previous value and the paste visibly does not take.
+class RejectDisallowedInputFormatter extends TextInputFormatter {
+  RejectDisallowedInputFormatter(this.allowed);
+
+  /// Single-character class of allowed characters, e.g.
+  /// `RegExp(r'[0-9٠-٩]')`.
+  final RegExp allowed;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    for (final rune in newValue.text.runes) {
+      if (!allowed.hasMatch(String.fromCharCode(rune))) return oldValue;
+    }
+    return newValue;
+  }
+}
 
 /// Supported UI languages. Arabic is the default.
 enum AppLanguage {

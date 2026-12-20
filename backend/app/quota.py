@@ -13,9 +13,14 @@ docs/scaling-redis-postgres.md.
 """
 from __future__ import annotations
 
+import math
 import threading
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+
+
+def _charged_seconds(duration_seconds: float) -> float:
+    return math.ceil(duration_seconds * 1000) / 1000.0
 
 
 @dataclass(frozen=True)
@@ -87,7 +92,11 @@ class DailyQuota:
                     del self._used[stale]
             key = self._key(identity, today)
             used_before = self._used.get(key, 0.0)
-            self._used[key] = used_before + duration_seconds
+            # Charge whole milliseconds (ceil), matching the
+            # Redis/Postgres adapters: a sub-ms segment is never
+            # free, and reserve/refund agree exactly.
+            self._used[key] = used_before + _charged_seconds(
+                duration_seconds)
             return self._snapshot_locked(
                 identity,
                 over_quota=used_before >= self._limit_seconds,
@@ -114,7 +123,10 @@ class DailyQuota:
         with self._lock:
             key = (identity, day) if day else self._key(identity)
             if key in self._used:
-                self._used[key] = max(0.0, self._used[key] - duration_seconds)
+                self._used[key] = max(
+                    0.0,
+                    self._used[key] - _charged_seconds(duration_seconds),
+                )
 
     def snapshot(self, identity: str) -> QuotaSnapshot:
         with self._lock:

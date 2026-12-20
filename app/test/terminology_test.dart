@@ -113,7 +113,14 @@ void main() {
       'behaviour',
       'licence',
     ];
-    const englishLiteralExceptions = {'KFGQPCQaloon', 'KFGQPCDoori', 'Meccan'};
+    const englishLiteralExceptions = {
+      'KFGQPCQaloon',
+      'KFGQPCDoori',
+      // قيمتا نوع السورة في بيانات المصدر المدمجة كما هما،
+      // تُقارنان حرفيًا ولا تُعرضان على المستخدم (العرض Makki/Madani).
+      'Meccan',
+      'Medinan',
+    };
 
     test('no rejected Arabic term in lib string literals', () {
       final hits = <String>[];

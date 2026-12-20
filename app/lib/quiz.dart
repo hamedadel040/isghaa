@@ -1315,7 +1315,9 @@ class SharedPrefsQuizScoreStore implements QuizScoreStore {
   @override
   Future<void> save(QuizHistory history) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, history.encode());
+    if (!await prefs.setString(_key, history.encode())) {
+      throw StateError('quiz history save failed');
+    }
   }
 }
 
