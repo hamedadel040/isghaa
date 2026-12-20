@@ -53,6 +53,107 @@ to `main` (and on manual dispatch) and uploads it as the
 This is a debug-signed trial build for testing only — not a store
 release, and it carries no production backend endpoint (analysis
 fails closed unless a dev endpoint is configured in the app).
+Measured 2026-12-21: the universal debug APK is 181.5 MB, JIT (no
+AOT), and signed with a fresh debug key on every CI run at a fixed
+versionCode — so it can never install as an update over a previous
+build, and trying the next build means uninstalling and losing all
+local data (`allowBackup="false"`). Use the release trial APK below
+for phone trials instead; the debug workflow stays for quick checks.
+
+### Trial release APK (updateable, GitHub Actions)
+
+`.github/workflows/android-release-apk.yml` builds
+`flutter build apk --release --split-per-abi` (AOT) on every push to
+`main` (and on manual dispatch) and uploads the per-ABI APKs plus
+`SHA256SUMS.txt` as the `isghaa-release-trial-apks` artifact (kept
+30 days). It is signed with a **fixed trial key** from Actions
+secrets, and `--build-number` is `1000000 + github.run_number`
+(split-per-ABI then adds 1000 × ABI index, +2000 for arm64-v8a), so
+versionCode grows with every run and each new build installs as an
+update over the previous trial build, keeping local data. Never
+lower the base; if the workflow file is ever renamed/recreated
+(run_number restarts at 1), raise the base above the last shipped
+versionCode first.
+
+Expected size (estimate, not yet measured — the first successful
+run's summary prints the real sizes, SHA-256 sums, and the signing
+certificate fingerprint): the arm64 APK should land around
+**25–40 MB**, versus 181.5 MB for the universal debug APK. The
+bundled assets are only 8.88 MiB raw (~3 MiB compressed); the debug
+bulk was three ABIs of `libflutter.so` (~105 MiB), the JIT
+`kernel_blob.bin` (~36 MiB compressed), and the Vulkan validation
+layer (~15 MiB), none of which a split AOT release carries.
+
+If any signing secret is missing the workflow **fails in its first
+step**, naming the missing secrets. There is no fallback to debug
+signing, and the Gradle build enforces the same rule
+(`ISGHAA_REQUIRE_RELEASE_SIGNING=1` + missing `key.properties` is a
+hard failure). A silently debug-signed "release" would break the
+update chain, so red is the correct outcome until setup is done.
+
+#### One-time setup (owner; do this BEFORE pushing the workflow)
+
+1. Generate the trial keystore once, on a trusted machine with a JDK
+   (never in git, never in chat). Use long random alphanumeric
+   passwords and store them in a password manager:
+
+   ```sh
+   keytool -genkeypair -v \
+     -keystore isghaa-trial-release.jks \
+     -alias isghaa-trial \
+     -keyalg RSA -keysize 2048 -validity 10000
+   ```
+
+   Keep an offline backup of the `.jks` and its passwords. Losing
+   them means no future build can update over installed trial
+   builds — testers would have to uninstall (losing local data) to
+   move on. This trial key is **not** a store upload key; a later
+   store build will carry a different certificate and again require
+   an uninstall (export an in-app backup first, restore after).
+2. Base64-encode the keystore (single line):
+
+   ```sh
+   base64 -w0 isghaa-trial-release.jks > isghaa-trial-release.jks.b64
+   ```
+
+   (macOS: `base64 -i isghaa-trial-release.jks -o isghaa-trial-release.jks.b64`.)
+3. Add four repository Actions secrets (GitHub repo → Settings →
+   Secrets and variables → Actions → New repository secret), or with
+   the GitHub CLI (`gh secret set NAME < file` reads the value from
+   the file so it never appears in shell history):
+
+   | Secret | Value |
+   |---|---|
+   | `ISGHAA_RELEASE_KEYSTORE_BASE64` | contents of the `.b64` file |
+   | `ISGHAA_RELEASE_STORE_PASSWORD` | keystore password |
+   | `ISGHAA_RELEASE_KEY_ALIAS` | `isghaa-trial` (the alias from step 1) |
+   | `ISGHAA_RELEASE_KEY_PASSWORD` | key password |
+
+4. Only then push. The push triggers **Android release trial APK**;
+   a green run uploads `isghaa-release-trial-apks`. Verify the
+   run summary's certificate SHA-256 fingerprint matches the
+   previous trial build's — same fingerprint + higher versionCode
+   is exactly what makes the update install over the old build.
+
+#### Trying it on a phone
+
+1. Repo **Actions** tab → **Android release trial APK** → latest
+   successful run → download **isghaa-release-trial-apks**, unzip.
+2. Install `app-arm64-v8a-release.apk` (almost every modern phone;
+   `app-armeabi-v7a-release.apk` only for old 32-bit devices,
+   `app-x86_64-release.apk` for emulators), allowing install from
+   unknown sources when prompted. Optionally check the file against
+   `SHA256SUMS.txt` first.
+3. Later trial builds install over this one as updates; local data
+   (progress, family, settings) is kept.
+4. First move from the old **debug** APK: different certificate, so
+   Android refuses the update. Export an encrypted backup inside the
+   debug install first, uninstall it, install the release trial,
+   then restore the backup. That data-loss step happens once, at
+   this transition — not on every build as with debug.
+
+Still a sideload trial: no production backend endpoint is baked in
+(analysis fails closed), and it is not a store submission.
 
 - Permissions (main manifest): `RECORD_AUDIO` (recitation, on user
   tap), `INTERNET` (analysis upload + reciter downloads),
@@ -72,13 +173,15 @@ fails closed unless a dev endpoint is configured in the app).
 - Exported components: only the launcher activity; notification
   receivers are `exported="false"`. `debuggable` is not set, so
   release builds are not debuggable.
-- Signing placeholder: release signs with debug keys unless
-  `android/key.properties` exists (git-ignored along with `*.jks` /
-  `*.keystore`). A debug-signed release build is for local testing
-  only and is **not publishable**. Before any store build the owner
-  must create an upload keystore, add `key.properties`
-  (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`), and keep
-  both out of git.
+- Signing: release signs with `android/key.properties` when it
+  exists (git-ignored along with `*.jks` / `*.keystore`). The trial
+  workflow materializes it from Actions secrets (fixed trial key,
+  see above); a local build without it falls back to debug keys for
+  `flutter run --release` only — **not publishable**, and CI forbids
+  that fallback (`ISGHAA_REQUIRE_RELEASE_SIGNING=1`). Before any
+  store build the owner must create a separate upload keystore, add
+  `key.properties` (`storeFile`, `storePassword`, `keyAlias`,
+  `keyPassword`), and keep both out of git.
 - `applicationId = app.muaalem.muaalem_app` is a placeholder to
   confirm before first store submission (it cannot change afterwards).
 

@@ -1,0 +1,215 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Isghaa Android RELEASE trial APK — AOT, split per ABI, signed with
+# a FIXED trial key from GitHub Actions secrets so each new build
+# installs as an update over the previous trial build (same
+# certificate + monotonically increasing versionCode), keeping the
+# tester's local data. This replaces the debug APK for phone trials:
+# the debug build is JIT, universal (all ABIs, ~181 MB) and signed
+# with a fresh debug key on every CI run, so it can never update.
+#
+# Signing secrets (repository Actions secrets, never in git):
+#   ISGHAA_RELEASE_KEYSTORE_BASE64  base64 of the trial .jks file
+#   ISGHAA_RELEASE_STORE_PASSWORD   keystore password
+#   ISGHAA_RELEASE_KEY_ALIAS        key alias inside the keystore
+#   ISGHAA_RELEASE_KEY_PASSWORD     key password
+# One-time setup steps: app/docs/release.md ("Trial release APK").
+# If any secret is missing this workflow FAILS LOUDLY in its first
+# step. There is deliberately NO fallback to debug signing: a
+# silently debug-signed "release" would break the update chain and
+# strand testers' data. The Gradle build enforces the same rule via
+# ISGHAA_REQUIRE_RELEASE_SIGNING=1 (app/android/app/build.gradle.kts).
+#
+# versionCode: --build-number = 1000000 + github.run_number (the
+# split-per-ABI build then adds 1000 * ABI index, e.g. +2000 for
+# arm64-v8a). run_number only grows for this workflow, so every
+# later build updates over every earlier one. Never lower the base,
+# and if this workflow file is ever renamed/recreated (run_number
+# restarts at 1 for a new workflow), raise the base above the last
+# versionCode ever shipped first.
+#
+# This is a sideload trial build, not a store release: the trial
+# certificate is not a store upload key, and moving to a store build
+# later will again require an uninstall (export an in-app backup
+# first). See app/docs/release.md.
+#
+# Supply chain: every action is pinned to a full commit SHA (version
+# in the trailing comment), matching ci.yml / android-apk.yml.
+# Runner image pinned. Flutter version matches local development
+# (3.50.3 / Dart 3.14.3).
+name: Android release trial APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: the job only reads the checked-out code; artifact
+# upload needs no extra scope. Secrets are read only by this job,
+# which never runs on pull_request / pull_request_target.
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # versionCode base; see header. Never lower this.
+  VERSION_CODE_BASE: "1000000"
+
+jobs:
+  build-release-apk:
+    name: Build release trial APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Fail fast and loudly before doing any work if the fixed
+      # signing identity is not configured. Names only, never values.
+      - name: Require fixed signing secrets
+        env:
+          ISGHAA_RELEASE_KEYSTORE_BASE64: ${{ secrets.ISGHAA_RELEASE_KEYSTORE_BASE64 }}
+          ISGHAA_RELEASE_STORE_PASSWORD: ${{ secrets.ISGHAA_RELEASE_STORE_PASSWORD }}
+          ISGHAA_RELEASE_KEY_ALIAS: ${{ secrets.ISGHAA_RELEASE_KEY_ALIAS }}
+          ISGHAA_RELEASE_KEY_PASSWORD: ${{ secrets.ISGHAA_RELEASE_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for name in ISGHAA_RELEASE_KEYSTORE_BASE64 \
+                      ISGHAA_RELEASE_STORE_PASSWORD \
+                      ISGHAA_RELEASE_KEY_ALIAS \
+                      ISGHAA_RELEASE_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing Actions secret(s):$missing"
+            echo "The release trial APK must be signed with the fixed"
+            echo "trial key so it can update over previous builds."
+            echo "Refusing to fall back to a throwaway debug key."
+            echo "One-time setup: app/docs/release.md (Trial release APK)."
+            exit 1
+          fi
+          echo "All fixed-signing secrets are present (values not shown)."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+      # The runner image ships JDKs and the Android SDK; Flutter's
+      # Gradle build needs JDK 17 (see app/android/app/build.gradle.kts
+      # compileOptions). Pin JAVA_HOME explicitly so an image default
+      # change cannot silently switch the JDK under the build.
+      - name: Select JDK 17
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          "$JAVA_HOME_17_X64/bin/java" -version
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+      # Materialize the keystore + key.properties on the ephemeral
+      # runner only (outside the workspace for the .jks; key.properties
+      # is git-ignored). Values come from secrets via env and are
+      # never echoed. The runner is destroyed after the job.
+      - name: Materialize trial signing key
+        env:
+          ISGHAA_RELEASE_KEYSTORE_BASE64: ${{ secrets.ISGHAA_RELEASE_KEYSTORE_BASE64 }}
+          ISGHAA_RELEASE_STORE_PASSWORD: ${{ secrets.ISGHAA_RELEASE_STORE_PASSWORD }}
+          ISGHAA_RELEASE_KEY_ALIAS: ${{ secrets.ISGHAA_RELEASE_KEY_ALIAS }}
+          ISGHAA_RELEASE_KEY_PASSWORD: ${{ secrets.ISGHAA_RELEASE_KEY_PASSWORD }}
+        run: |
+          umask 077
+          keystore_path="$RUNNER_TEMP/isghaa-trial-release.jks"
+          printf '%s' "$ISGHAA_RELEASE_KEYSTORE_BASE64" \
+            | base64 --decode > "$keystore_path"
+          if [ ! -s "$keystore_path" ]; then
+            echo "::error::Decoded keystore is empty; check the"
+            echo "ISGHAA_RELEASE_KEYSTORE_BASE64 secret (base64 of the .jks)."
+            exit 1
+          fi
+          KEYSTORE_PATH="$keystore_path" python3 - <<'PY'
+          import os
+
+          def prop(value):
+              # java.util.Properties escaping for the value side.
+              return (
+                  value.replace("\\", "\\\\")
+                  .replace("\n", "\\n")
+                  .replace("\r", "\\r")
+                  .replace(":", "\\:")
+                  .replace("=", "\\=")
+              )
+
+          lines = [
+              "storeFile=" + prop(os.environ["KEYSTORE_PATH"]),
+              "storePassword=" + prop(os.environ["ISGHAA_RELEASE_STORE_PASSWORD"]),
+              "keyAlias=" + prop(os.environ["ISGHAA_RELEASE_KEY_ALIAS"]),
+              "keyPassword=" + prop(os.environ["ISGHAA_RELEASE_KEY_PASSWORD"]),
+              # The fixed trial keystore is a PKCS12 container.
+              "storeType=PKCS12",
+          ]
+          with open("app/android/key.properties", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          PY
+          echo "Trial signing key materialized on the runner (not shown)."
+      - name: Build release APKs (split per ABI)
+        working-directory: app
+        env:
+          # Gradle-side guard: with this set, a missing key.properties
+          # is a hard build failure instead of a debug-signed release.
+          ISGHAA_REQUIRE_RELEASE_SIGNING: "1"
+        run: |
+          build_number=$((VERSION_CODE_BASE + GITHUB_RUN_NUMBER))
+          echo "versionName 1.0.0, build-number $build_number" \
+               "(+1000 per ABI index from --split-per-abi)"
+          flutter build apk --release --split-per-abi \
+            --build-name=1.0.0 \
+            --build-number="$build_number"
+      - name: Verify signatures, sizes and checksums
+        run: |
+          cd app/build/app/outputs/flutter-apk
+          ls -l app-*-release.apk
+          sha256sum app-*-release.apk | tee SHA256SUMS.txt
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner \
+            | sort -V | tail -n 1)"
+          echo "apksigner: $apksigner"
+          for apk in app-*-release.apk; do
+            "$apksigner" verify --verbose "$apk" > /dev/null
+            echo "signature OK: $apk"
+          done
+          # The certificate fingerprint is public information; printing
+          # it lets the tester confirm every trial build carries the
+          # SAME fixed certificate (the update chain depends on it).
+          "$apksigner" verify --print-certs app-arm64-v8a-release.apk \
+            | grep -i "SHA-256 digest" || true
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: isghaa-release-trial-apks
+          path: |
+            app/build/app/outputs/flutter-apk/app-*-release.apk
+            app/build/app/outputs/flutter-apk/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Isghaa release trial APK (updateable)"
+            echo ""
+            echo "Download **isghaa-release-trial-apks** from this run's"
+            echo "Artifacts section, unzip it, and install"
+            echo "\`app-arm64-v8a-release.apk\` on a modern Android phone"
+            echo "(armeabi-v7a only for old 32-bit devices, x86_64 for"
+            echo "emulators). Allow install from unknown sources."
+            echo ""
+            echo "AOT release build, split per ABI, fixed trial signing"
+            echo "key, versionCode grows with every run — later builds"
+            echo "install as updates over earlier trial builds and keep"
+            echo "local data. First move from the old debug APK still"
+            echo "needs an uninstall (different certificate): export an"
+            echo "in-app backup first, then restore after installing."
+            echo ""
+            echo "Sideload trial build — not a store release."
+          } >> "$GITHUB_STEP_SUMMARY"

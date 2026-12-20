@@ -7,16 +7,41 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Release signing (placeholder until the owner creates the upload
-// keystore): if android/key.properties exists (git-ignored, never
-// commit it or the .jks), release builds sign with it. Without it,
-// release falls back to debug keys so `flutter run --release` works
-// locally — that fallback build is NOT publishable to any store.
-// See docs/release.md before producing a store build.
+// Release signing: if android/key.properties exists (git-ignored,
+// never commit it or the .jks), release builds sign with it. The
+// trial-release CI workflow (.github/workflows/android-release-apk.yml)
+// materializes key.properties from Actions secrets so every trial
+// build carries the SAME certificate and can update over the last.
+//
+// Without key.properties, a local release build falls back to debug
+// keys so `flutter run --release` works — that fallback build is NOT
+// publishable and cannot update over a fixed-key build. CI sets
+// ISGHAA_REQUIRE_RELEASE_SIGNING=1 to turn that silent fallback into
+// a hard failure: a trial/store build must never ship debug-signed
+// by accident. See docs/release.md.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+    val requiredKeys = listOf(
+        "storeFile", "storePassword", "keyAlias", "keyPassword",
+    )
+    val missingKeys = requiredKeys.filter {
+        keystoreProperties.getProperty(it).isNullOrBlank()
+    }
+    if (missingKeys.isNotEmpty()) {
+        throw GradleException(
+            "android/key.properties is missing/blank: " +
+                missingKeys.joinToString(", ") +
+                " (see docs/release.md). Refusing to guess signing.",
+        )
+    }
+} else if (System.getenv("ISGHAA_REQUIRE_RELEASE_SIGNING") == "1") {
+    throw GradleException(
+        "ISGHAA_REQUIRE_RELEASE_SIGNING=1 but android/key.properties " +
+            "is missing. Refusing to fall back to debug signing " +
+            "(see docs/release.md, Trial release APK).",
+    )
 }
 
 android {
@@ -54,6 +79,12 @@ android {
                 keyPassword = keystoreProperties["keyPassword"] as String
                 storeFile = file(keystoreProperties["storeFile"] as String)
                 storePassword = keystoreProperties["storePassword"] as String
+                // Trial keystore is PKCS12 (generated with openssl);
+                // key.properties declares it explicitly so the build
+                // never guesses the container format.
+                keystoreProperties.getProperty("storeType")?.let {
+                    storeType = it
+                }
             }
         }
     }
@@ -63,8 +94,10 @@ android {
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
-                // Placeholder only (see top of file + docs/release.md):
-                // debug-signed, not publishable.
+                // Local-only fallback (see top of file + docs/release.md):
+                // debug-signed, not publishable, cannot update over a
+                // fixed-key build. CI forbids this path via
+                // ISGHAA_REQUIRE_RELEASE_SIGNING=1.
                 signingConfigs.getByName("debug")
             }
         }

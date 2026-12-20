@@ -300,6 +300,44 @@ void main() {
       // لا أسرار توقيع مضمّنة في ملف البناء.
       expect(gradle, isNot(contains('storePassword = "')));
       expect(gradle, isNot(contains('keyPassword = "')));
+      // CI يمنع الرجوع الصامت لتوقيع debug: غياب key.properties مع
+      // ISGHAA_REQUIRE_RELEASE_SIGNING=1 فشل صريح لا بناء debug.
+      expect(gradle, contains('ISGHAA_REQUIRE_RELEASE_SIGNING'));
+      expect(gradle, contains('throw GradleException'));
+    });
+
+    test('APK تجربة release: split وتوقيع ثابت وversionCode متزايد', () {
+      final workflow =
+          read('../.github/workflows/android-release-apk.yml');
+      // بناء release مقسّم لكل معمارية (AOT) لا universal debug.
+      expect(workflow, contains('flutter build apk --release'));
+      expect(workflow, contains('--split-per-abi'));
+      expect(workflow, isNot(contains('flutter build apk --debug')));
+      // التوقيع الثابت من أسرار Actions الأربعة فقط، بلا قيم في الشجرة.
+      for (final secret in [
+        'ISGHAA_RELEASE_KEYSTORE_BASE64',
+        'ISGHAA_RELEASE_STORE_PASSWORD',
+        'ISGHAA_RELEASE_KEY_ALIAS',
+        'ISGHAA_RELEASE_KEY_PASSWORD',
+      ]) {
+        expect(workflow, contains('secrets.$secret'), reason: secret);
+      }
+      // غياب سر = فشل صريح، وحارس Gradle مفعّل في خطوة البناء.
+      expect(workflow, contains('Missing Actions secret'));
+      expect(workflow, contains('ISGHAA_REQUIRE_RELEASE_SIGNING: "1"'));
+      // versionCode متزايد من رقم الـrun فوق قاعدة ثابتة لا تنخفض،
+      // حتى يقبل كل بناء التحديث فوق سابقه.
+      expect(workflow, contains('VERSION_CODE_BASE: "1000000"'));
+      expect(workflow, contains('GITHUB_RUN_NUMBER'));
+      expect(workflow, contains('--build-number='));
+      // artifact منفصل واضح عن الـdebug، مع بصمات SHA-256.
+      expect(workflow, contains('name: isghaa-release-trial-apks'));
+      expect(workflow, contains('SHA256SUMS.txt'));
+      expect(workflow, contains('app-arm64-v8a-release.apk'));
+      // لا تشغيل على pull_request حيث الأسرار قرب كود غير موثوق
+      // (الذكر في تعليق الترويسة مقصود؛ المحظور هو المُشغِّل نفسه).
+      expect(workflow, isNot(contains('\n  pull_request')));
+      expect(workflow, contains('branches: [main]'));
     });
   });
 }
