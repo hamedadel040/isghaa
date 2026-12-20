@@ -250,7 +250,7 @@ void main() {
 
       final correct = session.answer(1);
       expect(correct!.correct, isTrue);
-      expect(correct.earnedPoints, 20); // بلا مؤقت: لا مكافأة
+      expect(correct.earnedPoints, 20); // نقاط السؤال كاملة
       // إجابة ثانية لا تُحتسب.
       expect(session.answer(0), isNull);
       expect(session.score, 20);
@@ -285,23 +285,117 @@ void main() {
       expect(record.difficulty, QuizDifficulty.medium);
     });
 
-    test('time bonus is proportional and capped at half the points', () {
-      QuizSession timed() =>
-          QuizSession([manualQuestion(points: 20)], secondsPerQuestion: 40);
-      // إجابة فورية: مكافأة كاملة = نصف النقاط.
-      expect(timed().answer(1, elapsed: Duration.zero)!.earnedPoints, 30);
-      // ربع الوقت مضى: مكافأة 75% من النصف = 8 بعد التقريب.
+    test('points are for correctness only, never for speed', () {
+      // مؤقت مفعّل أو لا: الصواب بنقاط السؤال كاملة دائمًا، فلا
+      // يُظلم البطيء المتقن ولا تُكافأ العجلة. وبهذا لا تتجاوز
+      // النتيجة maxScore أبدًا، فيبقى سجل التاريخ قابلًا للقراءة.
+      final timed = QuizSession([
+        manualQuestion(points: 20),
+      ], secondsPerQuestion: 40);
+      expect(timed.answer(1)!.earnedPoints, 20);
+      expect(timed.score, lessThanOrEqualTo(timed.maxScore));
+      final untimed = QuizSession([manualQuestion(points: 20)]);
+      expect(untimed.answer(1)!.earnedPoints, 20);
       expect(
-        timed().answer(1, elapsed: const Duration(seconds: 10))!.earnedPoints,
-        28,
+        QuizSession([manualQuestion(points: 20)]).answer(0)!.earnedPoints,
+        0,
       );
-      // بعد انتهاء الوقت: بلا مكافأة، لكن النقاط الأساسية تبقى.
-      expect(
-        timed().answer(1, elapsed: const Duration(seconds: 50))!.earnedPoints,
-        20,
-      );
-      // الخطأ لا يكسب شيئًا مهما أسرع.
-      expect(timed().answer(0, elapsed: Duration.zero)!.earnedPoints, 0);
+    });
+  });
+
+  group('fairness and content boundaries', () {
+    test('truncation ellipsis never marks the correct option alone', () {
+      // إن قُصّت الإجابة الصحيحة بـ«…» وجب قصّ كل الخيارات، وإلا
+      // دلّت العلامة وحدها على الصواب بلا حفظ.
+      var truncatedSeen = 0;
+      for (var seed = 0; seed < 60; seed++) {
+        final questions = generator(seed).generate(
+          count: 10,
+          difficulty: QuizDifficulty.hard,
+          types: {
+            QuizQuestionType.ayahCompletion,
+            QuizQuestionType.dhikrCompletion,
+          },
+        );
+        for (final q in questions) {
+          final marked = q.options.where((o) => o.endsWith('…')).length;
+          expect(
+            marked == 0 || marked == q.options.length,
+            isTrue,
+            reason: '${q.id}: $marked/${q.options.length} marked',
+          );
+          if (marked > 0) truncatedSeen++;
+        }
+      }
+      // الحارس لا يكون فارغًا: وُجدت فعلًا أسئلة مقصوصة.
+      expect(truncatedSeen, greaterThan(0));
+    });
+
+    test('correct option position is roughly uniform', () {
+      final counts = [0, 0, 0, 0];
+      var total = 0;
+      for (var seed = 0; seed < 40; seed++) {
+        for (final q in generator(
+          seed * 13 + 1,
+        ).generate(count: 20, difficulty: QuizDifficulty.medium)) {
+          if (q.options.length != 4) continue;
+          counts[q.correctIndex]++;
+          total++;
+        }
+      }
+      expect(total, greaterThan(400));
+      for (final count in counts) {
+        expect(count / total, inInclusiveRange(0.15, 0.35), reason: '$counts');
+      }
+    });
+
+    test('numeric correct value is not at a fixed rank among options', () {
+      // نمط إزاحات ثابت كان يجعل الصواب دائمًا في موضع رقمي بعينه
+      // (مثل ثاني أصغر قيمة) فيُخمَّن بلا معرفة.
+      final ranks = <int>{};
+      for (var seed = 0; seed < 40; seed++) {
+        for (final q in generator(seed * 7 + 3).generate(
+          count: 8,
+          difficulty: QuizDifficulty.easy,
+          types: {QuizQuestionType.surahAyahCount},
+        )) {
+          final values = q.options.map(int.parse).toList()..sort();
+          ranks.add(values.indexOf(int.parse(q.correctOption)));
+        }
+      }
+      expect(ranks.length, greaterThanOrEqualTo(3), reason: '$ranks');
+    });
+
+    test('questions come only from local mushaf/adhkar, no fatwa topics', () {
+      // حدود المحتوى: ثمانية أنواع مولّدة من البيانات المحلية
+      // الموثقة فقط، ومصدر كل سؤال مصرّح به، ولا موضوعات فقه/فتوى.
+      expect(QuizQuestionType.values.length, 8);
+      for (var seed = 0; seed < 10; seed++) {
+        for (final difficulty in QuizDifficulty.values) {
+          for (final q in generator(
+            seed,
+          ).generate(count: 20, difficulty: difficulty)) {
+            expect(
+              q.source.contains('المصحف المحلي') ||
+                  q.source.contains('الأذكار المحلية'),
+              isTrue,
+              reason: '${q.id}: ${q.source}',
+            );
+            for (final banned in ['فتوى', 'فقه', 'حلال', 'حرام', 'حكم شرعي']) {
+              expect(q.prompt.contains(banned), isFalse, reason: q.id);
+            }
+          }
+        }
+      }
+    });
+
+    test('encouragement never shames, whatever the score', () {
+      for (final percent in [0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0]) {
+        final message = QuizHistory.encouragementFor(percent);
+        for (final banned in ['فشل', 'خسر', 'ضعيف', 'عار', 'عقاب', 'خصم']) {
+          expect(message.contains(banned), isFalse, reason: message);
+        }
+      }
     });
   });
 

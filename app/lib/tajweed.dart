@@ -450,13 +450,35 @@ class TajweedData {
 
   static TajweedData? _cached;
 
+  /// تحميل جارٍ يُشارَك بين النداءات المتزامنة: بدونه كل نداء
+  /// قبل اكتمال الأول يحلّل الـasset نسخةً إضافية بذاكرة عابرة
+  /// مضاعفة. و[_generation] يرتفع عند الإخلاء حتى لا يعيد
+  /// تحميلٌ بدأ قبله ملءَ الكاش بعد ضغط الذاكرة.
+  static Future<TajweedData>? _loading;
+  static var _generation = 0;
+
   /// يُحلَّل مرة واحدة ويُخزَّن: إعادة فتح الشاشة أو بناء فهرس
   /// البحث لا تعيد قراءة الـasset وتحليله.
-  static Future<TajweedData> load() async {
-    if (_cached != null) return _cached!;
+  static Future<TajweedData> load() {
+    if (_cached != null) return Future.value(_cached);
+    final loading = _loading;
+    if (loading != null) return loading;
+    final future = _load(_generation);
+    _loading = future;
+    future.then((_) => _forget(future), onError: (_) => _forget(future));
+    return future;
+  }
+
+  static void _forget(Future<TajweedData> future) {
+    if (identical(_loading, future)) _loading = null;
+  }
+
+  static Future<TajweedData> _load(int generation) async {
     final raw = await rootBundle.loadString(tajweedAssetPath);
     try {
-      return _cached = parse(raw);
+      final data = parse(raw);
+      if (generation == _generation) _cached = data;
+      return data;
     } finally {
       // إخلاء النص الخام من كاش rootBundle؛ المحلَّل في _cached يكفي.
       rootBundle.evict(tajweedAssetPath);
@@ -465,7 +487,10 @@ class TajweedData {
 
   /// إخلاء عند ضغط الذاكرة: البيانات قابلة لإعادة التحليل من
   /// الـasset، والصفحة المفتوحة تحتفظ بمرجعها فلا تتأثر.
-  static void releaseCache() => _cached = null;
+  static void releaseCache() {
+    _generation++;
+    _cached = null;
+  }
 }
 
 /// تقدم درس واحد: هل أُتمّ، وأفضل نتيجة تمارين وصل إليها المستخدم.

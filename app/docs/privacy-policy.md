@@ -1,7 +1,7 @@
 # سياسة خصوصية «إصغاء» — مسودة قبل الإطلاق / Isghaa Privacy Policy — Pre-launch Draft
 
 > **الحالة / Status:** مسودة مبنية على تدقيق الكود الفعلي في
-> 2026-12-19 (`app/lib/` + `backend/app/`)، لا وعود مخترعة. لا توجد
+> 2026-12-20 (`app/lib/` + `backend/app/`)، لا وعود مخترعة. لا توجد
 > بعد خدمة تحليل إنتاجية ولا مضيف نهائي ولا جهة اتصال منشورة، فهذه
 > ليست سياسة سارية على خدمة عامة. قبل أي نشر عام يجب: تسمية
 > المشغّل وجهة الاتصال، وتوثيق المضيف وبلد الاستضافة وسجلات الخادم
@@ -9,7 +9,7 @@
 > (`lib/legal.dart`) وهذا الملف معًا.
 >
 > **Status:** A draft based on an audit of the actual code on
-> 2026-12-19 (`app/lib/` + `backend/app/`), with no invented
+> 2026-12-20 (`app/lib/` + `backend/app/`), with no invented
 > promises. There is no production analysis service, final host, or
 > published contact yet, so this is not a policy in force for a
 > public service. Before any public release: name the operator and
@@ -44,9 +44,19 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 بعد فتعلن الواجهة تعذّرهما جزئيًا دون كسر باقي المزامنة، وإن
 كان باقي مخطط الخادم مطبقًا (٨ جداول)، فالحساب غير مفعّل
 لمستخدمين بعد.
-وملفات
-العائلة والأطفال والحلقات والمعلمين المتطوعين سجلات محلية على هذا
-الجهاز فقط ولا تُرسل لأي خادم. استعادة كلمة المرور وحذف الحساب
+وإن انتهى توكن الوصول المحفوظ فقد
+يُرسل توكن التحديث وحده تلقائيًا عند فتح قسم الحساب لتجديد الجلسة،
+بلا كلمة مرور وبلا مزامنة. عائلة الخادم الاختيارية مساحة مستقلة
+بأفعال صريحة فقط (إنشاء/انضمام بدعوة/إدارة أعضاء/تحميل): تُرسل
+فيها الأسماء التي تدخلها (اسم العائلة واسم العرض، واسم الطفل
+المُدار وعمره الاختياري ودوره)، وبصمة كود الدعوة (والكود نفسه عند
+قبوله)، وإصدار موافقة مشاركة تقدم الطفل، وملخص التقدم (آيات
+محفوظة وهدف ورد ومنجزه ونقاط) ووقت تحديثه؛ ولا يُشارك ملخص طفل
+إلا بموافقة صريحة مسجلة كما في نسخة التطبيق، وجدول الموافقة غير
+مطبق على المشروع الحي بعد فترفض الواجهة مشاركة تقدم أي طفل حتى
+تطبيقه، والعائلة غير مفعّلة لمستخدمين بعد. وملفات
+العائلة المحلية والأطفال والحلقات والمعلمين المتطوعين سجلات محلية
+على هذا الجهاز فقط ولا تُرفع لأي خادم. استعادة كلمة المرور وحذف الحساب
 مبنيّان بتنفيذ إنتاجي (`lib/account_recovery.dart` +
 `lib/account_recovery_client.dart`) لكنهما خاملان تمامًا ما لم
 يُهيَّأ البناء بعنوان/مفتاح خادم الحساب وقت البناء (والاستعادة
@@ -54,8 +64,9 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 مهيأ لا يُرسل بريد استعادة ولا يُحذف حساب والواجهة تعلن ذلك.
 في بناء مهيأ وبفعل صريح منك: يُرسل بريدك لطلب الاستعادة إلى
 خادم الحساب، ويُحفظ مُتحقق PKCE مؤقت في مخزن المنصة الآمن
-(`isghaa.password_reset_pkce.v1`، عمره ساعتان، يظهر في جرد
-الخصوصية ويشمله «حذف كل البيانات» ولا يدخل النسخة الاحتياطية)
+(`isghaa.password_reset_pkce.v1`، عمره ساعتان، بنده في جرد
+الخصوصية ويشمله «حذف كل البيانات» ولا يدخل النسخة الاحتياطية،
+وإن كان الجرد لا يفحص حضوره الفعلي حاليًا)
 ولا يُرسل منه إلا تحدّيه؛ وحذف الحساب يعيد مصادقتك بكلمة
 المرور ثم يحذف الحساب وبياناته الخادمية فقط وتبقى البيانات
 المحلية على الجهاز. ولم يُختبر أيٌّ من ذلك ضد خادم حي بعد؛ قبل تفعيل
@@ -85,6 +96,18 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
   مذهب العصر)، إعدادات الإشعارات، لغة الواجهة، تصحيح التاريخ
   الهجري.
 - الموقع المختار (القسم 5).
+- حالة مزامنة التقدم الاختيارية (`isghaa.progress_sync.v1`: ربط
+  الحساب وقواعد دمج التقدم وخطة الحفظ المنقّاة وإحصاءات النشاط
+  اليومية ووقت آخر مزامنة، بلا كلمات مرور أو توكنات)، وعلامة
+  إصدار مخطط البيانات المحلية.
+- نسختان تلقائيتان على الجهاز من بياناتك المحلية المؤهلة (ومنها
+  الموقع والعائلة والأطفال) في التخزين المحلي العادي
+  (SharedPreferences) لا المشفر بكلمة مرور: نسخة ما قبل ترقية
+  شكل البيانات (`isghaa.migration_backup.v1`، قبل ترقية عند تحديث
+  التطبيق) ونسخة أمان قبل الاسترجاع اليدوي
+  (`isghaa.pre_restore_safety.v1`، قبل أي استرجاع/تراجع يدوي).
+  لا تدخلان النسخة الاحتياطية ولا تغادران الجهاز، ويمكن حذف كل
+  منهما من صفحة الاسترجاع اليدوي، ويشملهما «حذف كل البيانات».
 - بيانات العائلة المحلية (أفراد وتقدم كل فرد)، وضع الأطفال (اسم
   مستعار اختياري، عمر تقريبي اختياري، نجوم وتقدم، وبصمة مملّحة
   لرقم قفل الوالدين — لا الرقم نفسه)، حلقات الحفظ المحلية (أسماء
@@ -107,7 +130,9 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 على أندرويد النسخ الاحتياطي التلقائي للنظام معطّل لهذا التطبيق
 (`allowBackup=false`)؛ على iOS قد تشملها نسخة جهازك بحسب إعداداتك
 (لا استثناءات iOS مضبوطة بعد — قرار قبل الإطلاق). توكن هوية
-الجهاز في مخزن المنصة الآمن ويظهر في جرد الخصوصية.
+الجهاز وجلسة الحساب في مخزن المنصة الآمن ويظهر حضورهما في جرد
+الخصوصية؛ بند مُتحقق الاستعادة في الجرد لا يفحص حضوره الفعلي
+حاليًا، والجرد لا يسرد ملفات الصوت/الحزم (تُدار من شاشاتها).
 
 ### 3. التسجيل الصوتي على الجهاز
 
@@ -167,15 +192,19 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 
 في بناء debug فقط، إن أدخلت بنفسك عنوان نفق تطوير مؤقت (مثل
 جلسة Kaggle) ومفتاحه في إعدادات التطوير، يُحفظان على جهازك فقط ويُرسل الصوت + نطاق الآيات
-إلى ذلك العنوان الذي اخترته أنت، بمفتاح `X-API-Key`، عبر HTTPS
-فقط. هذه ليست خدمة إنتاج ولا يجوز تقديمها للمستخدمين كذلك.
+إلى ذلك العنوان الذي اخترته أنت، بمفتاح `X-API-Key` ومفتاح منع
+تكرار `Idempotency-Key` (النفق الحالي يتجاهله)، عبر HTTPS فقط.
+واختبار الاتصال بضغطتك يتصل بالعنوان بلا مفتاح ولا صوت، فيكشف
+عنوان IP كأي طلب شبكة. هذه ليست خدمة إنتاج ولا يجوز تقديمها للمستخدمين كذلك.
 
 ### 5. ماذا يفعل الباك إند الحالي بالصوت والبيانات
 
 الباك إند الحالي (`backend/app/main.py`)، بصدق كامل:
 
-- يكتب الصوت المرفوع ملفًا مؤقتًا أثناء الانتظار في الطابور
-  والتحليل، ثم يحذفه عند انتهاء المهمة نجاحًا أو فشلًا، وكذلك
+- يخزّن جسم الطلب مؤقتًا أثناء الرفع (ذاكرة حتى 1MiB ثم ملف
+  مؤقت يُغلق بنهاية الطلب)، ويكتب الصوت ملفًا مؤقتًا أثناء
+  الانتظار في الطابور والتحليل، ثم يحذفه عند انتهاء المهمة
+  نجاحًا أو فشلًا، وكذلك
   عند رفض الطلب (حجم/مدة/صيغة/نطاق/رواية) أو امتلاء الطابور،
   ويعيد علم `audio_deleted` في رد المهمة.
 - الكود نفسه لا يكتب الصوت في قاعدة بيانات ولا يسجّله في
@@ -199,8 +228,10 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
   بلا هويات ولا معرّفات مهام ولا مسارات خام) خلف بوابة محلية/
   مفتاح. وإن فعّل المشغّل قائمة إبطال أجهزة فهي بصمات SHA-256
   لمعرّفات أجهزة مبطلة في ملف على المضيف، لا المعرّفات نفسها.
-- إن توقفت العملية قسرًا أثناء مهمة فقد يبقى الملف المؤقت حتى
-  مسح اليتامى عند الإقلاع التالي (مجلد مؤقت مخصص للنسخة).
+- إن توقفت العملية قسرًا أثناء مهمة فقد يبقى الملف المؤقت: مسح
+  اليتامى عند الإقلاع التالي يعمل فقط إن ضبط المشغّل مجلدًا
+  مؤقتًا مخصصًا (`ISGHAA_TMP_DIR`)؛ وبلا ضبطه يبقى الملف في مجلد
+  النظام المؤقت حتى تنظيفه، فلا ندّعي حذفًا تلقائيًا عندها.
 - حدود حالية افتراضية: حجم صوت 10MiB، مدة 180 ثانية، حصة 30
   دقيقة محللة يوميًا لكل معرّف حصة (تجاوزها يخفض الأولوية ولا
   يرفض)، وكلها قابلة للضبط بمتغيرات بيئة.
@@ -299,15 +330,18 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 وضع الأطفال محلي بالكامل: اسم مستعار اختياري وعمر تقريبي اختياري
 (3–17) وتقدم ونجوم على الجهاز، بلا حساب طفل ولا محادثة ولا
 إعلانات ولا مقارنة/ترتيب ولا عقاب. قفل الوالدين برقم سري تُحفظ
-بصمته المملّحة المكررة فقط. بيانات العائلة يدخلها وليّ الأمر على
-الجهاز نفسه ولا تُرسل لخادم في الكود الحالي. أي جلسات معلمين
+بصمته المملّحة المكررة فقط. بيانات العائلة المحلية يدخلها وليّ الأمر على
+الجهاز نفسه ولا تُرفع لخادم؛ عائلة الخادم الاختيارية وملخص تقدم
+الطفل بموافقة مسجلة موصوفان في القسم 1 وغير مفعّلين لمستخدمين
+بعد. أي جلسات معلمين
 حقيقية مستقبلًا تحتاج قواعد حماية قاصرين خادمية وتحديث هذه
 السياسة قبل التفعيل.
 
 ### 11. تغيّرات مستقبلية
 
 تفعيل الحساب الاختياري لمستخدمين والمزامنة وبث القراء وجلسات المعلمين
-المباشرة وخدمة التحليل الإنتاجية غير مفعّلة حاليًا. قبل تفعيل
+المباشرة وخدمة التحليل الإنتاجية غير مفعّلة لمستخدمين بعد (بعض
+عميلها موجود خاملًا بلا إعداد بناء). قبل تفعيل
 أيٍّ منها: تحديث هذه السياسة بما يُجمع فعلًا وأين يُحفظ ومدة
 حفظه وحقوق الحذف والجهات المعالجة، وإعلام المستخدم داخل
 التطبيق، ومراجعة قانونية.
@@ -321,7 +355,7 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 | التسجيل محلي ولا يُحذف تلقائيًا | `lib/recording.dart` (`recordings/`، حذف يدوي)؛ لا حذف بعد `analyzeRecording` |
 | رفع التحليل وحقوله | `lib/analysis_client.dart` (`/v1/analyze`، `X-Client-Id` اختياري) |
 | نفق التطوير HTTPS ومحلي | `lib/dev_endpoint.dart` (فرض https، SharedPreferences) |
-| حذف صوت الخادم + احتفاظ قصير بالنتيجة | `backend/app/main.py` (`finally: unlink`، مسح يتامى عند الإقلاع، `prune_finished`)؛ مخزن دائم اختياري بلا صوت |
+| حذف صوت الخادم + احتفاظ قصير بالنتيجة | `backend/app/main.py` (spool جسم الطلب، `unlink`، مسح يتامى عند الإقلاع بشرط `ISGHAA_TMP_DIR`، `prune_finished`)؛ مخزن دائم اختياري بلا صوت |
 | الموقع اختياري ومقرّب ولا يُرسل | `lib/location.dart` (3 خانات، دقة متوسطة، بفعل المستخدم) |
 | إشعارات محلية بلا دفع | `lib/notifications.dart` + أذونات AndroidManifest/Info.plist |
 | القراء غير مفعّلين | `lib/reciters.dart` (`unverified`، منفذ رافض) |
@@ -331,7 +365,9 @@ Auth عبر REST) للمزامنة والعائلة لاحقًا، لكنه خا
 | مفتاح منع التكرار ذاكرة عميل، والخادم يحتفظ بهاشاته فقط | `lib/analysis_client.dart` (`Idempotency-Key`)؛ `backend/app/idempotency.py` (هاش مفتاح/بصمة/هوية، احتفاظ افتراضي 24h)؛ نفق التطوير يتجاهله |
 | IP لحد المعدل ذاكرة فقط، مقاييس مجمعة | `_RateLimiter` و`_count_http` في `backend/app/main.py`؛ `backend/app/metrics.py` |
 | احتفاظ الحصة ~48 ساعة بكل المخازن | `backend/app/quota.py` (مسح يومي)، `redis_store.py` (TTL 48h)، `postgres_store.py` (`prune_old`) |
-| مفاتيح/مجلدات مسجلة كلها | `test/privacy_registry_guard_test.dart` يمسح `lib/` مقابل السجلّ وقائمة الحذف |
+| مفاتيح/مجلدات مسجلة كلها | `test/privacy_registry_guard_test.dart` يمسح `lib/` مقابل السجلّ وقائمة الحذف؛ حضور هوية الجهاز/جلسة الحساب يُفحص في `settings_page.dart`، وحضور مُتحقق PKCE لا يُفحص حاليًا |
+| عائلة خادم اختيارية وحقولها وموافقة الطفل | `lib/family_sync.dart` (أسماء/عمر اختياري/دور، بصمة دعوة، إصدار موافقة، ملخص)؛ خاملة بلا إعداد وجدول الموافقة غير مطبق حيًا |
+| نسختا ما قبل الترقية/الاسترجاع المحليتان | `lib/data_migrations.dart` + `lib/backup_restore.dart` (SharedPreferences عادية، خارج النسخة الاحتياطية، حذف يدوي/شامل) |
 
 **فجوات قبل الإطلاق:** مضيف/مشغّل/اتصال/قانون وسجلات المضيف
 (ومنها سجل وصول uvicorn بحسب إعداد التشغيل)؛ استثناءات نسخ iOS
@@ -371,9 +407,23 @@ project yet, so the interface declares that part unavailable
 without breaking the rest of sync; although the rest of the
 server schema is applied (8 tables), accounts are not enabled
 for users yet.
-Family, kids, circles,
-and volunteer-teacher records are local records on this device
-only and are not sent to any server. Password recovery and account deletion are built with a
+If a saved access token has
+expired, opening the account section may automatically send the
+refresh token alone to renew the session, with no password and
+no sync. The optional server family is a separate space with
+explicit actions only (create/join by invite/manage
+members/load): it sends the names you enter (family and display
+names, a managed child's name, optional age, and role), the
+invite-code fingerprint (and the code itself when accepting),
+the child progress-sharing consent version, and the progress
+summary (memorized ayahs, wird target and done, points) with
+its update time; a child summary is shared only with recorded
+explicit consent as in the in-app text, the consent table is
+not applied to the live project yet so the interface refuses
+sharing any child progress until it is, and the family is not
+enabled for users yet. Local family, kids, circles, and
+volunteer-teacher records are local records on this device only
+and are never uploaded to any server. Password recovery and account deletion are built with a
 production implementation (`lib/account_recovery.dart` +
 `lib/account_recovery_client.dart`) but are fully inactive
 unless the build is configured with the account server URL/key
@@ -385,7 +435,8 @@ sent to the account server for the recovery request, and a
 temporary PKCE verifier is kept in platform secure storage
 (`isghaa.password_reset_pkce.v1`, two-hour lifetime, listed in
 the privacy inventory, covered by "Delete all data", never in
-backups) of which only its challenge is sent; account deletion
+backups, though the inventory entry does not currently check
+its actual presence) of which only its challenge is sent; account deletion
 re-authenticates you with your password, then deletes only the
 account and its server data while local data stays on the
 device. None of this has been tested against a live server
@@ -418,6 +469,19 @@ app documents, listed in the privacy inventory in Settings
   method, Asr madhab), notification settings, interface
   language, Hijri date correction.
 - Your chosen location (section 6).
+- The optional progress-sync state (`isghaa.progress_sync.v1`:
+  account binding, merge bases, the stripped memorization plan,
+  daily activity statistics, and last sync time, with no
+  passwords or tokens), and the local data-schema version marker.
+- Two automatic on-device copies of your eligible local data
+  (including location, family, and kids data) in ordinary local
+  storage (SharedPreferences), not password-encrypted: a
+  pre-upgrade copy (`isghaa.migration_backup.v1`, before a data
+  layout upgrade when the app updates) and a pre-restore safety
+  copy (`isghaa.pre_restore_safety.v1`, before any manual
+  restore/undo). Neither enters backups or leaves the device,
+  each can be deleted from the manual-restore page, and
+  "Delete all data" covers both.
 - Local family data (members and each member's progress), kids
   mode (optional nickname, optional approximate age, stars and
   progress, and a salted fingerprint of the parent-lock PIN —
@@ -441,8 +505,12 @@ app documents, listed in the privacy inventory in Settings
 On Android the OS automatic backup is disabled for this app
 (`allowBackup=false`); on iOS your device backup may include some
 of this data depending on your settings (no iOS exclusions are set
-yet — a pre-launch decision). The device identity token lives in
-platform secure storage and is listed in the privacy inventory.
+yet — a pre-launch decision). The device identity token and
+account session live in platform secure storage and their
+presence is shown in the privacy inventory; the recovery
+verifier entry does not currently check its actual presence,
+and the inventory does not list audio files or packs (managed
+from their own screens).
 
 ### 3. Voice recording on the device
 
@@ -517,7 +585,11 @@ In a debug build only, if you enter a temporary
 development-tunnel address (such as a Kaggle session) and its
 key in developer settings yourself, they
 are stored only on your device and audio plus ayah range go to
-the address you chose, with an `X-API-Key`, over HTTPS only.
+the address you chose, with an `X-API-Key` and an
+`Idempotency-Key` (which the current tunnel ignores), over
+HTTPS only. The connection test, at your tap, contacts the
+address with no key and no audio, revealing your IP as any
+network request does.
 That is not a production service and must not be presented to
 users as one.
 
@@ -525,8 +597,11 @@ users as one.
 
 The current backend (`backend/app/main.py`), in full honesty:
 
-- Uploaded audio is written to a temporary file while queued
-  and analyzed, then deleted when the job finishes (success or
+- The request body is spooled while it uploads (memory up to
+  1 MiB, then a temp file closed at the end of the request),
+  and uploaded audio is written to a temporary file while
+  queued and analyzed, then deleted when the job finishes
+  (success or
   failure), and also on rejection (size/duration/format/range/
   riwaya) or a full queue, returning an `audio_deleted` flag.
 - The code itself does not put audio in a database, log it, or
@@ -555,8 +630,11 @@ The current backend (`backend/app/main.py`), in full honesty:
   local/key gate. If the operator enables a device-revocation
   list, it holds SHA-256 hashes of revoked device identifiers in
   a host file, not the identifiers themselves.
-- If the process is killed mid-job, the temp file may remain
-  until the orphan sweep at next startup (dedicated temp dir).
+- If the process is killed mid-job, the temp file may remain:
+  the orphan sweep at next startup runs only if the operator
+  configured a dedicated temp directory (`ISGHAA_TMP_DIR`);
+  without one the file stays in the system temp folder until
+  that is cleaned, so no automatic deletion is claimed then.
 - Current default limits: 10MiB audio, 180 seconds, 30 analyzed
   minutes/day per quota identifier (exceeding lowers priority,
   never rejects), all configurable via environment variables.
@@ -674,8 +752,10 @@ Kids mode is fully local: optional nickname, optional approximate
 age (3–17), progress and stars on the device, with no child
 account, chat, ads, comparison/ranking, or punishment. The parent
 lock stores only a salted, iterated fingerprint of the PIN.
-Family data is entered by the guardian on the same device and is
-not sent to a server in the current code. Any future real teacher
+Local family data is entered by the guardian on the same
+device and is never uploaded; the optional server family and
+consented child progress summary are described in section 1
+and are not enabled for users yet. Any future real teacher
 sessions require server-side minor-protection rules and a policy
 update before activation.
 
@@ -683,7 +763,8 @@ update before activation.
 
 Enabling the optional account for users, sync, reciter streaming, live teacher
 sessions, and a production analysis service are not enabled
-today. Before enabling any of them: update this policy with what
+for users yet (some client code exists, inactive without
+build configuration). Before enabling any of them: update this policy with what
 is actually collected, where it is stored, retention, deletion
 rights, and processors; inform users in the app; and get legal
 review.

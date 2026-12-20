@@ -159,12 +159,22 @@ IP+هوية، وسقف تجميعي لكل IP بثلاثة أضعافه حتى �
 (نتائج منتهية وسجلات idempotency) يعمل عند الإقلاع وكل دقيقة
 في الخلفية، فلا تنتظر انتهاءات الاحتفاظ حركة مستخدمين. حجم الجسم مقيد بالبايتات
 الفعلية أثناء البث أيضًا، فالرفع chunked بلا `Content-Length`
-يُوقف عند السقف (`413`) بدل أن يُخزَّن كاملًا أولًا. CORS مغلق
+يُوقف عند السقف (`413`) بدل أن يُخزَّن كاملًا أولًا، ولجسم أي مسار
+غير صوتي سقف صغير (16KiB افتراضيًا)، ولقراءة الجسم كله مهلة
+(`ISGHAA_REQUEST_BODY_TIMEOUT_SECONDS`، افتراضي 120: رفع بالتنقيط
+يُرفض `408 REQUEST_TIMEOUT`)، والتأطير الغامض (تكرار
+`Content-Length`/`Authorization` أو اجتماعه مع
+`Transfer-Encoding`) يُرفض `400 BAD_REQUEST`، ونوع محتوى غير
+multipart على التحليل يُرفض `415` قبل تخزين الجسم. اللوجات تمر
+بمرشّح تنقية مركزي (`app/log_safety.py`): لا صوت ولا نص
+فونيمات/تفريغ ولا توكنات/أسرار/DSN ولا رسائل استثناءات خام،
+ومعرّف المهمة وسلاسل الاستعلام منقّاة من لوج وصول uvicorn. CORS مغلق
 افتراضيًا ويُفتح بأصول دقيقة في `ISGHAA_CORS_ORIGINS` فقط؛ `/docs`
 مغلق إلا بـ`ISGHAA_ENABLE_DOCS=1`. محتوى الملف يُتحقق من ترويسته
 (magic bytes) لا امتداده فقط، وffmpeg مقيد ببروتوكول `file`
 وبقائمة demuxers الصوت المسموحة فقط وبسقف مدة/زمن فك وخيط واحد
-وبيئة نظيفة بلا أسرار العملية.
+وبيئة نظيفة بلا أسرار العملية، ومخرجاته مقيدة الحجم أثناء القراءة
+وstderr مهمل لا يُخزَّن ولا يُسجَّل.
 
 عدم تكرار الرفع (idempotency): هيدر اختياري `Idempotency-Key`
 (التطبيق يرسله دائمًا: مفتاح ثابت لكل محاولة منطقية). الخادم يربطه
@@ -253,7 +263,9 @@ SERVICE_SHUTDOWN`، مع رد الحصة وحذف الصوت دائمًا)، `au
 `401 UNAUTHORIZED | DEVICE_TOKEN_INVALID | DEVICE_TOKEN_EXPIRED |
 DEVICE_TOKEN_REVOKED | METRICS_UNAUTHORIZED`،
 `404 JOB_NOT_FOUND | NOT_FOUND | METRICS_DISABLED`،
-`405 METHOD_NOT_ALLOWED`، `413 AUDIO_TOO_LARGE | REQUEST_TOO_LARGE`،
+`400 BAD_REQUEST`، `405 METHOD_NOT_ALLOWED`،
+`408 REQUEST_TIMEOUT`، `413 AUDIO_TOO_LARGE | REQUEST_TOO_LARGE`،
+`415 UNSUPPORTED_MEDIA_TYPE`،
 `422 VALIDATION_ERROR | RIWAYA_NOT_SUPPORTED_FOR_AI | INVALID_SURAH |
 INVALID_AYAH_RANGE | AYAH_OUT_OF_RANGE | UNSUPPORTED_AUDIO_FORMAT |
 EMPTY_AUDIO | DURATION_REQUIRED | AUDIO_TOO_LONG |
@@ -294,6 +306,12 @@ SERVICE_UNAVAILABLE` (الأوسطان مع `Retry-After`؛ امتلاء سعة 
   موديل عالق لا يحجز العامل والحصة وملف الصوت للأبد — المهمة تفشل
   بـ`ANALYSIS_TIMEOUT` وتُردّ الحصة ويُحذف الصوت ويتحرر العامل.
   (الإلغاء لا يقتل خيط استدلال بدأ فعلًا؛ ينتهي وحده في الخلفية.)
+- أقصى انتظار في الطابور `ISGHAA_QUEUE_MAX_WAIT_SECONDS`
+  (افتراضي 3600) في التنفيذات الثلاثة: مهمة تجاوزته وهي منتظرة
+  تفشل بـ`QUEUE_WAIT_TIMEOUT` وتُردّ حصتها ويُحذف صوتها، فلا يبقى
+  تسجيل على القرص خلف طابور عميق بلا حد. ومهلة إحماء الموديل
+  `ISGHAA_MODEL_WARMUP_TIMEOUT_SECONDS` (افتراضي 900) تجعل تحميلًا
+  عالقًا فشل جاهزية صريحًا بدل `/ready` معلّقة للأبد.
 - التزامن داخل العملية `ISGHAA_MAX_CONCURRENCY` (افتراضي 2).
   الطابور والحصة والمهام خلف واجهات مجردة (`app/ports.py`:
   `QuotaPort`/`JobStorePort`/`JobQueuePort`). الافتراضي تنفيذ
@@ -491,6 +509,8 @@ backend/
   scripts/benchmark_muaalem.py  # CPU/GPU timing/memory benchmark (no accuracy)
   scripts/load_test.py  # local fake-model load test -> docs/load-test-report.md
   scripts/check_alerts.py  # local alert check CLI (exit code, sends nothing)
+  scripts/release_ops.py   # local snapshot/verify/restore/prune/health (deploys nothing)
+  docs/release-rollback.md # local release & rollback plan + drill record
   scripts/revoke_device.py  # admin CLI: revoke/unrevoke/check/list one device
   scripts/verify_transcript_vs_tanzil.py  # reference-text consistency check
   tests/               # pytest (API, model contract, device security, ports, store backends)

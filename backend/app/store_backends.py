@@ -49,6 +49,7 @@ def _queue_kwargs(settings: Settings) -> dict:
             settings.queue_max_waiting_per_identity,
         "low_priority_max_wait_seconds":
             settings.low_priority_max_wait_seconds,
+        "queue_max_wait_seconds": settings.queue_max_wait_seconds,
     }
 
 
@@ -68,6 +69,7 @@ def build_store_backend(
 
         def make_queue(handler, on_dropped=None, store=None):
             return JobQueue(handler=handler, store=store or _store,
+                            on_dropped=on_dropped,
                             **_queue_kwargs(settings))
 
         return StoreBackend(
@@ -98,6 +100,10 @@ def build_store_backend(
                 decode_responses=True,
                 socket_connect_timeout=5,
                 socket_timeout=10,
+                # A timed-out write must surface, not silently
+                # retry and risk double-applying.
+                retry_on_timeout=False,
+                health_check_interval=30,
             )
         try:
             redis_client.ping()
@@ -153,6 +159,14 @@ def build_store_backend(
                     settings.postgres_dsn,
                     autocommit=True,
                     connect_timeout=5,
+                    # Explicit server-side ceilings: one hung
+                    # statement/lock wait must not pin the single
+                    # shared connection (and its lock) forever.
+                    options=(
+                        "-c statement_timeout=10000 "
+                        "-c lock_timeout=5000 "
+                        "-c idle_in_transaction_session_timeout=30000"
+                    ),
                 )
             except Exception as exc:
                 # Never echo the DSN: it may carry a password.

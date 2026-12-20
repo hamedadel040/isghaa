@@ -199,9 +199,13 @@
 
 الصوت يُكتب ملفًا مؤقتًا (صلاحيات `0600`)، يُحلَّل، ثم **يُحذف
 دائمًا** — نجاحًا أو خطأ موديل أو رفض طلب أو إعادة idempotency أو
-امتلاء طابور — ولا يُخزَّن ولا يُسجَّل ولا يدخل Redis/Postgres
-(السجل الدائم بلا مسار/بايتات صوت) ولا يحتفظ به الموديل. بصمة
-idempotency هاش SHA-256 فقط، والمفتاح/الهوية الخامان لا يُخزَّنان.
+امتلاء طابور أو تجاوز أقصى انتظار فيه — ولا يُخزَّن ولا يُسجَّل ولا
+يدخل Redis/Postgres (السجل الدائم بلا مسار/بايتات صوت) ولا يحتفظ به
+الموديل. بصمة idempotency هاش SHA-256 فقط، والمفتاح/الهوية الخامان
+لا يُخزَّنان. اللوجات (تطبيق + uvicorn) تمر بمرشّح تنقية مركزي
+(`app/log_safety.py`): لا بايتات صوت ولا نص فونيمات/تفريغ ولا توكنات
+ولا أسرار ولا DSN ولا رسائل استثناءات خام (نوع الاستثناء وإطاراته
+فقط)، ومعرّف المهمة في مسار لوج الوصول وسلاسل الاستعلام منقّاة.
 
 ## 6. الحدود والحصة / Limits & quota (الافتراضيات)
 
@@ -211,7 +215,10 @@ idempotency هاش SHA-256 فقط، والمفتاح/الهوية الخامان
 | الحد | الافتراضي | متغير البيئة | عند التجاوز |
 |---|---|---|---|
 | حجم ملف الصوت | 10 MiB (`10485760` بايت) | `ISGHAA_MAX_AUDIO_BYTES` | `413 AUDIO_TOO_LARGE` |
-| حجم جسم الطلب كله | حد الصوت + 64 KiB هامش multipart | — (مشتق) | `413 AUDIO_TOO_LARGE` على `/v1/analyze`، و`413 REQUEST_TOO_LARGE` على أي مسار آخر؛ يُفحص بـ`Content-Length` وبالبايتات الفعلية أثناء البث (chunked أيضًا) |
+| حجم جسم الطلب كله | حد الصوت + 64 KiB هامش multipart على `/v1/analyze`؛ 16 KiB على أي مسار آخر | `ISGHAA_MAX_NON_AUDIO_BODY_BYTES` (غير الصوتي) | `413 AUDIO_TOO_LARGE` على `/v1/analyze`، و`413 REQUEST_TOO_LARGE` على أي مسار آخر؛ يُفحص بـ`Content-Length` وبالبايتات الفعلية أثناء البث (chunked أيضًا) |
+| مهلة وصول جسم الطلب | 120 ثانية للجسم كله | `ISGHAA_REQUEST_BODY_TIMEOUT_SECONDS` | `408 REQUEST_TIMEOUT`؛ رفع بطيء بالتنقيط لا يحجز اتصالًا وملف spool بلا حد |
+| تأطير HTTP | `Content-Length` رقمي واحد فقط، ولا يجتمع مع `Transfer-Encoding`، و`chunked` فقط، وترويسات مفردة بلا تكرار وبسقوف طول | — | `400 BAD_REQUEST` قبل المصادقة وقراءة الجسم |
+| نوع محتوى التحليل | `multipart/form-data` بحدّ (boundary) سليم إن أُرسل `Content-Type` | — | `415 UNSUPPORTED_MEDIA_TYPE` قبل تخزين الجسم مؤقتًا (غياب الترويسة أو `application/x-www-form-urlencoded` يبقى `422 VALIDATION_ERROR` كالسابق) |
 | مدة الصوت | 180 ثانية | `ISGHAA_MAX_AUDIO_SECONDS` | `422 AUDIO_TOO_LONG` (قسّم لمقاطع أقصر) |
 | الحصة اليومية | 30 دقيقة محللة/هوية/يوم UTC | `ISGHAA_DAILY_QUOTA_MINUTES` | **لا رفض أبدًا**: أولوية `low` + `over_quota:true` + رسالة واضحة (طابور متدرج مجاني) |
 | إرسال التحليل | 20/دقيقة لكل (IP+هوية)، وسقف تجميعي 60/دقيقة لكل IP | `ISGHAA_RATE_LIMIT_PER_MINUTE` (التجميعي = 3×) | `429 RATE_LIMITED` + `Retry-After` (ثوانٍ)؛ قبل قراءة الرفع |
@@ -223,6 +230,8 @@ idempotency هاش SHA-256 فقط، والمفتاح/الهوية الخامان
 | تزامن التحليل | 2 لكل عملية | `ISGHAA_MAX_CONCURRENCY` | انتظار في الطابور (لا رفض) |
 | منع تجويع الأولوية المنخفضة | انضمام لنطاق العادية بعد 300 ث انتظار، ونطاق صلب متقدم بعد 600 ث لأي أولوية | `ISGHAA_LOW_PRIORITY_MAX_WAIT_SECONDS` (الصلب = ضعفه) | تُرتَّب داخل النطاق بجولة العدالة ثم الوصول (لا انفجار خلفية كاملة قبل العادية، ولا تجويع بلا حد لجولة عالية) |
 | مهلة تحليل واحد | 600 ث | `ISGHAA_ANALYSIS_TIMEOUT_SECONDS` | مهمة `failed/ANALYSIS_TIMEOUT` + رد حصة + حذف صوت |
+| أقصى انتظار في الطابور | 3600 ث | `ISGHAA_QUEUE_MAX_WAIT_SECONDS` | مهمة `failed/QUEUE_WAIT_TIMEOUT` + رد حصة + حذف صوت؛ لا يُحتفظ بتسجيل منتظرًا بلا حد |
+| مهلة إحماء الموديل | 900 ث | `ISGHAA_MODEL_WARMUP_TIMEOUT_SECONDS` | فشل warmup صريح (`/ready` ‏503 و`MODEL_NOT_READY`) بدل جاهزية معلّقة للأبد |
 | احتفاظ نتيجة مهمة منتهية | 3600 ث | `ISGHAA_JOB_RETENTION_SECONDS` | بعدها `404 JOB_NOT_FOUND` |
 | نافذة idempotency | 24 ساعة، مقيدة فعليًا باحتفاظ المهمة | `ISGHAA_IDEMPOTENCY_RETENTION_SECONDS` | بعدها رفع جديد عادي |
 | `X-Client-Id` (قديم) | `^[A-Za-z0-9._-]{1,128}$` | — | `422 INVALID_CLIENT_ID` |
@@ -250,8 +259,9 @@ idempotency تُحسب في حد المعدل لا في الحصة. حدود ا�
 التجميعي لكل IP يبطئانه ولا يمنعانه — حدّ صريح.
 
 ترتيب فحوص `/v1/analyze` (يحدد أي رمز يعود عند تعدد الأخطاء):
-حجم الجسم المعلن ← مصادقة ← حد معدل ← حجم الجسم الفعلي أثناء البث
-← صحة `Idempotency-Key` ← جاهزية الموديل (`MODEL_NOT_READY`) ←
+سلامة الترويسات/التأطير ← حجم الجسم المعلن ← مصادقة ← حد معدل ←
+نوع المحتوى وصحة `Idempotency-Key` ← حجم الجسم الفعلي ومهلته أثناء
+البث ← جاهزية الموديل (`MODEL_NOT_READY`) ←
 رواية ← نطاق سورة/آيات ← امتداد الصيغة ← حجم الملف ← فراغه ←
 محتواه (magic) ← مدته ← idempotency ← حصة ← سعة الطابور.
 أخطاء تحقق الحقول (`VALIDATION_ERROR`) تحدث عند تحليل multipart،
@@ -278,7 +288,10 @@ idempotency تُحسب في حد المعدل لا في الحصة. حدود ا�
 | `404` | `NOT_FOUND` / `METRICS_DISABLED` | مسار مجهول (منه `/v2/…` و`/docs` المغلق) / مقاييس معطلة |
 | `405` | `METHOD_NOT_ALLOWED` | طريقة خاطئة على مسار معروف (+`Allow`) |
 | `409` | `IDEMPOTENCY_KEY_CONFLICT` / `IDEMPOTENCY_IN_PROGRESS` | §4 (الثاني +`Retry-After: 2`) |
+| `400` | `BAD_REQUEST` | تأطير/ترويسات غامضة أو مكررة أو متضاربة (§6) |
+| `408` | `REQUEST_TIMEOUT` | جسم الطلب لم يكتمل قبل مهلته (§6) |
 | `413` | `AUDIO_TOO_LARGE` / `REQUEST_TOO_LARGE` | §6 |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type` غير multipart على `/v1/analyze` (§6) |
 | `422` | `VALIDATION_ERROR` | حقل لازم مفقود/نوع خاطئ (+`fields`) |
 | `422` | `RIWAYA_NOT_SUPPORTED_FOR_AI` | رواية غير حفص للتصحيح الآلي |
 | `422` | `INVALID_SURAH` / `INVALID_AYAH_RANGE` / `AYAH_OUT_OF_RANGE` | سورة خارج 1–114 / نطاق مقلوب أو يبدأ قبل 1 / نهاية بعد عدد آيات السورة |
@@ -290,7 +303,7 @@ idempotency تُحسب في حد المعدل لا في الحصة. حدود ا�
 | `503` | `MODEL_NOT_READY` | فشل warmup الموديل؛ قبل خصم الحصة (+`Retry-After: 30`) |
 | `503` | `QUEUE_FULL` | سعة الطابور ممتلئة، ليس رفض حصة (+`Retry-After: 30`) |
 | `503` | `SERVICE_UNAVAILABLE` | مخزن دائم (حصة/طابور/idempotency) غير متاح؛ لا مهمة ولا خصم، والصوت محذوف |
-| `400`/`403`/غيرها | `BAD_REQUEST` / `FORBIDDEN` / `HTTP_ERROR` / `INTERNAL_ERROR` | أخطاء إطار/داخلية نادرة بالمغلف نفسه؛ `5xx` أعد المحاولة لاحقًا |
+| `403`/غيرها | `FORBIDDEN` / `HTTP_ERROR` / `INTERNAL_ERROR` | أخطاء إطار/داخلية نادرة بالمغلف نفسه؛ `5xx` أعد المحاولة لاحقًا |
 
 أخطاء المهمة نفسها ليست أخطاء HTTP: تظهر في `GET /v1/jobs/{id}`
 بحقل `error` (§4) مع `200`.

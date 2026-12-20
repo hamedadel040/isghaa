@@ -28,13 +28,33 @@ class FakeNotificationPort implements NotificationPort {
   bool? permissionResult = true;
   bool? lastExactAlarmRequest;
 
+  /// حالة الإذن كما يراها النظام؛ تتغير في الاختبارات كأن
+  /// المستخدم منحها/سحبها من إعدادات الجهاز.
+  bool? permissionState = true;
+
+  /// محاكاة تعذّر قراءة قائمة المعلّق من النظام.
+  bool failPending = false;
+
   @override
   Future<void> initialize() async => initialized = true;
 
   @override
-  Future<bool?> requestPermissions({bool exactAlarm = false}) async {
+  Future<bool?> requestPermissions({
+    bool exactAlarm = false,
+    bool force = false,
+  }) async {
     lastExactAlarmRequest = exactAlarm;
+    permissionState = permissionResult;
     return permissionResult;
+  }
+
+  @override
+  Future<bool?> checkPermissions() async => permissionState;
+
+  @override
+  Future<List<int>> pendingIds() async {
+    if (failPending) throw StateError('pending unavailable');
+    return scheduled.keys.toList();
   }
 
   @override

@@ -249,17 +249,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('120 من 6236 آية'), findsOneWidget);
-      expect(find.textContaining('10 من 30 يومًا'), findsOneWidget);
+      expect(find.textContaining('١٢٠ من ٦٢٣٦ آية'), findsOneWidget);
+      expect(find.textContaining('١٠ من ٣٠ يومًا'), findsOneWidget);
       expect(find.byType(StatsBarChart), findsOneWidget);
       expect(find.textContaining('تقرير آخر ٧ أيام'), findsOneWidget);
       // Memorized doubled vs previous week (10 vs 5).
       await tester.scrollUntilVisible(
-        find.textContaining('أعلى من الفترة السابقة بـ100٪'),
+        find.textContaining('أعلى من الفترة السابقة بـ١٠٠٪'),
         200,
       );
       expect(
-        find.textContaining('أعلى من الفترة السابقة بـ100٪'),
+        find.textContaining('أعلى من الفترة السابقة بـ١٠٠٪'),
         findsWidgets,
       );
 
@@ -282,7 +282,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('7 من 6236 آية'), findsOneWidget);
+      expect(find.textContaining('٧ من ٦٢٣٦ آية'), findsOneWidget);
       expect(find.textContaining('لا نشاط مؤرخًا بعد'), findsOneWidget);
       expect(find.byType(StatsBarChart), findsNothing);
     });

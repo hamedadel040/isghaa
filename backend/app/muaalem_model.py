@@ -46,12 +46,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import select
 import subprocess
+import time
 import threading
 from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from pathlib import Path
 from typing import Any, Callable
 
+from .log_safety import install_log_safety
 from .compute_device import (
     CudaProbe,
     ResolvedCompute,
@@ -71,6 +74,7 @@ from .word_alignment import WordBoundaries, align_errors, build_word_boundaries
 MODEL_NAME = "obadx/muaalem-model-v3_2"
 SAMPLE_RATE = 16000
 
+install_log_safety()
 log = logging.getLogger("isghaa.muaalem")
 
 AI_ADVISORY_AR = (
@@ -368,35 +372,73 @@ def decode_audio_ffmpeg(
             max_seconds,
             declared_seconds + _DECLARED_DURATION_GRACE_SECONDS,
         )
+    # Bounded streaming read: capture_output would buffer however
+    # much a crafted file makes ffmpeg emit (stdout PCM and stderr
+    # alike) before any cap ran. stderr goes to DEVNULL (its text
+    # can carry paths/container metadata and is never needed: the
+    # error is fixed), stdout is capped at the PCM size the
+    # duration limit implies, and the whole decode has a deadline.
+    timeout = min(120.0, 30.0 + limit)
+    max_pcm_bytes = int((limit + 0.5) * SAMPLE_RATE) * 4 + 64 * 1024
+    proc = subprocess.Popen(
+        [
+            "ffmpeg", "-nostdin", "-v", "error",
+            "-max_alloc", str(64 * 1024 * 1024),
+            "-protocol_whitelist", "file",
+            "-format_whitelist", _FFMPEG_FORMAT_WHITELIST,
+            "-threads", "1",
+            "-i", str(audio_path),
+            "-map", "0:a:0",
+            "-t", str(limit),
+            "-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "f32le", "-",
+        ],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env={
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "LC_ALL": "C",
+        },
+    )
+    assert proc.stdout is not None
+    chunks: list[bytes] = []
+    seen = 0
+    deadline = time.monotonic() + timeout
     try:
-        proc = subprocess.run(
-            [
-                "ffmpeg", "-nostdin", "-v", "error",
-                "-max_alloc", str(64 * 1024 * 1024),
-                "-protocol_whitelist", "file",
-                "-format_whitelist", _FFMPEG_FORMAT_WHITELIST,
-                "-threads", "1",
-                "-i", str(audio_path),
-                "-map", "0:a:0",
-                "-t", str(limit),
-                "-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "f32le", "-",
-            ],
-            capture_output=True,
-            check=False,
-            # Decode of a capped segment is seconds of work; the
-            # timeout scales with the cap so a crafted file cannot
-            # pin a worker for the full 120s on a 1s declaration.
-            timeout=min(120.0, 30.0 + limit),
-            env={
-                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-                "LC_ALL": "C",
-            },
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("ffmpeg decode timed out") from exc
-    if proc.returncode != 0 or not proc.stdout:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                proc.kill()
+                raise RuntimeError("ffmpeg decode timed out")
+            ready, _, _ = select.select(
+                [proc.stdout], [], [], remaining)
+            if not ready:
+                proc.kill()
+                raise RuntimeError("ffmpeg decode timed out")
+            chunk = os.read(proc.stdout.fileno(), 64 * 1024)
+            if not chunk:
+                break
+            seen += len(chunk)
+            if seen > max_pcm_bytes:
+                proc.kill()
+                raise RuntimeError(
+                    "decoded audio exceeds the duration limit")
+            chunks.append(chunk)
+        remaining = deadline - time.monotonic()
+        try:
+            returncode = proc.wait(timeout=max(remaining, 0.0))
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            raise RuntimeError("ffmpeg decode timed out") from None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        proc.stdout.close()
+    stdout = b"".join(chunks)
+    if returncode != 0 or not stdout:
         raise RuntimeError("ffmpeg could not decode the uploaded audio")
-    wave = np.frombuffer(proc.stdout, dtype=np.float32).copy()
+    wave = np.frombuffer(stdout, dtype=np.float32).copy()
     if len(wave) > (limit + 0.5) * SAMPLE_RATE:
         raise RuntimeError("decoded audio exceeds the duration limit")
     return wave

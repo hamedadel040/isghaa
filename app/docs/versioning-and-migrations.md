@@ -106,8 +106,17 @@ throws and never blocks opening the app; every outcome is a
   snapshot + verify + rollback above is the safety net, and a
   power loss exactly during rollback can still leave a mixed state
   with the pre-upgrade copy preserved in the backup slot for the
-  next launch's retry. There is no user-facing restore UI for that
-  slot yet.
+  next launch's retry. Since 2026-12-19 that slot also has a
+  user-facing manual restore UI (Settings -> manual restore,
+  `lib/backup_restore_page.dart`): schema status, diff preview,
+  explicit confirmation, a pre-restore safety copy
+  (`isghaa.pre_restore_safety.v1`, excluded from migration
+  snapshots so snapshots never nest), automatic rollback on
+  failure, manual undo, and explicit deletion of either slot.
+  Manual restore of the pre-upgrade copy is blocked when the
+  device data is from a newer schema than the app or the marker
+  is corrupt, unknown keys in the slot are never written, and the
+  schema marker itself is never touched by a restore.
 - Only SharedPreferences data is covered. Secure-storage secrets,
   content-pack files, recordings, and download files have their
   own formats and are not migrated here.

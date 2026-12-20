@@ -268,7 +268,7 @@ void main() {
       expect(countdown.hijriYear, 1448);
       expect(countdown.daysUntilStart, 52);
       expect(countdown.startGregorian, DateTime.utc(2027, 2, 8));
-      expect(countdownLabelArabic(52), 'بعد 52 يومًا');
+      expect(countdownLabelArabic(52), 'بعد ٥٢ يومًا');
     });
 
     test('قبل رمضان بيوم، وأول يوم، وآخر يوم، وبعد العيد', () {
@@ -298,9 +298,9 @@ void main() {
       expect(countdownLabelArabic(0), 'اليوم');
       expect(countdownLabelArabic(1), 'غدًا');
       expect(countdownLabelArabic(2), 'بعد يومين');
-      expect(countdownLabelArabic(5), 'بعد 5 أيام');
-      expect(countdownLabelArabic(10), 'بعد 10 أيام');
-      expect(countdownLabelArabic(11), 'بعد 11 يومًا');
+      expect(countdownLabelArabic(5), 'بعد ٥ أيام');
+      expect(countdownLabelArabic(10), 'بعد ١٠ أيام');
+      expect(countdownLabelArabic(11), 'بعد ١١ يومًا');
     });
   });
 
@@ -381,9 +381,9 @@ void main() {
           home: Scaffold(body: HijriCard(today: DateTime(2026, 12, 18))),
         ),
       );
-      expect(find.text('8 رجب 1448 هـ'), findsOneWidget);
+      expect(find.text('٨ رجب ١٤٤٨ هـ'), findsOneWidget);
       expect(find.textContaining('الإسراء والمعراج'), findsOneWidget);
-      expect(find.textContaining('رمضان 1448 هـ بعد 52 يومًا'), findsOneWidget);
+      expect(find.textContaining('رمضان ١٤٤٨ هـ بعد ٥٢ يومًا'), findsOneWidget);
       expect(find.textContaining('قد يفرق يومًا عن أم القرى'), findsOneWidget);
     });
 
@@ -394,11 +394,11 @@ void main() {
         MaterialApp(home: HijriPage(today: DateTime(2026, 12, 18))),
       );
       expect(find.text('التقويم الهجري'), findsOneWidget);
-      expect(find.text('8 رجب 1448 هـ'), findsOneWidget);
+      expect(find.text('٨ رجب ١٤٤٨ هـ'), findsOneWidget);
 
       await tester.tap(find.text('-1'));
       await tester.pump();
-      expect(find.text('7 رجب 1448 هـ'), findsOneWidget);
+      expect(find.text('٧ رجب ١٤٤٨ هـ'), findsOneWidget);
 
       await tester.scrollUntilVisible(
         find.textContaining('وردك اليومي: 20–21 صفحة'),

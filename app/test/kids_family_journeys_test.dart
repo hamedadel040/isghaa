@@ -449,12 +449,13 @@ void main() {
       await tester.enterText(
         find.widgetWithText(
           TextField,
-          'العمر (اختياري — أقل من ١٨ يعني قاصرًا)',
+          'العمر (إلزامي — أقل من ١٨ يعني قاصرًا)',
         ),
         '10',
       );
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('book-guardian')), 'أم نور');
+      await tester.enterText(find.byKey(const Key('book-guardian-age')), '40');
       for (final label in [
         'ولي الأمر حاضر وموافق على الحضور',
         'ولي الأمر يوافق على التسجيل',

@@ -378,7 +378,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(picker.calls, 1);
       expect(controller.items.first, picked);
-      expect(find.textContaining('تعذّر نسخ 1 ملف'), findsOneWidget);
+      expect(find.textContaining('تعذّر نسخ ١ ملف'), findsOneWidget);
       // العنصر الجديد في مقدمة القائمة أسفل بطاقة التشغيل:
       // نمرر إليه لأنه خارج الشاشة في ListView كسولة.
       await tester.scrollUntilVisible(find.text('from-device.mp3'), 200);

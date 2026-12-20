@@ -632,6 +632,15 @@ class FakePostgresConnection:
         row["status"] = "failed"
         return [(row["id"],)]
 
+    def _sql_queue_expire_one(self, params):
+        job_id, instance = params
+        row = self.jobs.get(job_id)
+        if (row is None or row["status"] != "queued"
+                or row["instance_id"] != instance):
+            return []
+        row["status"] = "failed"
+        return [(row["id"],)]
+
     def _sql_queue_claim(self, params):
         hard_cutoff, aged_cutoff, instance = params
         own = [r for r in self._queued()
@@ -689,7 +698,8 @@ class Harness:
         }
         kwargs.update(overrides)
         if self.name == "memory":
-            return JobQueue(store=self.store, **kwargs)
+            return JobQueue(store=self.store, on_dropped=on_dropped,
+                            **kwargs)
         if self.name == "redis":
             return RedisJobQueue(
                 self.fake, self.store, on_dropped=on_dropped,

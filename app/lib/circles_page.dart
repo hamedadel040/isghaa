@@ -60,6 +60,20 @@ class _CirclesPageState extends State<CirclesPage> {
   String? _noticeTemplate;
   List<Object?> _noticeArgs = const [];
 
+  /// حارس إجراءات: نقرة مزدوجة على زر الإنشاء/الإضافة كانت
+  /// تفتح حوارين متراكبين بنفس المتحكمات أو تكرر الحلقة/العضو.
+  bool _busy = false;
+
+  Future<void> _guarded(Future<void> Function() action) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      await action();
+    } finally {
+      _busy = false;
+    }
+  }
+
   // Dialog controllers live in State (disposed with the page), as in
   // family_page.dart, so dialog exit animations never touch a
   // disposed controller.
@@ -70,6 +84,23 @@ class _CirclesPageState extends State<CirclesPage> {
   final _checkInController = TextEditingController();
 
   DateTime get _today => circleDateOnly(widget.today ?? DateTime.now());
+
+  /// أرقام عربية (٠-٩) ومشرقية (۰-۹) مقبولة كالأرقام اللاتينية:
+  /// لوحة مفاتيح عربية لا يجب أن تُرفض صامتة في حقل الآيات.
+  static final _digitsFormatter = FilteringTextInputFormatter.allow(
+    RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9]'),
+  );
+
+  static int? _parseCount(String text) {
+    final normalized = text.replaceAllMapped(
+      RegExp(r'[\u0660-\u0669\u06F0-\u06F9]'),
+      (match) {
+        final code = match.group(0)!.codeUnitAt(0);
+        return '${code >= 0x6F0 ? code - 0x6F0 : code - 0x660}';
+      },
+    );
+    return int.tryParse(normalized);
+  }
 
   @override
   void initState() {
@@ -92,21 +123,48 @@ class _CirclesPageState extends State<CirclesPage> {
   }
 
   Future<void> _load() async {
-    final state = await _store.load();
-    if (mounted) setState(() => _state = state);
+    try {
+      final state = await _store.load();
+      if (mounted) setState(() => _state = state);
+    } catch (_) {
+      // فشل قراءة المخزن لا يترك مؤشر تحميل أبديًا ولا ينهار:
+      // حالة فارغة مع تنبيه صريح (البيانات على القرص لم تُمس).
+      if (mounted) {
+        setState(() {
+          _state = CirclesState();
+          _noticeTemplate =
+              'تعذّرت قراءة حالة البيانات المحلية على هذا الجهاز.';
+          _noticeArgs = const [];
+        });
+      }
+    }
   }
 
-  Future<void> _persist([
+  /// يحفظ ويعرض تنبيه النجاح؛ عند فشل الحفظ يعرض تنبيه الفشل
+  /// بدل إعلان نجاح لم يصل إلى القرص (التعديل باقٍ في الذاكرة
+  /// وسيُحفظ مع أول حفظ ناجح تالٍ).
+  Future<bool> _persist([
     String? notice,
     List<Object?> noticeArgs = const [],
   ]) async {
-    await _store.save(_state!);
+    try {
+      await _store.save(_state!);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _noticeTemplate = 'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.';
+          _noticeArgs = const [];
+        });
+      }
+      return false;
+    }
     if (mounted) {
       setState(() {
         _noticeTemplate = notice;
         _noticeArgs = noticeArgs;
       });
     }
+    return true;
   }
 
   CirclesPalette _palette(BuildContext context) {
@@ -152,9 +210,11 @@ class _CirclesPageState extends State<CirclesPage> {
               children: [
                 TextField(
                   controller: _ayahsPerDayController,
+                  maxLength: 4,
                   keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [_digitsFormatter],
                   decoration: InputDecoration(
+                    counterText: '',
                     labelText: 'آيات الورد لكل عضو في اليوم'.tr(
                       context.language,
                     ),
@@ -200,7 +260,7 @@ class _CirclesPageState extends State<CirclesPage> {
             ),
             FilledButton(
               onPressed: () {
-                final ayahs = int.tryParse(_ayahsPerDayController.text);
+                final ayahs = _parseCount(_ayahsPerDayController.text);
                 if (ayahs == null ||
                     ayahs < 1 ||
                     ayahs > 6236 ||
@@ -242,13 +302,17 @@ class _CirclesPageState extends State<CirclesPage> {
             children: [
               TextField(
                 controller: _circleNameController,
+                maxLength: 60,
                 decoration: InputDecoration(
+                  counterText: '',
                   labelText: 'اسم الحلقة'.tr(context.language),
                 ),
               ),
               TextField(
                 controller: _supervisorNameController,
+                maxLength: 40,
                 decoration: InputDecoration(
+                  counterText: '',
                   labelText: 'اسم المشرف'.tr(context.language),
                 ),
               ),
@@ -304,6 +368,14 @@ class _CirclesPageState extends State<CirclesPage> {
       );
       _selectedCircleId = circle.id;
       await _persist('أُنشئت حلقة «{0}» على هذا الجهاز.', [circle.name]);
+    } on StateError {
+      // بلوغ سقف الحلقات كان استثناءً غير ملتقط ينهار به الإجراء.
+      if (mounted) {
+        setState(() {
+          _noticeTemplate = 'بلغت الحد الأقصى للحلقات على هذا الجهاز؛ احذف حلقة لا تحتاجها ثم أعد المحاولة.';
+          _noticeArgs = const [];
+        });
+      }
     } on ArgumentError {
       if (mounted) {
         setState(() {
@@ -328,7 +400,9 @@ class _CirclesPageState extends State<CirclesPage> {
             children: [
               TextField(
                 controller: _memberNameController,
+                maxLength: 40,
                 decoration: InputDecoration(
+                  counterText: '',
                   labelText: 'اسم العضو'.tr(context.language),
                 ),
               ),
@@ -416,9 +490,11 @@ class _CirclesPageState extends State<CirclesPage> {
             children: [
               TextField(
                 controller: _checkInController,
+                maxLength: 4,
                 keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                inputFormatters: [_digitsFormatter],
                 decoration: InputDecoration(
+                  counterText: '',
                   labelText: 'آيات أنجزها من ورد اليوم ({0})'.trf(
                     context.language,
                     [circle.schedule.ayahsPerDay],
@@ -441,7 +517,7 @@ class _CirclesPageState extends State<CirclesPage> {
             ),
             FilledButton(
               onPressed: () {
-                final value = int.tryParse(_checkInController.text);
+                final value = _parseCount(_checkInController.text);
                 if (value == null || value < 0 || value > 6236) {
                   setDialogState(
                     () => error = 'أدخل عدد آيات صحيحًا (٠–٦٢٣٦).'.tr(
@@ -459,7 +535,17 @@ class _CirclesPageState extends State<CirclesPage> {
       ),
     );
     if (done == null || !mounted) return;
-    circle.recordCheckIn(memberId: member.id, date: _today, ayahsDone: done);
+    if (!circle.recordCheckIn(
+      memberId: member.id,
+      date: _today,
+      ayahsDone: done,
+    )) {
+      setState(() {
+        _noticeTemplate = 'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.';
+        _noticeArgs = const [];
+      });
+      return;
+    }
     await _persist('سُجّل إنجاز {0}: {1} آية اليوم.', [member.name, done]);
   }
 
@@ -510,9 +596,9 @@ class _CirclesPageState extends State<CirclesPage> {
         floatingActionButton: state == null
             ? null
             : FloatingActionButton.extended(
-                onPressed: selected == null
-                    ? _createCircle
-                    : () => _addMember(selected),
+                onPressed: () => _guarded(
+                  selected == null ? _createCircle : () => _addMember(selected),
+                ),
                 icon: const Icon(Icons.add),
                 label: Text(
                   selected == null
@@ -592,7 +678,7 @@ class _CirclesPageState extends State<CirclesPage> {
     final todayProgress = circle.progressOn(_today);
     final weekStart = _today.subtract(const Duration(days: 6));
     final weekProgress = circle.groupProgress(weekStart, _today);
-    final leaderboard = circle.memberProgress(weekStart, _today);
+    final memberProgress = circle.memberProgress(weekStart, _today);
     final scheduledToday = circle.schedule.isScheduledOn(_today);
 
     Widget progressCard(String title, CircleGroupProgress progress) {
@@ -652,15 +738,15 @@ class _CirclesPageState extends State<CirclesPage> {
             ),
           ),
           TextButton.icon(
-            onPressed: () async {
+            onPressed: () => _guarded(() async {
               final schedule = await _scheduleDialog(
                 title: 'تعديل جدول الورد'.tr(context.language),
                 initial: circle.schedule,
               );
               if (schedule == null || !mounted) return;
-              circle.schedule = schedule;
+              circle.updateSchedule(schedule);
               await _persist('حُدّث جدول الورد الجماعي.');
-            },
+            }),
             icon: const Icon(Icons.schedule),
             label: Text('الجدول'.tr(context.language)),
           ),
@@ -684,19 +770,28 @@ class _CirclesPageState extends State<CirclesPage> {
                 IconButton(
                   tooltip: 'أنجز الورد كاملًا'.tr(context.language),
                   icon: const Icon(Icons.check_circle_outline),
-                  onPressed: () async {
-                    circle.completeWird(member.id, _today);
+                  onPressed: () => _guarded(() async {
+                    if (!circle.completeWird(member.id, _today)) {
+                      if (mounted) {
+                        setState(() {
+                          _noticeTemplate =
+                              'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.';
+                          _noticeArgs = const [];
+                        });
+                      }
+                      return;
+                    }
                     await _persist('أتمّ {0} ورد اليوم.', [member.name]);
-                  },
+                  }),
                 ),
                 IconButton(
                   tooltip: 'تسجيل إنجاز جزئي'.tr(context.language),
                   icon: const Icon(Icons.edit_outlined),
-                  onPressed: () => _editCheckIn(circle, member),
+                  onPressed: () => _guarded(() => _editCheckIn(circle, member)),
                 ),
                 PopupMenuButton<String>(
                   tooltip: 'خيارات العضو'.tr(context.language),
-                  onSelected: (action) async {
+                  onSelected: (action) => _guarded(() async {
                     if (action == 'role') {
                       final next = member.role == CircleRole.supervisor
                           ? CircleRole.member
@@ -730,7 +825,7 @@ class _CirclesPageState extends State<CirclesPage> {
                         });
                       }
                     }
-                  },
+                  }),
                   itemBuilder: (context) => [
                     PopupMenuItem(
                       value: 'role',
@@ -752,26 +847,28 @@ class _CirclesPageState extends State<CirclesPage> {
         ),
       const SizedBox(height: 16),
       Text(
-        'ترتيب آخر ٧ أيام'.tr(context.language),
+        'تقدم الأعضاء آخر ٧ أيام'.tr(context.language),
         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
       ),
       const SizedBox(height: 8),
-      for (var i = 0; i < leaderboard.length; i++)
+      // تقدم كل عضو بترتيب الأسماء، بلا أرقام مراكز ولا صدارة:
+      // الورد الجماعي تشجيع متبادل لا ترتيب محرج.
+      for (final progress in memberProgress)
         ListTile(
           dense: true,
-          leading: CircleAvatar(child: Text('${i + 1}')),
-          title: Text(leaderboard[i].member.name),
+          leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+          title: Text(progress.member.name),
           subtitle: Text(
             '{0} من {1} آية — أتمّ الورد {2} يومًا'.trf(context.language, [
-              leaderboard[i].doneAyahs,
-              leaderboard[i].targetAyahs,
-              leaderboard[i].daysCompleted,
+              progress.doneAyahs,
+              progress.targetAyahs,
+              progress.daysCompleted,
             ]),
           ),
         ),
       const SizedBox(height: 16),
       OutlinedButton.icon(
-        onPressed: () async {
+        onPressed: () => _guarded(() async {
           final confirmed = await _confirm(
             'حذف الحلقة؟'.tr(context.language),
             'ستُحذف «{0}» وأعضاؤها وتسجيلاتها من هذا الجهاز.'.trf(
@@ -780,10 +877,10 @@ class _CirclesPageState extends State<CirclesPage> {
             ),
           );
           if (!confirmed || !mounted) return;
-          _state!.removeCircle(circle.id);
+          if (!_state!.removeCircle(circle.id)) return;
           _selectedCircleId = null;
           await _persist('حُذفت الحلقة.');
-        },
+        }),
         icon: const Icon(Icons.delete_outline),
         label: Text('حذف الحلقة'.tr(context.language)),
       ),

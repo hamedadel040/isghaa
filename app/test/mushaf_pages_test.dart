@@ -106,7 +106,7 @@ void main() {
       final positions = <(int, int)>[];
       final data = await pumpReader(tester, page: 1, positions: positions);
 
-      expect(find.text('صفحة 1 من 604'), findsOneWidget);
+      expect(find.text('صفحة ١ من ٦٠٤'), findsOneWidget);
       expect(find.textContaining(data.surah(1).verses.first), findsOneWidget);
       expect(find.textContaining(data.surah(1).verses.last), findsOneWidget);
       // Opening the page reports its first ayah as reading position.
@@ -132,7 +132,7 @@ void main() {
 
       await tester.tap(find.text('التالي'));
       await tester.pump();
-      expect(find.text('صفحة 2 من 604'), findsOneWidget);
+      expect(find.text('صفحة ٢ من ٦٠٤'), findsOneWidget);
       expect(positions.last, (2, 1));
 
       await tester.scrollUntilVisible(
@@ -147,20 +147,20 @@ void main() {
       );
       await tester.tap(find.text('السابق'));
       await tester.pump();
-      expect(find.text('صفحة 1 من 604'), findsOneWidget);
+      expect(find.text('صفحة ١ من ٦٠٤'), findsOneWidget);
     });
 
     testWidgets('jump to 604 (Arabic digits), next disabled, '
         'invalid jump rejected', (tester) async {
       final positions = <(int, int)>[];
       final data = await pumpReader(tester, page: 100, positions: positions);
-      expect(find.text('صفحة 100 من 604'), findsOneWidget);
+      expect(find.text('صفحة ١٠٠ من ٦٠٤'), findsOneWidget);
       expect(positions, [(4, 135)]);
 
       await tester.enterText(find.byType(TextField), '٦٠٤');
       await tester.tap(find.text('افتح'));
       await tester.pump();
-      expect(find.text('صفحة 604 من 604'), findsOneWidget);
+      expect(find.text('صفحة ٦٠٤ من ٦٠٤'), findsOneWidget);
       expect(find.textContaining(data.surah(112).verses.first), findsOneWidget);
       expect(positions.last, (112, 1));
 
@@ -196,7 +196,7 @@ void main() {
       await tester.tap(find.text('افتح'));
       await tester.pump();
       expect(find.textContaining('أدخل رقم صفحة بين'), findsOneWidget);
-      expect(find.text('صفحة 604 من 604'), findsOneWidget);
+      expect(find.text('صفحة ٦٠٤ من ٦٠٤'), findsOneWidget);
     });
 
     testWidgets('tapping an ayah reports it as reading position', (
@@ -226,12 +226,12 @@ void main() {
     );
     await tester.pump();
     expect(find.text('1'), findsOneWidget);
-    expect(find.textContaining('604 صفحة'), findsOneWidget);
+    expect(find.textContaining('٦٠٤ صفحة'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '100');
     await tester.tap(find.text('افتح'));
     await tester.pumpAndSettle();
-    expect(find.text('صفحة 100 من 604'), findsOneWidget);
+    expect(find.text('صفحة ١٠٠ من ٦٠٤'), findsOneWidget);
     expect(positions, [(4, 135)]);
   });
 }

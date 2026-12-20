@@ -151,7 +151,7 @@ void main() {
       expect(tester.takeException(), isNull);
       // بلاطة صفحة واحدة على الأقل مبنية ومسماة لقارئ الشاشة،
       // وعرضها بحدّ البلاطة لا ربع الشاشة.
-      final tile = find.bySemanticsLabel(RegExp(r'^صفحة 1،'));
+      final tile = find.bySemanticsLabel(RegExp(r'^صفحة [1١]،'));
       expect(tile, findsOneWidget);
       expect(tester.getSize(tile).width, lessThan(220));
       // تمرير عميق: بلاطات لاحقة (أسماء/أرقام آيات أطول) بلا فيض.

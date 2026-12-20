@@ -470,21 +470,27 @@ List<SmartReminderCandidate> planSmartReminders({
   return switch ((candidate.kind, code)) {
     (SmartReminderKind.review, 'en') => (
       title: 'A gentle review reminder',
-      body:
-          'Passages ready for review: ${candidate.count}. '
-          'Whenever it suits you.',
+      body: candidate.count > 20
+          ? 'Some passages are ready for review and will appear '
+                'gradually. Whenever it suits you, no rush.'
+          : 'Passages ready for review: ${candidate.count}. '
+                'Whenever it suits you.',
     ),
     (SmartReminderKind.review, 'id') => (
       title: 'Pengingat ulangan yang lembut',
-      body:
-          'Bagian yang siap diulang: ${candidate.count}. '
-          'Kapan pun cocok untuk Anda.',
+      body: candidate.count > 20
+          ? 'Beberapa bagian siap diulang dan akan muncul bertahap. '
+                'Kapan pun cocok untuk Anda, tidak perlu terburu-buru.'
+          : 'Bagian yang siap diulang: ${candidate.count}. '
+                'Kapan pun cocok untuk Anda.',
     ),
     (SmartReminderKind.review, _) => (
       title: 'مراجعة هادئة',
-      body:
-          'عدد النطاقات الجاهزة للمراجعة: ${candidate.count}. '
-          'متى ما ناسبك.',
+      body: candidate.count > 20
+          ? 'فيه نطاقات جاهزة للمراجعة وهتظهر تدريجيًا. '
+                'متى ما ناسبك، بلا استعجال.'
+          : 'عدد النطاقات الجاهزة للمراجعة: ${candidate.count}. '
+                'متى ما ناسبك.',
     ),
     (SmartReminderKind.wirdBehind, 'en') => (
       title: 'Your wird is waiting',

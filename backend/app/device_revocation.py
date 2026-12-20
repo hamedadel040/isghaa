@@ -36,6 +36,9 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+from .log_safety import install_log_safety
+
+install_log_safety()
 log = logging.getLogger("isghaa.device_revocation")
 
 _DEVICE_ID_RE = re.compile(r"^[0-9a-f]{32}$")

@@ -96,6 +96,16 @@ class Settings:
     # Upload limits (per request).
     max_audio_bytes: int = 10 * 1024 * 1024  # 10 MiB
     max_audio_seconds: float = 180.0
+    # Whole-body deadline for reading one request body (upload
+    # included), enforced in the ASGI guard while spooling: a
+    # slow-drip body must not pin a connection + spool file
+    # forever. 120s still admits 10 MiB over ~0.7 Mbit/s.
+    request_body_timeout_seconds: float = 120.0
+    # Body cap for every non-audio route (register/health/poll/...):
+    # none of them needs a body at all, so anything past a small
+    # JSON-sized allowance is refused early (declared length) and
+    # while streaming (chunked), never buffered unbounded.
+    max_non_audio_body_bytes: int = 16 * 1024
     # Proposed free quota: 30 analysed minutes/day per user/device.
     # Exceeding it lowers queue priority; it never rejects the request.
     daily_quota_minutes: float = 30.0
@@ -115,6 +125,13 @@ class Settings:
     # per-identity round, so an aged low backlog cannot burst ahead
     # of every normal job).
     low_priority_max_wait_seconds: float = 300.0
+    # Hard ceiling on queue wait. Past it a still-queued job fails
+    # as QUEUE_WAIT_TIMEOUT: audio deleted, quota refunded. Without
+    # it, a deep queue (1000 jobs / 2 workers) could retain a
+    # recording on disk for days, which breaks the
+    # audio-is-never-stored contract even though each individual
+    # analysis is time-capped.
+    queue_max_wait_seconds: float = 3600.0
     # Hard ceiling for one analysis. A hung model must not pin a
     # worker, the user's quota, and their audio file forever: past
     # this, the job fails as ANALYSIS_TIMEOUT, quota is refunded,
@@ -124,6 +141,12 @@ class Settings:
     # thread already running (asyncio.to_thread) — it frees the
     # worker/quota/audio, the orphan thread finishes on its own.
     analysis_timeout_seconds: float = 600.0
+    # Hard ceiling for startup warmup (weight load + dummy
+    # inference). A hung load must fail readiness explicitly
+    # instead of leaving /ready pending forever while analyze
+    # queues jobs (and their audio) onto a model that never
+    # becomes ready. Generous: cold load of ~2.4 GiB weights.
+    model_warmup_timeout_seconds: float = 900.0
     # "fake" (deterministic, for tests/dev) or "muaalem" (real model,
     # needs requirements-model.txt + ISGHAA_MODEL_PATH).
     model_backend: str = "fake"
@@ -183,16 +206,45 @@ class Settings:
         for name in ("max_audio_seconds", "daily_quota_minutes",
                      "low_priority_max_wait_seconds", "job_retention_seconds",
                      "idempotency_retention_seconds",
-                     "analysis_timeout_seconds"):
+                     "analysis_timeout_seconds",
+                     "request_body_timeout_seconds",
+                     "queue_max_wait_seconds",
+                     "model_warmup_timeout_seconds"):
             value = getattr(self, name)
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be a positive finite number")
-        for name in ("max_audio_bytes", "max_concurrency", "queue_max_size",
+        for name in ("max_audio_bytes", "max_non_audio_body_bytes",
+                     "max_concurrency", "queue_max_size",
                      "queue_max_waiting_per_identity",
                      "rate_limit_per_minute", "device_token_ttl_seconds",
                      "device_register_rate_limit_per_minute"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be positive")
+        for name, ceiling in (
+            ("request_body_timeout_seconds", 3600.0),
+            ("model_warmup_timeout_seconds", 3600.0),
+            ("queue_max_wait_seconds", 24 * 3600.0),
+            ("analysis_timeout_seconds", 3600.0),
+        ):
+            if getattr(self, name) > ceiling:
+                raise ValueError(
+                    f"{name} must be at most {ceiling:g} seconds; "
+                    "a larger value effectively disables the bound"
+                )
+        if self.max_audio_bytes > 64 * 1024 * 1024:
+            raise ValueError(
+                "max_audio_bytes must be at most 64 MiB; a larger "
+                "value effectively disables the upload bound"
+            )
+        if self.max_audio_seconds > 3600.0:
+            raise ValueError(
+                "max_audio_seconds must be at most 3600 seconds"
+            )
+        if self.max_non_audio_body_bytes > 1024 * 1024:
+            raise ValueError(
+                "max_non_audio_body_bytes must be at most 1 MiB; "
+                "non-audio routes take no meaningful body"
+            )
         if self.device_token_ttl_seconds > 366 * 24 * 3600:
             raise ValueError("device_token_ttl_seconds must be at most 366 days")
         if self.model_threads is not None and self.model_threads <= 0:
@@ -294,6 +346,12 @@ class Settings:
             enable_docs=_env_bool("ISGHAA_ENABLE_DOCS"),
             max_audio_bytes=_env_int("ISGHAA_MAX_AUDIO_BYTES", 10 * 1024 * 1024),
             max_audio_seconds=_env_float("ISGHAA_MAX_AUDIO_SECONDS", 180.0),
+            request_body_timeout_seconds=_env_float(
+                "ISGHAA_REQUEST_BODY_TIMEOUT_SECONDS", 120.0
+            ),
+            max_non_audio_body_bytes=_env_int(
+                "ISGHAA_MAX_NON_AUDIO_BODY_BYTES", 16 * 1024
+            ),
             daily_quota_minutes=_env_float("ISGHAA_DAILY_QUOTA_MINUTES", 30.0),
             max_concurrency=max(1, _env_int("ISGHAA_MAX_CONCURRENCY", 2)),
             queue_max_size=max(1, _env_int("ISGHAA_QUEUE_MAX_SIZE", 1000)),
@@ -304,6 +362,12 @@ class Settings:
             ),
             analysis_timeout_seconds=_env_float(
                 "ISGHAA_ANALYSIS_TIMEOUT_SECONDS", 600.0
+            ),
+            queue_max_wait_seconds=_env_float(
+                "ISGHAA_QUEUE_MAX_WAIT_SECONDS", 3600.0
+            ),
+            model_warmup_timeout_seconds=_env_float(
+                "ISGHAA_MODEL_WARMUP_TIMEOUT_SECONDS", 900.0
             ),
             model_backend=(os.getenv("ISGHAA_MODEL_BACKEND") or "fake").lower(),
             model_path=os.getenv("ISGHAA_MODEL_PATH") or None,

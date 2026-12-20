@@ -261,10 +261,10 @@ void main() {
       ),
     );
 
-    expect(find.textContaining('ورد اليوم (اليوم 1)'), findsOneWidget);
-    expect(find.textContaining('الفاتحة 1'), findsWidgets);
-    expect(find.textContaining('من صفحة 1'), findsWidgets);
-    expect(find.textContaining('تقدم الختمة: 0%'), findsOneWidget);
+    expect(find.textContaining('ورد اليوم (اليوم ١)'), findsOneWidget);
+    expect(find.textContaining('الفاتحة ١'), findsWidgets);
+    expect(find.textContaining('من صفحة ١'), findsWidgets);
+    expect(find.textContaining('تقدم الختمة: ٠٪'), findsOneWidget);
     expect(find.textContaining('الورد القادم'), findsOneWidget);
 
     await tester.tap(find.text('أنجزت ورد اليوم'));
@@ -274,7 +274,7 @@ void main() {
     expect(completed!.completedDays, 1);
     expect(changed, completed);
     expect(find.textContaining('الورد السابق'), findsOneWidget);
-    expect(find.textContaining('ورد اليوم (اليوم 2)'), findsOneWidget);
+    expect(find.textContaining('ورد اليوم (اليوم ٢)'), findsOneWidget);
   });
 
   testWidgets('WirdPage setup creates a plan through onPlanChanged', (
@@ -300,6 +300,6 @@ void main() {
     expect(created, isNotNull);
     expect(created!.mode, WirdMode.durationDays);
     expect(created!.totalDays, 30);
-    expect(find.textContaining('ورد اليوم (اليوم 1)'), findsOneWidget);
+    expect(find.textContaining('ورد اليوم (اليوم ١)'), findsOneWidget);
   });
 }

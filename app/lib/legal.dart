@@ -3,7 +3,7 @@
 ///
 /// النص هنا ملخّص أمين للمسودة الكاملة في `docs/privacy-policy.md`
 /// و`docs/terms-of-use.md`، ومبني على سلوك الكود الحالي فعلًا
-/// (تدقيق 2026-12-19) لا على وعود مستقبلية:
+/// (تدقيق 2026-12-20) لا على وعود مستقبلية:
 ///
 /// - حساب اختياري (Supabase Auth) ومزامنة تقدم بزر صريح في
 ///   الكود لكنهما خاملان بلا إعداد dart-define، ولا مزامنة
@@ -35,7 +35,7 @@ import 'package:material_ui/material_ui.dart';
 import 'i18n.dart';
 
 /// تاريخ آخر تدقيق للكود بُنيت عليه هذه المسودة.
-const String kLegalDraftDate = '2026-12-19';
+const String kLegalDraftDate = '2026-12-20';
 
 /// قسم واحد من السياسة/الشروط بالعربية والإنجليزية.
 class LegalSection {
@@ -107,7 +107,7 @@ const List<LegalSection> kPrivacySections = [
         'فقط، وبفعل صريح منك، يُرسل بريدك وكلمة مرورك إلى خادم '
         'الحساب المضبوط، وتُحفظ توكنات الجلسة وحدها في مخزن '
         'جهازك الآمن (لا كلمة المرور)، وتظهر في جرد الخصوصية '
-        'ويشملها «حذف كل البيانات». مزامنة التقدم بزر صريح فقط '
+        'ويشملها «حذف كل البيانات». وإن انتهى توكن الوصول المحفوظ فقد يُرسل توكن التحديث وحده تلقائيًا عند فتح قسم الحساب لتجديد الجلسة، بلا كلمة مرور وبلا مزامنة. مزامنة التقدم بزر صريح فقط '
         'داخل قسم الحساب ولا مزامنة تلقائية أبدًا: عند ضغطك '
         'الزر وأنت مسجّل تُرفع وتُنزَّل آياتك المحفوظة '
         'وعلاماتك المرجعية وآخر موضع قراءة وخطة حفظك منقّاة '
@@ -115,7 +115,7 @@ const List<LegalSection> kPrivacySections = [
         'اليومية المجمّعة لحسابك فقط، ولا تُزامَن إعدادات التطبيق '
         'أو الأذكار أو ملحوظات الأخطاء أو التسجيلات. عائلة '
         'الخادم الاختيارية مساحة مستقلة بأفعال صريحة فقط '
-        '(إنشاء/انضمام بدعوة/إدارة أعضاء): عائلتك المحلية على '
+        '(إنشاء/انضمام بدعوة/إدارة أعضاء) وتُرسل فيها الأسماء التي تدخلها (اسم العائلة واسم العرض، واسم الطفل المُدار وعمره الاختياري ودوره) وبصمة كود الدعوة (والكود نفسه عند قبوله) وإصدار الموافقة وملخص التقدم ووقت تحديثه: عائلتك المحلية على '
         'الجهاز لا تُرفع أبدًا، وملخص تقدم أي طفل (آيات محفوظة '
         'وورد ونقاط فقط) لا يُشارك مع أولياء أمور عائلته إلا '
         'بموافقة صريحة مسجلة — من ولي أمر لطفل بلا حساب، ومن '
@@ -135,7 +135,7 @@ const List<LegalSection> kPrivacySections = [
         'يُرسل بريد استعادة ولا يُحذف حساب، والواجهة تعلن ذلك. '
         'في بناء مهيأ وبفعل صريح منك يُرسل بريدك لطلب الاستعادة '
         'ويُحفظ مُتحقق مؤقت في مخزن جهازك الآمن ساعتين (يظهر في '
-        'الجرد ويشمله حذف كل البيانات)، وحذف الحساب يعيد '
+        'الجرد ويشمله حذف كل البيانات، وإن كان بند الجرد لا يفحص حضوره الفعلي حاليًا)، وحذف الحساب يعيد '
         'مصادقتك ثم يحذف الحساب وبياناته الخادمية فقط وتبقى '
         'بياناتك المحلية. قبل تفعيل الحساب '
         'لمستخدمين تُحدَّث هذه السياسة بالمضيف الفعلي وحقوق '
@@ -152,7 +152,7 @@ const List<LegalSection> kPrivacySections = [
         'password sent to the configured account server, and '
         'only the session tokens are kept in your device '
         'secure storage (never the password), shown in the '
-        'privacy inventory and covered by "Delete all data". '
+        'privacy inventory and covered by "Delete all data". If a saved access token has expired, opening the account section may automatically send the refresh token alone to renew the session, with no password and no sync. '
         'Progress sync is by explicit button only inside the '
         'account section, never automatic: when you tap it '
         'while signed in, only your memorized ayahs, bookmarks, '
@@ -162,7 +162,7 @@ const List<LegalSection> kPrivacySections = [
         'downloaded; app settings, adhkar, error notes, and '
         'recordings are not synced. The optional server family '
         'is a separate space with explicit actions only '
-        '(create/join by invite/manage members): your local '
+        '(create/join by invite/manage members), sending the names you enter (family and display names, a managed child name, optional age, and role), the invite-code fingerprint (and the code itself when accepting), the consent version, and the progress summary with its update time: your local '
         'family on the device is never uploaded, and any '
         'child progress summary (memorized ayahs, wird, and '
         'points only) is shared with the family guardians '
@@ -193,14 +193,14 @@ const List<LegalSection> kPrivacySections = [
         'explicit action, your email is sent for the recovery '
         'request and a temporary verifier is kept in your '
         'device secure storage for two hours (listed in the '
-        'inventory, covered by delete-all), and account '
+        'inventory, covered by delete-all, though the inventory entry does not currently check its actual presence), and account '
         'deletion re-authenticates you, then deletes only the '
         'account and its server data while your local data '
         'stays. Before the account is enabled for users, this '
         'policy will be updated with the actual host and '
         'deletion rights.',
     titleId: 'Akun opsional, tamu lengkap',
-    bodyId: 'Penggunaan tamu di perangkat selalu lengkap, dan tidak ada yang terkunci di balik akun. Kode berisi klien akun opsional (Supabase Auth) untuk sinkronisasi dan keluarga nanti, tetapi sepenuhnya tidak aktif kecuali build dikonfigurasi dengan URL proyek dan kunci publik saat build; hanya saat itu, dan hanya atas tindakan eksplisit Anda, email dan kata sandi Anda dikirim ke server akun yang dikonfigurasi, dan hanya token sesi yang disimpan di penyimpanan aman perangkat Anda (tidak pernah kata sandi), ditampilkan dalam inventaris privasi dan tercakup "Hapus semua data". Sinkronisasi kemajuan hanya melalui tombol eksplisit di bagian akun, tidak pernah otomatis: saat Anda mengetuknya dalam keadaan masuk, hanya ayat yang dihafal, penanda, posisi bacaan terakhir, rencana hafalan Anda yang dibersihkan dari sinyal setoran AI, dan statistik aktivitas harian teragregasi akun Anda yang diunggah dan diunduh; pengaturan aplikasi, zikir, catatan kesalahan, dan rekaman tidak disinkronkan. Keluarga server opsional adalah ruang terpisah dengan tindakan eksplisit saja (buat/bergabung dengan undangan/kelola anggota): keluarga lokal Anda di perangkat tidak pernah diunggah, dan ringkasan kemajuan anak mana pun (ayat hafalan, wirid, dan poin saja) hanya dibagikan dengan wali keluarganya dengan persetujuan eksplisit tercatat — dari wali untuk anak tanpa akun, dan dari pemilik akun sendiri untuk anak terhubung, dengan konfirmasi wali jika usia yang disebutkan di bawah 18 — dan dapat dicabut serta ringkasannya dihapus kapan saja. Sinkronisasi belum diuji terhadap server langsung, dan tabel rencana/statistik belum diterapkan ke proyek langsung sehingga antarmuka menyatakan bagian itu belum tersedia; meskipun sisa skema sudah diterapkan, akun belum diaktifkan untuk pengguna, dan tabel persetujuan berbagi kemajuan anak belum diterapkan ke proyek langsung sehingga antarmuka menolak berbagi kemajuan anak mana pun sampai diterapkan. Catatan keluarga lokal, anak, halaqah, dan guru sukarelawan adalah catatan lokal hanya di perangkat ini dan tidak dikirim ke server mana pun. Pemulihan kata sandi dan penghapusan akun dibangun dengan implementasi produksi tetapi tetap tidak aktif kecuali build dikonfigurasi dengan server akun saat build (pemulihan juga memerlukan tautan kembali yang dikonfigurasi): dalam build yang tidak dikonfigurasi tidak ada email pemulihan yang dikirim dan tidak ada akun yang dihapus, dan antarmuka menyatakannya. Dalam build yang dikonfigurasi, atas tindakan eksplisit Anda, email Anda dikirim untuk permintaan pemulihan dan verifikator sementara disimpan di penyimpanan aman perangkat Anda selama dua jam (tercantum dalam inventaris, tercakup hapus-semua), dan penghapusan akun mengautentikasi ulang Anda, lalu hanya menghapus akun dan data servernya sedangkan data lokal Anda tetap ada. Sebelum akun diaktifkan untuk pengguna, kebijakan ini akan diperbarui dengan host sebenarnya dan hak penghapusan.',
+    bodyId: 'Penggunaan tamu di perangkat selalu lengkap, dan tidak ada yang terkunci di balik akun. Kode berisi klien akun opsional (Supabase Auth) untuk sinkronisasi dan keluarga nanti, tetapi sepenuhnya tidak aktif kecuali build dikonfigurasi dengan URL proyek dan kunci publik saat build; hanya saat itu, dan hanya atas tindakan eksplisit Anda, email dan kata sandi Anda dikirim ke server akun yang dikonfigurasi, dan hanya token sesi yang disimpan di penyimpanan aman perangkat Anda (tidak pernah kata sandi), ditampilkan dalam inventaris privasi dan tercakup "Hapus semua data". Jika token akses tersimpan telah kedaluwarsa, membuka bagian akun dapat otomatis mengirim token penyegaran saja untuk memperbarui sesi, tanpa kata sandi dan tanpa sinkronisasi. Sinkronisasi kemajuan hanya melalui tombol eksplisit di bagian akun, tidak pernah otomatis: saat Anda mengetuknya dalam keadaan masuk, hanya ayat yang dihafal, penanda, posisi bacaan terakhir, rencana hafalan Anda yang dibersihkan dari sinyal setoran AI, dan statistik aktivitas harian teragregasi akun Anda yang diunggah dan diunduh; pengaturan aplikasi, zikir, catatan kesalahan, dan rekaman tidak disinkronkan. Keluarga server opsional adalah ruang terpisah dengan tindakan eksplisit saja (buat/bergabung dengan undangan/kelola anggota), mengirim nama yang Anda masukkan (nama keluarga dan nama tampilan, nama anak yang dikelola, usia opsional, dan perannya), sidik jari kode undangan (dan kode itu sendiri saat menerima), versi persetujuan, serta ringkasan kemajuan dengan waktu pembaruannya: keluarga lokal Anda di perangkat tidak pernah diunggah, dan ringkasan kemajuan anak mana pun (ayat hafalan, wirid, dan poin saja) hanya dibagikan dengan wali keluarganya dengan persetujuan eksplisit tercatat — dari wali untuk anak tanpa akun, dan dari pemilik akun sendiri untuk anak terhubung, dengan konfirmasi wali jika usia yang disebutkan di bawah 18 — dan dapat dicabut serta ringkasannya dihapus kapan saja. Sinkronisasi belum diuji terhadap server langsung, dan tabel rencana/statistik belum diterapkan ke proyek langsung sehingga antarmuka menyatakan bagian itu belum tersedia; meskipun sisa skema sudah diterapkan, akun belum diaktifkan untuk pengguna, dan tabel persetujuan berbagi kemajuan anak belum diterapkan ke proyek langsung sehingga antarmuka menolak berbagi kemajuan anak mana pun sampai diterapkan. Catatan keluarga lokal, anak, halaqah, dan guru sukarelawan adalah catatan lokal hanya di perangkat ini dan tidak dikirim ke server mana pun. Pemulihan kata sandi dan penghapusan akun dibangun dengan implementasi produksi tetapi tetap tidak aktif kecuali build dikonfigurasi dengan server akun saat build (pemulihan juga memerlukan tautan kembali yang dikonfigurasi): dalam build yang tidak dikonfigurasi tidak ada email pemulihan yang dikirim dan tidak ada akun yang dihapus, dan antarmuka menyatakannya. Dalam build yang dikonfigurasi, atas tindakan eksplisit Anda, email Anda dikirim untuk permintaan pemulihan dan verifikator sementara disimpan di penyimpanan aman perangkat Anda selama dua jam (tercantum dalam inventaris, tercakup hapus-semua, meski entri inventaris saat ini tidak memeriksa keberadaan sebenarnya), dan penghapusan akun mengautentikasi ulang Anda, lalu hanya menghapus akun dan data servernya sedangkan data lokal Anda tetap ada. Sebelum akun diaktifkan untuk pengguna, kebijakan ini akan diperbarui dengan host sebenarnya dan hak penghapusan.',
   ),
   LegalSection(
     titleAr: 'ما يُخزَّن على جهازك',
@@ -216,7 +216,7 @@ const List<LegalSection> kPrivacySections = [
         'رؤية الترحيب، سجلّ أسباب التذكيرات الهادئة وأوقاتها، '
         'إعدادات التطبيق والإشعارات واللغة '
         'وتصحيح التاريخ الهجري، الموقع المختار (انظر أدناه)، '
-        'بيانات العائلة والأطفال والحلقات وحجوزات المتطوعين '
+        'حالة مزامنة التقدم الاختيارية (ربط الحساب وقواعد الدمج وآخر وقت مزامنة، بلا توكنات)، ونسختان تلقائيتان على الجهاز من بياناتك المحلية المؤهلة (ومنها الموقع والعائلة والأطفال) في التخزين المحلي العادي لا المشفر بكلمة مرور: نسخة ما قبل ترقية شكل البيانات ونسخة أمان قبل الاسترجاع اليدوي؛ لا تدخلان النسخة الاحتياطية ولا تغادران الجهاز، ويمكن حذف كل منهما من صفحة الاسترجاع اليدوي ويشملهما حذف كل البيانات، وعلامة إصدار مخطط البيانات، وبيانات العائلة والأطفال والحلقات وحجوزات المتطوعين '
         'التي تدخلها، وبصمة مملّحة لرقم قفل الوالدين (لا الرقم '
         'نفسه). تُحفظ في تخزين التطبيق المحلي (SharedPreferences) '
         'وملفات مستندات التطبيق، وتظهر في جرد الخصوصية داخل '
@@ -225,7 +225,7 @@ const List<LegalSection> kPrivacySections = [
         'نسخة جهازك الاحتياطية بحسب إعداداتك. في مخزن المنصة '
         'الآمن وحده: توكن هوية الجهاز، وتوكنات جلسة الحساب '
         'الاختياري ومُتحقق استعادة كلمة المرور المؤقت إن وُجدا؛ '
-        'وكلها تظهر في جرد الخصوصية.',
+        'ويظهر حضور هوية الجهاز وجلسة الحساب في الجرد، أما بند مُتحقق الاستعادة فلا يُفحص حضوره الفعلي حاليًا.',
     titleEn: 'What is stored on your device',
     bodyEn:
         'Locally only: last reading position, bookmarks and '
@@ -241,7 +241,7 @@ const List<LegalSection> kPrivacySections = [
         'the gentle-reminder reason/time ledger, app, '
         'notification and language settings and the Hijri date '
         'correction, your chosen location (below), the family, '
-        'kids, circles and volunteer-booking data you enter, '
+        'the optional progress-sync state (account binding, merge bases, and last sync time, no tokens), two automatic on-device copies of your eligible local data (including location, family, and kids data) in ordinary local storage, not password-encrypted: a pre-upgrade copy and a pre-restore safety copy; neither enters backups or leaves the device, each can be deleted from the manual-restore page, and delete-all covers both, the local data-schema version marker, the family, kids, circles and volunteer-booking data you enter, '
         'and a salted fingerprint of the parent-lock PIN (not '
         'the PIN itself). These live in the app\'s local storage '
         '(SharedPreferences) and app documents, and are listed '
@@ -251,10 +251,10 @@ const List<LegalSection> kPrivacySections = [
         'include them depending on your settings. Platform '
         'secure storage alone holds the device identity token '
         'and, if present, the optional account session tokens '
-        'and the temporary password-recovery verifier; all are '
-        'listed in the privacy inventory.',
+        'and the temporary password-recovery verifier; the device identity and account session presence are '
+        'shown in the inventory, while the recovery verifier entry does not currently check its actual presence.',
     titleId: 'Apa yang tersimpan di perangkat Anda',
-    bodyId: 'Hanya lokal: posisi membaca terakhir, penanda dan ayat yang dihafal, rencana wirid/hafalan/ulangan, hasil kuis, kemajuan tajwid dan log aktivitas, log catatan bacaan pribadi Anda (jenis setiap catatan, surah, ayat, tanggal, dan sumbernya — analisis Hafs sebenarnya atau tanda manual — ditambah sesi analisis yang tercatat; hasil percobaan tidak pernah masuk ke dalamnya dan ia tidak pernah dikirim ke server mana pun), pilihan pengaturan pertama opsional Anda (target hafalan, tingkat, riwayat bawaan, dan wirid) dan penanda sambutan telah dilihat, catatan alasan/waktu pengingat lembut, pengaturan aplikasi, notifikasi dan bahasa serta koreksi tanggal Hijriah, lokasi pilihan Anda (di bawah), data keluarga, anak, halaqah dan pemesanan sukarelawan yang Anda masukkan, dan sidik jari bergaram PIN kunci orang tua (bukan PIN itu sendiri). Semua ini berada di penyimpanan lokal aplikasi (SharedPreferences) dan dokumen aplikasi, dan tercantum dalam inventaris privasi di Pengaturan. Di Android cadangan otomatis sistem operasi dinonaktifkan untuk aplikasi ini (allowBackup=false); di iOS cadangan perangkat Anda mungkin mencakupnya tergantung pengaturan Anda. Penyimpanan aman platform saja yang menyimpan token identitas perangkat dan, jika ada, token sesi akun opsional serta verifikator pemulihan kata sandi sementara; semuanya tercantum dalam inventaris privasi.',
+    bodyId: 'Hanya lokal: posisi membaca terakhir, penanda dan ayat yang dihafal, rencana wirid/hafalan/ulangan, hasil kuis, kemajuan tajwid dan log aktivitas, log catatan bacaan pribadi Anda (jenis setiap catatan, surah, ayat, tanggal, dan sumbernya — analisis Hafs sebenarnya atau tanda manual — ditambah sesi analisis yang tercatat; hasil percobaan tidak pernah masuk ke dalamnya dan ia tidak pernah dikirim ke server mana pun), pilihan pengaturan pertama opsional Anda (target hafalan, tingkat, riwayat bawaan, dan wirid) dan penanda sambutan telah dilihat, catatan alasan/waktu pengingat lembut, pengaturan aplikasi, notifikasi dan bahasa serta koreksi tanggal Hijriah, lokasi pilihan Anda (di bawah), keadaan sinkronisasi kemajuan opsional (ikatan akun, basis penggabungan, dan waktu sinkronisasi terakhir, tanpa token), dua salinan otomatis di perangkat dari data lokal Anda yang memenuhi syarat (termasuk lokasi, keluarga, dan data anak) dalam penyimpanan lokal biasa, bukan terenkripsi kata sandi: salinan sebelum peningkatan dan salinan pengaman sebelum pemulihan; keduanya tidak masuk cadangan atau meninggalkan perangkat, masing-masing dapat dihapus dari halaman pemulihan manual, dan hapus-semua mencakup keduanya, penanda versi skema data lokal, data keluarga, anak, halaqah dan pemesanan sukarelawan yang Anda masukkan, dan sidik jari bergaram PIN kunci orang tua (bukan PIN itu sendiri). Semua ini berada di penyimpanan lokal aplikasi (SharedPreferences) dan dokumen aplikasi, dan tercantum dalam inventaris privasi di Pengaturan. Di Android cadangan otomatis sistem operasi dinonaktifkan untuk aplikasi ini (allowBackup=false); di iOS cadangan perangkat Anda mungkin mencakupnya tergantung pengaturan Anda. Penyimpanan aman platform saja yang menyimpan token identitas perangkat dan, jika ada, token sesi akun opsional serta verifikator pemulihan kata sandi sementara; keberadaan identitas perangkat dan sesi akun ditampilkan dalam inventaris, sedangkan entri verifikator pemulihan saat ini tidak memeriksa keberadaan sebenarnya.',
   ),
   LegalSection(
     titleAr: 'التسجيل الصوتي على الجهاز',
@@ -317,7 +317,7 @@ const List<LegalSection> kPrivacySections = [
         'بلا عنوان مضبوط يرفض الرفع محليًا. نفق التطوير المؤقت '
         'في debug فقط: إن أدخلت عنوانه ومفتاحه بنفسك يُحفظان '
         'على جهازك فقط (ولا يدخلان النسخة الاحتياطية) ويُرسل '
-        'الصوت إلى العنوان الذي اخترته؛ في بناء الإصدار لا '
+        'الصوت ونطاق الآيات ومفتاحك ومفتاح منع تكرار (النفق الحالي يتجاهله) إلى العنوان الذي اخترته، واختبار الاتصال بضغطتك يتصل به بلا مفتاح ولا صوت فيكشف عنوان IP كأي طلب شبكة؛ في بناء الإصدار لا '
         'شاشة نفق وأي بقايا debug تُمسح تلقائيًا.',
     titleEn: 'What is sent when you request analysis',
     bodyEn:
@@ -348,17 +348,17 @@ const List<LegalSection> kPrivacySections = [
         'configured address refuses upload locally. The '
         'temporary development tunnel exists in debug only: if '
         'you enter its address and key yourself they are stored '
-        'only on your device (never in backups) and audio goes '
-        'to the address you chose; release builds have no '
+        'only on your device (never in backups) and audio, ayah range, your key, and an anti-duplicate key (which the current tunnel ignores) go '
+        'to the address you chose; the connection test, at your tap, contacts it with no key and no audio, revealing your IP as any network request does; release builds have no '
         'tunnel screen and any debug leftovers are wiped '
         'automatically.',
     titleId: 'Apa yang dikirim saat Anda meminta analisis',
-    bodyId: 'Tidak ada audio yang diunggah kecuali Anda sendiri meminta analisis. Kemudian aplikasi mengirim: berkas rekaman, rentang surah dan ayat serta riwayat (hanya Hafs untuk koreksi AI), durasi audio bila diperlukan, kunci antiduplikat acak yang hanya disimpan dalam memori aplikasi (Idempotency-Key); server hanya menyimpan hash-nya, beserta hash sidik jari rekaman dan identitas, selama 24 jam secara bawaan agar unggahan ulang mengembalikan pekerjaan asli Anda tanpa biaya kuota kedua, dan — hanya pada analisis pertama Anda — identitas perangkat anonim yang didaftarkan ke layanan analisis: pengenal acak yang dibuat server tanpa akun dan tanpa data pribadi, yang tokennya disimpan di penyimpanan aman perangkat Anda dan dilampirkan pada permintaan analisis untuk kuota harian dan kepemilikan pekerjaan. Tidak ada yang didaftarkan saat Anda sekadar membuka aplikasi atau tanpa analisis, dan X-Client-Id lama tidak dikirim bersama token perangkat. Nama berkas yang diunggah berasal dari nama berkas rekaman lokal (stempel waktu). Lokasi, kemajuan, dan data keluarga Anda tidak dikirim bersama permintaan analisis. Alamat analisis bawaan dalam kode adalah alamat pengembangan lokal hanya dalam debug; belum ada layanan produksi yang dikonfigurasi, dan build rilis tanpa alamat yang dikonfigurasi menolak unggahan secara lokal. Terowongan pengembangan sementara hanya ada dalam debug: jika Anda sendiri memasukkan alamat dan kuncinya, keduanya hanya tersimpan di perangkat Anda (tidak pernah dalam cadangan) dan audio pergi ke alamat yang Anda pilih; build rilis tidak memiliki layar terowongan dan sisa debug apa pun dihapus otomatis.',
+    bodyId: 'Tidak ada audio yang diunggah kecuali Anda sendiri meminta analisis. Kemudian aplikasi mengirim: berkas rekaman, rentang surah dan ayat serta riwayat (hanya Hafs untuk koreksi AI), durasi audio bila diperlukan, kunci antiduplikat acak yang hanya disimpan dalam memori aplikasi (Idempotency-Key); server hanya menyimpan hash-nya, beserta hash sidik jari rekaman dan identitas, selama 24 jam secara bawaan agar unggahan ulang mengembalikan pekerjaan asli Anda tanpa biaya kuota kedua, dan — hanya pada analisis pertama Anda — identitas perangkat anonim yang didaftarkan ke layanan analisis: pengenal acak yang dibuat server tanpa akun dan tanpa data pribadi, yang tokennya disimpan di penyimpanan aman perangkat Anda dan dilampirkan pada permintaan analisis untuk kuota harian dan kepemilikan pekerjaan. Tidak ada yang didaftarkan saat Anda sekadar membuka aplikasi atau tanpa analisis, dan X-Client-Id lama tidak dikirim bersama token perangkat. Nama berkas yang diunggah berasal dari nama berkas rekaman lokal (stempel waktu). Lokasi, kemajuan, dan data keluarga Anda tidak dikirim bersama permintaan analisis. Alamat analisis bawaan dalam kode adalah alamat pengembangan lokal hanya dalam debug; belum ada layanan produksi yang dikonfigurasi, dan build rilis tanpa alamat yang dikonfigurasi menolak unggahan secara lokal. Terowongan pengembangan sementara hanya ada dalam debug: jika Anda sendiri memasukkan alamat dan kuncinya, keduanya hanya tersimpan di perangkat Anda (tidak pernah dalam cadangan) dan audio, rentang ayat, kunci Anda, dan kunci antiduplikat (yang diabaikan terowongan saat ini) pergi ke alamat yang Anda pilih; uji koneksi, atas ketukan Anda, menghubunginya tanpa kunci dan tanpa audio, mengungkapkan IP Anda sebagaimana permintaan jaringan mana pun; build rilis tidak memiliki layar terowongan dan sisa debug apa pun dihapus otomatis.',
   ),
   LegalSection(
     titleAr: 'ماذا يفعل الباك إند الحالي بالصوت',
     bodyAr:
-        'الباك إند الحالي في المشروع يكتب الصوت المرفوع ملفًا '
+        'الباك إند الحالي في المشروع يخزّن جسم الطلب مؤقتًا أثناء الرفع (ذاكرة حتى 1MiB ثم ملف مؤقت يُغلق بنهاية الطلب)، ويكتب الصوت ملفًا '
         'مؤقتًا أثناء الانتظار في الطابور والتحليل، ثم يحذفه '
         'عند انتهاء المهمة نجاحًا أو فشلًا، وكذلك عند رفض '
         'الطلب أو امتلاء الطابور، ويعيد علم audio_deleted. '
@@ -374,13 +374,13 @@ const List<LegalSection> kPrivacySections = [
         'هويات. افتراضيًا '
         'هذا كله في ذاكرة عملية الخادم، واختياريًا في مخزن '
         'دائم (Redis/Postgres) بلا صوت أبدًا إن فعّله المشغّل. '
-        'وإن توقفت العملية قسرًا أثناء مهمة فقد يبقى الملف '
-        'المؤقت حتى يُنظَّف عند الإقلاع التالي. سجلات أي مضيف '
+        'وإن توقفت العملية قسرًا أثناء مهمة فقد يبقى الملف المؤقت: مسح اليتامى عند الإقلاع التالي يعمل فقط إن ضبط المشغّل مجلدًا مؤقتًا مخصصًا، وبلا ضبطه يبقى الملف في مجلد النظام المؤقت حتى تنظيفه. سجلات أي مضيف '
+        ''
         'مستقبلي (مثل عناوين IP) خارج هذا الكود ويجب توثيقها '
         'قبل الإطلاق.',
     titleEn: 'What the current backend does with audio',
     bodyEn:
-        'The current backend in this project writes uploaded '
+        'The current backend in this project spools the request body while it uploads (memory up to 1 MiB, then a temp file closed at the end of the request), and writes the uploaded '
         'audio to a temporary file while it waits in the queue '
         'and is analyzed, then deletes it when the job finishes '
         '(success or failure), and also on rejection or a full '
@@ -399,12 +399,12 @@ const List<LegalSection> kPrivacySections = [
         'all lives in the server process memory, and optionally '
         'in a durable store (Redis/Postgres) — never with '
         'audio — if the operator enables it. If the process is '
-        'killed mid-job the temp file may remain until the '
-        'next startup cleanup. Any future host\'s logs (such '
+        'killed mid-job the temp file may remain: the orphan sweep at next startup runs only if the operator configured a dedicated temp directory; without one the file stays in the system temp folder until that is cleaned. Any future host logs (such '
+        ''
         'as IP addresses) are outside this code and must be '
         'documented before launch.',
     titleId: 'Apa yang dilakukan backend saat ini dengan audio',
-    bodyId: 'Backend saat ini dalam proyek ini menulis audio yang diunggah ke berkas sementara selama menunggu dalam antrean dan dianalisis, lalu menghapusnya saat pekerjaan selesai (berhasil atau gagal), dan juga saat penolakan atau antrean penuh, mengembalikan tanda audio_deleted. Kode itu sendiri tidak menaruh audio dalam basis data atau mencatatnya. Hasil pekerjaan (rentang ayat, kesalahan yang terdeteksi, stempel waktu, identitas perangkat) disimpan agar Anda dapat membacanya, lalu dihapus otomatis setelah retensi singkat (satu jam secara bawaan dalam kode saat ini); penghitung kuota harian dihapus setelah ~48 jam. IP koneksi Anda hanya digunakan dalam memori proses untuk pembatasan laju (jendela 60 detik), tidak ditulis ke basis data atau log aplikasi, dan metrik operasional bersifat agregat tanpa identitas. Secara bawaan semua ini berada dalam memori proses server, dan secara opsional dalam penyimpanan tahan lama (Redis/Postgres) — tidak pernah bersama audio — jika operator mengaktifkannya. Jika proses dimatikan di tengah pekerjaan, berkas sementara mungkin tetap ada sampai pembersihan awal berikutnya. Log host masa depan mana pun (seperti alamat IP) berada di luar kode ini dan harus didokumentasikan sebelum peluncuran.',
+    bodyId: 'Backend saat ini dalam proyek ini menampung badan permintaan sementara selama pengunggahan (memori hingga 1 MiB, lalu berkas sementara yang ditutup pada akhir permintaan), dan menulis audio ke berkas sementara selama menunggu dalam antrean dan dianalisis, lalu menghapusnya saat pekerjaan selesai (berhasil atau gagal), dan juga saat penolakan atau antrean penuh, mengembalikan tanda audio_deleted. Kode itu sendiri tidak menaruh audio dalam basis data atau mencatatnya. Hasil pekerjaan (rentang ayat, kesalahan yang terdeteksi, stempel waktu, identitas perangkat) disimpan agar Anda dapat membacanya, lalu dihapus otomatis setelah retensi singkat (satu jam secara bawaan dalam kode saat ini); penghitung kuota harian dihapus setelah ~48 jam. IP koneksi Anda hanya digunakan dalam memori proses untuk pembatasan laju (jendela 60 detik), tidak ditulis ke basis data atau log aplikasi, dan metrik operasional bersifat agregat tanpa identitas. Secara bawaan semua ini berada dalam memori proses server, dan secara opsional dalam penyimpanan tahan lama (Redis/Postgres) — tidak pernah bersama audio — jika operator mengaktifkannya. Jika proses dimatikan di tengah pekerjaan, berkas sementara mungkin tetap ada: pembersihan berkas yatim pada awal berikutnya hanya berjalan jika operator mengonfigurasi folder sementara khusus; tanpanya berkas tetap di folder sementara sistem sampai folder itu dibersihkan. Log host masa depan mana pun (seperti alamat IP) berada di luar kode ini dan harus didokumentasikan sebelum peluncuran.',
   ),
   LegalSection(
     titleAr: 'الموقع',
@@ -549,7 +549,7 @@ const List<LegalSection> kPrivacySections = [
   LegalSection(
     titleAr: 'الحذف والتحكم',
     bodyAr:
-        'من الإعدادات ترى جرد ما هو محفوظ فعلًا على جهازك، '
+        'من الإعدادات ترى جرد مفاتيح التخزين المحلي وحضور هوية الجهاز وجلسة الحساب في المخزن الآمن (لا حضور مُتحقق الاستعادة، ولا قائمة بملفات الصوت/الحزم التي تُدار من شاشاتها)، '
         'وتستطيع «حذف كل البيانات المحلية» (بتأكيد مزدوج): '
         'يحذف كل مفاتيح التخزين المحلي بما فيها الأسرار، '
         'وتوكن هوية الجهاز من المخزن الآمن، '
@@ -565,8 +565,8 @@ const List<LegalSection> kPrivacySections = [
         'التشغيل.',
     titleEn: 'Deletion and control',
     bodyEn:
-        'In Settings you can see an inventory of what is '
-        'actually stored on your device and use "Delete all '
+        'In Settings you can see an inventory of local-storage keys and whether the device identity and account session are present in secure storage (not the recovery verifier presence, and not a list of audio files or packs, which are managed from their own screens) and use '
+        '"Delete all '
         'local data" (double confirmation): it removes all '
         'local-storage keys including secrets, the device '
         'identity token from secure storage, the recordings, '
@@ -581,7 +581,7 @@ const List<LegalSection> kPrivacySections = [
         'copies you made outside the app, or your OS backup. '
         'Deleting the app itself follows OS behavior.',
     titleId: 'Penghapusan dan kendali',
-    bodyId: 'Di Pengaturan Anda dapat melihat inventaris apa yang sebenarnya tersimpan di perangkat Anda dan menggunakan "Hapus semua data lokal" (konfirmasi ganda): ia menghapus semua kunci penyimpanan lokal termasuk rahasia, token identitas perangkat dari penyimpanan aman, folder rekaman, audio impor, pelajaran lokal, dan paket konten, berkas ekspor keluarga dan cadangan di dalam dokumen aplikasi, dan salinan sementara PDF laporan kemajuan untuk berbagi sistem dalam tembolok aplikasi, membatalkan notifikasi terjadwal, dan menghapus unduhan qari jika pengelolanya terhubung, dengan laporan apa yang berhasil dan gagal. Batasnya saat ini: ia tidak mencakup salinan yang Anda buat di luar aplikasi, atau cadangan sistem operasi Anda. Menghapus aplikasi itu sendiri mengikuti perilaku sistem operasi.',
+    bodyId: 'Di Pengaturan Anda dapat melihat inventaris kunci penyimpanan lokal dan apakah identitas perangkat serta sesi akun ada di penyimpanan aman (bukan keberadaan verifikator pemulihan, dan bukan daftar berkas audio atau paket, yang dikelola dari layarnya sendiri) dan menggunakan "Hapus semua data lokal" (konfirmasi ganda): ia menghapus semua kunci penyimpanan lokal termasuk rahasia, token identitas perangkat dari penyimpanan aman, folder rekaman, audio impor, pelajaran lokal, dan paket konten, berkas ekspor keluarga dan cadangan di dalam dokumen aplikasi, dan salinan sementara PDF laporan kemajuan untuk berbagi sistem dalam tembolok aplikasi, membatalkan notifikasi terjadwal, dan menghapus unduhan qari jika pengelolanya terhubung, dengan laporan apa yang berhasil dan gagal. Batasnya saat ini: ia tidak mencakup salinan yang Anda buat di luar aplikasi, atau cadangan sistem operasi Anda. Menghapus aplikasi itu sendiri mengikuti perilaku sistem operasi.',
   ),
   LegalSection(
     titleAr: 'الأطفال',
@@ -625,20 +625,20 @@ const List<LegalSection> kPrivacySections = [
     bodyAr:
         'تفعيل الحساب الاختياري لمستخدمين والمزامنة وبث '
         'القراء وجلسات المعلمين المباشرة وخدمة التحليل '
-        'الإنتاجية ليست مفعّلة في الكود الحالي. قبل تفعيل أيٍّ منها يجب '
+        'الإنتاجية ليست مفعّلة لمستخدمين بعد (بعض عميلها موجود خاملًا بلا إعداد بناء). قبل تفعيل أيٍّ منها يجب '
         'تحديث هذه السياسة بما يُجمع فعلًا وأين يُحفظ ومدة '
         'حفظه وحقوق الحذف، وإعلام المستخدم داخل التطبيق.',
     titleEn: 'Future changes',
     bodyEn:
         'Enabling the optional account for users, sync, '
         'reciter streaming, live teacher sessions, and a '
-        'production analysis service are not enabled in the '
-        'current code. Before enabling '
+        'production analysis service are not enabled for users '
+        'yet (some client code exists, inactive without build configuration). Before enabling '
         'any of them, this policy must be updated with what '
         'is actually collected, where it is stored, retention, '
         'and deletion rights, and users informed in the app.',
     titleId: 'Perubahan masa depan',
-    bodyId: 'Mengaktifkan akun opsional untuk pengguna, sinkronisasi, streaming qari, sesi guru langsung, dan layanan analisis produksi belum diaktifkan dalam kode saat ini. Sebelum mengaktifkan salah satunya, kebijakan ini harus diperbarui dengan apa yang sebenarnya dikumpulkan, di mana disimpan, retensi, dan hak penghapusan, dan pengguna diberi tahu dalam aplikasi.',
+    bodyId: 'Mengaktifkan akun opsional untuk pengguna, sinkronisasi, streaming qari, sesi guru langsung, dan layanan analisis produksi belum diaktifkan untuk pengguna (sebagian kode klien ada, tidak aktif tanpa konfigurasi build). Sebelum mengaktifkan salah satunya, kebijakan ini harus diperbarui dengan apa yang sebenarnya dikumpulkan, di mana disimpan, retensi, dan hak penghapusan, dan pengguna diberi tahu dalam aplikasi.',
   ),
 ];
 
@@ -781,7 +781,7 @@ const List<LegalSection> kTermsSections = [
         'الاحتياطي وحماية جهازك وكلمات مرور تصديرك وأرقام '
         'قفل الوالدين. فقدان الجهاز أو حذف البيانات أو نسيان '
         'كلمة مرور التصدير قد يعني فقدانًا لا نستطيع '
-        'استرجاعه، لأنه لا حساب ولا نسخة لدينا. انظر سياسة '
+        'استرجاعه في الاستخدام المحلي كضيف، إذ لا نسخة خادمية عندها. وإن فعّلت حسابًا/مزامنة في بناء مهيأ فالنسخة الخادمية جزئية بحسب سياسة الخصوصية ولا تشمل التسجيلات وملحوظات الأخطاء والإعدادات. انظر سياسة '
         'الخصوصية لتفاصيل ما يُحفظ وما يُرسل عند التحليل.',
     titleEn: 'Your data and your responsibility',
     bodyEn:
@@ -790,11 +790,11 @@ const List<LegalSection> kTermsSections = [
         'your device, export passwords, and parent-lock PINs. '
         'Losing the device, deleting data, or forgetting an '
         'export password may mean loss we cannot recover, '
-        'because there is no account and no copy with us. See '
+        'in local guest use, where there is no server copy. If you enable an account/sync in a configured build, the server copy is partial per the privacy policy and excludes recordings, error notes, and settings. See '
         'the privacy policy for what is stored and what is '
         'sent for analysis.',
     titleId: 'Data Anda dan tanggung jawab Anda',
-    bodyId: 'Kemajuan dan data Anda lokal di perangkat Anda; Anda bertanggung jawab mencadangkannya dan melindungi perangkat, kata sandi ekspor, dan PIN kunci orang tua Anda. Kehilangan perangkat, menghapus data, atau melupakan kata sandi ekspor dapat berarti kehilangan yang tidak dapat kami pulihkan, karena tidak ada akun dan tidak ada salinan pada kami. Lihat kebijakan privasi untuk apa yang tersimpan dan apa yang dikirim untuk analisis.',
+    bodyId: 'Kemajuan dan data Anda lokal di perangkat Anda; Anda bertanggung jawab mencadangkannya dan melindungi perangkat, kata sandi ekspor, dan PIN kunci orang tua Anda. Kehilangan perangkat, menghapus data, atau melupakan kata sandi ekspor dapat berarti kehilangan yang tidak dapat kami pulihkan, dalam penggunaan tamu lokal, di mana tidak ada salinan server. Jika Anda mengaktifkan akun/sinkronisasi dalam build terkonfigurasi, salinan server bersifat sebagian menurut kebijakan privasi dan tidak mencakup rekaman, catatan kesalahan, dan pengaturan. Lihat kebijakan privasi untuk apa yang tersimpan dan apa yang dikirim untuk analisis.',
   ),
   LegalSection(
     titleAr: 'الأطفال والعائلة والمعلمون',

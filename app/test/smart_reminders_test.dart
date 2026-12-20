@@ -714,7 +714,16 @@ class _FakePort implements NotificationPort {
   Future<void> initialize() async {}
 
   @override
-  Future<bool?> requestPermissions({bool exactAlarm = false}) async => true;
+  Future<bool?> requestPermissions({
+    bool exactAlarm = false,
+    bool force = false,
+  }) async => true;
+
+  @override
+  Future<bool?> checkPermissions() async => true;
+
+  @override
+  Future<List<int>> pendingIds() async => scheduled.keys.toList();
 
   @override
   Future<void> schedule(ScheduledNotification notification) async {

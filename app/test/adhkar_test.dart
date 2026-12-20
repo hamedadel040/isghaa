@@ -73,12 +73,12 @@ void main() {
     expect(find.text('أذكار المساء'), findsOneWidget);
     expect(find.text('أذكار بعد الصلاة'), findsOneWidget);
     // أول ذكر صباح تكراره 1؛ الضغط على البطاقة يتقدم للثاني (تكراره 3).
-    expect(find.textContaining('المتبقي من 1'), findsOneWidget);
+    expect(find.textContaining('المتبقي من ١'), findsOneWidget);
     await tester.ensureVisible(find.textContaining('اضغط للتسبيح'));
     await tester.pump();
     await tester.tap(find.textContaining('اضغط للتسبيح'));
     await tester.pump();
-    expect(find.text('3'), findsWidgets);
-    expect(find.textContaining('المتبقي من 3'), findsOneWidget);
+    expect(find.text('٣'), findsWidgets);
+    expect(find.textContaining('المتبقي من ٣'), findsOneWidget);
   });
 }

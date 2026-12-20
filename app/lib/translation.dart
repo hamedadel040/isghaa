@@ -308,6 +308,14 @@ class TranslationData {
 
   static final Map<TranslationEdition, TranslationData> _cache = {};
 
+  /// تحميلات جارية تُشارَك بين النداءات المتزامنة لنفس المفتاح
+  /// على المسار الافتراضي: بدونها كل نداء قبل اكتمال الأول
+  /// يقرأ الحزمة/الـasset ويحلّل حتى 5.9MB نسخةً إضافية. حقن
+  /// [bundle]/[packSource] seam اختبار فلا يُشارَك. و[_generation]
+  /// يرتفع عند الإخلاء حتى لا يعيد تحميلٌ بدأ قبله ملءَ الكاش.
+  static final Map<TranslationEdition, Future<TranslationData>> _loading = {};
+  static var _generation = 0;
+
   /// تحميل كسول لطبعة واحدة عند فتحها فقط: من حزمتها المنزلة
   /// إن وُجدت مثبتة سليمة بإصدار الكتالوج (بصمة متحقق منها وخط
   /// محمّل، انظر [PackContentSource.readPackText])، وإلا رجوع
@@ -323,9 +331,41 @@ class TranslationData {
     TranslationEdition edition, {
     AssetBundle? bundle,
     PackContentSource? packSource,
-  }) async {
+  }) {
     final cached = _cache[edition];
-    if (cached != null) return cached;
+    if (cached != null) return Future.value(cached);
+    if (bundle != null || packSource != null) {
+      return _load(
+        edition,
+        bundle: bundle,
+        packSource: packSource,
+        generation: _generation,
+      );
+    }
+    final loading = _loading[edition];
+    if (loading != null) return loading;
+    final future = _load(edition, generation: _generation);
+    _loading[edition] = future;
+    future.then(
+      (_) => _forget(edition, future),
+      onError: (_) => _forget(edition, future),
+    );
+    return future;
+  }
+
+  static void _forget(
+    TranslationEdition edition,
+    Future<TranslationData> future,
+  ) {
+    if (identical(_loading[edition], future)) _loading.remove(edition);
+  }
+
+  static Future<TranslationData> _load(
+    TranslationEdition edition, {
+    AssetBundle? bundle,
+    PackContentSource? packSource,
+    required int generation,
+  }) async {
     final source =
         packSource ?? (bundle == null ? PackContentSource.shared : null);
     if (source != null) {
@@ -340,9 +380,11 @@ class TranslationData {
             edition: edition,
             origin: ContentOrigin.downloadedPack,
           );
-          _cache
-            ..clear()
-            ..[edition] = data;
+          if (generation == _generation) {
+            _cache
+              ..clear()
+              ..[edition] = data;
+          }
           return data;
         } catch (_) {
           // نص حزمة لا يصلح للعرض رغم بصمته (خلل نشر مثلًا):
@@ -361,9 +403,11 @@ class TranslationData {
     final raw = await assets.loadString(edition.assetPath);
     try {
       final data = parse(raw, edition: edition);
-      _cache
-        ..clear()
-        ..[edition] = data;
+      if (generation == _generation) {
+        _cache
+          ..clear()
+          ..[edition] = data;
+      }
       return data;
     } finally {
       assets.evict(edition.assetPath);
@@ -376,10 +420,17 @@ class TranslationData {
   /// إخلاء عند ضغط الذاكرة: الطبعة المحللة الوحيدة المحتجزة
   /// (الأردية وحدها نحو 5.9MB خامًا) تُسقط ويُعاد تحميلها عند
   /// الفتح التالي؛ الصفحة المفتوحة تحتفظ بمرجعها.
-  static void releaseCache() => _cache.clear();
+  static void releaseCache() {
+    _generation++;
+    _cache.clear();
+  }
 
   @visibleForTesting
-  static void clearCacheForTesting() => _cache.clear();
+  static void clearCacheForTesting() {
+    _generation++;
+    _cache.clear();
+    _loading.clear();
+  }
 
   /// يحلّل ملف البيانات ويتحقق من سلامته: مفتاح المصدر يطابق
   /// الطبعة المطلوبة، و114 سورة مرقمة بالتتابع مجموع مداخلها

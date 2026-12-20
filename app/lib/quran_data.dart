@@ -69,8 +69,25 @@ class SurahIndex {
 
   static SurahIndex? _cached;
 
-  static Future<SurahIndex> load() async {
-    if (_cached != null) return _cached!;
+  /// تحميل جارٍ يُشارَك بين النداءات المتزامنة: بدونه كل نداء
+  /// قبل اكتمال الأول يقرأ الـasset ويحلّله نسخةً إضافية.
+  static Future<SurahIndex>? _loading;
+
+  static Future<SurahIndex> load() {
+    if (_cached != null) return Future.value(_cached);
+    final loading = _loading;
+    if (loading != null) return loading;
+    final future = _load();
+    _loading = future;
+    future.then((_) => _forget(future), onError: (_) => _forget(future));
+    return future;
+  }
+
+  static void _forget(Future<SurahIndex> future) {
+    if (identical(_loading, future)) _loading = null;
+  }
+
+  static Future<SurahIndex> _load() async {
     final raw = await rootBundle.loadString('assets/quran/surah_index.json');
     try {
       return _cached = parse(raw);
@@ -132,11 +149,35 @@ class QuranData {
 
   static QuranData? _cached;
 
-  static Future<QuranData> load() async {
-    if (_cached != null) return _cached!;
+  /// تحميل جارٍ يُشارَك بين النداءات المتزامنة (قارئ + بحث +
+  /// متشابهات قد تطلبه معًا): بدونه كل نداء قبل اكتمال الأول
+  /// يحلّل 1.39MB نسخةً إضافية بذاكرة عابرة مضاعفة.
+  static Future<QuranData>? _loading;
+
+  /// يرتفع عند الإخلاء حتى لا يعيد تحميلٌ بدأ قبله ملءَ الكاش
+  /// بعد إشارة ضغط الذاكرة؛ المتصلون به يتلقون البيانات عاديًا.
+  static var _generation = 0;
+
+  static Future<QuranData> load() {
+    if (_cached != null) return Future.value(_cached);
+    final loading = _loading;
+    if (loading != null) return loading;
+    final future = _load(_generation);
+    _loading = future;
+    future.then((_) => _forget(future), onError: (_) => _forget(future));
+    return future;
+  }
+
+  static void _forget(Future<QuranData> future) {
+    if (identical(_loading, future)) _loading = null;
+  }
+
+  static Future<QuranData> _load(int generation) async {
     final raw = await rootBundle.loadString(quranAssetPath);
     try {
-      return _cached = parse(raw);
+      final data = parse(raw);
+      if (generation == _generation) _cached = data;
+      return data;
     } finally {
       rootBundle.evict(quranAssetPath);
     }
@@ -148,6 +189,7 @@ class QuranData {
   /// التالي يعيد بناء المشتقات كسولًا، وإعادة الفتح تعيد التحليل
   /// من الـasset. فهرس السور الصغير (نحو 13KB) يبقى لشاشة البدء.
   static void releaseCache() {
+    _generation++;
     _cached?.releaseDerivedCaches();
     _cached = null;
   }

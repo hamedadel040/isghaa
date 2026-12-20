@@ -1,3 +1,5 @@
+import 'dart:async' show Timer, unawaited;
+
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -56,7 +58,8 @@ import 'onboarding.dart';
 import 'content_packs_page.dart';
 import 'error_stats_page.dart';
 import 'focus_mode.dart';
-import 'settings.dart' show MushafTextSettings, SharedPrefsSettingsStore;
+import 'settings.dart'
+    show AppSettings, MushafTextSettings, SharedPrefsSettingsStore;
 
 // تطبيق حفظ قرآن مجاني بالكامل بلا إعلانات ولا اشتراكات — AGPLv3
 // النسخة الأولى: الهيكل والتصميم والأقسام الخمسة، بلا حسابات، والتقدم محلي.
@@ -153,23 +156,53 @@ Future<(HifzPlan?, WirdPlan?)> _loadSmartPlans(
 /// الإعدادات، حتى يُلغى أي تذكير ذكي زال سببه قبل إطلاقه. فشل
 /// المنصة هنا لا يصعد خطأً غير ملتقط؛ ستُعاد الجدولة في الفتح
 /// التالي لقسم العبادة.
-Future<void> _rescheduleNotificationsFromPrefs() async {
+Future<void> _rescheduleNotificationsFromPrefs({
+  bool onlyIfNeeded = false,
+}) async {
   try {
     final location =
         await const SharedPrefsLocationChoiceStore().load() ??
         LocationChoice.defaultCairo;
     final settings = await _sharedNotifications.store.load();
+    // طريقة الحساب ومذهب العصر من إعدادات المستخدم المحفوظة؛ كانا
+    // يُحفظان في صفحة الإعدادات ولا يصلان الحاسبة أصلًا.
+    final appSettings = await const SharedPrefsSettingsStore().load();
     final (hifzPlan, wirdPlan) = await _loadSmartPlans(settings);
-    await _sharedNotifications.reschedule(
-      calculator: PrayerCalculator(
-        latitude: location.latitude,
-        longitude: location.longitude,
-        timezoneOffsetHours: DateTime.now().timeZoneOffset.inMinutes / 60,
-      ),
-      settings: settings,
-      hifzPlan: hifzPlan,
-      wirdPlan: wirdPlan,
+    final calculator = PrayerCalculator(
+      latitude: location.latitude,
+      longitude: location.longitude,
+      timezoneOffsetHours: DateTime.now().timeZoneOffset.inMinutes / 60,
+      method: appSettings.calculationMethod,
+      madhab: appSettings.asrMadhab,
     );
+    // إزاحة كل يوم داخل الأفق بإزاحته هو: أيام ما بعد انتقال
+    // التوقيت الصيفي لا تُحسب بإزاحة اليوم.
+    final calculatorForDate = deviceCalculatorForDate(
+      latitude: location.latitude,
+      longitude: location.longitude,
+      method: appSettings.calculationMethod,
+      madhab: appSettings.asrMadhab,
+    );
+    if (onlyIfNeeded) {
+      // بدء العملية/العودة من الخلفية/عبور منتصف الليل: إعادة
+      // جدولة فقط إن تغيّر اليوم أو إزاحة المنطقة أو حالة الإذن
+      // أو قدمت البصمة؛ عودة سريعة لا تلمس شيئًا.
+      await _sharedNotifications.rescheduleIfNeeded(
+        calculator: calculator,
+        settings: settings,
+        hifzPlan: hifzPlan,
+        wirdPlan: wirdPlan,
+        calculatorForDate: calculatorForDate,
+      );
+    } else {
+      await _sharedNotifications.reschedule(
+        calculator: calculator,
+        settings: settings,
+        hifzPlan: hifzPlan,
+        wirdPlan: wirdPlan,
+        calculatorForDate: calculatorForDate,
+      );
+    }
   } catch (e) {
     debugPrint('تعذّرت إعادة جدولة الإشعارات: $e');
   }
@@ -279,18 +312,53 @@ class _MuaalemAppState extends State<MuaalemApp> with WidgetsBindingObserver {
   bool _themeChosen = false;
   final _language = LanguageController.instance;
 
+  /// مؤقّت عبور منتصف الليل والتطبيق مفتوح: يعيد جدولة الإشعارات
+  /// (تمديد الأفق وتقييم تذكيرات اليوم الجديد) ثم يعيد تسليح نفسه.
+  Timer? _midnightTimer;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _language.load();
     _loadTheme();
+    // بدء عملية جديد (فتح بعد إغلاق/تحديث تطبيق/إعادة تشغيل
+    // جهاز/سفر): إعادة جدولة كاملة مرة من الحالة المحفوظة، بلا
+    // انتظار فتح قسم العبادة وبلا طلب أي إذن. البصمة الفارغة في
+    // المجدول تجعل أول فحص ينفّذ دائمًا.
+    unawaited(_rescheduleNotificationsFromPrefs(onlyIfNeeded: true));
+    _armMidnightTimer();
   }
 
   @override
   void dispose() {
+    _midnightTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// عودة من الخلفية: قد يكون اليوم أو إزاحة المنطقة أو حالة
+  /// الإذن تغيّرت أثناء الغياب (سفر، توقيت صيفي، منح/سحب من
+  /// إعدادات النظام)؛ الفحص بالبصمة يجعل العودة السريعة بلا عمل.
+  /// المؤقّت يُعاد تسليحه لأن مؤقّتات الخلفية قد تُعلَّق.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_rescheduleNotificationsFromPrefs(onlyIfNeeded: true));
+      _armMidnightTimer();
+    }
+  }
+
+  void _armMidnightTimer() {
+    _midnightTimer?.cancel();
+    _midnightTimer = Timer(
+      durationUntilNextLocalMidnight(DateTime.now()) +
+          const Duration(seconds: 2),
+      () {
+        unawaited(_rescheduleNotificationsFromPrefs(onlyIfNeeded: true));
+        _armMidnightTimer();
+      },
+    );
   }
 
   /// ضغط ذاكرة النظام: إخلاء الكاشات القابلة لإعادة البناء من
@@ -2213,15 +2281,71 @@ class WorshipPage extends StatefulWidget {
 
 class _WorshipPageState extends State<WorshipPage> {
   LocationChoice _location = LocationChoice.defaultCairo;
+  AppSettings _appSettings = AppSettings();
+  bool _wasVisible = false;
   final _notifPort = _sharedNotifPort;
   final _notifications = _sharedNotifications;
   NotificationSettings _notifSettings = NotificationSettings();
+
+  /// حالة إذن إشعارات النظام لتنبيه الرفض في البطاقة؛ null حتى
+  /// يكتمل الفحص أو إن تعذّر معرفتها.
+  bool? _notifPermission;
 
   PrayerCalculator _calc() => PrayerCalculator(
     latitude: _location.latitude,
     longitude: _location.longitude,
     timezoneOffsetHours: DateTime.now().timeZoneOffset.inMinutes / 60,
+    method: _appSettings.calculationMethod,
+    madhab: _appSettings.asrMadhab,
   );
+
+  PrayerCalculatorForDate _calcForDate() => deviceCalculatorForDate(
+    latitude: _location.latitude,
+    longitude: _location.longitude,
+    method: _appSettings.calculationMethod,
+    madhab: _appSettings.asrMadhab,
+  );
+
+  Future<void> _refreshNotifPermission() async {
+    try {
+      final granted = await _notifPort.checkPermissions();
+      if (mounted) setState(() => _notifPermission = granted);
+    } catch (_) {
+      // تعذّر الفحص: لا تنبيه رفض بلا يقين.
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // عودة القسم للظهور (تبديل تبويب/رجوع من الإعدادات/سفر غيّر
+    // منطقة الجهاز): أعد قراءة الموقع وطريقة الحساب المحفوظة حتى
+    // لا تبقى مواقيت مدينة أو طريقة قديمة معروضة. قراءة محلية فقط،
+    // بلا طلب إذن موقع.
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible && !_wasVisible) {
+      _reloadLocationAndSettings();
+      _refreshNotifPermission();
+    }
+    _wasVisible = visible;
+  }
+
+  Future<void> _reloadLocationAndSettings() async {
+    final saved = await const SharedPrefsLocationChoiceStore().load();
+    final appSettings = await const SharedPrefsSettingsStore().load();
+    if (!mounted) return;
+    if ((saved != null && saved != _location) ||
+        appSettings.calculationMethod != _appSettings.calculationMethod ||
+        appSettings.asrMadhab != _appSettings.asrMadhab) {
+      setState(() {
+        if (saved != null) _location = saved;
+        _appSettings = appSettings;
+      });
+      await _rescheduleNotifications();
+    } else {
+      _appSettings = appSettings;
+    }
+  }
 
   @override
   void initState() {
@@ -2231,11 +2355,13 @@ class _WorshipPageState extends State<WorshipPage> {
 
   Future<void> _initLocationAndNotifications() async {
     final saved = await const SharedPrefsLocationChoiceStore().load();
+    _appSettings = await const SharedPrefsSettingsStore().load();
     if (!mounted) return;
     if (saved != null) setState(() => _location = saved);
     _notifSettings = await _notifications.store.load();
     if (!mounted) return;
     setState(() {});
+    await _refreshNotifPermission();
     // تمديد أفق الإشعارات عند كل فتح، بلا طلب أي إذن هنا.
     await _rescheduleNotifications();
   }
@@ -2252,6 +2378,7 @@ class _WorshipPageState extends State<WorshipPage> {
         settings: settings,
         hifzPlan: hifzPlan,
         wirdPlan: wirdPlan,
+        calculatorForDate: _calcForDate(),
       );
     } catch (e) {
       debugPrint('تعذّرت إعادة جدولة الإشعارات: $e');
@@ -2272,6 +2399,8 @@ class _WorshipPageState extends State<WorshipPage> {
         PrayerTimesCard(
           latitude: _location.latitude,
           longitude: _location.longitude,
+          method: _appSettings.calculationMethod,
+          madhab: _appSettings.asrMadhab,
           locationName: _location.displayLabelForLanguage(context.language),
           palette: PrayerTimesPalette(
             surface: p.surface,
@@ -2323,6 +2452,20 @@ class _WorshipPageState extends State<WorshipPage> {
         const SizedBox(height: 16),
         NotificationSettingsCard(
           settings: _notifSettings,
+          permissionGranted: _notifPermission,
+          onRequestPermission: () async {
+            try {
+              // زر صريح: force حتى بعد رفض سابق في الجلسة.
+              await _notifPort.requestPermissions(
+                exactAlarm: true,
+                force: true,
+              );
+            } catch (e) {
+              debugPrint('تعذّر طلب إذن الإشعارات: $e');
+            }
+            await _refreshNotifPermission();
+            await _rescheduleNotifications();
+          },
           onChanged: (settings) async {
             setState(() => _notifSettings = settings);
             if (settings.anyEnabled) {
@@ -2332,6 +2475,7 @@ class _WorshipPageState extends State<WorshipPage> {
                 // رفض/فشل الإذن لا يمنع حفظ اختيار المستخدم.
                 debugPrint('تعذّر طلب إذن الإشعارات: $e');
               }
+              await _refreshNotifPermission();
             }
             try {
               final (hifzPlan, wirdPlan) = await _loadSmartPlans(settings);
@@ -2340,6 +2484,7 @@ class _WorshipPageState extends State<WorshipPage> {
                 settings: settings,
                 hifzPlan: hifzPlan,
                 wirdPlan: wirdPlan,
+                calculatorForDate: _calcForDate(),
               );
             } catch (e) {
               debugPrint('تعذّرت جدولة الإشعارات بالإعدادات الجديدة: $e');
@@ -2751,6 +2896,13 @@ class AppDrawer extends StatelessWidget {
                               notificationPort: _sharedNotifPort,
                               onNotificationSettingsChanged: (_) =>
                                   _rescheduleNotificationsFromPrefs(),
+                              // تغيير طريقة الحساب/المذهب أو الموقع من
+                              // الإعدادات يعيد جدولة الإشعارات فورًا
+                              // بالحساب الجديد، لا عند فتح العبادة فقط.
+                              onSettingsChanged: (_) =>
+                                  _rescheduleNotificationsFromPrefs(),
+                              onLocationChanged: (_) =>
+                                  _rescheduleNotificationsFromPrefs(),
                               // الاستعادة تستبدل الإعدادات والخطط
                               // والسجلّ والموقع: بلا إعادة جدولة تبقى
                               // إشعارات الحالة السابقة (منها ذكية
@@ -2980,6 +3132,14 @@ class VolunteerHubPage extends StatelessWidget {
     final p = palette;
     final entries = <(String, String, IconData, Widget)>[
       (
+        'جدولة وحجز جلسات محلية'.tr(context.language),
+        'مواعيد وحجوزات وغرف انتظار على هذا الجهاز — لا بث بعد'.tr(
+          context.language,
+        ),
+        Icons.event_available_outlined,
+        const VolunteersPage(),
+      ),
+      (
         'غرفة البث (قيد البناء)'.tr(context.language),
         'قيد البناء: لا بث مباشر ولا شيخ متصل بعد'.tr(context.language),
         Icons.live_tv_outlined,
@@ -3059,23 +3219,16 @@ class VolunteerHubPage extends StatelessWidget {
   }
 }
 
-class LiveRoomPage extends StatefulWidget {
+/// معاينة شكل غرفة التسميع فقط: لا مايك ولا كاميرا ولا رفع يد فعلي،
+/// فالأزرار معطّلة صراحة بدل تبديل وهمي يدّعي أنها فُتحت.
+class LiveRoomPage extends StatelessWidget {
   const LiveRoomPage({super.key, required this.palette});
 
   final Palette palette;
 
   @override
-  State<LiveRoomPage> createState() => _LiveRoomPageState();
-}
-
-class _LiveRoomPageState extends State<LiveRoomPage> {
-  bool _mic = false;
-  bool _camera = false;
-  bool _hand = false;
-
-  @override
   Widget build(BuildContext context) {
-    final p = widget.palette;
+    final p = palette;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: p.background,
@@ -3141,34 +3294,22 @@ class _LiveRoomPageState extends State<LiveRoomPage> {
               Expanded(
                 child: _LiveControl(
                   palette: p,
-                  icon: _mic ? Icons.mic : Icons.mic_off_outlined,
-                  label: _mic
-                      ? 'المايك مفتوح'.tr(context.language)
-                      : 'افتح المايك'.tr(context.language),
-                  active: _mic,
-                  onTap: () => setState(() => _mic = !_mic),
+                  icon: Icons.mic_off_outlined,
+                  label: 'المايك — غير مفعّل بعد'.tr(context.language),
                 ),
               ),
               Expanded(
                 child: _LiveControl(
                   palette: p,
-                  icon: _camera ? Icons.videocam : Icons.videocam_off_outlined,
-                  label: _camera
-                      ? 'الكاميرا مفتوحة'.tr(context.language)
-                      : 'افتح الكاميرا'.tr(context.language),
-                  active: _camera,
-                  onTap: () => setState(() => _camera = !_camera),
+                  icon: Icons.videocam_off_outlined,
+                  label: 'الكاميرا — غير مفعّلة بعد'.tr(context.language),
                 ),
               ),
               Expanded(
                 child: _LiveControl(
                   palette: p,
                   icon: Icons.back_hand_outlined,
-                  label: _hand
-                      ? 'يدك مرفوعة'.tr(context.language)
-                      : 'ارفع يدك'.tr(context.language),
-                  active: _hand,
-                  onTap: () => setState(() => _hand = !_hand),
+                  label: 'رفع اليد — غير مفعّل بعد'.tr(context.language),
                 ),
               ),
             ],
@@ -3193,15 +3334,11 @@ class _LiveControl extends StatelessWidget {
     required this.palette,
     required this.icon,
     required this.label,
-    required this.active,
-    required this.onTap,
   });
 
   final Palette palette;
   final IconData icon;
   final String label;
-  final bool active;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -3210,29 +3347,18 @@ class _LiveControl extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      selected: active,
+      enabled: false,
       label: label,
-      onTap: onTap,
       child: ExcludeSemantics(
         child: Column(
           children: [
             Material(
-              color: active ? palette.primary : palette.surface,
+              color: palette.surface,
               shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: onTap,
-                child: SizedBox(
-                  width: 72,
-                  height: 72,
-                  child: Icon(
-                    icon,
-                    size: 32,
-                    color: active
-                        ? onColorFor(palette.primary)
-                        : palette.primary,
-                  ),
-                ),
+              child: SizedBox(
+                width: 72,
+                height: 72,
+                child: Icon(icon, size: 32, color: palette.muted),
               ),
             ),
             const SizedBox(height: 8),
@@ -3369,7 +3495,7 @@ class _VolunteerApplyPageState extends State<VolunteerApplyPage> {
       body: PageShell(
         palette: p,
         title: 'تقديم متطوع'.tr(context.language),
-        subtitle: 'قائمة تحضيرية محلية فقط: لا يُرسل طلب ولا اعتماد فعلي بعد. لا لقب بلا إثبات.'
+        subtitle: 'قائمة تحضيرية محلية فقط: التعليم ذاتي ولا يُحفظ ولا يعني تحققًا، ولا يُرسل طلب ولا اعتماد فعلي بعد. لا لقب بلا إثبات.'
             .tr(context.language),
         children: [
           Semantics(
@@ -3486,7 +3612,7 @@ class VolunteerReviewPage extends StatelessWidget {
               palette: p,
               child: Row(
                 children: [
-                  Icon(Icons.verified, color: p.accent, size: 32),
+                  Icon(Icons.fact_check_outlined, color: p.accent, size: 32),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
@@ -3514,265 +3640,6 @@ class VolunteerReviewPage extends StatelessWidget {
             palette: p,
             child: Text(
               'عند التفعيل: الأطفال والنساء للموثقين كاملًا فقط، وأي تزوير أو مخالفة يعني سحب الاعتماد والتحقيق.'
-                  .tr(context.language),
-              style: TextStyle(color: p.muted, height: 1.7),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class CompetitionsPage extends StatelessWidget {
-  const CompetitionsPage({super.key, required this.palette});
-
-  final Palette palette;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = palette;
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: p.background,
-        foregroundColor: p.text,
-        elevation: 0,
-        title: Text('المسابقات'.tr(context.language)),
-      ),
-      body: PageShell(
-        palette: p,
-        title: 'تنافس في الخير'.tr(context.language),
-        subtitle:
-            'قيد البناء: لا مسابقات جماعية بعد، واختباراتك الحالية محلية فقط.'
-                .tr(context.language),
-        children: [
-          for (final contest in [
-            (
-              'سباق الجزء'.tr(context.language),
-              'من يثبت جزءًا كاملًا أولًا بدقة'.tr(context.language),
-              Icons.flag_outlined,
-            ),
-            (
-              'دوري المستوى'.tr(context.language),
-              'مجموعات متقاربة في الحفظ والعمر'.tr(context.language),
-              Icons.groups_outlined,
-            ),
-            (
-              'تحدي المراجعة'.tr(context.language),
-              'سبعة أيام مراجعة بلا انقطاع قاسٍ'.tr(context.language),
-              Icons.replay_outlined,
-            ),
-            (
-              'فريق العائلة'.tr(context.language),
-              'حفظ جماعي وتشجيع متبادل'.tr(context.language),
-              Icons.family_restroom_outlined,
-            ),
-          ]) ...[
-            SoftCard(
-              palette: p,
-              child: Row(
-                children: [
-                  Icon(contest.$3, color: p.accent, size: 32),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          contest.$1,
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: p.text,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(contest.$2, style: TextStyle(color: p.muted)),
-                      ],
-                    ),
-                  ),
-                  Icon(context.language.forwardChevron, color: p.muted),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          SoftCard(
-            palette: p,
-            child: Text(
-              'مخطط مستقبلًا وغير مفعّل بعد: لا ترتيب ولا جوائز ولا مجموعات تنافس حاليًا؛ الاختبارات الحالية محلية على جهازك فقط.'
-                  .tr(context.language),
-              style: TextStyle(color: p.muted, height: 1.7),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class ExamsPage extends StatefulWidget {
-  const ExamsPage({super.key, required this.palette});
-
-  final Palette palette;
-
-  @override
-  State<ExamsPage> createState() => _ExamsPageState();
-}
-
-class _ExamsPageState extends State<ExamsPage> {
-  String _level = 'متوسط';
-  final Set<String> _topics = {'قرآن', 'حديث', 'فقه'};
-  int? _answer;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.palette;
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: p.background,
-        foregroundColor: p.text,
-        elevation: 0,
-        title: Text('الاختبارات'.tr(context.language)),
-      ),
-      body: PageShell(
-        palette: p,
-        title: 'امتحان مختلط'.tr(context.language),
-        subtitle: 'سؤال تجريبي واحد محليًا: لا بنك أسئلة معتمد بعد، والاختبارات الفعلية من المصحف والأذكار المحلية.'
-            .tr(context.language),
-        children: [
-          Text(
-            'المستوى'.tr(context.language),
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: p.text,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 10,
-            children: [
-              for (final level in ['مبتدئ', 'متوسط', 'متقدم', 'حافظ'])
-                ChoiceChip(
-                  label: Text(level.tr(context.language)),
-                  selected: _level == level,
-                  onSelected: (_) => setState(() => _level = level),
-                ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'الموضوعات'.tr(context.language),
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: p.text,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              for (final topic in [
-                'قرآن',
-                'حديث',
-                'فقه',
-                'تجويد',
-                'سيرة',
-                'أذكار',
-              ])
-                FilterChip(
-                  label: Text(topic.tr(context.language)),
-                  selected: _topics.contains(topic),
-                  onSelected: (selected) => setState(
-                    () => selected ? _topics.add(topic) : _topics.remove(topic),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          SoftCard(
-            palette: p,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'سؤال تجريبي · {0}'.trf(context.language, [
-                    _level.tr(context.language),
-                  ]),
-                  style: TextStyle(color: p.muted),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'ما أول سورة نزلت من القرآن الكريم؟'.tr(context.language),
-                  style: TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
-                    color: p.text,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                for (var i = 0; i < 3; i++) ...[
-                  ChoiceChip(
-                    label: Text(
-                      [
-                        'الفاتحة'.tr(context.language),
-                        'العلق'.tr(context.language),
-                        'المدثر'.tr(context.language),
-                      ][i],
-                    ),
-                    selected: _answer == i,
-                    onSelected: (_) => setState(() => _answer = i),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                if (_answer != null)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        _answer == 1
-                            ? Icons.check_circle_outline
-                            : Icons.info_outline,
-                        color: _answer == 1
-                            ? p.primary
-                            : ensureContrast(Colors.red.shade700, p.surface),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: LiveRegionText(
-                          _answer == 1
-                              ? 'أحسنت. أول ما نزل صدر سورة العلق.'.tr(
-                                  context.language,
-                                )
-                              : 'راجعها: أول ما نزل صدر سورة العلق.'.tr(
-                                  context.language,
-                                ),
-                          style: TextStyle(
-                            color: _answer == 1
-                                ? p.primary
-                                : ensureContrast(
-                                    Colors.red.shade700,
-                                    p.surface,
-                                  ),
-                            fontWeight: FontWeight.w700,
-                            height: 1.6,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          SoftCard(
-            palette: p,
-            child: Text(
-              'لا ذكاء اصطناعي هنا ولا مراجعة شرعية موثقة بعد: الاختبارات الفعلية مولّدة محليًا من المصحف والأذكار، بلا فتوى ولا حكم.'
                   .tr(context.language),
               style: TextStyle(color: p.muted, height: 1.7),
             ),

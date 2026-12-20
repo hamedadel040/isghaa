@@ -803,7 +803,7 @@ class _WirdPageState extends State<WirdPage> {
           children: [
             for (final preset in _presets[_mode]!)
               ChoiceChip(
-                label: Text('$preset'),
+                label: Text(context.digits(preset)),
                 selected: _amount == preset,
                 onSelected: (_) => setState(() => _amount = preset),
               ),
@@ -822,7 +822,7 @@ class _WirdPageState extends State<WirdPage> {
             // القيمة تلفّ بين الزرين بدل دفع أحدهما خارج البطاقة.
             Flexible(
               child: LiveRegionText(
-                '$_amount $unitLabel',
+                '${context.digits(_amount)} $unitLabel',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleMedium,
               ),

@@ -415,6 +415,13 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
             }),
             ranges: tasks.manzil,
             emptyText: s.hifzManzilEmpty,
+            // تراكم مؤجل بسقف عرض يومي: شرح رحيم بلا جدار مهام
+            // وبلا لوم، والباقي يظهر تدريجيًا بالأولوية.
+            footerText: tasks.deferredOverdueCount > 0
+                ? s.fmt(s.hifzDeferredTemplate, {
+                    'count': _digits(tasks.deferredOverdueCount),
+                  })
+                : null,
           ),
         ],
       ],
@@ -507,6 +514,7 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
     required String subtitle,
     required List<HifzRange> ranges,
     required String emptyText,
+    String? footerText,
   }) {
     final theme = Theme.of(context);
     return Card(
@@ -523,6 +531,10 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
               Text(emptyText)
             else
               for (final range in ranges) _rangeTile(context, plan, range),
+            if (footerText != null) ...[
+              const SizedBox(height: 8),
+              Text(footerText, style: theme.textTheme.bodySmall),
+            ],
           ],
         ),
       ),

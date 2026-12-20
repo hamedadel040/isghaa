@@ -117,9 +117,9 @@ void main() {
     testWidgets('بلا حساس: درجة القاهرة وتنبيه غياب الحساس', (tester) async {
       await tester.pumpWidget(const MaterialApp(home: QiblaPage()));
       expect(find.text('القبلة'), findsOneWidget);
-      expect(find.textContaining('136°'), findsWidgets);
+      expect(find.textContaining('١٣٦°'), findsWidgets);
       expect(find.textContaining('جنوب شرق'), findsWidgets);
-      expect(find.textContaining('1287 كم'), findsOneWidget);
+      expect(find.textContaining('١٢٨٧ كم'), findsOneWidget);
       expect(find.textContaining('لا يتوفر حساس بوصلة'), findsOneWidget);
       expect(find.byType(CustomPaint), findsWidgets);
       expect(find.byType(Slider), findsOneWidget);

@@ -123,18 +123,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('الأحاديث'), findsOneWidget);
-    expect(find.textContaining('مجموعة أولى (2)'), findsOneWidget);
-    expect(find.textContaining('مجموعة ثانية (1)'), findsOneWidget);
-    expect(find.textContaining('الكل (3)'), findsOneWidget);
+    expect(find.textContaining('مجموعة أولى (٢)'), findsOneWidget);
+    expect(find.textContaining('مجموعة ثانية (١)'), findsOneWidget);
+    expect(find.textContaining('الكل (٣)'), findsOneWidget);
 
     // بحث بدون تشكيل يطابق النص المشكَّل.
     await tester.enterText(find.byType(TextField), 'الصبر');
     await tester.pumpAndSettle();
-    expect(find.textContaining('مجموعة أولى — الحديث 1'), findsOneWidget);
-    expect(find.textContaining('مجموعة أولى — الحديث 2'), findsNothing);
+    expect(find.textContaining('مجموعة أولى — الحديث ١'), findsOneWidget);
+    expect(find.textContaining('مجموعة أولى — الحديث ٢'), findsNothing);
 
     // فتح صفحة القراءة: النص الكامل والدرجة والإسناد.
-    await tester.tap(find.textContaining('مجموعة أولى — الحديث 1'));
+    await tester.tap(find.textContaining('مجموعة أولى — الحديث ١'));
     await tester.pumpAndSettle();
     expect(find.textContaining('كَلِمَةُ الصَّبْرِ'), findsOneWidget);
     expect(find.text('درجة تجريبية'), findsOneWidget);

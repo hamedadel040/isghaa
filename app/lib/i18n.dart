@@ -581,6 +581,7 @@ class AppStrings {
     required this.hifzOutcomePassed,
     required this.hifzOutcomeStruggled,
     required this.hifzOverdueSuffix,
+    required this.hifzDeferredTemplate,
     required this.hifzPresetFatiha,
     required this.hifzPresetJuzAmma,
     required this.hifzPresetNasBackward,
@@ -1116,6 +1117,7 @@ class AppStrings {
   final String hifzOutcomePassed;
   final String hifzOutcomeStruggled;
   final String hifzOverdueSuffix;
+  final String hifzDeferredTemplate;
   final String hifzPresetFatiha;
   final String hifzPresetJuzAmma;
   final String hifzPresetNasBackward;
@@ -1652,6 +1654,7 @@ class AppStrings {
     'hifzOutcomePassed': hifzOutcomePassed,
     'hifzOutcomeStruggled': hifzOutcomeStruggled,
     'hifzOverdueSuffix': hifzOverdueSuffix,
+    'hifzDeferredTemplate': hifzDeferredTemplate,
     'hifzPresetFatiha': hifzPresetFatiha,
     'hifzPresetJuzAmma': hifzPresetJuzAmma,
     'hifzPresetNasBackward': hifzPresetNasBackward,
@@ -1869,7 +1872,7 @@ class AppStrings {
     'drawerContentPacksSubtitle': drawerContentPacksSubtitle,
   };
 
-  static const int keyCount = 526;
+  static const int keyCount = 527;
 
   static AppStrings of(AppLanguage language) => switch (language) {
     AppLanguage.ar => AppStrings.ar,
@@ -1880,13 +1883,22 @@ class AppStrings {
   /// Substitutes {placeholder} slots in a *Template string. Public so
   /// screens can format the many settings templates without a typed
   /// wrapper per string; core screens use the typed formatters below.
+  ///
+  /// A numeric value is rendered in this language's digits
+  /// (docs/terminology.md §6: Arabic-Indic in the Arabic UI, Western
+  /// in English/Indonesian, decimal comma in Indonesian), so call
+  /// sites pass raw counts instead of pre-wrapping every number in
+  /// digits() — the raw form used to leak Western digits into the
+  /// Arabic UI. String values (names, versions, coordinates, sizes
+  /// already formatted by the caller) are inserted verbatim.
   String fmt(String template, Map<String, Object> values) {
     // Single pass: a substituted value that itself contains a
     // {placeholder}-looking substring (a name, a file path) must be
     // inserted verbatim, never re-substituted by a later key.
     return template.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
       final value = values[m.group(1)];
-      return value == null ? m.group(0)! : '$value';
+      if (value == null) return m.group(0)!;
+      return value is num ? appLanguage.digits(value) : '$value';
     });
   }
 
@@ -1908,8 +1920,20 @@ class AppStrings {
   String pageLabel(int page) =>
       _fmt(pageLabelTemplate, {'page': _digits(page)});
 
-  String ayahCount(int count) =>
-      _fmt(ayahCountTemplate, {'count': _digits(count)});
+  /// Ayah count with noun agreement: Arabic آية (1, 11+), آيتان (2),
+  /// آيات (3–10); English ayah/ayahs; Indonesian ayat for every
+  /// count. [ayahCountTemplate] stays the 11+ / generic form.
+  String ayahCount(int count) => switch (appLanguage) {
+    AppLanguage.ar => switch (count) {
+      1 => 'آية واحدة',
+      2 => 'آيتان',
+      >= 3 && <= 10 => '${_digits(count)} آيات',
+      _ => _fmt(ayahCountTemplate, {'count': count}),
+    },
+    AppLanguage.en =>
+      count == 1 ? '1 ayah' : _fmt(ayahCountTemplate, {'count': count}),
+    AppLanguage.id => _fmt(ayahCountTemplate, {'count': count}),
+  };
 
   String surahAyah(String surah, int ayah) =>
       _fmt(surahAyahTemplate, {'surah': surah, 'ayah': _digits(ayah)});
@@ -2370,7 +2394,8 @@ class AppStrings {
     hifzOutcomeMastered: 'متقن',
     hifzOutcomePassed: 'ناجح',
     hifzOutcomeStruggled: 'متعثر',
-    hifzOverdueSuffix: ' • فات موعد استحقاقه',
+    hifzOverdueSuffix: ' • مراجعة إضافية',
+    hifzDeferredTemplate: 'وفيه {count} نطاق مراجعة تاني مستني دوره، هيظهر تدريجيًا في الأيام الجاية. مفيش حاجة ضاعت، وبلا استعجال.',
     hifzPresetFatiha: 'من الفاتحة',
     hifzPresetJuzAmma: 'من جزء عمّ',
     hifzPresetNasBackward: 'من الناس رجوعًا',
@@ -2415,7 +2440,7 @@ class AppStrings {
     wirdPagesTemplate:
         'من صفحة {start} إلى صفحة {end} ({pages} صفحة، {ayahs} آية)',
     wirdPrevious: 'الورد السابق',
-    wirdProgressTemplate: 'تقدم الختمة: {percent}%',
+    wirdProgressTemplate: 'تقدم الختمة: {percent}٪',
     wirdRangeTemplate: 'من {startName} {startAyah} إلى {endName} {endAyah}',
     wirdRedistribute: 'توزيع المتبقي على الأيام المتبقية',
     wirdStart: 'ابدأ الختمة',
@@ -2932,7 +2957,8 @@ class AppStrings {
     hifzOutcomeMastered: 'Mastered',
     hifzOutcomePassed: 'Passed',
     hifzOutcomeStruggled: 'Struggled',
-    hifzOverdueSuffix: ' • overdue',
+    hifzOverdueSuffix: ' • extra review',
+    hifzDeferredTemplate: 'Another {count} review passages are waiting their turn and will appear gradually over the coming days. Nothing is lost, and there is no rush.',
     hifzPresetFatiha: 'From Al-Fatiha',
     hifzPresetJuzAmma: 'From Juz Amma',
     hifzPresetNasBackward: 'From An-Nas backwards',
@@ -3525,7 +3551,8 @@ class AppStrings {
     hifzOutcomeMastered: 'Dikuasai',
     hifzOutcomePassed: 'Lulus',
     hifzOutcomeStruggled: 'Tersendat',
-    hifzOverdueSuffix: ' • terlambat',
+    hifzOverdueSuffix: ' • ulangan tambahan',
+    hifzDeferredTemplate: 'Ada {count} bagian ulangan lain yang menunggu gilirannya dan akan muncul bertahap dalam beberapa hari ke depan. Tidak ada yang hilang, dan tidak perlu terburu-buru.',
     hifzPresetFatiha: 'Dari Al-Fatihah',
     hifzPresetJuzAmma: 'Dari Juz Amma',
     hifzPresetNasBackward: 'Dari An-Nas mundur',
@@ -3990,6 +4017,128 @@ class LocalizedDirectionality extends StatelessWidget {
 /// English renderings keyed by exact Arabic source text (with {0} slots
 /// for parameterized strings). Filled in below; see rules above.
 const Map<String, String> kEnglishUi = {
+  'المتطوعون والجلسات المحلية': 'Volunteers and local sessions',
+  'وقت الجلسة الآن — بلا بث': 'Session time is now — no broadcast',
+  'تعذّر الحفظ على هذا الجهاز؛ التغيير ظاهر الآن لكنه قد لا يبقى بعد إغلاق التطبيق.': 'Could not save on this device; the change shows now but may not remain after closing the app.',
+  'تعذّر تحميل بيانات المتطوعين المحلية. لم تُحذف بياناتك؛ أعد المحاولة.': 'Could not load local volunteer data. Your data was not deleted; try again.',
+  'العمر (إلزامي — أقل من ١٨ يعني قاصرًا)':
+      'Age (required — under 18 means a minor)',
+  'عمر ولي الأمر (إلزامي — يجب أن يكون بالغًا)':
+      'Guardian age (required — must be an adult)',
+  'موافقة التسجيل مكتملة ووقت الجلسة الآن (لا تسجيل فعلي ولا بث في هذه الطبقة).': 'Recording consent is complete and it is session time (no actual recording or broadcast in this layer).',
+  ' ووقت الجلسة لم يبدأ أو انتهى':
+      ' and session time has not started or has ended',
+  'جدولة وحجز جلسات محلية': 'Schedule and book local sessions',
+  'مواعيد وحجوزات وغرف انتظار على هذا الجهاز — لا بث بعد':
+      'Times, bookings and waiting rooms on this device — no broadcast yet',
+  'المايك — غير مفعّل بعد': 'Mic — not enabled yet',
+  'الكاميرا — غير مفعّلة بعد': 'Camera — not enabled yet',
+  'رفع اليد — غير مفعّل بعد': 'Raise hand — not enabled yet',
+  'قائمة تحضيرية محلية فقط: التعليم ذاتي ولا يُحفظ ولا يعني تحققًا، ولا يُرسل طلب ولا اعتماد فعلي بعد. لا لقب بلا إثبات.': 'Local preparation checklist only: ticking is self-reported, is not saved and does not mean verification; no application is sent and there is no actual accreditation yet. No title without proof.',
+  'العودة إلى ما قبل التراجع': 'Return to before the undo',
+  'تم الاسترجاع: استُعيد {0} عنصرًا وحُذف {1} عنصرًا غائبًا من النسخة، وتُخطيت بيانات تنزيلات وصفية لعدد {2} سورة. نسخة أمان من حالتك قبل الاسترجاع محفوظة على الجهاز للتراجع عند الحاجة.': 'Restore complete: {0} items restored, {1} items absent from the backup deleted, and download metadata for {2} surahs skipped. A safety copy of your pre-restore state is kept on the device for undo if needed.',
+  'ملحوظة: استرجاع نسخة ما قبل الترقية الآن لا يوقف الترقية التلقائية عند فتح التطبيق التالي؛ ستُرقّى البيانات المسترجعة من جديد مع نسخة احتياطية قبلها.': 'Note: restoring the pre-upgrade copy now does not stop the automatic upgrade at the next app open; the restored data will be upgraded again, with a copy kept before it.',
+  'وقت غير معروف': 'unknown time',
+  'اختر ملف النسخة الاحتياطية': 'Choose the backup file',
+  'سيُستبدل {0} عنصرًا، ويُضاف {1}، ويُحذف من الجهاز {2} عنصرًا غائبًا من النسخة، ويبقى {3} بلا تغيير.': '{0} items will be replaced, {1} added, {2} items absent from the backup deleted from the device, and {3} left unchanged.',
+  'قبل الاستبدال تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز، ويمكنك التراجع إليها بعد الاسترجاع من هذه الصفحة. الأسرار والمفاتيح غير المعروفة لا تُمس.': 'Before replacing anything, a safety copy of your current data is kept on this device, and you can undo to it after the restore from this page. Secrets and unknown keys are never touched.',
+  'ستعود بياناتك إلى ما كانت عليه قبل آخر استرجاع. حالتك الحالية تُحفظ نسخة أمان جديدة أولًا، فيمكنك التراجع عن هذا التراجع أيضًا.': 'Your data will return to what it was before the last restore. Your current state is first kept as a new safety copy, so you can undo this undo too.',
+  'هذه نسخة تلقائية من بياناتك قبل ترقية شكلها عند تحديث التطبيق. قبل الاستبدال تُحفظ نسخة أمان من حالتك الحالية، ورقم إصدار البيانات نفسه لا يتغير.': 'This is an automatic copy of your data from before its layout was upgraded when the app updated. Before replacing anything, a safety copy of your current state is kept, and the data version number itself does not change.',
+  'فيها {0} عناصر لا يعرفها هذا الإصدار من التطبيق؛ لن تُكتب وستبقى النسخة محفوظة كما هي.': 'It contains {0} items this app version does not know; they will not be written and the copy stays saved as it is.',
+  'ستُحذف نسخة الأمان المحفوظة على الجهاز نهائيًا، ولن يمكنك التراجع عن آخر استرجاع بعدها. بياناتك الحالية لا تتغير.': 'The safety copy on this device will be permanently deleted, and you will no longer be able to undo the last restore. Your current data does not change.',
+  'ستُحذف النسخة التلقائية المحفوظة قبل ترقية بياناتك نهائيًا، ولن يمكنك استرجاعها بعدها. بياناتك الحالية لا تتغير.': 'The automatic copy kept before your data upgrade will be permanently deleted, and you will no longer be able to restore it. Your current data does not change.',
+  'الاسترجاع اليدوي': 'Manual restore',
+  'استرجع نسختك الاحتياطية أو نسخة ما قبل ترقية البيانات بمعاينة كاملة قبل أي استبدال. قبل كل استرجاع تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز وحده، فلا يضيع تقدمك إن فشل شيء أو غيّرت رأيك.': 'Restore your backup or the pre-upgrade data copy with a full preview before anything is replaced. Before every restore, a safety copy of your current data is kept on this device only, so your progress is not lost if something fails or you change your mind.',
+  'اختر ملف نسخة': 'Choose a backup file',
+  'النسخة المحفوظة داخل التطبيق': 'Backup saved inside the app',
+  'أو الصق محتوى النسخة هنا': 'Or paste the backup contents here',
+  'لصق من الحافظة': 'Paste from clipboard',
+  'تحقق ومعاينة': 'Verify & preview',
+  'التحقق لا يكتب أي شيء: ملف تالف أو كلمة مرور خاطئة أو نسخة من إصدار أحدث تُرفض كليًا وتبقى بياناتك كما هي.': 'Verification writes nothing: a corrupt file, a wrong password, or a backup from a newer version is rejected entirely and your data stays as it is.',
+  'نسخة بتاريخ {0}.': 'Backup dated {0}.',
+  'نسخة مشفّرة بكلمة مرور، تحققنا من سلامتها وفككناها بنجاح.': 'A password-encrypted backup; its integrity checked out and it was decrypted successfully.',
+  'تحذير: هذه نسخة قديمة غير مشفّرة؛ أي شخص وصل إليه الملف كان يستطيع قراءته. بعد الاسترجاع أنشئ نسخة مشفّرة جديدة واحذف الملف القديم.': 'Warning: this is an old unencrypted backup; anyone who had the file could read it. After restoring, create a new encrypted backup and delete the old file.',
+  'فيها بيانات وصفية لتنزيلات {0} سورة (بلا ملفات صوت) ستُستعاد معها.': 'It contains download metadata for {0} surahs (no audio files), which will be restored with it.',
+  'فيها بيانات وصفية لتنزيلات {0} سورة، لكن مدير التنزيلات غير مربوط بهذه الشاشة فستُتخطى وحدها.': 'It contains download metadata for {0} surahs, but the download manager is not connected to this screen, so only that metadata will be skipped.',
+  'تنبيه: بيانات هذا الجهاز من إصدار أحدث من التطبيق. الاسترجاع سيستبدلها ببيانات النسخة، ونسخة الأمان قبل الاسترجاع تحفظ الحالية للتراجع.': 'Note: this device\'s data is from a newer app version. Restoring will replace it with the backup data, and the pre-restore safety copy keeps the current data for undo.',
+  'قبل الاستبدال تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز، ويمكنك التراجع إليها بعد الاسترجاع من هذه الصفحة.': 'Before replacing anything, a safety copy of your current data is kept on this device, and you can undo to it after the restore from this page.',
+  'استرجاع هذه النسخة': 'Restore this backup',
+  'إلغاء المعاينة': 'Cancel preview',
+  'حُفظت قبل استرجاع يدوي': 'Kept before a manual restore',
+  'حُفظت قبل استرجاع نسخة ما قبل الترقية':
+      'Kept before restoring the pre-upgrade copy',
+  'حُفظت قبل تراجع يدوي': 'Kept before a manual undo',
+  'توجد نسخة أمان على الجهاز لكنها تالفة ولا يمكن التراجع إليها. الاسترجاع التالي سيستبدلها بنسخة أمان جديدة سليمة قبل أي استبدال.': 'There is a safety copy on this device but it is corrupt and cannot be undone to. The next restore will replace it with a new, valid safety copy before anything is replaced.',
+  'لا توجد نسخة أمان بعد؛ تُحفظ تلقائيًا قبل أول استرجاع يدوي.': 'No safety copy yet; one is kept automatically before the first manual restore.',
+  'نسخة أمان بتاريخ {0} فيها {1} عنصرًا. {2}.':
+      'Safety copy dated {0} with {1} items. {2}.',
+  'التراجع عن آخر استرجاع': 'Undo the last restore',
+  'حذف نسخة الأمان': 'Delete the safety copy',
+  'بياناتك على أحدث شكل يدعمه هذا التطبيق (إصدار البيانات {0}).':
+      'Your data is in the newest layout this app supports (data version {0}).',
+  'بياناتك على شكل أقدم (إصدار البيانات {0} من {1}) وستُرقّى تلقائيًا عند فتح التطبيق التالي، مع نسخة احتياطية قبل الترقية.': 'Your data is in an older layout (data version {0} of {1}) and will be upgraded automatically at the next app open, with a copy kept before the upgrade.',
+  'لا بيانات محلية سابقة على هذا الجهاز بعد.':
+      'No previous local data on this device yet.',
+  'بيانات هذا الجهاز من إصدار أحدث من التطبيق (إصدار البيانات {0}، وهذا التطبيق يدعم {1}). حدّث التطبيق؛ لن نلمس بياناتك الأحدث.': 'This device\'s data is from a newer app version (data version {0}; this app supports {1}). Update the app; we will not touch your newer data.',
+  'علامة إصدار البيانات على الجهاز تالفة؛ لن نلمس بياناتك حتى لا تضيع، واسترجاع نسخة ما قبل الترقية محظور.': 'The data-version marker on this device is corrupt; we will not touch your data so it is not lost, and restoring the pre-upgrade copy is blocked.',
+  'توجد نسخة ما قبل ترقية على الجهاز لكنها تالفة ولا يمكن استرجاعها. بياناتك الحالية لا تتأثر بها.': 'There is a pre-upgrade copy on this device but it is corrupt and cannot be restored. Your current data is unaffected by it.',
+  'لا توجد نسخة ما قبل ترقية محفوظة؛ تُحفظ تلقائيًا قبل ترقية شكل بياناتك عند تحديث التطبيق.': 'No pre-upgrade copy is saved; one is kept automatically before your data layout is upgraded when the app updates.',
+  'نسخة ما قبل ترقية بتاريخ {0}، من إصدار بيانات {1} إلى {2}، فيها {3} عناصر معروفة لهذا التطبيق.': 'Pre-upgrade copy dated {0}, from data version {1} to {2}, with {3} items known to this app.',
+  'فيها {0} عناصر لا يعرفها هذا الإصدار من التطبيق؛ لن تُكتب عند الاسترجاع وستبقى النسخة محفوظة كما هي.': 'It contains {0} items this app version does not know; they will not be written on restore and the copy stays saved as it is.',
+  'استرجاع نسخة ما قبل الترقية': 'Restore the pre-upgrade copy',
+  'حذف نسخة ما قبل الترقية': 'Delete the pre-upgrade copy',
+  'سيُستبدل': 'Will be replaced',
+  'سيُضاف': 'Will be added',
+  'سيُحذف من الجهاز لأنه غائب من النسخة':
+      'Will be deleted from the device because it is absent from the backup',
+  'قبل الاستبدال تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز، ويمكنك التراجع إليها من صفحة الاسترجاع اليدوي.': 'Before replacing anything, a safety copy of your current data is kept on this device, and you can undo to it from the manual restore page.',
+  'الاسترجاع اليدوي ونسخ الأمان والترقيات':
+      'Manual restore, safety copies & upgrades',
+  'تعذّرت قراءة حالة البيانات المحلية على هذا الجهاز.':
+      'Could not read the local data status on this device.',
+  'تعذّر التحقق من النسخة؛ لم يُغيَّر أي شيء من بياناتك.':
+      'The backup could not be verified; nothing in your data was changed.',
+  'الملف أكبر من أن يكون نسخة إصغاء صالحة؛ لم يُغيَّر أي شيء.':
+      'The file is too large to be a valid Isghaa backup; nothing was changed.',
+  'تعذّرت قراءة الملف المختار؛ تأكد أنه ملف نسخة إصغاء نصي. لم يُغيَّر أي شيء.': 'The chosen file could not be read; make sure it is a text Isghaa backup file. Nothing was changed.',
+  'لا توجد نسخة محفوظة داخل التطبيق بعد؛ أنشئ نسخة من الإعدادات واحفظها ملفًا، أو اختر ملفًا من جهازك.': 'No backup is saved inside the app yet; create one in Settings and save it as a file, or choose a file from your device.',
+  'تم الاسترجاع: استُعيد {0} عنصرًا وحُذف {1} عنصرًا غائبًا من النسخة. نسخة أمان من حالتك قبل الاسترجاع محفوظة على الجهاز للتراجع عند الحاجة.': 'Restore complete: {0} items restored and {1} items absent from the backup deleted. A safety copy of your pre-restore state is kept on the device for undo if needed.',
+  'تعذّر الاسترجاع؛ راجع نسخة الأمان أدناه للتراجع إن لزم.': 'The restore could not be completed; check the safety copy below to undo if needed.',
+  'تم التراجع: عادت {0} عناصر إلى حالتها قبل آخر استرجاع.': 'Undo complete: {0} items returned to their state before the last restore.',
+  'تعذّر التراجع؛ بياناتك الحالية لم تتغير.':
+      'The undo could not be completed; your current data did not change.',
+  'تم استرجاع نسخة ما قبل الترقية: استُعيد {0} عنصرًا. نسخة أمان من حالتك قبل الاسترجاع محفوظة للتراجع عند الحاجة.': 'Pre-upgrade copy restored: {0} items restored. A safety copy of your pre-restore state is kept for undo if needed.',
+  'حُذفت نسخة الأمان من الجهاز.':
+      'The safety copy was deleted from the device.',
+  'تعذّر حذف نسخة الأمان؛ ما تزال محفوظة على الجهاز.':
+      'The safety copy could not be deleted; it is still on the device.',
+  'حُذفت نسخة ما قبل الترقية من الجهاز.':
+      'The pre-upgrade copy was deleted from the device.',
+  'تعذّر حذف نسخة ما قبل الترقية؛ ما تزال محفوظة على الجهاز.':
+      'The pre-upgrade copy could not be deleted; it is still on the device.',
+  'تأكيد الاسترجاع': 'Confirm the restore',
+  'استرجاع الآن': 'Restore now',
+  'التراجع عن آخر استرجاع؟': 'Undo the last restore?',
+  'تراجع الآن': 'Undo now',
+  'استرجاع نسخة ما قبل الترقية؟': 'Restore the pre-upgrade copy?',
+  'حذف نسخة الأمان؟': 'Delete the safety copy?',
+  'حذف نسخة ما قبل الترقية؟': 'Delete the pre-upgrade copy?',
+  'حذف النسخة': 'Delete the copy',
+  'استرجاع من نسخة احتياطية': 'Restore from a backup',
+  'معاينة قبل الاستبدال': 'Preview before replacing',
+  'نسخة الأمان والتراجع': 'Safety copy & undo',
+  'ترقيات البيانات ونسخة ما قبل الترقية':
+      'Data upgrades & the pre-upgrade copy',
+  'سيُستبدل ({0})': 'Will be replaced ({0})',
+  'سيُضاف ({0})': 'Will be added ({0})',
+  'سيُحذف من الجهاز لأنه غائب من النسخة ({0})': 'Will be deleted from the device because it is absent from the backup ({0})',
+  'بلا تغيير ({0})': 'Unchanged ({0})',
+  'تعذّر حساب المواقيت: الإحداثيات غير صالحة. اختر مدينة أو صحّح خطي العرض والطول.': 'Prayer times could not be calculated: the coordinates are invalid. Pick a city or correct the latitude and longitude.',
+  'الشمس لا تشرق أو لا تغرب اليوم في هذا المكان (نهار/ليل قطبي)، فالمواقيت المعروضة تقديرية محسوبة عند خط عرض 48°. راجع جدول أو مسجدًا محليًا لما يُعمل به عندكم.': 'The sun does not rise or does not set today at this place (polar day/night), so the times shown are estimates calculated at latitude 48°. Check a local timetable or mosque for what is followed there.',
+  'بعض المواقيت تقديرية اليوم لأن الشمس لا تبلغ زاوية الفجر/العشاء أو ارتفاع العصر في خط العرض هذا (حُسبت بنسبة من الليل/منتصف النهار). راجع جدولًا محليًا عند الحاجة.': 'Some times today are estimates because the sun does not reach the Fajr/Isha angle or the Asr altitude at this latitude (calculated as a portion of the night / midday). Check a local timetable if needed.',
+  'تعذّر حساب القبلة: الإحداثيات غير صالحة. اختر مدينة أو صحّح خطي العرض والطول.': 'The qibla could not be calculated: the coordinates are invalid. Pick a city or correct the latitude and longitude.',
+  'أنت عند الكعبة أو نقطة مقابلتها أو أحد القطبين، فلا اتجاه واحدًا ذا معنى هنا.': 'You are at the Kaaba, its antipode, or one of the poles, so no single direction is meaningful here.',
+  'لا اتجاه قبلة واحدًا يُحسب من هذا الموضع تحديدًا؛ ابتعد قليلًا عن النقطة نفسها وسيظهر الاتجاه.': 'No single qibla direction can be calculated from this exact spot; move a little away from the point itself and the direction will appear.',
   '\nالتسجيل مطلوب — بموافقة الجميع فقط':
       '\nRecording requested — only with everyone\'s consent',
   ' (الختمة {0}{1})': ' (khatma {0}{1})',
@@ -4017,8 +4166,7 @@ const Map<String, String> kEnglishUi = {
   '{0} إجابة صحيحة من {1} ({2}٪) — المستوى {3}':
       '{0} correct answers of {1} ({2}%) — {3} level',
   '{0} ثانية': '{0} seconds',
-  '{0} ثانية في المستوى {1}، والإجابة الأسرع تمنح نقاطًا إضافية':
-      '{0} seconds at the {1} level, and a faster answer earns extra points',
+  '{0} ثانية في المستوى {1}، والمؤقت لتنظيم وقتك فقط؛ النقاط على الصواب لا على السرعة': '{0} seconds at the {1} level; the timer only paces you — points are for correctness, not speed',
   '{0} جلسة — {1} مراجعة': '{0} sessions — {1} reviews',
   '{0} دقيقة': '{0} minutes',
   '{0} سورة {1}': '{0} Surah {1}',
@@ -4066,7 +4214,7 @@ const Map<String, String> kEnglishUi = {
       'Period ayahs (memorization + wird + review)',
   'آيات الورد لكل عضو في اليوم': 'Wird ayahs per member per day',
   'آيات محفوظة': 'Memorized ayahs',
-  'آيات محفوظة (٠–٦٢٣٦)': 'Memorized ayahs (٠–٦٢٣٦)',
+  'آيات محفوظة (٠–٦٢٣٦)': 'Memorized ayahs (0–6236)',
   'آية من أي سورة؟': 'Which surah is this ayah from?',
   'أ': 'A',
   'أبناء': 'Children',
@@ -4078,8 +4226,6 @@ const Map<String, String> kEnglishUi = {
       'Well done! Clear progress, and short review consolidates it.',
   'أحسنت! قراءة جميلة': 'Well done! Beautiful reading',
   'أحسنت! نجمة جديدة لك': 'Well done! A new star for you',
-  'أحسنت. أول ما نزل صدر سورة العلق.':
-      'Well done. The first revealed was the beginning of Surah Al-\'Alaq.',
   'أحسنت، أتممت التسميع ولم يرصد التحليل ملحوظات على هذه الآيات. واصل المراجعة، والعرض على شيخ متقن يزيدك إتقانًا.': 'Well done, you completed the tasmee and the analysis detected no notes on these ayahs. Keep reviewing; presenting to a qualified sheikh increases your mastery.',
   'أحكام التجويد على رواية حفص، شرح مختصر بأمثلة من المصحف وتمارين فورية. لا يغني عن التلقي على معلم متقن.': 'Tajweed rules for the Hafs riwaya: a concise explanation with mushaf examples and instant exercises. It does not replace learning from a qualified teacher.',
   'أحكام النون الساكنة': 'Rules of noon sakinah',
@@ -4089,7 +4235,7 @@ const Map<String, String> kEnglishUi = {
   'أدخل اسم عضو صحيحًا (حتى ٤٠ حرفًا).':
       'Enter a valid member name (up to 40 characters).',
   'أدخل سعر جرام الذهب اليوم بعملتك بنفسك؛ التطبيق لا يجلب أسعارًا.': 'Enter today\'s gold gram price in your currency yourself; the app does not fetch prices.',
-  'أدخل عدد آيات صحيحًا (٠–٦٢٣٦).': 'Enter a valid ayah count (٠–٦٢٣٦).',
+  'أدخل عدد آيات صحيحًا (٠–٦٢٣٦).': 'Enter a valid ayah count (0–6236).',
   'أدخل عدد جرامات النصاب أكبر من صفر، أو اتركه كما هو.':
       'Enter the nisab grams greater than zero, or leave it as is.',
   'أدخل عنوان النفق أولًا.': 'Enter the tunnel URL first.',
@@ -4100,12 +4246,11 @@ const Map<String, String> kEnglishUi = {
   'أدخل مفتاح النفق (X-API-Key) أولًا.':
       'Enter the tunnel key (X-API-Key) first.',
   'أدخل مقدار آيات صحيحًا (١–٦٢٣٦) واختر يومًا واحدًا على الأقل.':
-      'Enter a valid ayah amount (١–٦٢٣٦) and choose at least one day.',
+      'Enter a valid ayah amount (1–6236) and choose at least one day.',
   'أدر الهاتف {0} بمقدار {1}° حتى تتجه نحو القبلة (حسب {2}).':
       'Turn the phone {0} by {1}° until you face the qibla (per {2}).',
   'أدوات الكتم والإخراج والحظر هنا إشراف محلي للتجربة؛ الخادم لاحقًا هو من يفرض الصلاحيات فعليًا. لا مراسلة خاصة بين الشيخ والمشاركين.': 'The mute, remove, and block tools here are local supervision for the experience; the server will enforce permissions for real later. No private messaging between the sheikh and participants.',
   'إرسال الطلب غير مفعّل بعد': 'Sending applications is not enabled yet',
-  'سؤال تجريبي واحد محليًا: لا بنك أسئلة معتمد بعد، والاختبارات الفعلية من المصحف والأذكار المحلية.': 'One local demo question: no accredited question bank yet, and the actual quizzes come from the local mushaf and adhkar.',
   'أسبوعي': 'Weekly',
   'أصبح {0} {1}ًا في الحلقة.': '{0} is now a {1} in the circle.',
   'أظهر الكلمات': 'Show the words',
@@ -4210,7 +4355,7 @@ const Map<String, String> kEnglishUi = {
   'اتخاذ إجراء': 'Take action',
   'اتُّخذ إجراء': 'Action taken',
   'احجز محليًا': 'Book locally',
-  'احسب التقدير (٢٫٥٪)': 'Calculate estimate (٢٫٥٪)',
+  'احسب التقدير (٢٫٥٪)': 'Calculate estimate (2.5%)',
   'اختبار الاتصال': 'Test connection',
   'اختبار تلاوة حي ناجح': 'Passed live recitation test',
   'اختبار حي': 'Live test',
@@ -4220,7 +4365,6 @@ const Map<String, String> kEnglishUi = {
   'اختر ملفات صوت من جهازك': 'Choose audio files from your device',
   'اختر ملفًا للتشغيل': 'Choose a file to play',
   'اختيار الوقت': 'Choose time',
-  'قيد البناء: لا مسابقات جماعية بعد، واختباراتك الحالية محلية فقط.': 'In development: no group competitions yet, and your current quizzes are local only.',
   'ارفع يدك': 'Raise your hand',
   'استئناف': 'Resume',
   'استماع بالبث — بعد التحقق': 'Streaming — after verification',
@@ -4310,7 +4454,6 @@ const Map<String, String> kEnglishUi = {
   'التالي': 'Next',
   'التالي: جدول الورد': 'Next: wird schedule',
   'التجويد': 'Tajweed',
-  'مخطط مستقبلًا وغير مفعّل بعد: لا ترتيب ولا جوائز ولا مجموعات تنافس حاليًا؛ الاختبارات الحالية محلية على جهازك فقط.': 'Planned for the future and not enabled yet: no ranking, prizes, or competition groups currently; current quizzes are local on your device only.',
   'التسجيل غير مؤهل: {0} مشارك مؤكد لم يوافق بعد{1}.': 'Recording is not eligible: {0} confirmed participants have not consented yet{1}.',
   'التسجيل غير مطلوب لهذه الجلسة.':
       'Recording was not requested for this session.',
@@ -4343,6 +4486,7 @@ const Map<String, String> kEnglishUi = {
   'الحساب والعائلة': 'Account & family',
   'الحلقات محلية على هذا الجهاز فقط حاليًا: بلا حسابات ولا دعوات ولا مزامنة بين الأجهزة، والمشرف يسجّل إنجاز كل عضو يدويًا هنا.': 'Circles are local to this device only for now: no accounts, invitations, or sync between devices, and the supervisor records each member\'s progress manually here.',
   'الحلقة ممتلئة.': 'The circle is full.',
+  'بلغت الحد الأقصى للحلقات على هذا الجهاز؛ احذف حلقة لا تحتاجها ثم أعد المحاولة.': 'You have reached the maximum number of circles on this device; delete a circle you no longer need and try again.',
   'الخروج برقم ولي الأمر': 'Exit with parent PIN',
   'الخروج من وضع الأطفال': 'Exit kids mode',
   'الخميس': 'Thursday',
@@ -4351,7 +4495,6 @@ const Map<String, String> kEnglishUi = {
   'الدرجة ({0})': 'Grade ({0})',
   'الدرس المناسب: {0}': 'Suitable lesson: {0}',
   'الدور': 'Role',
-  'لا ذكاء اصطناعي هنا ولا مراجعة شرعية موثقة بعد: الاختبارات الفعلية مولّدة محليًا من المصحف والأذكار، بلا فتوى ولا حكم.': 'No AI here and no documented scholarly review yet: the actual quizzes are generated locally from the mushaf and adhkar, with no fatwa or ruling.',
   'الرقم السري لولي الأمر': 'Parent PIN',
   'الرقم السري من ٤ إلى ٨ أرقام.': 'The PIN is 4 to 8 digits.',
   'الرقم غير صحيح، حاول مجددًا.': 'Wrong PIN, try again.',
@@ -4460,7 +4603,6 @@ const Map<String, String> kEnglishUi = {
   'اليوم {0}: من صفحة {1} إلى {2}{3}': 'Day {0}: from page {1} to {2}{3}',
   'اليوم ليس من أيام الورد المجدولة لهذه الحلقة.':
       'Today is not one of this circle\'s scheduled wird days.',
-  'امتحان مختلط': 'Mixed exam',
   'انتحال صفة شيخ': 'Impersonating a sheikh',
   'انتقال حالة البلاغ غير مسموح.':
       'This report state transition is not allowed.',
@@ -4501,7 +4643,6 @@ const Map<String, String> kEnglishUi = {
       'Tajweed · planned example, not available yet',
 
   'تحتاج انتباهًا': 'Needs attention',
-  'تحدي المراجعة': 'Review challenge',
   'تحديث': 'Refresh',
   'تحديث التقدم': 'Update progress',
   'تحرش أو إساءة لفظية': 'Harassment or verbal abuse',
@@ -4511,7 +4652,7 @@ const Map<String, String> kEnglishUi = {
       'Identity verification, especially for teaching children and women',
   'تذكير: تقدير مساعد لا فتوى؛ تحقق من حولان الحول وأنواع مالك الأخرى، وراجع عالمًا موثوقًا.': 'Reminder: an assisting estimate, not a fatwa; verify the passing of the hawl and your other asset types, and consult a trusted scholar.',
   'تراجع': 'Back',
-  'ترتيب آخر ٧ أيام': 'Last 7 days ranking',
+  'تقدم الأعضاء آخر ٧ أيام': 'Member progress, last 7 days',
   'ترتيب السورة': 'Surah order',
   'ترجمة المعاني — {0}': 'Meaning translation — {0}',
   'تسجيل إنجاز جزئي': 'Record partial progress',
@@ -4636,7 +4777,6 @@ const Map<String, String> kEnglishUi = {
   'تمارين الدرس': 'Lesson exercises',
   'تمت إضافة الفرد.': 'Person added.',
   'تمرين {0} من {1}': 'Exercise {0} of {1}',
-  'تنافس في الخير': 'Compete in goodness',
   'تنبيه الذكاء الاصطناعي': 'AI notice',
   'تنبيه صريح أن الناتج إرشادي وأن قسمة تركة حقيقية تُعرض على عالم/جهة مختصة.': 'An explicit notice that the output is guidance and that division of a real estate should be presented to a scholar/competent authority.',
   'تنبيه قبل الحساب': 'Notice before calculating',
@@ -4770,15 +4910,12 @@ const Map<String, String> kEnglishUi = {
   'قيد البناء: لا دروس منشورة بعد': 'In development: no lessons published yet',
   'دروس مسجلة': 'Recorded lessons',
   'دمج مع الحالي (بدل الاستبدال)': 'Merge with current (instead of replacing)',
-  'دوري المستوى': 'Level league',
   'راجع الاسم أو العمر (العمر من ٣ إلى ١٧).':
       'Check the name or age (age from 3 to 17).',
   'راجع الحقول المظللة قبل الحفظ.':
       'Check the highlighted fields before saving.',
   'راجع خاصة: {0}': 'Review especially: {0}',
   'راجع هذا الموضع بهدوء، واستمع إلى قراءة متقنة ثم أعد التسميع.': 'Review this spot calmly, listen to a precise recitation, then redo the tasmee.',
-  'راجعها: أول ما نزل صدر سورة العلق.':
-      'Review it: the first revealed was the beginning of Surah Al-\'Alaq.',
   'راجعها واحدة واحدة بهدوء؛ هذه ملحوظات مساعدة من التحليل قد تصيب وقد تخطئ، وليست حكمًا نهائيًا على تلاوتك.': 'Review them one by one, calmly; these are assisting notes from the analysis that may be right or wrong, not a final judgment on your recitation.',
   'رجوع للسور': 'Back to surahs',
   'رد النفق لكنه غير جاهز بعد. انتظر اكتمال تحميل النموذج في جلسة Kaggle ثم أعد الاختبار.': 'The tunnel responded but is not ready yet. Wait for the model to finish loading in the Kaggle session, then test again.',
@@ -4803,10 +4940,7 @@ const Map<String, String> kEnglishUi = {
   'زيادة': 'Addition',
   'سؤال {0} من {1}': 'Question {0} of {1}',
   'سؤال تجريبي · {0}': 'Sample question · {0}',
-  'سباق الجزء': 'Juz race',
   'سبب الإجراء (يُسجل محليًا)': 'Reason for action (recorded locally)',
-  'سبعة أيام مراجعة بلا انقطاع قاسٍ':
-      'Seven days of review without harsh interruption',
   'ستنزّل نحو {0} لتلاوة {1}. يُفضّل الاتصال بـWi-Fi حتى لا تُستهلك باقة البيانات. يمكنك الإيقاف والاستئناف في أي وقت، والسور المنزّلة تبقى محفوظة.': 'You will download about {0} for {1}\'s recitation. Wi-Fi is preferred so your data plan is not consumed. You can pause and resume anytime, and downloaded surahs stay saved.',
   'ستُحذف «{0}» وأعضاؤها وتسجيلاتها من هذا الجهاز.':
       '“{0}”, its members, and its records will be deleted from this device.',
@@ -5016,8 +5150,6 @@ const Map<String, String> kEnglishUi = {
   'لوحة ولي الأمر': 'Parent dashboard',
   'ليست الإجابة الصحيحة. الصواب: {0}': 'Not the correct answer. Correct: {0}',
   'مؤقت لكل سؤال': 'Timer per question',
-  'ما أول سورة نزلت من القرآن الكريم؟':
-      'What was the first surah revealed of the Noble Quran?',
   'ما الذي حدث؟ (إلزامي للإغلاق)': 'What happened? (required to close)',
   'ما شاء الله، أداء ممتاز! واصل التثبيت والمراجعة.':
       'Masha Allah, excellent performance! Keep consolidating and reviewing.',
@@ -5042,7 +5174,6 @@ const Map<String, String> kEnglishUi = {
       'Certified with live test — accreditation incomplete',
   'لا شيخ معتمد متصل بعد': 'No accredited sheikh connected yet',
   'مجاني للجميع': 'Free for everyone',
-  'مجموعات متقاربة في الحفظ والعمر': 'Groups close in memorization and age',
   'مجموعة حالات اختبار ذهبية معتمدة شرعيًا تغطي كل فرع، تُشغَّل مع كل تغيير.': 'A set of scholarly-approved golden test cases covering every branch, run with every change.',
   'مجموعة حديث — {0} حديثًا': 'Hadith collection — {0} hadiths',
   'محتوى غير لائق': 'Inappropriate content',
@@ -5121,8 +5252,6 @@ const Map<String, String> kEnglishUi = {
   'ملفات': 'files',
   'ملفاتك المحلية ({0})': 'Your local files ({0})',
   'من جهازي': 'From my device',
-  'من يثبت جزءًا كاملًا أولًا بدقة':
-      'Who consolidates a full juz first, accurately',
   'مناسبات قادمة': 'Upcoming occasions',
   'منتهية': 'Ended',
   'منجز ورد اليوم (آيات)': 'Today\'s wird completed (ayahs)',
@@ -5637,6 +5766,47 @@ const Map<String, String> kEnglishUi = {
   'جلستك محفوظة في مخزن جهازك الآمن. عائلتك المحلية على هذا الجهاز لا تُرفع أبدًا، وتقدمك وعائلة الخادم لا يتحركان إلا بأفعالك الصريحة أدناه.': 'Your session is kept in your device\'s secure storage. Your local family on this device is never uploaded, and your progress and server family move only by your explicit actions below.',
   'يُحذف خادميًا نهائيًا: حسابك وبريدك وجلستك وأي بيانات خادمية مرتبطة بالحساب، ومنها تقدمك المُزامَن ومقاعدك في عائلات الخادم وموافقات منحتها ودعوات أنشأتها. إن كنت ولي الأمر الوحيد حُذفت العائلة كلها بملخصاتها، وإن بقي أولياء آخرون بقيت العائلة بدونك.': 'Deleted permanently on the server: your account, email, session, and any server data linked to the account, including your synced progress, your seats in server families, consents you granted, and invites you created. If you are the only guardian, the whole family with its summaries is deleted; if other guardians remain, the family stays without you.',
   'بيانات العائلة المحلية هذه محفوظة على هذا الجهاز فقط ولا تُرفع أبدًا، حتى مع تسجيل الدخول. عائلة الخادم الاختيارية في قسم الحساب أعلاه مساحة مستقلة بأفعال صريحة وموافقة مشاركة لكل طفل. استخدم التصدير المحمي بكلمة مرور لنقل العائلة المحلية أو حفظ نسخة احتياطية.': 'This local family data is stored on this device only and is never uploaded, even when signed in. The optional server family in the account section above is a separate space with explicit actions and sharing consent per child. Use the password-protected export to move the local family or keep a backup.',
+  // Quiz generated questions (prompt/explanation/source/options),
+  // adhkar category titles, and ExamsPage topic chips: interface
+  // chrome around religious content, localized like the rest of the
+  // UI; ayah/dhikr quotes themselves stay Arabic RTL.
+  'أكمل الآية:': 'Complete the ayah:',
+  'الآية كاملة: «{0}» — سورة {1}، الآية {2}.':
+      'The full ayah: “{0}” — Surah {1}, ayah {2}.',
+  'سورة {0}، الآية {1} — المصحف المحلي': 'Surah {0}, ayah {1} — local mushaf',
+  'هذه الآية من أي سورة؟': 'Which surah is this ayah from?',
+  'هذه الآية {0} من سورة {1}، وهي في الجزء {2}.':
+      'This is ayah {0} of Surah {1}, in juz {2}.',
+  'سورة {0}: هل هي مكية أم مدنية؟': 'Surah {0}: is it Makki or Madani?',
+  'سورة {0} سورة {1} كما في بيانات المصحف المحلي، وترتيبها في المصحف {2}، وترتيب نزولها {3}.': 'Surah {0} is {1} in the local mushaf data; it is number {2} in the mushaf and {3} in revelation order.',
+  'بيانات سورة {0} — المصحف المحلي': 'Surah {0} data — local mushaf',
+  'ما ترتيب سورة {0} في المصحف؟': "What is Surah {0}'s order in the mushaf?",
+  'سورة {0} هي السورة رقم {1} في المصحف، وعدد آياتها {2}، وهي {3}.':
+      'Surah {0} is surah number {1} in the mushaf, has {2} ayahs, and is {3}.',
+  'في أي جزء تبدأ سورة {0}؟': 'In which juz does Surah {0} begin?',
+  'تبدأ سورة {0} في الجزء {1}، وهي السورة رقم {2} في المصحف.':
+      'Surah {0} begins in juz {1} and is surah number {2} in the mushaf.',
+  'كم عدد آيات سورة {0}؟': 'How many ayahs does Surah {0} have?',
+  'عدد آيات سورة {0} هو {1} آية كما في المصحف المحلي، وهي {2}.':
+      'Surah {0} has {1} ayahs in the local mushaf, and is {2}.',
+  'أكمل الذكر من «{0}»:': 'Complete the dhikr from “{0}”:',
+  'الذكر من «{0}»{1}: «{2}»': 'The dhikr from “{0}”{1}: “{2}”',
+  'كم مرة يُكرَّر هذا الذكر في «{0}»؟':
+      'How many times is this dhikr repeated in “{0}”?',
+  'عدد تكرار هذا الذكر في «{0}» هو {1}{2}.':
+      'This dhikr is repeated {1} times in “{0}”{2}.',
+  '{0}{1} — الأذكار المحلية': '{0}{1} — local adhkar',
+  'مكية': 'Makki',
+  'مدنية': 'Madani',
+  'الجزء {0}': 'Juz {0}',
+  'سورة {0} • آية {1}': 'Surah {0} • ayah {1}',
+  'حديث': 'Hadith',
+  'تجويد': 'Tajweed',
+  'أذكار الصباح': 'Morning adhkar',
+  'أذكار المساء': 'Evening adhkar',
+  'أذكار بعد الصلاة': 'Adhkar after prayer',
+  'الأربعون النووية': 'The Forty Nawawi',
+  'الأربعون القدسية': 'The Forty Qudsi',
 };
 
 /// Indonesian renderings keyed by the same exact Arabic source text
@@ -5644,6 +5814,125 @@ const Map<String, String> kEnglishUi = {
 /// test/i18n_indonesian_test.dart fails on any missing, extra,
 /// empty, placeholder-mismatched, or Arabic-script entry.
 const Map<String, String> kIndonesianUi = {
+  'المتطوعون والجلسات المحلية': 'Sukarelawan dan sesi lokal',
+  'وقت الجلسة الآن — بلا بث': 'Waktu sesi sekarang — tanpa siaran',
+  'تعذّر الحفظ على هذا الجهاز؛ التغيير ظاهر الآن لكنه قد لا يبقى بعد إغلاق التطبيق.': 'Tidak dapat menyimpan di perangkat ini; perubahan tampil sekarang tetapi mungkin tidak bertahan setelah aplikasi ditutup.',
+  'تعذّر تحميل بيانات المتطوعين المحلية. لم تُحذف بياناتك؛ أعد المحاولة.': 'Tidak dapat memuat data sukarelawan lokal. Data Anda tidak dihapus; coba lagi.',
+  'العمر (إلزامي — أقل من ١٨ يعني قاصرًا)':
+      'Usia (wajib — di bawah 18 berarti anak di bawah umur)',
+  'عمر ولي الأمر (إلزامي — يجب أن يكون بالغًا)':
+      'Usia wali (wajib — harus dewasa)',
+  'موافقة التسجيل مكتملة ووقت الجلسة الآن (لا تسجيل فعلي ولا بث في هذه الطبقة).': 'Persetujuan perekaman lengkap dan ini waktu sesi (tidak ada perekaman atau siaran sebenarnya pada lapisan ini).',
+  ' ووقت الجلسة لم يبدأ أو انتهى':
+      ' dan waktu sesi belum mulai atau sudah berakhir',
+  'جدولة وحجز جلسات محلية': 'Jadwalkan dan pesan sesi lokal',
+  'مواعيد وحجوزات وغرف انتظار على هذا الجهاز — لا بث بعد':
+      'Jadwal, pemesanan, dan ruang tunggu di perangkat ini — belum ada siaran',
+  'المايك — غير مفعّل بعد': 'Mikrofon — belum diaktifkan',
+  'الكاميرا — غير مفعّلة بعد': 'Kamera — belum diaktifkan',
+  'رفع اليد — غير مفعّل بعد': 'Angkat tangan — belum diaktifkan',
+  'قائمة تحضيرية محلية فقط: التعليم ذاتي ولا يُحفظ ولا يعني تحققًا، ولا يُرسل طلب ولا اعتماد فعلي بعد. لا لقب بلا إثبات.': 'Daftar persiapan lokal saja: tanda bersifat laporan mandiri, tidak disimpan, dan bukan berarti terverifikasi; tidak ada permohonan yang dikirim dan belum ada akreditasi nyata. Tidak ada gelar tanpa bukti.',
+  'وقت غير معروف': 'waktu tidak diketahui',
+  'اختر ملف النسخة الاحتياطية': 'Pilih berkas cadangan',
+  'سيُستبدل {0} عنصرًا، ويُضاف {1}، ويُحذف من الجهاز {2} عنصرًا غائبًا من النسخة، ويبقى {3} بلا تغيير.': '{0} item akan diganti, {1} ditambah, {2} item yang tidak ada dalam cadangan dihapus dari perangkat, dan {3} tetap tidak berubah.',
+  'قبل الاستبدال تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز، ويمكنك التراجع إليها بعد الاسترجاع من هذه الصفحة. الأسرار والمفاتيح غير المعروفة لا تُمس.': 'Sebelum apa pun diganti, salinan pengaman data Anda saat ini disimpan di perangkat ini, dan Anda dapat membatalkannya setelah pemulihan dari halaman ini. Rahasia dan kunci yang tidak dikenal tidak pernah disentuh.',
+  'ستعود بياناتك إلى ما كانت عليه قبل آخر استرجاع. حالتك الحالية تُحفظ نسخة أمان جديدة أولًا، فيمكنك التراجع عن هذا التراجع أيضًا.': 'Data Anda akan kembali seperti sebelum pemulihan terakhir. Keadaan Anda saat ini terlebih dahulu disimpan sebagai salinan pengaman baru, sehingga Anda juga dapat membatalkan pembatalan ini.',
+  'هذه نسخة تلقائية من بياناتك قبل ترقية شكلها عند تحديث التطبيق. قبل الاستبدال تُحفظ نسخة أمان من حالتك الحالية، ورقم إصدار البيانات نفسه لا يتغير.': 'Ini salinan otomatis data Anda dari sebelum tata letaknya ditingkatkan saat aplikasi diperbarui. Sebelum apa pun diganti, salinan pengaman keadaan Anda saat ini disimpan, dan nomor versi data itu sendiri tidak berubah.',
+  'فيها {0} عناصر لا يعرفها هذا الإصدار من التطبيق؛ لن تُكتب وستبقى النسخة محفوظة كما هي.': 'Berisi {0} item yang tidak dikenal versi aplikasi ini; item itu tidak akan ditulis dan salinannya tetap tersimpan apa adanya.',
+  'ستُحذف نسخة الأمان المحفوظة على الجهاز نهائيًا، ولن يمكنك التراجع عن آخر استرجاع بعدها. بياناتك الحالية لا تتغير.': 'Salinan pengaman di perangkat ini akan dihapus permanen, dan Anda tidak lagi dapat membatalkan pemulihan terakhir. Data Anda saat ini tidak berubah.',
+  'ستُحذف النسخة التلقائية المحفوظة قبل ترقية بياناتك نهائيًا، ولن يمكنك استرجاعها بعدها. بياناتك الحالية لا تتغير.': 'Salinan otomatis yang disimpan sebelum peningkatan data Anda akan dihapus permanen, dan Anda tidak lagi dapat memulihkannya. Data Anda saat ini tidak berubah.',
+  'الاسترجاع اليدوي': 'Pemulihan manual',
+  'استرجع نسختك الاحتياطية أو نسخة ما قبل ترقية البيانات بمعاينة كاملة قبل أي استبدال. قبل كل استرجاع تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز وحده، فلا يضيع تقدمك إن فشل شيء أو غيّرت رأيك.': 'Pulihkan cadangan Anda atau salinan data sebelum peningkatan dengan pratinjau penuh sebelum apa pun diganti. Sebelum setiap pemulihan, salinan pengaman data Anda saat ini disimpan hanya di perangkat ini, sehingga kemajuan Anda tidak hilang jika sesuatu gagal atau Anda berubah pikiran.',
+  'اختر ملف نسخة': 'Pilih berkas cadangan',
+  'النسخة المحفوظة داخل التطبيق': 'Cadangan yang tersimpan di dalam aplikasi',
+  'أو الصق محتوى النسخة هنا': 'Atau tempel isi cadangan di sini',
+  'لصق من الحافظة': 'Tempel dari papan klip',
+  'تحقق ومعاينة': 'Verifikasi & pratinjau',
+  'التحقق لا يكتب أي شيء: ملف تالف أو كلمة مرور خاطئة أو نسخة من إصدار أحدث تُرفض كليًا وتبقى بياناتك كما هي.': 'Verifikasi tidak menulis apa pun: berkas rusak, kata sandi salah, atau cadangan dari versi lebih baru ditolak seluruhnya dan data Anda tetap apa adanya.',
+  'نسخة بتاريخ {0}.': 'Cadangan bertanggal {0}.',
+  'نسخة مشفّرة بكلمة مرور، تحققنا من سلامتها وفككناها بنجاح.': 'Cadangan terenkripsi kata sandi; integritasnya terverifikasi dan berhasil didekripsi.',
+  'تحذير: هذه نسخة قديمة غير مشفّرة؛ أي شخص وصل إليه الملف كان يستطيع قراءته. بعد الاسترجاع أنشئ نسخة مشفّرة جديدة واحذف الملف القديم.': 'Peringatan: ini cadangan lama tanpa enkripsi; siapa pun yang memiliki berkasnya dapat membacanya. Setelah memulihkan, buat cadangan terenkripsi baru dan hapus berkas lama.',
+  'فيها بيانات وصفية لتنزيلات {0} سورة (بلا ملفات صوت) ستُستعاد معها.': 'Berisi metadata unduhan untuk {0} surah (tanpa berkas audio), yang akan dipulihkan bersamanya.',
+  'فيها بيانات وصفية لتنزيلات {0} سورة، لكن مدير التنزيلات غير مربوط بهذه الشاشة فستُتخطى وحدها.': 'Berisi metadata unduhan untuk {0} surah, tetapi pengelola unduhan tidak terhubung ke layar ini, sehingga hanya metadata itu yang dilewati.',
+  'تنبيه: بيانات هذا الجهاز من إصدار أحدث من التطبيق. الاسترجاع سيستبدلها ببيانات النسخة، ونسخة الأمان قبل الاسترجاع تحفظ الحالية للتراجع.': 'Catatan: data perangkat ini dari versi aplikasi yang lebih baru. Pemulihan akan menggantinya dengan data cadangan, dan salinan pengaman sebelum pemulihan menyimpan data saat ini untuk pembatalan.',
+  'قبل الاستبدال تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز، ويمكنك التراجع إليها بعد الاسترجاع من هذه الصفحة.': 'Sebelum apa pun diganti, salinan pengaman data Anda saat ini disimpan di perangkat ini, dan Anda dapat membatalkannya setelah pemulihan dari halaman ini.',
+  'استرجاع هذه النسخة': 'Pulihkan cadangan ini',
+  'إلغاء المعاينة': 'Batalkan pratinjau',
+  'حُفظت قبل استرجاع يدوي': 'Disimpan sebelum pemulihan manual',
+  'حُفظت قبل استرجاع نسخة ما قبل الترقية':
+      'Disimpan sebelum memulihkan salinan sebelum peningkatan',
+  'حُفظت قبل تراجع يدوي': 'Disimpan sebelum pembatalan manual',
+  'توجد نسخة أمان على الجهاز لكنها تالفة ولا يمكن التراجع إليها. الاسترجاع التالي سيستبدلها بنسخة أمان جديدة سليمة قبل أي استبدال.': 'Ada salinan pengaman di perangkat ini tetapi rusak dan tidak dapat dibatalkan. Pemulihan berikutnya akan menggantinya dengan salinan pengaman baru yang valid sebelum apa pun diganti.',
+  'لا توجد نسخة أمان بعد؛ تُحفظ تلقائيًا قبل أول استرجاع يدوي.': 'Belum ada salinan pengaman; salinan disimpan otomatis sebelum pemulihan manual pertama.',
+  'نسخة أمان بتاريخ {0} فيها {1} عنصرًا. {2}.':
+      'Salinan pengaman bertanggal {0} dengan {1} item. {2}.',
+  'التراجع عن آخر استرجاع': 'Batalkan pemulihan terakhir',
+  'حذف نسخة الأمان': 'Hapus salinan pengaman',
+  'بياناتك على أحدث شكل يدعمه هذا التطبيق (إصدار البيانات {0}).': 'Data Anda dalam tata letak terbaru yang didukung aplikasi ini (versi data {0}).',
+  'بياناتك على شكل أقدم (إصدار البيانات {0} من {1}) وستُرقّى تلقائيًا عند فتح التطبيق التالي، مع نسخة احتياطية قبل الترقية.': 'Data Anda dalam tata letak yang lebih lama (versi data {0} dari {1}) dan akan ditingkatkan otomatis saat aplikasi dibuka berikutnya, dengan salinan yang disimpan sebelum peningkatan.',
+  'لا بيانات محلية سابقة على هذا الجهاز بعد.':
+      'Belum ada data lokal sebelumnya di perangkat ini.',
+  'بيانات هذا الجهاز من إصدار أحدث من التطبيق (إصدار البيانات {0}، وهذا التطبيق يدعم {1}). حدّث التطبيق؛ لن نلمس بياناتك الأحدث.': 'Data perangkat ini dari versi aplikasi yang lebih baru (versi data {0}; aplikasi ini mendukung {1}). Perbarui aplikasi; kami tidak akan menyentuh data Anda yang lebih baru.',
+  'علامة إصدار البيانات على الجهاز تالفة؛ لن نلمس بياناتك حتى لا تضيع، واسترجاع نسخة ما قبل الترقية محظور.': 'Penanda versi data di perangkat ini rusak; kami tidak akan menyentuh data Anda agar tidak hilang, dan memulihkan salinan sebelum peningkatan diblokir.',
+  'توجد نسخة ما قبل ترقية على الجهاز لكنها تالفة ولا يمكن استرجاعها. بياناتك الحالية لا تتأثر بها.': 'Ada salinan sebelum peningkatan di perangkat ini tetapi rusak dan tidak dapat dipulihkan. Data Anda saat ini tidak terpengaruh olehnya.',
+  'لا توجد نسخة ما قبل ترقية محفوظة؛ تُحفظ تلقائيًا قبل ترقية شكل بياناتك عند تحديث التطبيق.': 'Tidak ada salinan sebelum peningkatan yang tersimpan; salinan disimpan otomatis sebelum tata letak data Anda ditingkatkan saat aplikasi diperbarui.',
+  'نسخة ما قبل ترقية بتاريخ {0}، من إصدار بيانات {1} إلى {2}، فيها {3} عناصر معروفة لهذا التطبيق.': 'Salinan sebelum peningkatan bertanggal {0}, dari versi data {1} ke {2}, dengan {3} item yang dikenal aplikasi ini.',
+  'فيها {0} عناصر لا يعرفها هذا الإصدار من التطبيق؛ لن تُكتب عند الاسترجاع وستبقى النسخة محفوظة كما هي.': 'Berisi {0} item yang tidak dikenal versi aplikasi ini; item itu tidak akan ditulis saat pemulihan dan salinannya tetap tersimpan apa adanya.',
+  'استرجاع نسخة ما قبل الترقية': 'Pulihkan salinan sebelum peningkatan',
+  'حذف نسخة ما قبل الترقية': 'Hapus salinan sebelum peningkatan',
+  'سيُستبدل': 'Akan diganti',
+  'سيُضاف': 'Akan ditambah',
+  'سيُحذف من الجهاز لأنه غائب من النسخة':
+      'Akan dihapus dari perangkat karena tidak ada dalam cadangan',
+  'قبل الاستبدال تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز، ويمكنك التراجع إليها من صفحة الاسترجاع اليدوي.': 'Sebelum apa pun diganti, salinan pengaman data Anda saat ini disimpan di perangkat ini, dan Anda dapat membatalkannya dari halaman pemulihan manual.',
+  'الاسترجاع اليدوي ونسخ الأمان والترقيات':
+      'Pemulihan manual, salinan pengaman & peningkatan',
+  'تعذّرت قراءة حالة البيانات المحلية على هذا الجهاز.':
+      'Status data lokal di perangkat ini tidak dapat dibaca.',
+  'تعذّر التحقق من النسخة؛ لم يُغيَّر أي شيء من بياناتك.':
+      'Cadangan tidak dapat diverifikasi; tidak ada data Anda yang diubah.',
+  'الملف أكبر من أن يكون نسخة إصغاء صالحة؛ لم يُغيَّر أي شيء.': 'Berkas terlalu besar untuk menjadi cadangan Isghaa yang valid; tidak ada yang diubah.',
+  'تعذّرت قراءة الملف المختار؛ تأكد أنه ملف نسخة إصغاء نصي. لم يُغيَّر أي شيء.': 'Berkas yang dipilih tidak dapat dibaca; pastikan itu berkas cadangan teks Isghaa. Tidak ada yang diubah.',
+  'لا توجد نسخة محفوظة داخل التطبيق بعد؛ أنشئ نسخة من الإعدادات واحفظها ملفًا، أو اختر ملفًا من جهازك.': 'Belum ada cadangan yang tersimpan di dalam aplikasi; buat satu di Pengaturan dan simpan sebagai berkas, atau pilih berkas dari perangkat Anda.',
+  'تم الاسترجاع: استُعيد {0} عنصرًا وحُذف {1} عنصرًا غائبًا من النسخة. نسخة أمان من حالتك قبل الاسترجاع محفوظة على الجهاز للتراجع عند الحاجة.': 'Pemulihan selesai: {0} item dipulihkan dan {1} item yang tidak ada dalam cadangan dihapus. Salinan pengaman keadaan Anda sebelum pemulihan disimpan di perangkat untuk pembatalan bila perlu.',
+  'تعذّر الاسترجاع؛ راجع نسخة الأمان أدناه للتراجع إن لزم.': 'Pemulihan tidak dapat diselesaikan; periksa salinan pengaman di bawah untuk membatalkan bila perlu.',
+  'تم التراجع: عادت {0} عناصر إلى حالتها قبل آخر استرجاع.': 'Pembatalan selesai: {0} item kembali ke keadaannya sebelum pemulihan terakhir.',
+  'تعذّر التراجع؛ بياناتك الحالية لم تتغير.':
+      'Pembatalan tidak dapat diselesaikan; data Anda saat ini tidak berubah.',
+  'تم استرجاع نسخة ما قبل الترقية: استُعيد {0} عنصرًا. نسخة أمان من حالتك قبل الاسترجاع محفوظة للتراجع عند الحاجة.': 'Salinan sebelum peningkatan dipulihkan: {0} item dipulihkan. Salinan pengaman keadaan Anda sebelum pemulihan disimpan untuk pembatalan bila perlu.',
+  'حُذفت نسخة الأمان من الجهاز.': 'Salinan pengaman dihapus dari perangkat.',
+  'تعذّر حذف نسخة الأمان؛ ما تزال محفوظة على الجهاز.':
+      'Salinan pengaman tidak dapat dihapus; masih ada di perangkat.',
+  'حُذفت نسخة ما قبل الترقية من الجهاز.':
+      'Salinan sebelum peningkatan dihapus dari perangkat.',
+  'تعذّر حذف نسخة ما قبل الترقية؛ ما تزال محفوظة على الجهاز.': 'Salinan sebelum peningkatan tidak dapat dihapus; masih ada di perangkat.',
+  'تأكيد الاسترجاع': 'Konfirmasi pemulihan',
+  'استرجاع الآن': 'Pulihkan sekarang',
+  'التراجع عن آخر استرجاع؟': 'Batalkan pemulihan terakhir?',
+  'تراجع الآن': 'Batalkan sekarang',
+  'استرجاع نسخة ما قبل الترقية؟': 'Pulihkan salinan sebelum peningkatan?',
+  'حذف نسخة الأمان؟': 'Hapus salinan pengaman?',
+  'حذف نسخة ما قبل الترقية؟': 'Hapus salinan sebelum peningkatan?',
+  'حذف النسخة': 'Hapus salinan',
+  'استرجاع من نسخة احتياطية': 'Pulihkan dari cadangan',
+  'معاينة قبل الاستبدال': 'Pratinjau sebelum mengganti',
+  'نسخة الأمان والتراجع': 'Salinan pengaman & pembatalan',
+  'ترقيات البيانات ونسخة ما قبل الترقية':
+      'Peningkatan data & salinan sebelum peningkatan',
+  'سيُستبدل ({0})': 'Akan diganti ({0})',
+  'سيُضاف ({0})': 'Akan ditambah ({0})',
+  'سيُحذف من الجهاز لأنه غائب من النسخة ({0})':
+      'Akan dihapus dari perangkat karena tidak ada dalam cadangan ({0})',
+  'بلا تغيير ({0})': 'Tidak berubah ({0})',
+  'العودة إلى ما قبل التراجع': 'Kembali ke sebelum pembatalan',
+  'تم الاسترجاع: استُعيد {0} عنصرًا وحُذف {1} عنصرًا غائبًا من النسخة، وتُخطيت بيانات تنزيلات وصفية لعدد {2} سورة. نسخة أمان من حالتك قبل الاسترجاع محفوظة على الجهاز للتراجع عند الحاجة.': 'Pemulihan selesai: {0} item dipulihkan, {1} item yang tidak ada dalam cadangan dihapus, dan metadata unduhan untuk {2} surah dilewati. Salinan pengaman keadaan Anda sebelum pemulihan disimpan di perangkat untuk pembatalan bila perlu.',
+  'ملحوظة: استرجاع نسخة ما قبل الترقية الآن لا يوقف الترقية التلقائية عند فتح التطبيق التالي؛ ستُرقّى البيانات المسترجعة من جديد مع نسخة احتياطية قبلها.': 'Catatan: memulihkan salinan sebelum peningkatan sekarang tidak menghentikan peningkatan otomatis saat aplikasi dibuka berikutnya; data yang dipulihkan akan ditingkatkan lagi, dengan salinan yang disimpan sebelumnya.',
+  'تعذّر حساب المواقيت: الإحداثيات غير صالحة. اختر مدينة أو صحّح خطي العرض والطول.': 'Waktu salat tidak dapat dihitung: koordinat tidak valid. Pilih kota atau perbaiki lintang dan bujur.',
+  'الشمس لا تشرق أو لا تغرب اليوم في هذا المكان (نهار/ليل قطبي)، فالمواقيت المعروضة تقديرية محسوبة عند خط عرض 48°. راجع جدول أو مسجدًا محليًا لما يُعمل به عندكم.': 'Matahari tidak terbit atau tidak terbenam hari ini di tempat ini (siang/malam kutub), jadi waktu yang ditampilkan adalah perkiraan yang dihitung pada lintang 48°. Periksa jadwal atau masjid setempat untuk yang diamalkan di sana.',
+  'بعض المواقيت تقديرية اليوم لأن الشمس لا تبلغ زاوية الفجر/العشاء أو ارتفاع العصر في خط العرض هذا (حُسبت بنسبة من الليل/منتصف النهار). راجع جدولًا محليًا عند الحاجة.': 'Sebagian waktu hari ini adalah perkiraan karena matahari tidak mencapai sudut Subuh/Isya atau ketinggian Asar pada lintang ini (dihitung sebagai bagian dari malam / tengah hari). Periksa jadwal setempat bila perlu.',
+  'تعذّر حساب القبلة: الإحداثيات غير صالحة. اختر مدينة أو صحّح خطي العرض والطول.': 'Kiblat tidak dapat dihitung: koordinat tidak valid. Pilih kota atau perbaiki lintang dan bujur.',
+  'أنت عند الكعبة أو نقطة مقابلتها أو أحد القطبين، فلا اتجاه واحدًا ذا معنى هنا.': 'Anda berada di Ka\'bah, titik antipodanya, atau salah satu kutub, jadi tidak ada satu arah yang bermakna di sini.',
+  'لا اتجاه قبلة واحدًا يُحسب من هذا الموضع تحديدًا؛ ابتعد قليلًا عن النقطة نفسها وسيظهر الاتجاه.': 'Tidak ada satu arah kiblat yang dapat dihitung dari titik persis ini; menjauhlah sedikit dari titik itu dan arahnya akan muncul.',
   '\nالتسجيل مطلوب — بموافقة الجميع فقط':
       '\nPerekaman diminta — hanya dengan persetujuan semua orang',
   ' (الختمة {0}{1})': ' (khataman {0}{1})',
@@ -5671,7 +5960,7 @@ const Map<String, String> kIndonesianUi = {
   '{0} إجابة صحيحة من {1} ({2}٪) — المستوى {3}':
       '{0} jawaban benar dari {1} ({2}%) — tingkat {3}',
   '{0} ثانية': '{0} detik',
-  '{0} ثانية في المستوى {1}، والإجابة الأسرع تمنح نقاطًا إضافية': '{0} detik pada tingkat {1}, dan jawaban yang lebih cepat memberi poin tambahan',
+  '{0} ثانية في المستوى {1}، والمؤقت لتنظيم وقتك فقط؛ النقاط على الصواب لا على السرعة': '{0} detik pada tingkat {1}; pengatur waktu hanya membantu ritme — poin untuk ketepatan, bukan kecepatan',
   '{0} جلسة — {1} مراجعة': '{0} sesi — {1} ulangan',
   '{0} دقيقة': '{0} menit',
   '{0} سورة {1}': '{0} Surah {1}',
@@ -5732,8 +6021,6 @@ const Map<String, String> kIndonesianUi = {
       'Bagus sekali! Kemajuan yang jelas, dan ulangan singkat memantapkannya.',
   'أحسنت! قراءة جميلة': 'Bagus sekali! Bacaan yang indah',
   'أحسنت! نجمة جديدة لك': 'Bagus sekali! Bintang baru untukmu',
-  'أحسنت. أول ما نزل صدر سورة العلق.':
-      'Bagus sekali. Yang pertama turun adalah awal Surah Al-\'Alaq.',
   'أحسنت، أتممت التسميع ولم يرصد التحليل ملحوظات على هذه الآيات. واصل المراجعة، والعرض على شيخ متقن يزيدك إتقانًا.': 'Bagus sekali, Anda menyelesaikan setoran dan analisis tidak menemukan catatan pada ayat-ayat ini. Teruslah mengulang; menyetor kepada syaikh yang ahli menambah penguasaan Anda.',
   'أحكام التجويد على رواية حفص، شرح مختصر بأمثلة من المصحف وتمارين فورية. لا يغني عن التلقي على معلم متقن.': 'Kaidah tajwid untuk riwayat Hafs: penjelasan ringkas dengan contoh dari mushaf dan latihan seketika. Ia tidak menggantikan belajar dari guru yang ahli.',
   'أحكام النون الساكنة': 'Hukum nun sukun',
@@ -5756,7 +6043,6 @@ const Map<String, String> kIndonesianUi = {
   'أدر الهاتف {0} بمقدار {1}° حتى تتجه نحو القبلة (حسب {2}).': 'Putar ponsel {0} sebesar {1}° sampai Anda menghadap kiblat (menurut {2}).',
   'أدوات الكتم والإخراج والحظر هنا إشراف محلي للتجربة؛ الخادم لاحقًا هو من يفرض الصلاحيات فعليًا. لا مراسلة خاصة بين الشيخ والمشاركين.': 'Alat untuk membisukan, mengeluarkan, dan memblokir di sini adalah pengawasan lokal untuk pengalaman; server akan menegakkan izin secara nyata nanti. Tidak ada pesan pribadi antara syaikh dan peserta.',
   'إرسال الطلب غير مفعّل بعد': 'Pengiriman permohonan belum diaktifkan',
-  'سؤال تجريبي واحد محليًا: لا بنك أسئلة معتمد بعد، والاختبارات الفعلية من المصحف والأذكار المحلية.': 'Satu soal contoh lokal: belum ada bank soal terakreditasi, dan kuis sebenarnya berasal dari mushaf dan zikir lokal.',
   'أسبوعي': 'Mingguan',
   'أصبح {0} {1}ًا في الحلقة.': '{0} sekarang menjadi {1} dalam halaqah.',
   'أظهر الكلمات': 'Tampilkan kata-katanya',
@@ -5872,7 +6158,6 @@ const Map<String, String> kIndonesianUi = {
   'اختر ملفات صوت من جهازك': 'Pilih berkas audio dari perangkat Anda',
   'اختر ملفًا للتشغيل': 'Pilih berkas untuk diputar',
   'اختيار الوقت': 'Pilih waktu',
-  'قيد البناء: لا مسابقات جماعية بعد، واختباراتك الحالية محلية فقط.': 'Dalam pengembangan: belum ada kompetisi kelompok, dan kuis Anda saat ini hanya lokal.',
   'ارفع يدك': 'Angkat tangan Anda',
   'استئناف': 'Lanjutkan',
   'استماع بالبث — بعد التحقق': 'Streaming — setelah verifikasi',
@@ -5960,7 +6245,6 @@ const Map<String, String> kIndonesianUi = {
   'التالي': 'Berikutnya',
   'التالي: جدول الورد': 'Berikutnya: jadwal wirid',
   'التجويد': 'Tajwid',
-  'مخطط مستقبلًا وغير مفعّل بعد: لا ترتيب ولا جوائز ولا مجموعات تنافس حاليًا؛ الاختبارات الحالية محلية على جهازك فقط.': 'Direncanakan untuk masa depan dan belum diaktifkan: saat ini tidak ada peringkat, hadiah, atau grup kompetisi; kuis saat ini hanya lokal di perangkat Anda.',
   'التسجيل غير مؤهل: {0} مشارك مؤكد لم يوافق بعد{1}.': 'Perekaman belum dapat dilakukan: {0} peserta terkonfirmasi belum menyetujui{1}.',
   'التسجيل غير مطلوب لهذه الجلسة.': 'Perekaman tidak diminta untuk sesi ini.',
   'التسجيل لا يبدأ إلا بموافقة واضحة. للمشرف كتم أو إخراج أو حظر أي مسيء، والقاصرون بحضور ولي الأمر فقط.': 'Perekaman hanya dimulai dengan persetujuan yang jelas. Pembimbing dapat membisukan, mengeluarkan, atau memblokir pelanggar, dan anak di bawah umur hanya hadir dengan orang tua yang mendampingi.',
@@ -5991,6 +6275,7 @@ const Map<String, String> kIndonesianUi = {
   'الحساب والعائلة': 'Akun & keluarga',
   'الحلقات محلية على هذا الجهاز فقط حاليًا: بلا حسابات ولا دعوات ولا مزامنة بين الأجهزة، والمشرف يسجّل إنجاز كل عضو يدويًا هنا.': 'Halaqah untuk saat ini hanya lokal di perangkat ini: tanpa akun, undangan, atau sinkronisasi antarperangkat, dan pembimbing mencatat kemajuan setiap anggota secara manual di sini.',
   'الحلقة ممتلئة.': 'Halaqah penuh.',
+  'بلغت الحد الأقصى للحلقات على هذا الجهاز؛ احذف حلقة لا تحتاجها ثم أعد المحاولة.': 'Anda telah mencapai jumlah maksimum halaqah di perangkat ini; hapus halaqah yang tidak lagi diperlukan lalu coba lagi.',
   'الخروج برقم ولي الأمر': 'Keluar dengan PIN orang tua',
   'الخروج من وضع الأطفال': 'Keluar dari mode anak',
   'الخميس': 'Kamis',
@@ -5999,7 +6284,6 @@ const Map<String, String> kIndonesianUi = {
   'الدرجة ({0})': 'Nilai ({0})',
   'الدرس المناسب: {0}': 'Pelajaran yang cocok: {0}',
   'الدور': 'Peran',
-  'لا ذكاء اصطناعي هنا ولا مراجعة شرعية موثقة بعد: الاختبارات الفعلية مولّدة محليًا من المصحف والأذكار، بلا فتوى ولا حكم.': 'Tidak ada AI di sini dan belum ada peninjauan syariah terdokumentasi: kuis sebenarnya dibuat secara lokal dari mushaf dan zikir, tanpa fatwa atau hukum.',
   'الرقم السري لولي الأمر': 'PIN orang tua',
   'الرقم السري من ٤ إلى ٨ أرقام.': 'PIN terdiri dari 4 sampai 8 digit.',
   'الرقم غير صحيح، حاول مجددًا.': 'PIN salah, coba lagi.',
@@ -6107,7 +6391,6 @@ const Map<String, String> kIndonesianUi = {
       'Hari {0}: dari halaman {1} sampai {2}{3}',
   'اليوم ليس من أيام الورد المجدولة لهذه الحلقة.':
       'Hari ini bukan salah satu hari wirid terjadwal halaqah ini.',
-  'امتحان مختلط': 'Ujian campuran',
   'انتحال صفة شيخ': 'Meniru syaikh',
   'انتقال حالة البلاغ غير مسموح.':
       'Perpindahan status laporan ini tidak diizinkan.',
@@ -6145,7 +6428,6 @@ const Map<String, String> kIndonesianUi = {
   'تجريبي': 'Percobaan',
 
   'تحتاج انتباهًا': 'Perlu perhatian',
-  'تحدي المراجعة': 'Tantangan ulangan',
   'تحديث': 'Segarkan',
   'تحديث التقدم': 'Perbarui kemajuan',
   'تحرش أو إساءة لفظية': 'Pelecehan atau kekerasan verbal',
@@ -6155,7 +6437,7 @@ const Map<String, String> kIndonesianUi = {
       'Verifikasi identitas, terutama untuk mengajar anak-anak dan perempuan',
   'تذكير: تقدير مساعد لا فتوى؛ تحقق من حولان الحول وأنواع مالك الأخرى، وراجع عالمًا موثوقًا.': 'Pengingat: perkiraan yang membantu, bukan fatwa; verifikasi berlalunya haul dan jenis harta Anda yang lain, dan berkonsultasilah dengan ulama tepercaya.',
   'تراجع': 'Kembali',
-  'ترتيب آخر ٧ أيام': 'Peringkat 7 hari terakhir',
+  'تقدم الأعضاء آخر ٧ أيام': 'Kemajuan anggota, 7 hari terakhir',
   'ترتيب السورة': 'Urutan surah',
   'ترجمة المعاني — {0}': 'Terjemahan makna — {0}',
   'تسجيل إنجاز جزئي': 'Catat kemajuan sebagian',
@@ -6280,7 +6562,6 @@ const Map<String, String> kIndonesianUi = {
   'تمارين الدرس': 'Latihan pelajaran',
   'تمت إضافة الفرد.': 'Orang ditambahkan.',
   'تمرين {0} من {1}': 'Latihan {0} dari {1}',
-  'تنافس في الخير': 'Berlomba dalam kebaikan',
   'تنبيه الذكاء الاصطناعي': 'Pemberitahuan AI',
   'تنبيه صريح أن الناتج إرشادي وأن قسمة تركة حقيقية تُعرض على عالم/جهة مختصة.': 'Pemberitahuan eksplisit bahwa keluarannya adalah panduan dan pembagian harta warisan yang sebenarnya harus diajukan kepada ulama/pihak berwenang yang kompeten.',
   'تنبيه قبل الحساب': 'Pemberitahuan sebelum menghitung',
@@ -6415,15 +6696,12 @@ const Map<String, String> kIndonesianUi = {
   'دروس مسجلة': 'Pelajaran terekam',
   'دمج مع الحالي (بدل الاستبدال)':
       'Gabungkan dengan yang saat ini (alih-alih mengganti)',
-  'دوري المستوى': 'Liga tingkat',
   'راجع الاسم أو العمر (العمر من ٣ إلى ١٧).':
       'Periksa nama atau usia (usia dari 3 sampai 17).',
   'راجع الحقول المظللة قبل الحفظ.':
       'Periksa kolom yang disorot sebelum menyimpan.',
   'راجع خاصة: {0}': 'Tinjau terutama: {0}',
   'راجع هذا الموضع بهدوء، واستمع إلى قراءة متقنة ثم أعد التسميع.': 'Tinjau tempat ini dengan tenang, dengarkan bacaan yang tepat, lalu ulangi setoran.',
-  'راجعها: أول ما نزل صدر سورة العلق.':
-      'Tinjau kembali: yang pertama turun adalah awal Surah Al-\'Alaq.',
   'راجعها واحدة واحدة بهدوء؛ هذه ملحوظات مساعدة من التحليل قد تصيب وقد تخطئ، وليست حكمًا نهائيًا على تلاوتك.': 'Tinjau satu per satu, dengan tenang; ini catatan bantuan dari analisis yang mungkin benar atau salah, bukan penilaian akhir atas bacaan Anda.',
   'رجوع للسور': 'Kembali ke surah',
   'رد النفق لكنه غير جاهز بعد. انتظر اكتمال تحميل النموذج في جلسة Kaggle ثم أعد الاختبار.': 'Terowongan merespons tetapi belum siap. Tunggu model selesai dimuat dalam sesi Kaggle, lalu uji lagi.',
@@ -6449,10 +6727,7 @@ const Map<String, String> kIndonesianUi = {
   'زيادة': 'Penambahan',
   'سؤال {0} من {1}': 'Soal {0} dari {1}',
   'سؤال تجريبي · {0}': 'Soal contoh · {0}',
-  'سباق الجزء': 'Lomba juz',
   'سبب الإجراء (يُسجل محليًا)': 'Alasan tindakan (dicatat secara lokal)',
-  'سبعة أيام مراجعة بلا انقطاع قاسٍ':
-      'Tujuh hari ulangan tanpa gangguan yang keras',
   'ستنزّل نحو {0} لتلاوة {1}. يُفضّل الاتصال بـWi-Fi حتى لا تُستهلك باقة البيانات. يمكنك الإيقاف والاستئناف في أي وقت، والسور المنزّلة تبقى محفوظة.': 'Anda akan mengunduh sekitar {0} untuk bacaan {1}. Wi-Fi lebih disukai agar kuota data Anda tidak habis. Anda dapat menjeda dan melanjutkan kapan saja, dan surah yang terunduh tetap tersimpan.',
   'ستُحذف «{0}» وأعضاؤها وتسجيلاتها من هذا الجهاز.':
       '“{0}”, anggota, dan catatannya akan dihapus dari perangkat ini.',
@@ -6668,8 +6943,6 @@ const Map<String, String> kIndonesianUi = {
   'ليست الإجابة الصحيحة. الصواب: {0}':
       'Bukan jawaban yang benar. Yang benar: {0}',
   'مؤقت لكل سؤال': 'Penghitung waktu per soal',
-  'ما أول سورة نزلت من القرآن الكريم؟':
-      'Surah apa yang pertama turun dari Al-Qur\'an yang Mulia?',
   'ما الذي حدث؟ (إلزامي للإغلاق)': 'Apa yang terjadi? (wajib untuk menutup)',
   'ما شاء الله، أداء ممتاز! واصل التثبيت والمراجعة.':
       'Masyaallah, bacaan yang luar biasa! Teruslah memantapkan dan mengulang.',
@@ -6694,8 +6967,6 @@ const Map<String, String> kIndonesianUi = {
       'Bersanad dengan tes langsung — akreditasi belum lengkap',
   'لا شيخ معتمد متصل بعد': 'Belum ada syaikh terakreditasi yang terhubung',
   'مجاني للجميع': 'Gratis untuk semua orang',
-  'مجموعات متقاربة في الحفظ والعمر':
-      'Kelompok yang dekat dalam hafalan dan usia',
   'مجموعة حالات اختبار ذهبية معتمدة شرعيًا تغطي كل فرع، تُشغَّل مع كل تغيير.': 'Seperangkat kasus uji acuan yang disetujui secara syariah mencakup setiap cabang, dijalankan pada setiap perubahan.',
   'مجموعة حديث — {0} حديثًا': 'Kumpulan hadis — {0} hadis',
   'محتوى غير لائق': 'Konten tidak pantas',
@@ -6775,8 +7046,6 @@ const Map<String, String> kIndonesianUi = {
   'ملفات': 'berkas',
   'ملفاتك المحلية ({0})': 'Berkas lokal Anda ({0})',
   'من جهازي': 'Dari perangkat saya',
-  'من يثبت جزءًا كاملًا أولًا بدقة':
-      'Siapa yang memantapkan satu juz penuh terlebih dahulu, dengan tepat',
   'مناسبات قادمة': 'Momen mendatang',
   'منتهية': 'Berakhir',
   'منجز ورد اليوم (آيات)': 'Wirid hari ini selesai (ayat)',
@@ -7285,6 +7554,45 @@ const Map<String, String> kIndonesianUi = {
   'جلستك محفوظة في مخزن جهازك الآمن. عائلتك المحلية على هذا الجهاز لا تُرفع أبدًا، وتقدمك وعائلة الخادم لا يتحركان إلا بأفعالك الصريحة أدناه.': 'Sesi Anda disimpan di penyimpanan aman perangkat Anda. Keluarga lokal Anda di perangkat ini tidak pernah diunggah, dan kemajuan serta keluarga server Anda hanya bergerak dengan tindakan eksplisit Anda di bawah.',
   'يُحذف خادميًا نهائيًا: حسابك وبريدك وجلستك وأي بيانات خادمية مرتبطة بالحساب، ومنها تقدمك المُزامَن ومقاعدك في عائلات الخادم وموافقات منحتها ودعوات أنشأتها. إن كنت ولي الأمر الوحيد حُذفت العائلة كلها بملخصاتها، وإن بقي أولياء آخرون بقيت العائلة بدونك.': 'Dihapus permanen di server: akun, email, sesi, dan data server apa pun yang terhubung ke akun Anda, termasuk kemajuan tersinkron, kursi Anda di keluarga server, persetujuan yang Anda berikan, dan undangan yang Anda buat. Jika Anda satu-satunya wali, seluruh keluarga beserta ringkasannya dihapus; jika wali lain tetap ada, keluarga tetap tanpa Anda.',
   'بيانات العائلة المحلية هذه محفوظة على هذا الجهاز فقط ولا تُرفع أبدًا، حتى مع تسجيل الدخول. عائلة الخادم الاختيارية في قسم الحساب أعلاه مساحة مستقلة بأفعال صريحة وموافقة مشاركة لكل طفل. استخدم التصدير المحمي بكلمة مرور لنقل العائلة المحلية أو حفظ نسخة احتياطية.': 'Data keluarga lokal ini tersimpan hanya di perangkat ini dan tidak pernah diunggah, bahkan saat masuk. Keluarga server opsional di bagian akun di atas adalah ruang terpisah dengan tindakan eksplisit dan persetujuan berbagi per anak. Gunakan ekspor terlindungi kata sandi untuk memindahkan keluarga lokal atau menyimpan cadangan.',
+  // Quiz generated questions (prompt/explanation/source/options),
+  // adhkar category titles, and ExamsPage topic chips: interface
+  // chrome around religious content, localized like the rest of the
+  // UI; ayah/dhikr quotes themselves stay Arabic RTL.
+  'أكمل الآية:': 'Lengkapi ayatnya:',
+  'الآية كاملة: «{0}» — سورة {1}، الآية {2}.':
+      'Ayat lengkapnya: “{0}” — Surah {1}, ayat {2}.',
+  'سورة {0}، الآية {1} — المصحف المحلي': 'Surah {0}, ayat {1} — mushaf lokal',
+  'هذه الآية من أي سورة؟': 'Ayat ini dari surah apa?',
+  'هذه الآية {0} من سورة {1}، وهي في الجزء {2}.':
+      'Ini ayat {0} dari Surah {1}, berada di juz {2}.',
+  'سورة {0}: هل هي مكية أم مدنية؟':
+      'Surah {0}: apakah Makkiyah atau Madaniyah?',
+  'سورة {0} سورة {1} كما في بيانات المصحف المحلي، وترتيبها في المصحف {2}، وترتيب نزولها {3}.': 'Surah {0} adalah surah {1} menurut data mushaf lokal; urutannya dalam mushaf {2} dan urutan turunnya {3}.',
+  'بيانات سورة {0} — المصحف المحلي': 'Data Surah {0} — mushaf lokal',
+  'ما ترتيب سورة {0} في المصحف؟': 'Berapa urutan Surah {0} dalam mushaf?',
+  'سورة {0} هي السورة رقم {1} في المصحف، وعدد آياتها {2}، وهي {3}.': 'Surah {0} adalah surah nomor {1} dalam mushaf, jumlah ayatnya {2}, dan termasuk {3}.',
+  'في أي جزء تبدأ سورة {0}؟': 'Di juz berapa Surah {0} dimulai?',
+  'تبدأ سورة {0} في الجزء {1}، وهي السورة رقم {2} في المصحف.': 'Surah {0} dimulai di juz {1} dan merupakan surah nomor {2} dalam mushaf.',
+  'كم عدد آيات سورة {0}؟': 'Berapa jumlah ayat Surah {0}?',
+  'عدد آيات سورة {0} هو {1} آية كما في المصحف المحلي، وهي {2}.': 'Jumlah ayat Surah {0} adalah {1} ayat menurut mushaf lokal, dan termasuk {2}.',
+  'أكمل الذكر من «{0}»:': 'Lengkapi zikir dari “{0}”:',
+  'الذكر من «{0}»{1}: «{2}»': 'Zikir dari “{0}”{1}: “{2}”',
+  'كم مرة يُكرَّر هذا الذكر في «{0}»؟':
+      'Berapa kali zikir ini diulang dalam “{0}”?',
+  'عدد تكرار هذا الذكر في «{0}» هو {1}{2}.':
+      'Jumlah pengulangan zikir ini dalam “{0}” adalah {1}{2}.',
+  '{0}{1} — الأذكار المحلية': '{0}{1} — zikir lokal',
+  'مكية': 'Makkiyah',
+  'مدنية': 'Madaniyah',
+  'الجزء {0}': 'Juz {0}',
+  'سورة {0} • آية {1}': 'Surah {0} • ayat {1}',
+  'حديث': 'Hadis',
+  'تجويد': 'Tajwid',
+  'أذكار الصباح': 'Zikir pagi',
+  'أذكار المساء': 'Zikir petang',
+  'أذكار بعد الصلاة': 'Zikir setelah salat',
+  'الأربعون النووية': 'Arbain Nawawi',
+  'الأربعون القدسية': 'Arbain Qudsi',
 };
 
 extension LocalizedSourceText on String {
@@ -7306,13 +7614,15 @@ extension LocalizedSourceText on String {
   String trf(AppLanguage language, List<Object?> args) {
     // Single pass, like AppStrings.fmt: an arg that itself contains
     // a {n}-looking substring (a participant name in a stored notice
-    // template) is inserted verbatim, never re-substituted.
+    // template) is inserted verbatim, never re-substituted. Numeric
+    // args render in the language's digits, like AppStrings.fmt;
+    // string args (names, versions, coordinates) stay verbatim.
     return tr(language).replaceAllMapped(RegExp(r'\{(\d+)\}'), (m) {
       final index = int.parse(m.group(1)!);
       if (index >= args.length) return m.group(0)!;
       final arg = args[index];
       final value = arg is String Function(AppLanguage) ? arg(language) : arg;
-      return '$value';
+      return value is num ? language.digits(value) : '$value';
     });
   }
 }

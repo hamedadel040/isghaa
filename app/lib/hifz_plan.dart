@@ -11,13 +11,16 @@ import 'wird.dart';
 //   من أول فجوة غير محفوظة في اتجاه الخطة، فلا تتكوّن فجوات ولا يتكرر محفوظ.
 // - السبقي: دروس الأيام القريبة الماضية (افتراضيًا آخر ٧ أيام) تُراجع يوميًا.
 // - المنزل: المحفوظ القديم مقسّم دوريًا على أيام دورة (افتراضيًا ٧) بحيث
-//   يُراجع كله مرة في كل دورة، ويُضاف إليه أي نطاق فات موعد استحقاقه
-//   المتباعد ولم يكن في حصة اليوم، فلا يسقط شيء بالتأخر.
+//   يُراجع كله مرة في كل دورة، ويُضاف إليه بسقف يومي وأولوية للأطول
+//   بلا مراجعة أي نطاق فات استحقاقه أو طال بلا مراجعة خارج حصة
+//   اليوم؛ الباقي ينتظر دوره ولا يسقط شيء بالتأخر ولا يتكوّن جدار.
 //
 // كل نطاق محفوظ (chunk) له فاصل مراجعة يطول مع النجاح/الإتقان ويقصر مع
-// التعثر (أسلوب SM-2 مبسّط)، وموعد استحقاق = آخر مراجعة + الفاصل.
-// المنزل الدوري قد يقدّم مراجعة نطاق قبل استحقاقه المتباعد؛ الفاصل يحدّد
-// الاستحقاق الإضافي عند التأخر، لا يلغي الدورة.
+// التعثر (أسلوب SM-2 مبسّط مثبّت على الفجوة الفعلية منذ آخر مراجعة،
+// فلا ينفخ السبقي اليومي والمنزل الأسبوعي الفاصل فوق ما أثبته
+// التذكّر)، وموعد استحقاق = آخر مراجعة + الفاصل. المنزل الدوري قد
+// يقدّم مراجعة نطاق قبل استحقاقه المتباعد؛ الفاصل يحدّد الاستحقاق
+// الإضافي عند التأخر، لا يلغي الدورة.
 //
 // الحالة كلها محلية وقابلة للحفظ JSON عبر encode/decode كما في WirdPlan؛
 // الحفظ الفعلي (SharedPreferences مثلًا) مسؤولية المنسّق في main.dart.
@@ -50,7 +53,7 @@ enum ReviewOutcome {
   /// نجاح: الفاصل يطول بالمعدل المعتاد.
   passed,
 
-  /// تعثر: الفاصل يقصر (يُنصّف) وسهولة النطاق تنخفض.
+  /// تعثر: الفاصل يقصر لمراجعة قريبة (بسقف أسبوع) وسهولة النطاق تنخفض.
   struggled,
 }
 
@@ -603,7 +606,8 @@ class HifzRange {
   /// النطاق المحفوظ صاحب هذا النطاق؛ null للسبق قبل إنجازه.
   final HifzChunk? chunk;
 
-  /// دخل المنزل لأنه فات موعد استحقاقه، لا لأنه في حصة الدورة.
+  /// مراجعة إضافية ذات أولوية: فات استحقاقها أو طالت بلا
+  /// مراجعة، لا حصة دورة اليوم.
   final bool overdue;
 
   int get ayahCount => endGlobal - startGlobal + 1;
@@ -618,10 +622,15 @@ class HifzDayTasks {
     required this.sabqi,
     required this.manzil,
     this.isRestDay = false,
+    this.deferredOverdueCount = 0,
   });
 
   /// يوم راحة اختاره المستخدم: لا مهام، بلا لوم وبلا أثر على التقدم.
   final bool isRestDay;
+
+  /// مستحق متأخر لم يُعرض اليوم لسقف العرض اليومي، ينتظر دوره
+  /// في الأيام التالية بالأولوية؛ لا يسقط ولا يُحذف أبدًا.
+  final int deferredOverdueCount;
 
   final DateTime date;
 
@@ -835,24 +844,57 @@ class HifzPlan {
     }
     sabqi.sort((a, b) => _compareGlobal(a.startGlobal, b.startGlobal));
 
-    // المنزل: حصة الدورة + المستحق المتأخر خارجها، بلا تكرار.
+    // المنزل: مراجعة إضافية ذات أولوية أولًا، ثم حصة الدورة بترتيب
+    // المصحف، بلا تكرار. الإضافي هو ما فات استحقاقه المتباعد أو
+    // طال بلا مراجعة أكثر من دورة ويومين (انحراف حدود التقسيم مع
+    // نمو المحفوظ قد يتخطى حصة نطاق دورة كاملة، فلا يُترك للنسيان).
+    // عرضه مسقوف يوميًا (بين ٥ و١٥، بقدر حصة اليوم تقريبًا) حتى
+    // لا يتحول التراكم بعد غياب إلى جدار مهام؛ الباقي ينتظر دوره
+    // بالأولوية نفسها (الأطول بلا مراجعة أولًا) ولا يسقط أبدًا،
+    // وعدده في deferredOverdueCount لشرح رحيم في الواجهة.
+    // معايرة اصطناعية موسومة: docs/hifz-srs-calibration-synthetic.md
     final manzil = <HifzRange>[];
+    var deferredOverdueCount = 0;
     if (old.isNotEmpty) {
       final ordered = _ordered(old);
       final groups = _partition(ordered, effectiveManzilCycleDays);
       final dayOffset = today.difference(startDate).inDays;
       final slice = groups[dayOffset % groups.length];
       final inSlice = {for (final c in slice) c.startGlobal};
+      // مرساة آخر مراجعة: الفعلية إن عُرفت، وإلا الاستحقاق ناقص
+      // الفاصل (للمضموم بلا تاريخ مراجعة: يوم ضمه، فلا يظهر
+      // كمنسي منذ زمن ولا يُختلق له تاريخ مراجعة محفوظ).
+      int daysSinceReview(HifzChunk chunk) => today
+          .difference(
+            _dateOnly(
+              chunk.lastReviewedOn ??
+                  chunk.dueOn.subtract(Duration(days: chunk.intervalDays)),
+            ),
+          )
+          .inDays;
+      final extras =
+          [
+            for (final chunk in ordered)
+              if (!inSlice.contains(chunk.startGlobal) &&
+                  (_dateOnly(chunk.dueOn).isBefore(today) ||
+                      daysSinceReview(chunk) > effectiveManzilCycleDays + 2))
+                chunk,
+          ]..sort((a, b) {
+            final byStaleness = daysSinceReview(b)
+                .compareTo(daysSinceReview(a));
+            if (byStaleness != 0) return byStaleness;
+            final byEase = a.easeFactor.compareTo(b.easeFactor);
+            if (byEase != 0) return byEase;
+            return _compareGlobal(a.startGlobal, b.startGlobal);
+          });
+      final extrasCap = slice.length.clamp(5, 15);
+      deferredOverdueCount = math.max(0, extras.length - extrasCap);
+      for (final chunk in extras.take(extrasCap)) {
+        manzil.add(rangeOf(chunk, HifzTaskKind.manzil, overdue: true));
+      }
       for (final chunk in slice) {
         manzil.add(rangeOf(chunk, HifzTaskKind.manzil));
       }
-      for (final chunk in ordered) {
-        if (!inSlice.contains(chunk.startGlobal) &&
-            _dateOnly(chunk.dueOn).isBefore(today)) {
-          manzil.add(rangeOf(chunk, HifzTaskKind.manzil, overdue: true));
-        }
-      }
-      manzil.sort((a, b) => _compareGlobal(a.startGlobal, b.startGlobal));
     }
 
     return HifzDayTasks(
@@ -860,6 +902,7 @@ class HifzPlan {
       sabaq: sabaq,
       sabqi: List.unmodifiable(sabqi),
       manzil: List.unmodifiable(manzil),
+      deferredOverdueCount: deferredOverdueCount,
     );
   }
 
@@ -903,7 +946,7 @@ class HifzPlan {
   }
 
   /// تقييم نطاق محفوظ (سبقي أو منزل) وتحديث فاصله المتباعد:
-  /// النجاح/الإتقان يطيلان الفاصل، والتعثر ينصّفه.
+  /// النجاح/الإتقان يطيلان الفاصل من الفجوة الفعلية، والتعثر يقصّره لمراجعة قريبة.
   /// التقييم الثاني للنطاق نفسه في اليوم نفسه بلا أثر، حتى لا يتضخم
   /// الفاصل بضغطات متكررة.
   HifzPlan gradeChunk(
@@ -999,67 +1042,76 @@ class HifzPlan {
       return last == null || today.difference(_dateOnly(last)).inDays >= days;
     }
 
-    // صوت واحد لكل نتيجة: (اليوم، النتيجة، هل من AI؟).
-    final pool = <(DateTime, ReviewOutcome, bool)>[
-      for (final e in events) (_dateOnly(e.date), e.outcome, false),
-      for (final s in aiSignals) (_dateOnly(s.date), s.outcome, true),
-    ];
-    List<(DateTime, ReviewOutcome, bool)> window(int days) => [
-      for (final item in pool)
-        if (!item.$1.isBefore(today.subtract(Duration(days: days - 1))) &&
-            !item.$1.isAfter(today))
-          item,
-    ];
-    int distinctDays(List<(DateTime, ReviewOutcome, bool)> list) =>
-        {for (final item in list) item.$1}.length;
-    HifzAdjustmentSource sourceOf(
-      List<(DateTime, ReviewOutcome, bool)> driving,
-    ) {
-      final fromAi = driving.where((item) => item.$3).length;
-      return fromAi == 0
-          ? HifzAdjustmentSource.manual
-          : fromAi == driving.length
-          ? HifzAdjustmentSource.ai
-          : HifzAdjustmentSource.mixed;
+    // صوت واحد لكل نتيجة داخل نافذتي ٧/١٤ يومًا فقط، بمرور واحد
+    // بلا تخصيص لكل حدث في سجل العمر كله: التقييم الواحد لا يجب أن
+    // تكلفته تنمو مع سنوات الاستخدام. الدلالة كما هي تمامًا.
+    final weekStart = today.subtract(const Duration(days: 6));
+    final fortnightStart = today.subtract(const Duration(days: 13));
+    var weekCount = 0;
+    var struggledCount = 0;
+    var struggledFromAi = 0;
+    final struggledDays = <DateTime>{};
+    var fortnightCount = 0;
+    var masteredCount = 0;
+    var masteredFromAi = 0;
+    final masteredDays = <DateTime>{};
+    void tally(DateTime date, ReviewOutcome outcome, bool fromAi) {
+      final day = _dateOnly(date);
+      if (day.isAfter(today) || day.isBefore(fortnightStart)) return;
+      fortnightCount++;
+      if (outcome == ReviewOutcome.mastered) {
+        masteredCount++;
+        masteredDays.add(day);
+        if (fromAi) masteredFromAi++;
+      }
+      if (day.isBefore(weekStart)) return;
+      weekCount++;
+      if (outcome == ReviewOutcome.struggled) {
+        struggledCount++;
+        struggledDays.add(day);
+        if (fromAi) struggledFromAi++;
+      }
     }
 
-    final week = window(7);
-    final struggled = [
-      for (final item in week)
-        if (item.$2 == ReviewOutcome.struggled) item,
-    ];
+    for (final e in events) {
+      tally(e.date, e.outcome, false);
+    }
+    for (final s in aiSignals) {
+      tally(s.date, s.outcome, true);
+    }
+    HifzAdjustmentSource sourceOf(int driving, int fromAi) => fromAi == 0
+        ? HifzAdjustmentSource.manual
+        : fromAi == driving
+        ? HifzAdjustmentSource.ai
+        : HifzAdjustmentSource.mixed;
+
     if (adaptive.level > HifzAdaptiveState.minLevel &&
         cooledDown(3) &&
-        struggled.length >= 3 &&
-        distinctDays(struggled) >= 2 &&
-        struggled.length * 2 > week.length) {
+        struggledCount >= 3 &&
+        struggledDays.length >= 2 &&
+        struggledCount * 2 > weekCount) {
       return _copy(
         adaptive: adaptive.copyWith(
           level: adaptive.level - 1,
           lastAdjustmentKind: HifzAdjustmentKind.lightened,
           lastAdjustmentOn: today,
-          lastAdjustmentSource: sourceOf(struggled),
+          lastAdjustmentSource: sourceOf(struggledCount, struggledFromAi),
         ),
       );
     }
 
-    final fortnight = window(14);
-    final mastered = [
-      for (final item in fortnight)
-        if (item.$2 == ReviewOutcome.mastered) item,
-    ];
     if (adaptive.level < HifzAdaptiveState.maxLevel &&
         cooledDown(7) &&
-        mastered.length >= 5 &&
-        distinctDays(mastered) >= 5 &&
-        struggled.isEmpty &&
-        mastered.length * 5 >= fortnight.length * 4) {
+        masteredCount >= 5 &&
+        masteredDays.length >= 5 &&
+        struggledCount == 0 &&
+        masteredCount * 5 >= fortnightCount * 4) {
       return _copy(
         adaptive: adaptive.copyWith(
           level: adaptive.level + 1,
           lastAdjustmentKind: HifzAdjustmentKind.increased,
           lastAdjustmentOn: today,
-          lastAdjustmentSource: sourceOf(mastered),
+          lastAdjustmentSource: sourceOf(masteredCount, masteredFromAi),
         ),
       );
     }
@@ -1095,21 +1147,45 @@ class HifzPlan {
     ReviewOutcome outcome,
     DateTime today,
   ) {
+    // الفاصل يُثبَّت على الفجوة الفعلية منذ آخر مراجعة، لا على
+    // الفاصل المعلن وحده: السبقي اليومي وحصة المنزل الأسبوعية
+    // يراجعان النطاق قبل استحقاقه المتباعد بكثير، فالنمو الكامل
+    // عند كل مراجعة مبكرة كان ينفخ الفاصل إلى سقفه (١٨٠ يومًا)
+    // بينما الفجوة الفعلية يوم أو أسبوع، فيختفي الاستحقاق ولا
+    // يظهر التراكم بعد غياب. النجاح بعد فجوة قصيرة يثبت تذكّرًا
+    // لتلك الفجوة، فيُبنى الفاصل التالي عليها؛ والنجاح في موعده
+    // أو بعده ينمو من الفاصل المعلن كالمعتاد بلا مكافأة إضافية
+    // على التأخر. معايرة اصطناعية موسومة فقط:
+    // docs/hifz-srs-calibration-synthetic.md
+    final elapsed = math.max(
+      1,
+      today
+          .difference(_dateOnly(chunk.lastReviewedOn ?? chunk.learnedOn))
+          .inDays,
+    );
+    final base = math.min(chunk.intervalDays, elapsed);
     final (interval, ease, reps, lapses) = switch (outcome) {
       ReviewOutcome.mastered => (
-        _growInterval(chunk, mastered: true),
-        math.min(_maxEase, chunk.easeFactor + 0.15),
+        _growInterval(chunk, base: base, mastered: true),
+        // إتقان مبكر جدًا دليل أضعف: سهولة ترتفع ببطء حتى لا
+        // تبلغ سقفها من مراجعات سبقي يومية وحدها.
+        math.min(
+          _maxEase,
+          chunk.easeFactor + (elapsed >= chunk.intervalDays ? 0.15 : 0.05),
+        ),
         chunk.repetitions + 1,
         chunk.lapses,
       ),
       ReviewOutcome.passed => (
-        _growInterval(chunk, mastered: false),
+        _growInterval(chunk, base: base, mastered: false),
         chunk.easeFactor,
         chunk.repetitions + 1,
         chunk.lapses,
       ),
       ReviewOutcome.struggled => (
-        math.max(1, chunk.intervalDays ~/ 2),
+        // تعثر يعيد النطاق لمراجعة قريبة بسقف أسبوع: تنصيف فاصل
+        // طويل وحده كان يترك المتعثر ٩٠ يومًا بلا استحقاق.
+        (base ~/ 2).clamp(1, 7),
         math.max(_minEase, chunk.easeFactor - 0.2),
         math.max(0, chunk.repetitions - 1),
         chunk.lapses + 1,
@@ -1125,19 +1201,15 @@ class HifzPlan {
     );
   }
 
-  int _growInterval(HifzChunk chunk, {required bool mastered}) {
-    final grown = switch ((chunk.repetitions, mastered)) {
-      (0, false) => 2,
-      (0, true) => 3,
-      (_, false) => math.max(
-        chunk.intervalDays + 1,
-        (chunk.intervalDays * chunk.easeFactor).round(),
-      ),
-      (_, true) => math.max(
-        chunk.intervalDays + 2,
-        (chunk.intervalDays * chunk.easeFactor * 1.25).round(),
-      ),
-    };
+  int _growInterval(
+    HifzChunk chunk, {
+    required int base,
+    required bool mastered,
+  }) {
+    final grown = math.max(
+      base + (mastered ? 2 : 1),
+      (base * chunk.easeFactor * (mastered ? 1.25 : 1)).round(),
+    );
     return math.min(_maxIntervalDays, grown);
   }
 

@@ -87,13 +87,35 @@ class AdhkarData {
 
   static AdhkarData? _cached;
 
+  /// تحميل جارٍ يُشارَك بين النداءات المتزامنة: بدونه كل نداء
+  /// قبل اكتمال الأول يحلّل الـasset نسخةً إضافية بذاكرة عابرة
+  /// مضاعفة. و[_generation] يرتفع عند الإخلاء حتى لا يعيد
+  /// تحميلٌ بدأ قبله ملءَ الكاش بعد ضغط الذاكرة.
+  static Future<AdhkarData>? _loading;
+  static var _generation = 0;
+
   /// يُحلَّل مرة واحدة ويُخزَّن: إعادة فتح الشاشة أو بناء فهرس
   /// البحث لا تعيد قراءة الـasset وتحليله.
-  static Future<AdhkarData> load() async {
-    if (_cached != null) return _cached!;
+  static Future<AdhkarData> load() {
+    if (_cached != null) return Future.value(_cached);
+    final loading = _loading;
+    if (loading != null) return loading;
+    final future = _load(_generation);
+    _loading = future;
+    future.then((_) => _forget(future), onError: (_) => _forget(future));
+    return future;
+  }
+
+  static void _forget(Future<AdhkarData> future) {
+    if (identical(_loading, future)) _loading = null;
+  }
+
+  static Future<AdhkarData> _load(int generation) async {
     final raw = await rootBundle.loadString(adhkarAssetPath);
     try {
-      return _cached = parse(raw);
+      final data = parse(raw);
+      if (generation == _generation) _cached = data;
+      return data;
     } finally {
       // إخلاء النص الخام من كاش rootBundle؛ المحلَّل في _cached يكفي.
       rootBundle.evict(adhkarAssetPath);
@@ -102,7 +124,10 @@ class AdhkarData {
 
   /// إخلاء عند ضغط الذاكرة: البيانات قابلة لإعادة التحليل من
   /// الـasset، والصفحة المفتوحة تحتفظ بمرجعها فلا تتأثر.
-  static void releaseCache() => _cached = null;
+  static void releaseCache() {
+    _generation++;
+    _cached = null;
+  }
 }
 
 /// عدّاد تسبيح لفئة واحدة: ينقص بالضغط، ويتقدم تلقائيًا للذكر التالي
@@ -218,7 +243,7 @@ class _AdhkarViewState extends State<AdhkarView> {
           children: [
             for (final c in data.categories)
               ChoiceChip(
-                label: Text(c.title),
+                label: Text(c.title.tr(context.language)),
                 selected: c.id == category.id,
                 onSelected: (_) => setState(() => _selectedId = c.id),
               ),
@@ -234,7 +259,9 @@ class _AdhkarViewState extends State<AdhkarView> {
                   const Icon(Icons.check_circle_outline, size: 48),
                   const SizedBox(height: 12),
                   Text(
-                    s.fmt(s.adhkarCompletedTemplate, {'title': category.title}),
+                    s.fmt(s.adhkarCompletedTemplate, {
+                      'title': category.title.tr(context.language),
+                    }),
                     style: theme.textTheme.titleLarge,
                   ),
                 ],
@@ -283,7 +310,7 @@ class _AdhkarViewState extends State<AdhkarView> {
                         ],
                         const SizedBox(height: 16),
                         Text(
-                          '${counter.remaining}',
+                          context.digits(counter.remaining),
                           style: theme.textTheme.displayMedium,
                         ),
                         Text(

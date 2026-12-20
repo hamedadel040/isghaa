@@ -62,6 +62,17 @@
 /// تُقرأ بسنتها وشهرها ويومها كما هي في توقيت المستخدم المحلي.
 library;
 
+/// Arabic-Indic digits (٠١٢٣) for Arabic date/countdown labels
+/// (terminology §6). Local copy: this file stays pure Dart and
+/// must not import i18n.dart (which imports Flutter).
+String _arabicDigits(int value) {
+  const digits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  return '$value'.replaceAllMapped(
+    RegExp(r'[0-9]'),
+    (m) => digits[int.parse(m.group(0)!)],
+  );
+}
+
 /// رقم اليوم اليولياني لمبدأ التقويم: 1 محرم 1هـ.
 const int hijriEpochJdn = 1948440;
 
@@ -256,8 +267,10 @@ class HijriDate implements Comparable<HijriDate> {
   /// رقم اليوم داخل السنة الهجرية (1-based).
   int get dayOfYear => hijriToJdn(this) - hijriToJdn(HijriDate(year, 1, 1)) + 1;
 
-  /// «8 رجب 1448 هـ».
-  String formatArabic() => '$day $monthName $year هـ';
+  /// «٨ رجب ١٤٤٨ هـ» (Arabic-Indic digits, terminology §6).
+  String formatArabic() =>
+      '${_arabicDigits(day)} $monthName '
+      '${_arabicDigits(year)} هـ';
 
   /// [formatArabic], or "8 Rajab 1448 AH" in English.
   String formatFor(bool english) =>
@@ -506,7 +519,7 @@ String formatGregorianForCode(
 }
 
 /// عبارة عدّ عربية سليمة الصياغة: «اليوم» / «غدًا» / «بعد يومين» /
-/// «بعد 5 أيام» / «بعد 52 يومًا».
+/// «بعد ٥ أيام» / «بعد ٥٢ يومًا» (أرقام عربية مشرقية).
 String countdownLabelArabic(int daysUntil) {
   if (daysUntil < 0) {
     throw ArgumentError.value(daysUntil, 'daysUntil', 'لا يكون سالبًا');
@@ -515,8 +528,8 @@ String countdownLabelArabic(int daysUntil) {
     0 => 'اليوم',
     1 => 'غدًا',
     2 => 'بعد يومين',
-    >= 3 && <= 10 => 'بعد $daysUntil أيام',
-    _ => 'بعد $daysUntil يومًا',
+    >= 3 && <= 10 => 'بعد ${_arabicDigits(daysUntil)} أيام',
+    _ => 'بعد ${_arabicDigits(daysUntil)} يومًا',
   };
 }
 

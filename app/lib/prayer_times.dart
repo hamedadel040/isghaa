@@ -21,7 +21,16 @@
 ///   لا تُطبَّق تلقائيًا لعدم وجود تقويم هجري في هذا الملف بعد.
 /// - خطوط العرض العالية: إن لم تبلغ الشمس زاوية الفجر/العشاء (شفق دائم)،
 ///   يُستخدم بديل «نسبة الزاوية من الليل» (angle-based) المعروف: الفجر قبل
-///   الشروق بـ(الزاوية/60) من مدة الليل، والعشاء بعد المغرب بالمثل.
+///   الشروق بـ(الزاوية/60) من مدة الليل، والعشاء بعد المغرب بالمثل،
+///   ويُعلَّم الوقت المعني تقديريًا في [PrayerTimes] لتنبّه الواجهة.
+/// - النهار/الليل القطبي (لا شروق ولا غروب أصلًا هذا اليوم): لا توجد
+///   مواقيت فلكية محلية، فتُحسب المواقيت تقديريًا عند خط عرض 48° بنفس
+///   خط الطول والطريقة، وتُعلَّم كلها تقديرية ([PrayerTimes.polarEstimated])
+///   مع تنبيه صريح في الواجهة لمراجعة جدول/مسجد محلي؛ هذا تقدير حسابي
+///   معلن، لا اعتماد شرعي ولا ادعاء أنه المعتمد في ذلك المكان.
+/// - خط التاريخ: أماكن مثل ساموا (خط طول ‎-171‎ وإزاحة ‎+13‎) تجعل
+///   منتصف النهار الخام خارج [0,24)؛ تُزاح مواقيت اليوم كله بمضاعفات
+///   24 ساعة حتى يقع الظهر داخل اليوم، وإلا ظهرت مواقيت الغد باسم اليوم.
 /// - لا يُحسب أثر الارتفاع عن سطح البحر، وتُقرَّب النتائج لأقرب دقيقة؛ فقد
 ///   تختلف دقيقة أو دقيقتين عن الجداول الرسمية التي تضيف دقائق احتياط.
 library;
@@ -86,7 +95,55 @@ enum CalculationMethod {
   isna('ISNA', 'ISNA', 'ISNA', fajrAngle: 15, ishaAngle: 15),
 
   /// كراتشي (جامعة العلوم الإسلامية): فجر 18°، عشاء 18°.
-  karachi('كراتشي', 'Karachi', 'Karachi', fajrAngle: 18, ishaAngle: 18);
+  karachi('كراتشي', 'Karachi', 'Karachi', fajrAngle: 18, ishaAngle: 18),
+
+  /// إندونيسيا (Kemenag): فجر 20°، عشاء 18°.
+  indonesiaKemenag(
+    'إندونيسيا (Kemenag)',
+    'Indonesia (Kemenag)',
+    'Indonesia (Kemenag)',
+    fajrAngle: 20,
+    ishaAngle: 18,
+  ),
+
+  /// ماليزيا (JAKIM): فجر 20°، عشاء 18°.
+  malaysiaJakim(
+    'ماليزيا (JAKIM)',
+    'Malaysia (JAKIM)',
+    'Malaysia (JAKIM)',
+    fajrAngle: 20,
+    ishaAngle: 18,
+  ),
+
+  /// تركيا (Diyanet): فجر 18°، عشاء 17°.
+  turkeyDiyanet(
+    'تركيا (Diyanet)',
+    'Türkiye (Diyanet)',
+    'Turki (Diyanet)',
+    fajrAngle: 18,
+    ishaAngle: 17,
+  ),
+
+  /// الإمارات: فجر 18.2°، عشاء 18.2°.
+  uae('الإمارات', 'UAE', 'Uni Emirat Arab', fajrAngle: 18.2, ishaAngle: 18.2),
+
+  /// الكويت: فجر 18°، عشاء 17.5°.
+  kuwait('الكويت', 'Kuwait', 'Kuwait', fajrAngle: 18, ishaAngle: 17.5),
+
+  /// قطر: فجر 18°، عشاء بعد المغرب بـ90 دقيقة.
+  qatar('قطر', 'Qatar', 'Qatar', fajrAngle: 18, ishaMinutesAfterMaghrib: 90),
+
+  /// سنغافورة: فجر 20°، عشاء 18°.
+  singapore('سنغافورة', 'Singapore', 'Singapura', fajrAngle: 20, ishaAngle: 18),
+
+  /// فرنسا (UOIF): فجر 12°، عشاء 12° (زاوية مخففة لخطوط العرض العالية).
+  france(
+    'فرنسا (UOIF)',
+    'France (UOIF)',
+    'Prancis (UOIF)',
+    fajrAngle: 12,
+    ishaAngle: 12,
+  );
 
   const CalculationMethod(
     this.arabicName,
@@ -169,6 +226,10 @@ class PrayerTimes {
     required this.isha,
     required this.method,
     required this.madhab,
+    this.fajrEstimated = false,
+    this.asrEstimated = false,
+    this.ishaEstimated = false,
+    this.polarEstimated = false,
   });
 
   /// اليوم المحسوب له (منتصف الليل المحلي).
@@ -181,6 +242,24 @@ class PrayerTimes {
   final DateTime isha;
   final CalculationMethod method;
   final AsrMadhab madhab;
+
+  /// الفجر ببديل نسبة الزاوية من الليل (الشمس لا تبلغ زاويته اليوم).
+  final bool fajrEstimated;
+
+  /// العصر تقديري (الشمس لا تبلغ ارتفاع ظله اليوم؛ وُضع منتصف
+  /// ما بين الظهر والمغرب بدل وقت مستحيل/مساوٍ للظهر أو بعد المغرب).
+  final bool asrEstimated;
+
+  /// العشاء ببديل نسبة الزاوية من الليل.
+  final bool ishaEstimated;
+
+  /// نهار/ليل قطبي: لا شروق ولا غروب اليوم، فالمواقيت كلها تقديرية
+  /// محسوبة عند خط عرض 48° (انظر توثيق الملف) لا مواقيت محلية فعلية.
+  final bool polarEstimated;
+
+  /// هل أي وقت معروض تقديري لا فلكي مباشر؟
+  bool get isEstimated =>
+      polarEstimated || fajrEstimated || asrEstimated || ishaEstimated;
 
   DateTime timeOf(Prayer prayer) => switch (prayer) {
     Prayer.fajr => fajr,
@@ -238,21 +317,24 @@ class PrayerCalculator {
     this.method = CalculationMethod.egyptian,
     this.madhab = AsrMadhab.shafi,
   }) {
-    if (latitude < -90 || latitude > 90) {
+    // isFinite أولًا: مقارنات NaN كلها false فكان يمرّ ثم ينهار الحساب.
+    if (!latitude.isFinite || latitude < -90 || latitude > 90) {
       throw ArgumentError.value(
         latitude,
         'latitude',
         'يجب أن يكون بين -90 و90',
       );
     }
-    if (longitude < -180 || longitude > 180) {
+    if (!longitude.isFinite || longitude < -180 || longitude > 180) {
       throw ArgumentError.value(
         longitude,
         'longitude',
         'يجب أن يكون بين -180 و180',
       );
     }
-    if (timezoneOffsetHours < -12 || timezoneOffsetHours > 14) {
+    if (!timezoneOffsetHours.isFinite ||
+        timezoneOffsetHours < -12 ||
+        timezoneOffsetHours > 14) {
       throw ArgumentError.value(
         timezoneOffsetHours,
         'timezoneOffsetHours',
@@ -273,70 +355,157 @@ class PrayerCalculator {
   final CalculationMethod method;
   final AsrMadhab madhab;
 
+  /// خط الطول مكافئًا (بمضاعفات 360°) قرب خط زوال المنطقة الزمنية.
+  /// ساموا خط طولها ‎-171‎ وإزاحتها ‎+13‎ (خط زوال ‎195‎): بلا هذا
+  /// التطبيع يقع الظهر الخام عند 36 ساعة ويُقيَّم موضع الشمس بيوم
+  /// مختلف عن اليوم المعروض؛ به يصير خط الطول الفعّال ‎189‎ والظهر
+  /// داخل اليوم وموضع الشمس عند لحظته الصحيحة.
+  double get _effectiveLongitude {
+    var lon = longitude;
+    while (lon - 15 * timezoneOffsetHours > 180) {
+      lon -= 360;
+    }
+    while (lon - 15 * timezoneOffsetHours <= -180) {
+      lon += 360;
+    }
+    return lon;
+  }
+
   static const double _sunriseSunsetAngle = -0.833;
 
   /// مواقيت اليوم الذي يقع فيه [date] (يُستخدم تاريخه فقط).
   PrayerTimes calculate(DateTime date) {
     final day = DateTime(date.year, date.month, date.day);
+    final local = _dayHours(day, latitude);
+    if (local != null) return _toTimes(day, local, polarEstimated: false);
+    // نهار/ليل قطبي: لا شروق ولا غروب اليوم عند خط العرض هذا، فأي
+    // «وقت» محلي مختلق (شروق=مغرب=ظهر كما كان التثبيت القديم ينتج)
+    // كذبٌ على المستخدم. البديل المعلن: نفس الحساب عند خط عرض 48°
+    // بنفس خط الطول/الطريقة/المذهب، معلَّمًا تقديريًا بالكامل.
+    final cappedLatitude = latitude.isNegative ? -48.0 : 48.0;
+    final estimated = _dayHours(day, cappedLatitude);
+    // عند 48° الشمس تشرق وتغرب كل يوم من السنة، فلا يرجع null.
+    return _toTimes(day, estimated!, polarEstimated: true);
+  }
+
+  PrayerTimes _toTimes(
+    DateTime day,
+    _DayHours hours, {
+    required bool polarEstimated,
+  }) {
+    // خط التاريخ: إزاحة اليوم كله بمضاعفات 24 حتى يقع الظهر في
+    // [0,24). بدونها ساموا/كيريباتي/تشاتام تظهر مواقيتها بعد يوم
+    // كامل (ظهر 36:25) والعدّ التنازلي والإشعارات تنكسر.
+    final shift = -24 * (hours.dhuhr / 24).floor();
+    DateTime at(double h) =>
+        day.add(Duration(minutes: ((h + shift) * 60).round()));
+    return PrayerTimes(
+      date: day,
+      fajr: at(hours.fajr),
+      sunrise: at(hours.sunrise),
+      dhuhr: at(hours.dhuhr),
+      asr: at(hours.asr),
+      maghrib: at(hours.maghrib),
+      isha: at(hours.isha),
+      method: method,
+      madhab: madhab,
+      fajrEstimated: hours.fajrEstimated,
+      asrEstimated: hours.asrEstimated,
+      ishaEstimated: hours.ishaEstimated,
+      polarEstimated: polarEstimated,
+    );
+  }
+
+  /// ساعات اليوم الخام عند [lat]، أو null إن لم تشرق الشمس أو لم
+  /// تغرب اليوم (قطبي) فلا يوم محلي أصلًا.
+  _DayHours? _dayHours(DateTime day, double lat) {
     // اليوم اليولياني عند منتصف الليل المحلي (بتوقيت UTC).
     final baseJulian =
         _julianDay(day.year, day.month, day.day) - timezoneOffsetHours / 24;
 
-    final sunrise = _timeAtAltitude(
+    final sunrise = _timeAtAltitudeOrNull(
       baseJulian,
+      lat,
       _sunriseSunsetAngle,
       morning: true,
       guessHours: 6,
     );
-    final maghrib = _timeAtAltitude(
+    final maghrib = _timeAtAltitudeOrNull(
       baseJulian,
+      lat,
       _sunriseSunsetAngle,
       morning: false,
       guessHours: 18,
     );
+    if (sunrise == null || maghrib == null || maghrib <= sunrise) {
+      return null;
+    }
     final dhuhr = _solarNoon(baseJulian, guessHours: 12);
-    final asr = _asrTime(baseJulian, guessHours: dhuhr + 3);
+    if (dhuhr <= sunrise || dhuhr >= maghrib) return null;
 
-    // مدة الليل لبديل خطوط العرض العالية (من مغرب اليوم لشروقه التالي تقريبًا).
+    // العصر: إن لم تبلغ الشمس ارتفاع ظله (شتاء خطوط عالية) فالبديل
+    // المعلن منتصف الظهر–المغرب معلَّمًا تقديريًا، لا تثبيت عند الظهر
+    // أو بعد المغرب كما كان clamp يفعل.
+    var asrEstimated = false;
+    var asr = _asrTimeOrNull(baseJulian, lat, guessHours: dhuhr + 3);
+    if (asr == null || asr <= dhuhr || asr >= maghrib) {
+      asr = dhuhr + (maghrib - dhuhr) / 2;
+      asrEstimated = true;
+    }
+
+    // مدة الليل لبديل خطوط العرض العالية.
     final nightHours = 24 - (maghrib - sunrise);
 
+    var fajrEstimated = false;
     var fajr = _timeAtAltitudeOrNull(
       baseJulian,
+      lat,
       -method.fajrAngle,
       morning: true,
       guessHours: 5,
     );
-    fajr ??= sunrise - (method.fajrAngle / 60) * nightHours;
+    if (fajr == null) {
+      fajr = sunrise - (method.fajrAngle / 60) * nightHours;
+      fajrEstimated = true;
+    }
 
+    var ishaEstimated = false;
     final double isha;
     final ishaMinutes = method.ishaMinutesAfterMaghrib;
     if (ishaMinutes != null) {
       isha = maghrib + ishaMinutes / 60;
     } else {
       final ishaAngle = method.ishaAngle!;
-      isha =
-          _timeAtAltitudeOrNull(
-            baseJulian,
-            -ishaAngle,
-            morning: false,
-            guessHours: 19.5,
-          ) ??
-          maghrib + (ishaAngle / 60) * nightHours;
+      final byAngle = _timeAtAltitudeOrNull(
+        baseJulian,
+        lat,
+        -ishaAngle,
+        morning: false,
+        guessHours: 19.5,
+      );
+      if (byAngle == null) {
+        isha = maghrib + (ishaAngle / 60) * nightHours;
+        ishaEstimated = true;
+      } else {
+        isha = byAngle;
+      }
     }
 
-    DateTime at(double hours) =>
-        day.add(Duration(minutes: (hours * 60).round()));
-
-    return PrayerTimes(
-      date: day,
-      fajr: at(fajr),
-      sunrise: at(sunrise),
-      dhuhr: at(dhuhr),
-      asr: at(asr),
-      maghrib: at(maghrib),
-      isha: at(isha),
-      method: method,
-      madhab: madhab,
+    // حارس أخير: ترتيب صارم وإلا فاليوم غير صالح للعرض كما هو.
+    final ordered = [fajr, sunrise, dhuhr, asr, maghrib, isha];
+    for (var i = 1; i < ordered.length; i++) {
+      if (!ordered[i].isFinite || ordered[i] <= ordered[i - 1]) return null;
+    }
+    return _DayHours(
+      fajr: fajr,
+      sunrise: sunrise,
+      dhuhr: dhuhr,
+      asr: asr,
+      maghrib: maghrib,
+      isha: isha,
+      fajrEstimated: fajrEstimated,
+      asrEstimated: asrEstimated,
+      ishaEstimated: ishaEstimated,
     );
   }
 
@@ -344,9 +513,11 @@ class PrayerCalculator {
   ///
   /// الشروق داخل التسلسل افتراضيًا لأنه نهاية وقت الفجر، ويمكن استبعاده
   /// بـ[includeSunrise] = false فيكون القادم بعد الفجر هو الظهر.
+  /// عشاء الأمس إن وقع بعد منتصف الليل (خطوط عالية صيفًا) يبقى هو
+  /// القادم بعد منتصف الليل، لا يقفز العدّ إلى فجر اليوم متجاوزًا إياه.
   NextPrayer nextPrayer(DateTime now, {bool includeSunrise = true}) {
-    final today = calculate(now);
-    for (final entry in today.ordered) {
+    final yesterday = calculate(now.subtract(const Duration(days: 1)));
+    for (final entry in yesterday.ordered) {
       if (!includeSunrise && entry.prayer == Prayer.sunrise) continue;
       if (entry.time.isAfter(now)) {
         return NextPrayer(
@@ -356,11 +527,28 @@ class PrayerCalculator {
         );
       }
     }
+    final today = calculate(now);
+    for (final entry in today.ordered) {
+      if (!includeSunrise && entry.prayer == Prayer.sunrise) continue;
+      if (entry.time.isAfter(now)) {
+        return NextPrayer(
+          prayer: entry.prayer,
+          time: entry.time,
+          isTomorrow:
+              entry.time.day != now.day ||
+              entry.time.month != now.month ||
+              entry.time.year != now.year,
+        );
+      }
+    }
     final tomorrow = calculate(now.add(const Duration(days: 1)));
     return NextPrayer(
       prayer: Prayer.fajr,
       time: tomorrow.fajr,
-      isTomorrow: true,
+      isTomorrow:
+          tomorrow.fajr.day != now.day ||
+          tomorrow.fajr.month != now.month ||
+          tomorrow.fajr.year != now.year,
     );
   }
 
@@ -369,15 +557,20 @@ class PrayerCalculator {
     var t = guessHours;
     for (var i = 0; i < 3; i++) {
       final sun = _sunPosition(baseJulian + t / 24);
-      t = 12 - sun.equationOfTimeHours - longitude / 15 + timezoneOffsetHours;
+      t =
+          12 -
+          sun.equationOfTimeHours -
+          _effectiveLongitude / 15 +
+          timezoneOffsetHours;
     }
     return t;
   }
 
-  /// وقت بلوغ الشمس [altitudeDeg] (سالب تحت الأفق)، أو null إن لم تبلغه
-  /// في هذا اليوم أصلًا (خطوط عرض عالية).
+  /// وقت بلوغ الشمس [altitudeDeg] (سالب تحت الأفق) عند خط عرض [lat]،
+  /// أو null إن لم تبلغه في هذا اليوم أصلًا (خطوط عرض عالية/قطبية).
   double? _timeAtAltitudeOrNull(
     double baseJulian,
+    double lat,
     double altitudeDeg, {
     required bool morning,
     required double guessHours,
@@ -386,66 +579,83 @@ class PrayerCalculator {
     for (var i = 0; i < 3; i++) {
       final sun = _sunPosition(baseJulian + t / 24);
       final noon =
-          12 - sun.equationOfTimeHours - longitude / 15 + timezoneOffsetHours;
+          12 -
+          sun.equationOfTimeHours -
+          _effectiveLongitude / 15 +
+          timezoneOffsetHours;
       final cosHourAngle =
-          (_sinDeg(altitudeDeg) -
-              _sinDeg(sun.declinationDeg) * _sinDeg(latitude)) /
-          (_cosDeg(sun.declinationDeg) * _cosDeg(latitude));
-      if (cosHourAngle < -1 || cosHourAngle > 1) return null;
-      final hourAngleHours = _acosDeg(cosHourAngle) / 15;
+          (_sinDeg(altitudeDeg) - _sinDeg(sun.declinationDeg) * _sinDeg(lat)) /
+          (_cosDeg(sun.declinationDeg) * _cosDeg(lat));
+      // هامش عددي ضئيل فقط؛ ما عداه «لا تبلغه الشمس» بصدق لا clamp.
+      if (!cosHourAngle.isFinite ||
+          cosHourAngle < -1 - 1e-9 ||
+          cosHourAngle > 1 + 1e-9) {
+        return null;
+      }
+      final hourAngleHours = _acosDeg(cosHourAngle.clamp(-1.0, 1.0)) / 15;
       t = morning ? noon - hourAngleHours : noon + hourAngleHours;
     }
-    return t;
+    return t.isFinite ? t : null;
   }
 
-  double _timeAtAltitude(
+  /// وقت العصر، أو null إن لم تبلغ الشمس ارتفاع الظل اليوم.
+  double? _asrTimeOrNull(
     double baseJulian,
-    double altitudeDeg, {
-    required bool morning,
+    double lat, {
     required double guessHours,
   }) {
-    final t = _timeAtAltitudeOrNull(
-      baseJulian,
-      altitudeDeg,
-      morning: morning,
-      guessHours: guessHours,
-    );
-    if (t != null) return t;
-    // شمس لا تشرق/لا تغرب هذا اليوم (قطبي): نثبّت عند الأفق بدل الانهيار،
-    // والواجهة تعرض ما ينتج؛ الأماكن القطبية خارج نطاق الاستخدام المقصود.
-    final sun = _sunPosition(baseJulian + guessHours / 24);
-    final noon =
-        12 - sun.equationOfTimeHours - longitude / 15 + timezoneOffsetHours;
-    final cosHourAngle =
-        ((_sinDeg(altitudeDeg) -
-                    _sinDeg(sun.declinationDeg) * _sinDeg(latitude)) /
-                (_cosDeg(sun.declinationDeg) * _cosDeg(latitude)))
-            .clamp(-1.0, 1.0);
-    final hourAngleHours = _acosDeg(cosHourAngle) / 15;
-    return morning ? noon - hourAngleHours : noon + hourAngleHours;
-  }
-
-  double _asrTime(double baseJulian, {required double guessHours}) {
     var t = guessHours;
     for (var i = 0; i < 3; i++) {
       final sun = _sunPosition(baseJulian + t / 24);
       // ارتفاع الشمس حين يساوي الظلُّ المعاملَ مضافًا لظل الزوال.
-      final altitudeDeg = _atanDeg(
-        1 /
-            (madhab.shadowFactor +
-                _tanDeg((latitude - sun.declinationDeg).abs())),
-      );
+      // المقام غير الموجب يعني |خط العرض − الميل| تجاوز 90° تقريبًا:
+      // صيغة الظل تنقلب إشارتها وتنتج عصرًا قبل الظهر/بعد المغرب.
+      final denominator =
+          madhab.shadowFactor + _tanDeg((lat - sun.declinationDeg).abs());
+      if (!denominator.isFinite || denominator <= 0) return null;
+      final altitudeDeg = _atanDeg(1 / denominator);
       final noon =
-          12 - sun.equationOfTimeHours - longitude / 15 + timezoneOffsetHours;
+          12 -
+          sun.equationOfTimeHours -
+          _effectiveLongitude / 15 +
+          timezoneOffsetHours;
       final cosHourAngle =
-          ((_sinDeg(altitudeDeg) -
-                      _sinDeg(sun.declinationDeg) * _sinDeg(latitude)) /
-                  (_cosDeg(sun.declinationDeg) * _cosDeg(latitude)))
-              .clamp(-1.0, 1.0);
-      t = noon + _acosDeg(cosHourAngle) / 15;
+          (_sinDeg(altitudeDeg) - _sinDeg(sun.declinationDeg) * _sinDeg(lat)) /
+          (_cosDeg(sun.declinationDeg) * _cosDeg(lat));
+      if (!cosHourAngle.isFinite ||
+          cosHourAngle < -1 - 1e-9 ||
+          cosHourAngle > 1 + 1e-9) {
+        return null;
+      }
+      t = noon + _acosDeg(cosHourAngle.clamp(-1.0, 1.0)) / 15;
     }
-    return t;
+    return t.isFinite ? t : null;
   }
+}
+
+/// ساعات يوم خام قبل التحويل إلى [DateTime] وإزاحة خط التاريخ.
+class _DayHours {
+  const _DayHours({
+    required this.fajr,
+    required this.sunrise,
+    required this.dhuhr,
+    required this.asr,
+    required this.maghrib,
+    required this.isha,
+    required this.fajrEstimated,
+    required this.asrEstimated,
+    required this.ishaEstimated,
+  });
+
+  final double fajr;
+  final double sunrise;
+  final double dhuhr;
+  final double asr;
+  final double maghrib;
+  final double isha;
+  final bool fajrEstimated;
+  final bool asrEstimated;
+  final bool ishaEstimated;
 }
 
 class _SunPosition {
@@ -655,14 +865,36 @@ class _PrayerTimesCardState extends State<PrayerTimesCard> {
           muted: scheme.onSurfaceVariant,
         );
 
-    final calculator = PrayerCalculator(
-      latitude: widget.latitude,
-      longitude: widget.longitude,
-      timezoneOffsetHours:
-          widget.timezoneOffsetHours ?? _now.timeZoneOffset.inMinutes / 60,
-      method: widget.method,
-      madhab: widget.madhab,
-    );
+    final PrayerCalculator calculator;
+    try {
+      calculator = PrayerCalculator(
+        latitude: widget.latitude,
+        longitude: widget.longitude,
+        timezoneOffsetHours:
+            widget.timezoneOffsetHours ?? _now.timeZoneOffset.inMinutes / 60,
+        method: widget.method,
+        madhab: widget.madhab,
+      );
+    } on ArgumentError {
+      // إحداثيات غير صالحة (NaN/خارج الحدود): رسالة صادقة بدل انهيار
+      // الواجهة أو مواقيت مختلقة.
+      return Directionality(
+        textDirection: context.language.textDirection,
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: palette.accent.withValues(alpha: 0.35)),
+          ),
+          child: Text(
+            'تعذّر حساب المواقيت: الإحداثيات غير صالحة. اختر مدينة أو صحّح خطي العرض والطول.'
+                .tr(context.language),
+            style: TextStyle(color: palette.text, fontSize: 15),
+          ),
+        ),
+      );
+    }
     final times = calculator.calculate(_now);
     final next = calculator.nextPrayer(_now);
     final remaining = next.remainingAt(_now);
@@ -758,6 +990,25 @@ class _PrayerTimesCardState extends State<PrayerTimesCard> {
               ),
             ),
             const SizedBox(height: 8),
+            if (times.isEstimated) ...[
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.info_outline, color: palette.primary, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      (times.polarEstimated
+                              ? 'الشمس لا تشرق أو لا تغرب اليوم في هذا المكان (نهار/ليل قطبي)، فالمواقيت المعروضة تقديرية محسوبة عند خط عرض 48°. راجع جدول أو مسجدًا محليًا لما يُعمل به عندكم.'
+                              : 'بعض المواقيت تقديرية اليوم لأن الشمس لا تبلغ زاوية الفجر/العشاء أو ارتفاع العصر في خط العرض هذا (حُسبت بنسبة من الليل/منتصف النهار). راجع جدولًا محليًا عند الحاجة.')
+                          .tr(context.language),
+                      style: TextStyle(color: palette.muted, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             for (final entry in times.ordered)
               _PrayerRow(
                 entry: entry,

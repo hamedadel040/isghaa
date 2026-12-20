@@ -29,7 +29,29 @@
 ///   AndroidNotificationDetails وملف في حزمة iOS.
 /// - المنطقة الزمنية: تُبنى TZDateTime بإزاحة الجهاز الفعلية في تاريخ
 ///   كل إشعار (تشمل التوقيت الصيفي لذلك اليوم) دون حاجة لاسم منطقة
-///   IANA؛ المواقيت نفسها محسوبة أصلًا بتوقيت حائط المكان.
+///   IANA؛ المواقيت نفسها محسوبة أصلًا بتوقيت حائط المكان. وحتى لا
+///   تُحسب أيام ما بعد انتقال التوقيت الصيفي داخل الأفق بإزاحة اليوم،
+///   يمرّر المنسّق [PrayerCalculatorForDate] (انظر
+///   [deviceCalculatorForDate]) فيُحسب كل يوم بإزاحة ظهره؛ صلاة فجر
+///   يوم الانتقال نفسه الواقعة قبل لحظة الانتقال قد تختلف بمقدار
+///   الانتقال إن لم يُفتح التطبيق ذلك اليوم (إعادة الجدولة عند الفتح/
+///   العودة تصحّح ما بعدها).
+/// - متانة إعادة التشغيل/التحديث/السفر: مستقبل الإقلاع في أندرويد
+///   يعيد جدولة المعلّق كما هو بعد الإقلاع وتحديث التطبيق، لكنه لا
+///   يعرف تغيّر المنطقة الزمنية أو الساعة (لا يستجيب
+///   TIMEZONE_CHANGED/TIME_SET أصلًا)، والمعلّق لحظات مطلقة بتوقيت
+///   المكان القديم. لذلك يعيد التطبيق الجدولة مرة عند كل بدء عملية،
+///   وعند العودة من الخلفية إن تغيّر اليوم أو إزاحة المنطقة أو حالة
+///   الإذن أو مرّت ١٢ ساعة ([rescheduleReason])، وعند عبور منتصف
+///   الليل والتطبيق مفتوح (مؤقّت في المنسّق). إلغاء المعلّق يُبنى
+///   على قائمة المعلّق الفعلية من النظام ([NotificationPort.pendingIds])
+///   فيلتقط يتامى خارج نافذة الأيام (قفزة ساعة/منطقة)، ويرجع لنافذة
+///   [managedNotificationIds] إن تعذّرت القائمة.
+/// - رفض الإذن: الجدولة تستمر (المعلّق يُحفظ، فإن منحه المستخدم
+///   لاحقًا من إعدادات النظام وصلت الإشعارات القادمة دون فتح
+///   التطبيق)، لكن الواجهة تُظهر تنبيهًا صريحًا بدل مفاتيح مفعّلة
+///   صامتة، ولا يُعاد طلب الإذن مع كل تبديل مفتاح بعد رفضه في
+///   الجلسة نفسها — زر صريح في التنبيه فقط ([force] في المنفذ).
 /// - التذكيرات الذكية (مراجعة مستحقة/ورد متأخر) منطقها وحدودها
 ///   الصارمة في `smart_reminders.dart` (سقف إشعارين في اليوم، ساعات
 ///   هدوء، لا تكرار لنفس السبب)؛ هنا تُحوَّل لقرارات مجدولة فقط.
@@ -310,8 +332,159 @@ List<int> managedNotificationIds(DateTime now) {
   return [
     for (var offset = -1; offset <= 14; offset++)
       for (var slot = 0; slot <= wirdBehindSlot; slot++)
-        notificationIdFor(today.add(Duration(days: offset)), slot),
+        // تاريخ حائطي لا إضافة مدة: منتصف ليل يوم الرجوع عن التوقيت
+        // الصيفي (يوم ٢٥ ساعة) + ٢٤ ساعة يقع في اليوم نفسه، فيتكرر
+        // يوم وتضيع معرفات اليوم الأخير من النافذة.
+        notificationIdFor(
+          DateTime(today.year, today.month, today.day + offset),
+          slot,
+        ),
   ];
+}
+
+/// هل [id] من معرفات هذه الوحدة؟ خانة معروفة (٠..٨) ويوم حقبة في
+/// نطاق معقول. يُستخدم لالتقاط المعلّق اليتيم من قائمة النظام
+/// (جدولة قبل قفزة ساعة/منطقة أو أفق أطول في إصدار سابق) دون لمس
+/// معرفات أي وحدة أخرى.
+bool isManagedNotificationId(int id) {
+  if (id <= 0) return false;
+  final slot = id % 10;
+  if (slot > wirdBehindSlot) return false;
+  final epochDay = id ~/ 10;
+  // ٢٠٢٠-٠١-٠١ .. ٢١٠٠-١٢-٣١ تقريبًا؛ خارجها ليس من هذه الوحدة.
+  return epochDay >= 18262 && epochDay <= 47846;
+}
+
+/// إعادة بناء وقت صلاة محسوب كتوقيت حائط صريح ليوم [date].
+///
+/// الحاسبة تبني أوقاتها بإضافة مدة إلى منتصف الليل؛ في يوم انتقال
+/// التوقيت الصيفي (٢٣/٢٥ ساعة) تنزاح النتيجة ساعة عن توقيت الحائط
+/// المقصود. المدة من منتصف الليل هي الدقائق المقصودة أصلًا،
+/// فإعادة بنائها بمكونات حائطية تسترجعها في كل الأيام، بما فيها
+/// فجر قبل منتصف الليل أو عشاء بعده في خطوط العرض العالية
+/// (ساعة خارج ٠..٢٣ تُطبَّع لليوم المجاور).
+DateTime prayerWallTime(DateTime date, DateTime computed) {
+  final midnight = DateTime(date.year, date.month, date.day);
+  final minutes = computed.difference(midnight).inMinutes;
+  final hour = (minutes / 60).floor();
+  return DateTime(date.year, date.month, date.day, hour, minutes - hour * 60);
+}
+
+/// حاسبة مواقيت ليوم بعينه؛ تتيح إزاحة منطقة زمنية لكل يوم داخل
+/// الأفق بدل إزاحة اليوم لكل الأيام.
+typedef PrayerCalculatorForDate = PrayerCalculator Function(DateTime date);
+
+/// مصنع حاسبة بإزاحة جهاز المستخدم في ظهر كل يوم مطلوب، فأيام ما
+/// بعد انتقال التوقيت الصيفي داخل الأفق تُحسب بإزاحتها هي لا
+/// بإزاحة اليوم. [offsetHoursForDate] للاختبارات الحتمية (إزاحة
+/// مزيفة تتغير في يوم معلوم)؛ بدونه إزاحة الجهاز الفعلية.
+PrayerCalculatorForDate deviceCalculatorForDate({
+  required double latitude,
+  required double longitude,
+  CalculationMethod method = CalculationMethod.egyptian,
+  AsrMadhab madhab = AsrMadhab.shafi,
+  double Function(DateTime date)? offsetHoursForDate,
+}) =>
+    (date) => PrayerCalculator(
+      latitude: latitude,
+      longitude: longitude,
+      timezoneOffsetHours:
+          offsetHoursForDate?.call(date) ??
+          DateTime(
+                date.year,
+                date.month,
+                date.day,
+                12,
+              ).timeZoneOffset.inMinutes /
+              60,
+      method: method,
+      madhab: madhab,
+    );
+
+/// بصمة آخر إعادة جدولة ناجحة في هذه العملية: متى، وبأي إزاحة
+/// منطقة، وبأي حالة إذن معروفة. لا تُحفظ على القرص عمدًا: بدء
+/// عملية جديد (فتح بعد إغلاق/تحديث/إعادة تشغيل جهاز) يعيد الجدولة
+/// دائمًا مرة، فلا تعتمد المتانة على بصمة قديمة.
+class RescheduleFingerprint {
+  const RescheduleFingerprint({
+    required this.at,
+    required this.timezoneOffset,
+    required this.permissionGranted,
+  });
+
+  final DateTime at;
+  final Duration timezoneOffset;
+
+  /// null = تعذّر معرفة حالة الإذن على المنصة وقتها.
+  final bool? permissionGranted;
+}
+
+/// سبب إعادة جدولة لازمة عند العودة من الخلفية/عبور منتصف الليل.
+enum NotificationRescheduleReason {
+  /// لا إعادة جدولة ناجحة بعد في هذه العملية.
+  firstRun,
+
+  /// تغيّر اليوم المحلي (عبور منتصف الليل أو سفر عبر خط التاريخ).
+  dayChanged,
+
+  /// تغيّرت إزاحة المنطقة (سفر أو انتقال توقيت صيفي).
+  timezoneOffsetChanged,
+
+  /// تغيّرت حالة إذن الإشعارات المعروفة (منح/سحب من إعدادات النظام).
+  permissionChanged,
+
+  /// الساعة رجعت للخلف عن آخر جدولة (ضبط يدوي/منطقة أبكر).
+  clockMovedBack,
+
+  /// مرّت مدة طويلة بلا إعادة جدولة؛ تمديد الأفق احتياطًا.
+  stale,
+}
+
+/// أقصى عمر لبصمة جدولة قبل اعتبارها قديمة عند العودة للتطبيق.
+const Duration maxRescheduleAge = Duration(hours: 12);
+
+/// هل تلزم إعادة جدولة الآن، ولماذا؟ null = البصمة ما زالت صالحة
+/// فلا عمل (عودة سريعة من الخلفية في اليوم والإزاحة نفسيهما لا
+/// تكلّف إلغاءات/جدولات منصة ولا تخاطر بتكرار).
+NotificationRescheduleReason? rescheduleReason({
+  required RescheduleFingerprint? last,
+  required DateTime now,
+  required Duration timezoneOffset,
+  required bool? permissionGranted,
+}) {
+  if (last == null) return NotificationRescheduleReason.firstRun;
+  if (now.isBefore(last.at)) {
+    return NotificationRescheduleReason.clockMovedBack;
+  }
+  if (now.year != last.at.year ||
+      now.month != last.at.month ||
+      now.day != last.at.day) {
+    return NotificationRescheduleReason.dayChanged;
+  }
+  if (timezoneOffset != last.timezoneOffset) {
+    return NotificationRescheduleReason.timezoneOffsetChanged;
+  }
+  if (last.permissionGranted != null &&
+      permissionGranted != null &&
+      permissionGranted != last.permissionGranted) {
+    return NotificationRescheduleReason.permissionChanged;
+  }
+  if (now.difference(last.at) >= maxRescheduleAge) {
+    return NotificationRescheduleReason.stale;
+  }
+  return null;
+}
+
+/// المدة حتى منتصف الليل المحلي التالي، بتوقيت الحائط: يوم
+/// الانتقال الصيفي ٢٣/٢٥ ساعة تخرج مدته صحيحة لأن البناء حائطي
+/// لا إضافة ٢٤ ساعة. المنسّق يسلّح مؤقّتًا بها (+ ثانية احتياط)
+/// فعبور منتصف الليل والتطبيق مفتوح يعيد الجدولة ويمدّ الأفق.
+Duration durationUntilNextLocalMidnight(DateTime now) {
+  final next = DateTime(now.year, now.month, now.day + 1);
+  final diff = next.difference(now);
+  return diff.isNegative || diff == Duration.zero
+      ? const Duration(minutes: 1)
+      : diff;
 }
 
 /// خطة الإشعارات القادمة: مواقيت محسوبة لأيام [NotificationSettings.daysAhead]
@@ -336,23 +509,32 @@ List<ScheduledNotification> planNotifications({
   WirdPlan? wirdPlan,
   SmartReminderLedger? smartLedger,
   DateTime? focusMuteUntil,
+
+  /// حاسبة لكل يوم (إزاحة منطقة ذلك اليوم)؛ بدونها [calculator]
+  /// لكل الأيام كما كان. المنسّق يمرّر [deviceCalculatorForDate].
+  PrayerCalculatorForDate? calculatorForDate,
 }) {
   final lang = language ?? (english ? AppLanguage.en : AppLanguage.ar);
   final planned = <ScheduledNotification>[];
   final today = DateTime(now.year, now.month, now.day);
   for (var offset = 0; offset < settings.daysAhead; offset++) {
-    final date = today.add(Duration(days: offset));
-    final times = calculator.calculate(date);
+    // تاريخ حائطي لا إضافة مدة (يوم ٢٥ ساعة كان يكرر اليوم نفسه
+    // بمعرفات مكررة ويحذف آخر يوم من الأفق).
+    final date = DateTime(today.year, today.month, today.day + offset);
+    final times = (calculatorForDate?.call(date) ?? calculator).calculate(date);
     for (final entry in times.ordered) {
       if (!settings.isEnabled(entry.prayer)) continue;
-      if (!entry.time.isAfter(now)) continue;
+      // توقيت حائط صريح: إضافة المدة في الحاسبة تنزاح ساعة في
+      // يوم انتقال التوقيت الصيفي (انظر [prayerWallTime]).
+      final at = prayerWallTime(date, entry.time);
+      if (!at.isAfter(now)) continue;
       final isSunrise = entry.prayer == Prayer.sunrise;
       planned.add(
         ScheduledNotification(
           id: notificationIdFor(date, entry.prayer.index),
           kind: NotificationKind.prayer,
           prayer: entry.prayer,
-          scheduledAt: entry.time,
+          scheduledAt: at,
           title: isSunrise
               ? switch (lang) {
                   AppLanguage.ar => 'وقت الشروق',
@@ -375,13 +557,13 @@ List<ScheduledNotification> planNotifications({
               : switch (lang) {
                   AppLanguage.ar =>
                     'صلاة ${entry.prayer.arabicName} '
-                        '${formatPrayerTime(entry.time, language: lang)}',
+                        '${formatPrayerTime(at, language: lang)}',
                   AppLanguage.en =>
                     '${entry.prayer.englishName} prayer '
-                        '${formatPrayerTime(entry.time, language: lang)}',
+                        '${formatPrayerTime(at, language: lang)}',
                   AppLanguage.id =>
                     'Salat ${entry.prayer.indonesianName} '
-                        '${formatPrayerTime(entry.time, language: lang)}',
+                        '${formatPrayerTime(at, language: lang)}',
                 },
         ),
       );
@@ -476,7 +658,22 @@ abstract interface class NotificationPort {
 
   /// طلب إذن عرض الإشعارات (وأندرويد: إذن المنبه الدقيق إن طُلب).
   /// يرجع true إن مُنح إذن العرض، وnull إن تعذّر معرفته على المنصة.
-  Future<bool?> requestPermissions({bool exactAlarm = false});
+  ///
+  /// بعد رفض صريح في الجلسة نفسها لا يُعاد الطلب تلقائيًا (تبديل
+  /// مفاتيح الإعدادات لا يخطف المستخدم لحوار نظام كل مرة) ويرجع
+  /// false فورًا؛ [force] لزر صريح يضغطه المستخدم بنفسه.
+  Future<bool?> requestPermissions({
+    bool exactAlarm = false,
+    bool force = false,
+  });
+
+  /// حالة إذن العرض الحالية دون أي طلب أو حوار: true ممنوح،
+  /// false مرفوض/مسحوب، null تعذّر معرفته على المنصة.
+  Future<bool?> checkPermissions();
+
+  /// معرفات الإشعارات المعلّقة فعلًا لدى النظام الآن، لالتقاط
+  /// اليتامى خارج نافذة الأيام عند إعادة الجدولة.
+  Future<List<int>> pendingIds();
 
   Future<void> schedule(ScheduledNotification notification);
   Future<void> cancel(int id);
@@ -503,6 +700,12 @@ class FlutterLocalNotificationsPort implements NotificationPort {
   /// النظام كل مرة. مرة واحدة في الجلسة تكفي؛ الجدولة غير
   /// الدقيقة تعمل بدونه، ومن أراده منحه من تلك المرة.
   bool _exactAlarmAsked = false;
+
+  /// رُفض إذن العرض صراحة في هذه الجلسة: طلبات تلقائية لاحقة
+  /// (تبديل أي مفتاح) ترجع false بلا حوار نظام، حتى يضغط
+  /// المستخدم زر الطلب الصريح في تنبيه الرفض ([force]) أو يمنحه
+  /// من إعدادات النظام فيلتقطه [checkPermissions] ويمسح العلم.
+  bool _permissionDeniedThisSession = false;
 
   /// الإشعارات المجدولة مدعومة هنا على أندرويد/iOS فقط (منصتا
   /// التطبيق)؛ على غيرهما تصبح العمليات بلا أثر بدل الانهيار،
@@ -558,7 +761,11 @@ class FlutterLocalNotificationsPort implements NotificationPort {
   }
 
   @override
-  Future<bool?> requestPermissions({bool exactAlarm = false}) async {
+  Future<bool?> requestPermissions({
+    bool exactAlarm = false,
+    bool force = false,
+  }) async {
+    if (_permissionDeniedThisSession && !force) return false;
     await initialize();
     final android = _plugin
         .resolvePlatformSpecificImplementation<
@@ -566,6 +773,7 @@ class FlutterLocalNotificationsPort implements NotificationPort {
         >();
     if (android != null) {
       final granted = await android.requestNotificationsPermission();
+      _permissionDeniedThisSession = granted == false;
       // لا نفتح شاشة إعدادات المنبه الدقيق إن رُفض إذن العرض أصلًا،
       // ولا إن كان ممنوحًا، ولا أكثر من مرة في الجلسة (انظر
       // [_exactAlarmAsked]) حتى لا يخطف كل تغيير إعدادات المستخدم.
@@ -582,9 +790,47 @@ class FlutterLocalNotificationsPort implements NotificationPort {
           IOSFlutterLocalNotificationsPlugin
         >();
     if (ios != null) {
-      return ios.requestPermissions(alert: true, sound: true, badge: false);
+      final granted = await ios.requestPermissions(
+        alert: true,
+        sound: true,
+        badge: false,
+      );
+      _permissionDeniedThisSession = granted == false;
+      return granted;
     }
     return null;
+  }
+
+  @override
+  Future<bool?> checkPermissions() async {
+    if (!_supported) return null;
+    await initialize();
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    final bool? granted;
+    if (android != null) {
+      granted = await android.areNotificationsEnabled();
+    } else {
+      final ios = _plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
+      granted = ios == null ? null : (await ios.checkPermissions())?.isEnabled;
+    }
+    // منحٌ من إعدادات النظام أثناء حياة العملية يمسح علم الرفض،
+    // فطلبات لاحقة لا تُحجب بعلم قديم.
+    if (granted == true) _permissionDeniedThisSession = false;
+    return granted;
+  }
+
+  @override
+  Future<List<int>> pendingIds() async {
+    if (!_supported) return const [];
+    await initialize();
+    final pending = await _plugin.pendingNotificationRequests();
+    return [for (final request in pending) request.id];
   }
 
   @override
@@ -616,9 +862,11 @@ class FlutterLocalNotificationsPort implements NotificationPort {
     );
     try {
       await zoned(AndroidScheduleMode.exactAllowWhileIdle);
-    } on PlatformException {
+    } on PlatformException catch (error) {
       // إذن المنبه الدقيق غير ممنوح (أندرويد ١٤+): جدولة غير دقيقة
-      // خير من لا إشعار، وقد تتأخر دقائق.
+      // خير من لا إشعار، وقد تتأخر دقائق. أي خطأ منصة آخر يصعد
+      // كما هو حتى لا يخفي التراجعُ عطلًا حقيقيًا بمحاولة ثانية.
+      if (error.code != 'exact_alarms_not_permitted') rethrow;
       await zoned(AndroidScheduleMode.inexactAllowWhileIdle);
     }
   }
@@ -738,10 +986,13 @@ class NotificationScheduler {
     NotificationSettingsStore? store,
     SmartReminderLedgerStore? ledgerStore,
     DateTime Function()? clock,
+    Duration Function()? timezoneOffsetProvider,
     this.focusMuteUntilProvider,
   }) : store = store ?? SharedPrefsNotificationSettingsStore(),
        ledgerStore = ledgerStore ?? SharedPrefsSmartReminderLedgerStore(),
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now,
+       _timezoneOffset =
+           timezoneOffsetProvider ?? (() => DateTime.now().timeZoneOffset);
 
   final NotificationPort port;
 
@@ -752,6 +1003,14 @@ class NotificationScheduler {
   final NotificationSettingsStore store;
   final SmartReminderLedgerStore ledgerStore;
   final DateTime Function() _clock;
+
+  /// إزاحة منطقة الجهاز الحالية؛ مزوّد قابل للحقن حتى تُختبر
+  /// تغيّرات المنطقة/التوقيت الصيفي بوقت وإزاحة مزيّفين.
+  final Duration Function() _timezoneOffset;
+
+  /// بصمة آخر إعادة جدولة ناجحة كاملة في هذه العملية؛ null قبل
+  /// أول نجاح أو بعد فشل جزئي (فيُعاد المحاولة عند العودة التالية).
+  RescheduleFingerprint? _lastFingerprint;
 
   /// سلسلة تسلسل: إعادة جدولة متزامنة (فتح التطبيق + تبديل مفتاح
   /// بسرعة) لا تتداخل إلغاءاتها وجدولاتها؛ الأخيرة تكسب كاملة.
@@ -768,7 +1027,9 @@ class NotificationScheduler {
   /// أو طريقة الحساب (بتمرير حاسبة جديدة) — نفس المسار في الحالات كلها.
   ///
   /// يجب أن تكون إزاحة [calculator] الزمنية هي إزاحة جهاز المستخدم
-  /// (كما تفعل PrayerTimesCard)، لأن أوقات الخطة توقيت حائط محلي.
+  /// (كما تفعل PrayerTimesCard)، لأن أوقات الخطة توقيت حائط محلي؛
+  /// ومرّر [calculatorForDate] ([deviceCalculatorForDate]) حتى
+  /// تُحسب أيام ما بعد انتقال التوقيت الصيفي بإزاحتها هي.
   /// فشل إلغاء أو جدولة إشعار واحد لا يوقف الباقي؛ يُرمى أول خطأ
   /// بعد إتمام المحاولات كلها حتى يعرف المنسّق أن شيئًا نقص.
   ///
@@ -783,7 +1044,66 @@ class NotificationScheduler {
     String? wirdBody,
     HifzPlan? hifzPlan,
     WirdPlan? wirdPlan,
+    PrayerCalculatorForDate? calculatorForDate,
+  }) => _serialized(
+    () => _rescheduleLocked(
+      calculator: calculator,
+      settings: settings,
+      wirdBody: wirdBody,
+      hifzPlan: hifzPlan,
+      wirdPlan: wirdPlan,
+      calculatorForDate: calculatorForDate,
+    ),
+  );
+
+  /// إعادة جدولة مشروطة ببصمة آخر نجاح: مسار بدء العملية والعودة
+  /// من الخلفية وعبور منتصف الليل. يرجع سبب إعادة الجدولة إن
+  /// نُفّذت، وnull إن كانت البصمة صالحة فلم يُلمس شيء (لا إلغاءات
+  /// ولا جدولات ولا تكرار). قرار التنفيذ يُتخذ داخل سلسلة التسلسل
+  /// لحظة التنفيذ، فعودتان متزامنتان لا تنفّذان مرتين.
+  Future<NotificationRescheduleReason?> rescheduleIfNeeded({
+    required PrayerCalculator calculator,
+    required NotificationSettings settings,
+    String? wirdBody,
+    HifzPlan? hifzPlan,
+    WirdPlan? wirdPlan,
+    PrayerCalculatorForDate? calculatorForDate,
   }) => _serialized(() async {
+    bool? permission;
+    try {
+      permission = await port.checkPermissions();
+    } catch (_) {
+      // تعذّر فحص الإذن لا يمنع قرار اليوم/المنطقة؛ يُعامل كمجهول.
+      permission = null;
+    }
+    final reason = rescheduleReason(
+      last: _lastFingerprint,
+      now: _clock(),
+      timezoneOffset: _timezoneOffset(),
+      permissionGranted: permission,
+    );
+    if (reason == null) return null;
+    await _rescheduleLocked(
+      calculator: calculator,
+      settings: settings,
+      wirdBody: wirdBody,
+      hifzPlan: hifzPlan,
+      wirdPlan: wirdPlan,
+      calculatorForDate: calculatorForDate,
+      knownPermission: permission,
+    );
+    return reason;
+  });
+
+  Future<List<ScheduledNotification>> _rescheduleLocked({
+    required PrayerCalculator calculator,
+    required NotificationSettings settings,
+    String? wirdBody,
+    HifzPlan? hifzPlan,
+    WirdPlan? wirdPlan,
+    PrayerCalculatorForDate? calculatorForDate,
+    bool? knownPermission,
+  }) async {
     final now = _clock();
     Object? firstError;
     StackTrace? firstTrace;
@@ -798,9 +1118,6 @@ class NotificationScheduler {
       }
     }
 
-    for (final id in managedNotificationIds(now)) {
-      await attempt(() => port.cancel(id));
-    }
     var ledger = SmartReminderLedger.empty;
     if (settings.smart.anyKindEnabled) {
       try {
@@ -822,7 +1139,28 @@ class NotificationScheduler {
       wirdPlan: wirdPlan,
       smartLedger: ledger,
       focusMuteUntil: focusMuteUntilProvider?.call(),
+      calculatorForDate: calculatorForDate,
     );
+
+    // مجموعة الإلغاء: المعلّق الفعلي المُدار لدى النظام (يلتقط
+    // يتامى خارج نافذة الأيام: قفزة ساعة/منطقة، أفق إصدار سابق)
+    // زائد معرفات الخطة الجديدة نفسها (حتى لا يبقى وقت قديم إن
+    // فشلت إعادة جدولة معرفه). إن تعذّرت قائمة المعلّق رجعنا
+    // لنافذة الأيام الثابتة كما كان، وبلّغنا الخطأ بعد الإتمام.
+    final cancelIds = <int>{for (final n in planned) n.id};
+    try {
+      for (final id in await port.pendingIds()) {
+        if (isManagedNotificationId(id)) cancelIds.add(id);
+      }
+    } catch (error, trace) {
+      firstError ??= error;
+      firstTrace ??= trace;
+      cancelIds.addAll(managedNotificationIds(now));
+    }
+    for (final id in cancelIds) {
+      await attempt(() => port.cancel(id));
+    }
+
     final scheduledSmart = <SmartReminderCandidate>[];
     for (final notification in planned) {
       final ok = await attempt(() => port.schedule(notification));
@@ -847,28 +1185,47 @@ class NotificationScheduler {
       );
     }
     if (firstError != null) {
+      // بصمة غير محدّثة: العودة التالية تعيد المحاولة كاملة بدل
+      // اعتبار جدولة ناقصة صالحة.
       Error.throwWithStackTrace(firstError!, firstTrace!);
     }
+    var permission = knownPermission;
+    if (permission == null) {
+      try {
+        permission = await port.checkPermissions();
+      } catch (_) {
+        permission = null;
+      }
+    }
+    _lastFingerprint = RescheduleFingerprint(
+      at: now,
+      timezoneOffset: _timezoneOffset(),
+      permissionGranted: permission,
+    );
     return planned;
-  });
+  }
 
-  /// حفظ إعدادات جديدة ثم إعادة الجدولة بها فورًا.
+  /// حفظ إعدادات جديدة ثم إعادة الجدولة بها فورًا. الحفظ والجدولة
+  /// داخل سلسلة التسلسل نفسها: تبديلان سريعان لا يتداخلان بحيث
+  /// يحفظ الأقدم فوق الأحدث أو تكسب جدولة قديمة.
   Future<List<ScheduledNotification>> applySettings({
     required PrayerCalculator calculator,
     required NotificationSettings settings,
     String? wirdBody,
     HifzPlan? hifzPlan,
     WirdPlan? wirdPlan,
-  }) async {
+    PrayerCalculatorForDate? calculatorForDate,
+  }) => _serialized(() async {
     await store.save(settings);
-    return reschedule(
+    return _rescheduleLocked(
       calculator: calculator,
       settings: settings,
       wirdBody: wirdBody,
       hifzPlan: hifzPlan,
       wirdPlan: wirdPlan,
+      calculatorForDate: calculatorForDate,
     );
-  }
+  });
 
   /// تحميل الإعدادات المحفوظة وإعادة الجدولة بها (مسار فتح التطبيق
   /// وتغير الموقع معًا: مرّر الحاسبة الحالية).
@@ -877,16 +1234,18 @@ class NotificationScheduler {
     String? wirdBody,
     HifzPlan? hifzPlan,
     WirdPlan? wirdPlan,
-  }) async {
+    PrayerCalculatorForDate? calculatorForDate,
+  }) => _serialized(() async {
     final settings = await store.load();
-    return reschedule(
+    return _rescheduleLocked(
       calculator: calculator,
       settings: settings,
       wirdBody: wirdBody,
       hifzPlan: hifzPlan,
       wirdPlan: wirdPlan,
+      calculatorForDate: calculatorForDate,
     );
-  }
+  });
 }
 
 /// بطاقة إعدادات الإشعارات: مفتاح لكل صلاة، ومفتاح ورد مع اختيار
@@ -900,10 +1259,21 @@ class NotificationSettingsCard extends StatelessWidget {
     super.key,
     required this.settings,
     required this.onChanged,
+    this.permissionGranted,
+    this.onRequestPermission,
   });
 
   final NotificationSettings settings;
   final ValueChanged<NotificationSettings> onChanged;
+
+  /// حالة إذن إشعارات النظام كما فحصها المنسّق
+  /// ([NotificationPort.checkPermissions]): false مع مفاتيح مفعّلة
+  /// يُظهر تنبيهًا صريحًا بدل صمت مضلّل، وnull/true بلا تنبيه.
+  final bool? permissionGranted;
+
+  /// طلب صريح للإذن من زر التنبيه (يمرّر المنسّق force: true)؛
+  /// بدونه يبقى التنبيه إرشاديًا لإعدادات النظام فقط.
+  final VoidCallback? onRequestPermission;
 
   @override
   Widget build(BuildContext context) {
@@ -919,6 +1289,60 @@ class NotificationSettingsCard extends StatelessWidget {
             children: [
               Text(s.notifCardTitle, style: theme.textTheme.titleMedium),
               const SizedBox(height: 8),
+              if (permissionGranted == false && settings.anyEnabled) ...[
+                Container(
+                  key: const ValueKey('notif-permission-denied'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.errorContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        switch (context.language) {
+                          AppLanguage.ar =>
+                            'إذن الإشعارات مرفوض في إعدادات الجهاز، '
+                                'فلن تصل التنبيهات رغم تفعيلها هنا. '
+                                'اختياراتك محفوظة، وإن منحت الإذن '
+                                'وصلتك الإشعارات القادمة.',
+                          AppLanguage.en =>
+                            'Notification permission is denied in '
+                                'device settings, so alerts will not '
+                                'arrive even though they are on here. '
+                                'Your choices are saved; granting '
+                                'permission lets upcoming alerts arrive.',
+                          AppLanguage.id =>
+                            'Izin notifikasi ditolak di pengaturan '
+                                'perangkat, jadi pengingat tidak akan '
+                                'tiba meski aktif di sini. Pilihan Anda '
+                                'tersimpan; memberi izin akan membuat '
+                                'pengingat berikutnya tiba.',
+                        },
+                        style: TextStyle(
+                          color: theme.colorScheme.onErrorContainer,
+                        ),
+                      ),
+                      if (onRequestPermission != null)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            key: const ValueKey('notif-permission-request'),
+                            icon: const Icon(Icons.notifications_active),
+                            label: Text(switch (context.language) {
+                              AppLanguage.ar => 'طلب الإذن',
+                              AppLanguage.en => 'Request permission',
+                              AppLanguage.id => 'Minta izin',
+                            }),
+                            onPressed: onRequestPermission,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               for (final prayer in Prayer.values)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

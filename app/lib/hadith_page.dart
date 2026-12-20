@@ -138,7 +138,10 @@ class _HadithPageState extends State<HadithPage> {
             ),
             for (final category in data.categories)
               ChoiceChip(
-                label: Text('${category.title} (${category.items.length})'),
+                label: Text(
+                  '${category.title.tr(context.language)} '
+                  '(${context.digits(category.items.length)})',
+                ),
                 selected: _categoryId == category.id,
                 onSelected: (_) => setState(() => _categoryId = category.id),
               ),
@@ -159,11 +162,11 @@ class _HadithPageState extends State<HadithPage> {
                 leading: CircleAvatar(
                   backgroundColor: p.primary.withValues(alpha: 0.12),
                   foregroundColor: p.primary,
-                  child: Text('${hadith.number}'),
+                  child: Text(context.digits(hadith.number)),
                 ),
                 title: Text(
                   '{0} — الحديث {1}'.trf(context.language, [
-                    hadith.categoryTitle,
+                    hadith.categoryTitle.tr(context.language),
                     hadith.number,
                   ]),
                   style: TextStyle(color: p.text, fontWeight: FontWeight.w600),
@@ -218,7 +221,12 @@ class HadithDetailPage extends StatelessWidget {
       textDirection: context.language.textDirection,
       child: Scaffold(
         appBar: AppBar(
-          title: Text('${hadith.categoryTitle} — ${hadith.number}'),
+          title: Text(
+            '{0} — الحديث {1}'.trf(context.language, [
+              hadith.categoryTitle.tr(context.language),
+              hadith.number,
+            ]),
+          ),
         ),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),

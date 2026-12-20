@@ -164,6 +164,14 @@ class RiwayaData {
 
   static final Map<Riwaya, RiwayaData> _cache = {};
 
+  /// تحميلات جارية تُشارَك بين النداءات المتزامنة لنفس المفتاح
+  /// على المسار الافتراضي: بدونها كل نداء قبل اكتمال الأول
+  /// يقرأ الحزمة/الـasset ويحلّل نحو 1.5MB نسخةً إضافية. حقن
+  /// [bundle]/[packSource] seam اختبار فلا يُشارَك. و[_generation]
+  /// يرتفع عند الإخلاء حتى لا يعيد تحميلٌ بدأ قبله ملءَ الكاش.
+  static final Map<Riwaya, Future<RiwayaData>> _loading = {};
+  static var _generation = 0;
+
   /// تحميل كسول لرواية واحدة عند فتحها فقط: من حزمتها المنزلة
   /// إن وُجدت مثبتة سليمة بإصدار الكتالوج (بصمة متحقق منها وخط
   /// الرواية محمّل من الحزمة)، وغيابها أو تلفها أو فشل تحليل
@@ -179,9 +187,38 @@ class RiwayaData {
     Riwaya riwaya, {
     AssetBundle? bundle,
     PackContentSource? packSource,
-  }) async {
+  }) {
     final cached = _cache[riwaya];
-    if (cached != null) return cached;
+    if (cached != null) return Future.value(cached);
+    if (bundle != null || packSource != null) {
+      return _load(
+        riwaya,
+        bundle: bundle,
+        packSource: packSource,
+        generation: _generation,
+      );
+    }
+    final loading = _loading[riwaya];
+    if (loading != null) return loading;
+    final future = _load(riwaya, generation: _generation);
+    _loading[riwaya] = future;
+    future.then(
+      (_) => _forget(riwaya, future),
+      onError: (_) => _forget(riwaya, future),
+    );
+    return future;
+  }
+
+  static void _forget(Riwaya riwaya, Future<RiwayaData> future) {
+    if (identical(_loading[riwaya], future)) _loading.remove(riwaya);
+  }
+
+  static Future<RiwayaData> _load(
+    Riwaya riwaya, {
+    AssetBundle? bundle,
+    PackContentSource? packSource,
+    required int generation,
+  }) async {
     final source =
         packSource ?? (bundle == null ? PackContentSource.shared : null);
     if (source != null) {
@@ -196,9 +233,11 @@ class RiwayaData {
             packText,
             origin: ContentOrigin.downloadedPack,
           );
-          _cache
-            ..clear()
-            ..[riwaya] = data;
+          if (generation == _generation) {
+            _cache
+              ..clear()
+              ..[riwaya] = data;
+          }
           return data;
         } catch (_) {
           // نص حزمة لا يصلح للعرض رغم بصمته: «نزّلها أولًا»
@@ -216,9 +255,11 @@ class RiwayaData {
     final raw = await assets.loadString(riwaya.assetPath);
     try {
       final data = parse(riwaya, raw);
-      _cache
-        ..clear()
-        ..[riwaya] = data;
+      if (generation == _generation) {
+        _cache
+          ..clear()
+          ..[riwaya] = data;
+      }
       return data;
     } finally {
       assets.evict(riwaya.assetPath);
@@ -230,10 +271,17 @@ class RiwayaData {
 
   /// إخلاء عند ضغط الذاكرة: الرواية المحللة الوحيدة المحتجزة
   /// تُسقط ويُعاد تحميلها عند الفتح التالي.
-  static void releaseCache() => _cache.clear();
+  static void releaseCache() {
+    _generation++;
+    _cache.clear();
+  }
 
   @visibleForTesting
-  static void clearCacheForTesting() => _cache.clear();
+  static void clearCacheForTesting() {
+    _generation++;
+    _cache.clear();
+    _loading.clear();
+  }
 
   /// يحلّل ملف البيانات ويتحقق من سلامته: 114 سورة مرقمة بالتتابع،
   /// مجموع آياتها [Riwaya.expectedAyahs] بعدّ الرواية نفسها في

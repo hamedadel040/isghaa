@@ -34,6 +34,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account_auth.dart';
 import 'audio_library.dart';
+import 'backup_restore.dart';
+import 'backup_restore_page.dart';
 import 'device_identity.dart';
 import 'focus_mode.dart' show FocusReadingSettings;
 import 'i18n.dart';
@@ -189,6 +191,9 @@ class _SettingsPageState extends State<SettingsPage> {
   MushafTextSettings _draftText = MushafTextSettings();
   FocusReadingSettings _draftFocus = FocusReadingSettings();
   NotificationSettings? _notifSettings;
+
+  /// حالة إذن إشعارات النظام لتنبيه الرفض في بطاقة الإشعارات.
+  bool? _notifPermission;
   LocalDataInventory? _inventory;
 
   /// هل توجد هوية جهاز محفوظة؟ null = تعذّر الفحص (لا ندّعي غيابها).
@@ -264,6 +269,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 .load();
       }
       await _refreshInventory();
+      await _refreshNotifPermission();
       if (!mounted) return;
       setState(() {
         _draftText = _controller.settings.mushafText;
@@ -507,6 +513,15 @@ class _SettingsPageState extends State<SettingsPage> {
 
   // --- المواقيت والإشعارات ---------------------------------------------
 
+  Future<void> _refreshNotifPermission() async {
+    try {
+      final granted = await _notifPort.checkPermissions();
+      if (mounted) setState(() => _notifPermission = granted);
+    } catch (_) {
+      // تعذّر الفحص: لا تنبيه رفض بلا يقين.
+    }
+  }
+
   Future<void> _onNotifChanged(NotificationSettings settings) async {
     if (!_notifControlled) {
       setState(() => _notifSettings = settings);
@@ -520,6 +535,7 @@ class _SettingsPageState extends State<SettingsPage> {
       } catch (_) {
         // رفض/تعذّر الإذن لا يلغي حفظ الإعداد؛ الجدولة نفسها بيد المنسّق.
       }
+      await _refreshNotifPermission();
     }
     widget.onNotificationSettingsChanged?.call(settings);
   }
@@ -601,6 +617,20 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 8),
         NotificationSettingsCard(
           settings: _effectiveNotif,
+          permissionGranted: _notifPermission,
+          onRequestPermission: () async {
+            try {
+              // زر صريح: force حتى بعد رفض سابق في الجلسة.
+              await _notifPort.requestPermissions(
+                exactAlarm: true,
+                force: true,
+              );
+            } catch (_) {
+              // الرفض يبقى ظاهرًا في التنبيه؛ لا خطأ يصعد.
+            }
+            await _refreshNotifPermission();
+            widget.onNotificationSettingsChanged?.call(_effectiveNotif);
+          },
           onChanged: _onNotifChanged,
         ),
       ],
@@ -803,7 +833,7 @@ class _SettingsPageState extends State<SettingsPage> {
     // التصدير مشفّر دائمًا: كلمة مرور + تأكيد قبل أي إنشاء.
     final password = await showDialog<String>(
       context: context,
-      builder: (_) => const _BackupPasswordDialog(confirm: true),
+      builder: (_) => const BackupPasswordDialog(confirm: true),
     );
     if (password == null || !mounted) return;
     setState(() => _busy = true);
@@ -884,7 +914,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (LocalBackupService.isEncryptedBackup(_importController.text)) {
       password = await showDialog<String>(
         context: context,
-        builder: (_) => const _BackupPasswordDialog(confirm: false),
+        builder: (_) => const BackupPasswordDialog(confirm: false),
       );
       if (password == null || !mounted) return;
     }
@@ -914,13 +944,53 @@ class _SettingsPageState extends State<SettingsPage> {
       return;
     }
     if (!mounted) return;
+    // معاينة فروق قبل الاستبدال: ما سيُستبدل ويُضاف ويُحذف من
+    // الجهاز لأنه غائب من النسخة، لا ملخص النسخة وحدها.
+    final restoreService = BackupRestoreService(
+      backupService: _backup,
+      prefsProvider: widget.prefsProvider,
+    );
+    final RestorePreview preview;
+    try {
+      preview = await restoreService.preview(parsed, manager: widget.manager);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _importError = _s.settingsBackupRestoreError;
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
     setState(() => _busy = false);
     setState(() => _importError = null);
+    String titles(List<LocalDataItem> items) => items
+        .map((item) => item.titleForCode(_lang.code))
+        .join(_lang.listSeparator);
+    final diffLines = [
+      if (preview.replace.isNotEmpty)
+        '${'سيُستبدل'.tr(_lang)}: ${titles(preview.replace)}',
+      if (preview.add.isNotEmpty)
+        '${'سيُضاف'.tr(_lang)}: ${titles(preview.add)}',
+      if (preview.remove.isNotEmpty)
+        '${'سيُحذف من الجهاز لأنه غائب من النسخة'.tr(_lang)}: '
+            '${titles(preview.remove)}',
+    ];
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(_s.settingsBackupRestoreTitle),
-        content: Text(parsed.summaryForCode(_lang.code)),
+        content: SingleChildScrollView(
+          child: Text(
+            [
+              parsed.summaryForCode(_lang.code),
+              ...diffLines,
+              'قبل الاستبدال تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز، ويمكنك التراجع إليها من صفحة الاسترجاع اليدوي.'
+                  .tr(_lang),
+            ].join('\n\n'),
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -937,7 +1007,12 @@ class _SettingsPageState extends State<SettingsPage> {
     if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      final report = await _backup.apply(parsed, manager: widget.manager);
+      // استرجاع آمن: نسخة أمان قبل، تحقق بعد، تراجع تلقائي عند
+      // الفشل — لا استبدال مباشر بلا شبكة أمان.
+      final report = (await restoreService.applyWithSafety(
+        parsed,
+        manager: widget.manager,
+      )).report;
       await _controller.reload();
       if (!_notifControlled) {
         _notifSettings =
@@ -956,6 +1031,11 @@ class _SettingsPageState extends State<SettingsPage> {
               : '',
         }),
       );
+    } on BackupException catch (e) {
+      // فشل مع تراجع كامل/نسخة أمان متعذرة: الرسالة الصادقة
+      // نفسها، لا خطأ عام يخفي أن بياناتك عادت كما كانت.
+      _snack(e.messageForCode(_lang.code));
+      await _refreshInventory();
     } catch (_) {
       _snack(_s.settingsBackupRestoreError);
     } finally {
@@ -974,6 +1054,37 @@ class _SettingsPageState extends State<SettingsPage> {
           icon: const Icon(Icons.backup_outlined),
           label: Text(_s.settingsBackupCreate),
           onPressed: _busy ? null : _exportBackup,
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('settings-open-manual-restore'),
+          icon: const Icon(Icons.history_outlined),
+          label: Text('الاسترجاع اليدوي ونسخ الأمان والترقيات'.tr(_lang)),
+          onPressed: _busy
+              ? null
+              : () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => BackupRestorePage(
+                        backupService: _backup,
+                        prefsProvider: widget.prefsProvider,
+                        manager: widget.manager,
+                        onRestored: () async {
+                          await _controller.reload();
+                          if (!_notifControlled) {
+                            _notifSettings =
+                                await (widget.notificationStore ??
+                                        SharedPrefsNotificationSettingsStore())
+                                    .load();
+                          }
+                          await _refreshInventory();
+                          widget.onRestored?.call();
+                        },
+                      ),
+                    ),
+                  );
+                  await _refreshInventory();
+                },
         ),
         const SizedBox(height: 16),
         TextField(
@@ -1529,20 +1640,21 @@ class _DeleteConfirmDialogState extends State<_DeleteConfirmDialog> {
 }
 
 /// حوار كلمة مرور النسخة الاحتياطية: إنشاء (مع تأكيد) أو فك تشفير.
+/// عام لإعادة استخدامه في صفحة الاسترجاع اليدوي بنفس العقد.
 /// يملك متحكماته ويتخلص منها في dispose الخاص به. يعيد كلمة المرور
 /// أو null عند الإلغاء؛ لا يحفظها في أي مكان.
-class _BackupPasswordDialog extends StatefulWidget {
-  const _BackupPasswordDialog({required this.confirm});
+class BackupPasswordDialog extends StatefulWidget {
+  const BackupPasswordDialog({super.key, required this.confirm});
 
   /// true عند إنشاء نسخة جديدة (حقل تأكيد + حد أدنى للطول)،
   /// false عند استعادة نسخة مشفّرة قائمة.
   final bool confirm;
 
   @override
-  State<_BackupPasswordDialog> createState() => _BackupPasswordDialogState();
+  State<BackupPasswordDialog> createState() => BackupPasswordDialogState();
 }
 
-class _BackupPasswordDialogState extends State<_BackupPasswordDialog> {
+class BackupPasswordDialogState extends State<BackupPasswordDialog> {
   final _password = TextEditingController();
   final _again = TextEditingController();
   String? _error;

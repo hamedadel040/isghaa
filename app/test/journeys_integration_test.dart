@@ -253,19 +253,19 @@ void main() {
 
       // وضع صفحات يوميًا، صفحتان كل يوم.
       await tapAndPump(tester, find.text('صفحات يوميًا'), milliseconds: 200);
-      final twoPagesChip = find.widgetWithText(ChoiceChip, '2');
+      final twoPagesChip = find.widgetWithText(ChoiceChip, '٢');
       await tapAndPump(tester, twoPagesChip, milliseconds: 200);
-      expect(find.text('2 صفحة كل يوم'), findsOneWidget);
+      expect(find.text('٢ صفحة كل يوم'), findsOneWidget);
       await tapAndPump(tester, find.text('ابدأ الختمة'));
 
-      expect(find.text('تقدم الختمة: 0%'), findsOneWidget);
-      expect(find.text('ورد اليوم (اليوم 1)'), findsOneWidget);
-      expect(find.textContaining('من الفاتحة 1 إلى'), findsOneWidget);
+      expect(find.text('تقدم الختمة: ٠٪'), findsOneWidget);
+      expect(find.text('ورد اليوم (اليوم ١)'), findsOneWidget);
+      expect(find.textContaining('من الفاتحة ١ إلى'), findsOneWidget);
 
       // إنجاز ورد اليوم يتقدم بالخطة ليومها الثاني ويُحفظ محليًا.
       await tapAndPump(tester, find.text('أنجزت ورد اليوم'));
-      expect(find.text('ورد اليوم (اليوم 2)'), findsOneWidget);
-      expect(find.textContaining('أنجزت 1 من'), findsOneWidget);
+      expect(find.text('ورد اليوم (اليوم ٢)'), findsOneWidget);
+      expect(find.textContaining('أنجزت ١ من'), findsOneWidget);
       final prefs = await SharedPreferences.getInstance();
       final savedPlan = WirdPlan.decode(prefs.getString('isghaa_wird_plan'));
       expect(savedPlan, isNotNull);
@@ -275,7 +275,7 @@ void main() {
       // مغادرة القسم والعودة: الخطة تُستعاد من الحفظ لا من الذاكرة.
       await goTab(tester, 'الرئيسية');
       await goTab(tester, 'العبادة');
-      final day2 = find.text('ورد اليوم (اليوم 2)');
+      final day2 = find.text('ورد اليوم (اليوم ٢)');
       await tester.scrollUntilVisible(
         day2,
         400,

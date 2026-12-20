@@ -59,6 +59,9 @@ const String kMigrationBackupKey = 'isghaa.migration_backup.v1';
 /// مضاعفة نسخها على الجهاز. اختبار حارس يطابقها مع مفاتيح
 /// `secret` في سجلّ البيانات المحلية.
 const Set<String> kMigrationExcludedKeys = {
+  // نسخة أمان ما قبل الاسترجاع: لقطة داخل لقطة كانت تضخّم
+  // النسخ وتعيد إحياء حالة استرجاع قديمة؛ الترقية لا تلمسها.
+  'isghaa.pre_restore_safety.v1',
   'isghaa.dev_endpoint.base_url.v1',
   'isghaa.dev_endpoint.api_key.v1',
   'isghaa.password_reset_pkce.v1',

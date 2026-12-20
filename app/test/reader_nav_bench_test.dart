@@ -169,7 +169,7 @@ void main() {
       'offsetBefore=$beforeTap offsetAfter=${scrollPosition().pixels} '
       'elements=${_countElements(tester)} positions=$positions',
     );
-    expect(find.text('صفحة 51 من 604'), findsOneWidget);
+    expect(find.text('صفحة ٥١ من ٦٠٤'), findsOneWidget);
     // الهبوط في أعلى الصفحة الجديدة، لا في أسفلها.
     expect(scrollPosition().pixels, 0);
 
@@ -192,7 +192,7 @@ void main() {
       'BENCH page reader after 6 nexts: page=56 '
       'elements=${_countElements(tester)}',
     );
-    expect(find.text('صفحة 56 من 604'), findsOneWidget);
+    expect(find.text('صفحة ٥٦ من ٦٠٤'), findsOneWidget);
   });
 
   testWidgets('surah reader: next/prev surah in place', (tester) async {

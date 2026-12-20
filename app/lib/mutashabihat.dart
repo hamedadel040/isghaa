@@ -75,6 +75,13 @@ class MutashabihMatch {
   bool get isIdentical => score >= 1.0;
   int get similarityPercent => (score * 100).round();
   String get locationLabel => 'سورة ${surah.name} • آية $ayah';
+
+  /// [locationLabel] in the UI language (surah name convention and
+  /// digits follow the language; Arabic stays the source form).
+  String locationLabelFor(AppLanguage language) => 'سورة {0} • آية {1}'.trf(
+    language,
+    [language.surahName(surah.number, surah.name, surah.englishName), ayah],
+  );
 }
 
 class _AyahWords {

@@ -190,37 +190,87 @@ void main() {
       expect(seen, {for (var i = 0; i < 70; i++) i * 10});
     });
 
-    test('المستحق المتأخر يُضاف للمنزل ولو لم يكن في حصة اليوم', () {
+    test('المستحق المتأخر يُضاف بسقف يومي والباقي ينتظر دوره', () {
       var plan = freshPlan(memorized: ayahs(0, 699));
-      // بلا أي تقييم لأسبوعين: كل النطاقات فات استحقاقها،
-      // فيجب أن تظهر كلها في منزل اليوم الرابع عشر.
-      final manzil = plan.tasksFor(day(14)).manzil;
-      expect(manzil.map((r) => r.startGlobal).toSet(), hasLength(70));
-      expect(manzil.where((r) => r.overdue), isNotEmpty);
+      // بلا أي تقييم لأسبوعين: كل النطاقات السبعون فات استحقاقها،
+      // لكن منزل اليوم لا يتحول جدارًا: حصة الدورة (١٠) + إضافي
+      // مسقوف بقدرها (١٠) بالأولوية، و٥٠ تنتظر دورها ولا تسقط.
+      final tasks = plan.tasksFor(day(14));
+      expect(tasks.manzil, hasLength(20));
+      expect(tasks.manzil.where((r) => r.overdue), hasLength(10));
+      expect(tasks.deferredOverdueCount, 50);
+      expectNoOverlapOrDup(tasks);
+      // تقييم المعروض اليوم يُظهر الدفعة التالية غدًا، فالتراكم
+      // يُصفّى تدريجيًا ولا يختفي شيء.
+      for (final range in tasks.manzil) {
+        plan = plan.gradeChunk(
+          range.startGlobal,
+          ReviewOutcome.passed,
+          day(14),
+        );
+      }
+      final tomorrow = plan.tasksFor(day(15));
+      expect(tomorrow.manzil.where((r) => r.overdue), isNotEmpty);
+      expect(tomorrow.deferredOverdueCount, lessThan(50));
     });
   });
 
   group('المراجعة المتباعدة', () {
-    test('الفاصل يطول مع النجاح والإتقان ويقصر مع التعثر', () {
+    test('الفاصل مثبّت على الفجوة الفعلية: مراجعة يومية لا تنفخه', () {
       var plan = freshPlan().completeSabaq(day0, ReviewOutcome.passed);
       int interval() => plan.chunks.single.intervalDays;
       expect(interval(), 1);
 
+      // نجاح بعد فجوة يوم: فاصل ٣ (١ × ٢٫٥ مقربًا)، ومراجعات
+      // سبقي يومية تالية لا تنفخه فوق ما أثبتته فجوة اليوم.
       plan = plan.gradeChunk(0, ReviewOutcome.passed, day(1));
-      expect(interval(), 2);
+      expect(interval(), 3);
       plan = plan.gradeChunk(0, ReviewOutcome.passed, day(2));
-      expect(interval(), 5); // ٢ × ٢٫٥
+      expect(interval(), 3);
       plan = plan.gradeChunk(0, ReviewOutcome.mastered, day(3));
-      expect(interval(), 16); // ٥ × ٢٫٥ × ١٫٢٥
-      expect(plan.chunks.single.easeFactor, greaterThan(2.5));
-      expect(plan.chunks.single.dueOn, DateTime.utc(2026, 1, 20));
+      expect(interval(), 3);
+      // إتقان مبكر يرفع السهولة ببطء فقط.
+      expect(plan.chunks.single.easeFactor, closeTo(2.55, 1e-9));
+      expect(plan.chunks.single.dueOn, DateTime.utc(2026, 1, 7));
 
       plan = plan.gradeChunk(0, ReviewOutcome.struggled, day(4));
-      expect(interval(), 8);
+      expect(interval(), 1);
       expect(plan.chunks.single.lapses, 1);
-      expect(plan.chunks.single.easeFactor, lessThan(2.65));
-      plan = plan.gradeChunk(0, ReviewOutcome.struggled, day(5));
-      expect(interval(), 4);
+      expect(plan.chunks.single.easeFactor, lessThan(2.55));
+    });
+
+    test('نجاح في موعد الاستحقاق يطيل الفاصل من المعلن', () {
+      var plan = freshPlan().completeSabaq(day0, ReviewOutcome.passed);
+      int interval() => plan.chunks.single.intervalDays;
+      plan = plan.gradeChunk(0, ReviewOutcome.passed, day(1));
+      expect(interval(), 3);
+      // مراجعة عند الاستحقاق (فجوة ٣): ٣ × ٢٫٥ = ٨.
+      plan = plan.gradeChunk(0, ReviewOutcome.passed, day(4));
+      expect(interval(), 8);
+      // فجوة أسبوع منزل بعدها: الأساس min(٨, ٧) فيستقر قرب ١٨.
+      plan = plan.gradeChunk(0, ReviewOutcome.passed, day(11));
+      expect(interval(), 18);
+      plan = plan.gradeChunk(0, ReviewOutcome.passed, day(18));
+      expect(interval(), 18);
+    });
+
+    test('تعثر بعد فاصل طويل يعيد لمراجعة قريبة بسقف أسبوع', () {
+      var plan = freshPlan(memorized: ayahs(0, 9));
+      // نجاحات متباعدة ترفع الفاصل، ثم تعثر: لا يبقى الاستحقاق
+      // بعيدًا (كان تنصيف ١٨٠ يتركه ٩٠ يومًا).
+      plan = plan.gradeChunk(0, ReviewOutcome.passed, day(0));
+      plan = plan.gradeChunk(0, ReviewOutcome.passed, day(30));
+      expect(plan.chunks.single.intervalDays, greaterThan(30));
+      plan = plan.gradeChunk(0, ReviewOutcome.struggled, day(90));
+      expect(plan.chunks.single.intervalDays, lessThanOrEqualTo(7));
+      expect(
+        plan.chunks.single.dueOn,
+        DateTime.utc(
+          2026,
+          4,
+          1,
+        ).add(Duration(days: plan.chunks.single.intervalDays)),
+      );
     });
 
     test('التقييم الثاني في اليوم نفسه بلا أثر', () {
@@ -376,6 +426,23 @@ void main() {
       expect(changed, isNotNull);
       expect(changed!.events, hasLength(1));
       expect(changed!.events.single.outcome, ReviewOutcome.mastered);
+    });
+
+    testWidgets('تراكم مؤجل يظهر شرحًا رحيمًا لا جدار مهام', (tester) async {
+      tester.view.physicalSize = const Size(800, 6000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final plan = freshPlan(memorized: ayahs(0, 699));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HifzTodayPage(data: data, plan: plan, today: day(30)),
+          ),
+        ),
+      );
+      // منزل مسقوف (حصة + إضافي) وملحوظة أن الباقي ينتظر دوره.
+      expect(find.textContaining('مستني دوره'), findsOneWidget);
+      expect(find.textContaining('مفيش حاجة ضاعت'), findsOneWidget);
     });
   });
 }

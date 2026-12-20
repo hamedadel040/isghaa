@@ -38,6 +38,7 @@ ERROR_TYPES = (
     "store_unavailable",
     "idempotency_conflict", "idempotency_in_progress",
     "analysis_failed", "analysis_timeout", "analysis_cancelled",
+    "request_timeout", "queue_wait_timeout",
     "warmup_failed", "server",
 )
 # HTTP counters are keyed by fixed route group (never the raw path,

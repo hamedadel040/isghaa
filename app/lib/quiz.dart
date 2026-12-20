@@ -33,7 +33,7 @@ enum QuizDifficulty {
 
   String labelFor(AppLanguage language) => label.tr(language);
 
-  /// نقاط السؤال الصحيح قبل مكافأة الوقت.
+  /// نقاط السؤال الصحيح (على الصواب فقط، لا على السرعة).
   final int points;
 
   /// المؤقت الافتراضي لكل سؤال عند تفعيله.
@@ -90,6 +90,10 @@ class QuizQuestion {
     this.ayahNumber,
     this.categoryId,
     this.dhikrId,
+    this.promptLocalized,
+    this.optionsLocalized,
+    this.explanationLocalized,
+    this.sourceLocalized,
   });
 
   /// معرّف ثابت للسؤال داخل الجلسة (لمنع التكرار وللاختبارات).
@@ -120,7 +124,30 @@ class QuizQuestion {
   final String? categoryId;
   final String? dhikrId;
 
+  // Localized renderings of the interface chrome around the
+  // question (prompt/explanation/source/options), built by the
+  // generator from the same local data. The Arabic fields above stay
+  // the source form (determinism/tests); the ayah/dhikr [quote]
+  // itself is religious content and stays Arabic RTL in every UI
+  // language. Null in hand-built questions (tests): the Arabic
+  // field is then shown as-is.
+  final String Function(AppLanguage)? promptLocalized;
+  final List<String> Function(AppLanguage)? optionsLocalized;
+  final String Function(AppLanguage)? explanationLocalized;
+  final String Function(AppLanguage)? sourceLocalized;
+
+  String promptFor(AppLanguage language) =>
+      promptLocalized?.call(language) ?? prompt;
+  List<String> optionsFor(AppLanguage language) =>
+      optionsLocalized?.call(language) ?? options;
+  String explanationFor(AppLanguage language) =>
+      explanationLocalized?.call(language) ?? explanation;
+  String sourceFor(AppLanguage language) =>
+      sourceLocalized?.call(language) ?? source;
+
   String get correctOption => options[correctIndex];
+  String correctOptionFor(AppLanguage language) =>
+      optionsFor(language)[correctIndex];
   bool isCorrect(int optionIndex) => optionIndex == correctIndex;
 }
 
@@ -251,6 +278,20 @@ class QuizGenerator {
     return (surah, _rng.nextInt(surah.ayahCount) + 1);
   }
 
+  /// Surah display name in [language] (same convention as the
+  /// mushaf/tasmee screens via AppLanguage.surahName).
+  String _surahName(AppLanguage language, Surah surah) =>
+      language.surahName(surah.number, surah.name, surah.englishName);
+
+  /// Options re-rendered per language from the shuffled Arabic
+  /// [options]: [render] maps each Arabic option to its localized
+  /// form, preserving order and therefore correctIndex.
+  List<String> Function(AppLanguage) _optionsLocalized(
+    List<String> options,
+    String Function(AppLanguage, String) render,
+  ) =>
+      (language) => [for (final o in options) render(language, o)];
+
   /// يبني الاختيارات مخلوطة ويعيد (options, correctIndex).
   (List<String>, int) _options(String correct, List<String> distractors) {
     final options = [correct, ...distractors];
@@ -259,6 +300,10 @@ class QuizGenerator {
   }
 
   /// مشتتات رقمية حول [correct] داخل [min]..[max]؛ تقترب مع الصعوبة.
+  ///
+  /// الإزاحات تُخلط بالبذرة داخل نطاق الصعوبة: نمط ثابت (مثل +١٠،
+  /// −١٠، +٢٠ دائمًا) يجعل موضع الإجابة الصحيحة بين الأرقام
+  /// المرتبة قابلًا للتخمين بلا معرفة، وهو ظلم في القياس.
   List<String> _numericDistractors(
     int correct, {
     required int min,
@@ -267,10 +312,11 @@ class QuizGenerator {
     String Function(int)? format,
   }) {
     final offsets = switch (difficulty) {
-      QuizDifficulty.easy => [10, -10, 20, -5, 5, -20, 3, -3, 1, -1],
-      QuizDifficulty.medium => [2, -2, 5, -5, 1, -1, 10, -10, 3, -3],
-      QuizDifficulty.hard => [1, -1, 2, -2, 3, -3, 5, -5, 10, -10],
+      QuizDifficulty.easy => [5, -5, 10, -10, 15, -15, 20, -20],
+      QuizDifficulty.medium => [2, -2, 3, -3, 5, -5, 8, -8, 10, -10],
+      QuizDifficulty.hard => [1, -1, 2, -2, 3, -3],
     };
+    _rng.shuffle(offsets);
     final values = <int>{};
     for (final offset in offsets) {
       final value = correct + offset;
@@ -332,13 +378,18 @@ class QuizGenerator {
       if (!_listEquals(otherTail, tailNorm)) return null;
     }
 
-    final distractors = _ayahTailDistractors(
+    final rawDistractors = _ayahTailDistractors(
       correct: correct,
       tailLength: shownTail.where((w) => w != '…').length,
       difficulty: difficulty,
       sameSurah: surah,
     );
-    if (distractors.length < 3) return null;
+    if (rawDistractors.length < 3) return null;
+    // إن قُصّت الإجابة الصحيحة بـ«…» قُصّت المشتتات مثلها، وإلا
+    // صارت العلامة وحدها دليلًا على الصواب بلا حفظ.
+    final distractors = tailWords.length > 10
+        ? [for (final d in rawDistractors) '$d …']
+        : rawDistractors;
 
     final (options, correctIndex) = _options(correct, distractors);
     return QuizQuestion(
@@ -351,6 +402,17 @@ class QuizGenerator {
       correctIndex: correctIndex,
       explanation: 'الآية كاملة: «$text» — سورة ${surah.name}، الآية $ayah.',
       source: 'سورة ${surah.name}، الآية $ayah — المصحف المحلي',
+      promptLocalized: (language) => 'أكمل الآية:'.tr(language),
+      explanationLocalized: (language) =>
+          'الآية كاملة: «{0}» — سورة {1}، الآية {2}.'.trf(language, [
+            text,
+            _surahName(language, surah),
+            ayah,
+          ]),
+      sourceLocalized: (language) => 'سورة {0}، الآية {1} — المصحف المحلي'.trf(
+        language,
+        [_surahName(language, surah), ayah],
+      ),
       points: difficulty.points,
       surahNumber: surah.number,
       ayahNumber: ayah,
@@ -428,6 +490,24 @@ class QuizGenerator {
           'هذه الآية $ayah من سورة ${surah.name}، '
           'وهي في الجزء ${quran.juzOf(surah.number, ayah)}.',
       source: 'سورة ${surah.name}، الآية $ayah — المصحف المحلي',
+      promptLocalized: (language) => 'هذه الآية من أي سورة؟'.tr(language),
+      optionsLocalized: _optionsLocalized(options, (language, option) {
+        final name = option.replaceFirst('سورة ', '');
+        final match = quran.surahs.where((x) => x.name == name);
+        return 'سورة {0}'.trf(language, [
+          match.isEmpty ? name : _surahName(language, match.first),
+        ]);
+      }),
+      explanationLocalized: (language) =>
+          'هذه الآية {0} من سورة {1}، وهي في الجزء {2}.'.trf(language, [
+            ayah,
+            _surahName(language, surah),
+            quran.juzOf(surah.number, ayah),
+          ]),
+      sourceLocalized: (language) => 'سورة {0}، الآية {1} — المصحف المحلي'.trf(
+        language,
+        [_surahName(language, surah), ayah],
+      ),
       points: difficulty.points,
       surahNumber: surah.number,
       ayahNumber: ayah,
@@ -455,6 +535,25 @@ class QuizGenerator {
           'المصحف المحلي، وترتيبها في المصحف ${surah.number}، '
           'وترتيب نزولها ${surah.revelationOrder}.',
       source: 'بيانات سورة ${surah.name} — المصحف المحلي',
+      promptLocalized: (language) => 'سورة {0}: هل هي مكية أم مدنية؟'.trf(
+        language,
+        [_surahName(language, surah)],
+      ),
+      optionsLocalized: _optionsLocalized(
+        options,
+        (language, option) => option.tr(language),
+      ),
+      explanationLocalized: (language) => 'سورة {0} سورة {1} كما في بيانات المصحف المحلي، وترتيبها في المصحف {2}، وترتيب نزولها {3}.'
+          .trf(language, [
+            _surahName(language, surah),
+            surah.typeLabel.tr(language),
+            surah.number,
+            surah.revelationOrder,
+          ]),
+      sourceLocalized: (language) => 'بيانات سورة {0} — المصحف المحلي'.trf(
+        language,
+        [_surahName(language, surah)],
+      ),
       // اختياران فقط، فنقاطها نصف نقاط السؤال الرباعي.
       points: difficulty.points ~/ 2,
       surahNumber: surah.number,
@@ -483,6 +582,28 @@ class QuizGenerator {
           'سورة ${surah.name} هي السورة رقم ${surah.number} في المصحف، '
           'وعدد آياتها ${surah.ayahCount}، وهي ${surah.typeLabel}.',
       source: 'بيانات سورة ${surah.name} — المصحف المحلي',
+      promptLocalized: (language) => 'ما ترتيب سورة {0} في المصحف؟'.trf(
+        language,
+        [_surahName(language, surah)],
+      ),
+      optionsLocalized: _optionsLocalized(
+        options,
+        (language, option) => language.digits(option),
+      ),
+      explanationLocalized: (language) =>
+          'سورة {0} هي السورة رقم {1} في المصحف، وعدد آياتها {2}، وهي {3}.'.trf(
+            language,
+            [
+              _surahName(language, surah),
+              surah.number,
+              surah.ayahCount,
+              surah.typeLabel.tr(language),
+            ],
+          ),
+      sourceLocalized: (language) => 'بيانات سورة {0} — المصحف المحلي'.trf(
+        language,
+        [_surahName(language, surah)],
+      ),
       points: difficulty.points,
       surahNumber: surah.number,
     );
@@ -512,6 +633,24 @@ class QuizGenerator {
           'تبدأ سورة ${surah.name} في الجزء $juz، '
           'وهي السورة رقم ${surah.number} في المصحف.',
       source: 'بيانات سورة ${surah.name} — المصحف المحلي',
+      promptLocalized: (language) => 'في أي جزء تبدأ سورة {0}؟'.trf(language, [
+        _surahName(language, surah),
+      ]),
+      optionsLocalized: _optionsLocalized(
+        options,
+        (language, option) => 'الجزء {0}'.trf(language, [
+          int.parse(option.replaceFirst('الجزء ', '')),
+        ]),
+      ),
+      explanationLocalized: (language) =>
+          'تبدأ سورة {0} في الجزء {1}، وهي السورة رقم {2} في المصحف.'.trf(
+            language,
+            [_surahName(language, surah), juz, surah.number],
+          ),
+      sourceLocalized: (language) => 'بيانات سورة {0} — المصحف المحلي'.trf(
+        language,
+        [_surahName(language, surah)],
+      ),
       points: difficulty.points,
       surahNumber: surah.number,
     );
@@ -539,6 +678,25 @@ class QuizGenerator {
           'عدد آيات سورة ${surah.name} هو ${surah.ayahCount} آية '
           'كما في المصحف المحلي، وهي ${surah.typeLabel}.',
       source: 'بيانات سورة ${surah.name} — المصحف المحلي',
+      promptLocalized: (language) =>
+          'كم عدد آيات سورة {0}؟'.trf(language, [_surahName(language, surah)]),
+      optionsLocalized: _optionsLocalized(
+        options,
+        (language, option) => language.digits(option),
+      ),
+      explanationLocalized: (language) =>
+          'عدد آيات سورة {0} هو {1} آية كما في المصحف المحلي، وهي {2}.'.trf(
+            language,
+            [
+              _surahName(language, surah),
+              surah.ayahCount,
+              surah.typeLabel.tr(language),
+            ],
+          ),
+      sourceLocalized: (language) => 'بيانات سورة {0} — المصحف المحلي'.trf(
+        language,
+        [_surahName(language, surah)],
+      ),
       points: difficulty.points,
       surahNumber: surah.number,
     );
@@ -583,17 +741,26 @@ class QuizGenerator {
 
     final tailLength = shownTail.where((w) => w != '…').length;
     final correctNorm = normalizeArabic(correct.replaceAll('…', ''));
-    final distractors = <String>[];
+    final rawDistractors = <String>[];
     final seen = <String>{correctNorm};
-    for (var attempt = 0; attempt < 200 && distractors.length < 3; attempt++) {
+    for (
+      var attempt = 0;
+      attempt < 200 && rawDistractors.length < 3;
+      attempt++
+    ) {
       final other = _rng.pick(_ai.entries);
       final otherWords = _displayWords(other.dhikr.text);
       if (otherWords.length < tailLength + 2) continue;
       final tail = otherWords.sublist(otherWords.length - tailLength).join(' ');
       if (!seen.add(normalizeArabic(tail))) continue;
-      distractors.add(tail);
+      rawDistractors.add(tail);
     }
-    if (distractors.length < 3) return null;
+    if (rawDistractors.length < 3) return null;
+    // «…» على كل الخيارات أو لا شيء: علامة القص وحدها لا تدل على
+    // الصواب (انظر إكمال الآية).
+    final distractors = tailWords.length > 8
+        ? [for (final d in rawDistractors) '$d …']
+        : rawDistractors;
 
     final (options, correctIndex) = _options(correct, distractors);
     final reference = entry.dhikr.reference;
@@ -612,6 +779,19 @@ class QuizGenerator {
       source:
           '${entry.category.title}'
           '${reference == null ? '' : ' — $reference'} — الأذكار المحلية',
+      promptLocalized: (language) => 'أكمل الذكر من «{0}»:'.trf(language, [
+        entry.category.title.tr(language),
+      ]),
+      explanationLocalized: (language) =>
+          'الذكر من «{0}»{1}: «{2}»'.trf(language, [
+            entry.category.title.tr(language),
+            reference == null ? '' : ' ($reference)',
+            _excerpt(entry.dhikr.text, 40),
+          ]),
+      sourceLocalized: (language) => '{0}{1} — الأذكار المحلية'.trf(language, [
+        entry.category.title.tr(language),
+        reference == null ? '' : ' — $reference',
+      ]),
       points: difficulty.points,
       categoryId: entry.category.id,
       dhikrId: entry.dhikr.id,
@@ -642,16 +822,18 @@ class QuizGenerator {
           ),
         );
     if (values.length < 3) return null;
-    final chosen = switch (difficulty) {
-      QuizDifficulty.hard => values.sublist(0, 3),
-      QuizDifficulty.medium => [
-        values[0],
-        values[values.length ~/ 2],
-        values.last,
-      ],
-      QuizDifficulty.easy => values.sublist(values.length - 3),
-    }.toSet();
-    // قد تتكرر القيم في اختيار المتوسط عند قلة القيم؛ أكمل من الأقرب.
+    // اختيار عشوائي بالبذرة داخل نطاق قربٍ بحسب الصعوبة، لا أقرب
+    // ثلاث قيم دائمًا: النمط الثابت يجعل موضع الصواب بين الأرقام
+    // المرتبة قابلًا للتخمين (انظر _numericDistractors).
+    final pool = switch (difficulty) {
+      QuizDifficulty.hard => values.take(6).toList(),
+      QuizDifficulty.medium => values,
+      QuizDifficulty.easy => values.sublist(
+        values.length > 6 ? values.length - 6 : 0,
+      ),
+    };
+    _rng.shuffle(pool);
+    final chosen = pool.take(3).toSet();
     for (final v in values) {
       if (chosen.length >= 3) break;
       chosen.add(v);
@@ -677,6 +859,24 @@ class QuizGenerator {
       source:
           '${entry.category.title}'
           '${reference == null ? '' : ' — $reference'} — الأذكار المحلية',
+      promptLocalized: (language) => 'كم مرة يُكرَّر هذا الذكر في «{0}»؟'.trf(
+        language,
+        [entry.category.title.tr(language)],
+      ),
+      optionsLocalized: _optionsLocalized(
+        options,
+        (language, option) => language.digits(option),
+      ),
+      explanationLocalized: (language) =>
+          'عدد تكرار هذا الذكر في «{0}» هو {1}{2}.'.trf(language, [
+            entry.category.title.tr(language),
+            entry.dhikr.repeat,
+            reference == null ? '' : ' ($reference)',
+          ]),
+      sourceLocalized: (language) => '{0}{1} — الأذكار المحلية'.trf(language, [
+        entry.category.title.tr(language),
+        reference == null ? '' : ' — $reference',
+      ]),
       points: difficulty.points,
       categoryId: entry.category.id,
       dhikrId: entry.dhikr.id,
@@ -699,7 +899,7 @@ class QuizAnswerOutcome {
 
   final bool correct;
 
-  /// النقاط المكتسبة (تشمل مكافأة الوقت إن وجدت).
+  /// النقاط المكتسبة: نقاط السؤال كاملة عند الصواب، وصفر عند غيره.
   final int earnedPoints;
 
   /// null عند انتهاء الوقت دون إجابة.
@@ -710,8 +910,9 @@ class QuizAnswerOutcome {
 
 /// جلسة مسابقة واحدة: أسئلة مرتبة، إجابة فورية، نقاط، ومؤقت اختياري.
 ///
-/// مكافأة الوقت: عند تفعيل المؤقت وتمرير زمن الإجابة، تُضاف حتى
-/// نصف نقاط السؤال تناسبيًا مع الوقت المتبقي.
+/// النقاط على الصواب فقط، لا مكافأة سرعة: سرعة القراءة تختلف
+/// باختلاف الناس وظروفهم، ومكافأتها تظلم البطيء المتقن وتدفع
+/// لعجلة لا تناسب التلاوة. المؤقت الاختياري لتنظيم الوقت وحده.
 class QuizSession {
   QuizSession(this.questions, {this.secondsPerQuestion}) {
     if (questions.isEmpty) {
@@ -736,7 +937,7 @@ class QuizSession {
 
   int get score => _outcomes.fold(0, (sum, o) => sum + o.earnedPoints);
 
-  /// مجموع نقاط الأسئلة دون مكافآت الوقت.
+  /// مجموع نقاط الأسئلة (الحد الأقصى الممكن).
   int get maxScore => questions.fold(0, (sum, q) => sum + q.points);
 
   int get correctCount => _outcomes.where((o) => o.correct).length;
@@ -744,22 +945,11 @@ class QuizSession {
 
   /// يجيب عن السؤال الحالي. يعيد null إن انتهت الجلسة أو سبقت
   /// الإجابة عن هذا السؤال (لا تُحتسب إجابة ثانية).
-  QuizAnswerOutcome? answer(int optionIndex, {Duration? elapsed}) {
+  QuizAnswerOutcome? answer(int optionIndex) {
     if (isFinished || currentAnswered) return null;
     final question = current;
     final correct = question.isCorrect(optionIndex);
-    var earned = 0;
-    if (correct) {
-      earned = question.points;
-      final limit = secondsPerQuestion;
-      if (limit != null && limit > 0 && elapsed != null) {
-        final fraction = (1 - elapsed.inMilliseconds / (limit * 1000)).clamp(
-          0.0,
-          1.0,
-        );
-        earned += (question.points * 0.5 * fraction).round();
-      }
-    }
+    final earned = correct ? question.points : 0;
     final outcome = QuizAnswerOutcome(
       correct: correct,
       earnedPoints: earned,

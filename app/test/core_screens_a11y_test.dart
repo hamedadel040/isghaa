@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/accessibility.dart';
 import 'package:muaalem_app/i18n.dart';
 import 'package:muaalem_app/main.dart';
+import 'package:muaalem_app/quiz_page.dart';
 
 /// مراجعة تصميم الشاشات الأساسية (2026-12-19): تباين الحالات التي
 /// كانت تسقط (أبيض ثابت فوق primary الفاتح في night، تدرج شفاف،
@@ -257,27 +258,29 @@ void main() {
       expect(find.byKey(const ValueKey('tasmeeStartSession')), findsOneWidget);
     });
 
-    testWidgets('أزرار البث: زر مختار بتسمية واحدة', (tester) async {
+    testWidgets('أزرار البث معطّلة بصدق: لا مايك وهمي يُفتح', (tester) async {
       final handle = tester.ensureSemantics();
       await tester.pumpWidget(
         wrap(LiveRoomPage(palette: Palette.night), Palette.night),
       );
       await tester.pump();
-      final mic = find.bySemanticsLabel('افتح المايك');
+      final mic = find.bySemanticsLabel('المايك — غير مفعّل بعد');
       expect(mic, findsOneWidget);
       expect(
         tester.getSemantics(mic),
         matchesSemantics(
-          label: 'افتح المايك',
+          label: 'المايك — غير مفعّل بعد',
           isButton: true,
-          hasSelectedState: true,
-          hasTapAction: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          hasTapAction: false,
         ),
       );
       await tester.ensureVisible(mic);
-      await tester.tap(mic);
+      await tester.tap(mic, warnIfMissed: false);
       await tester.pump();
-      expect(find.bySemanticsLabel('المايك مفتوح'), findsOneWidget);
+      expect(find.bySemanticsLabel('المايك مفتوح'), findsNothing);
+      expect(find.textContaining('لا شيخ معتمد متصل بعد'), findsWidgets);
       handle.dispose();
     });
 
@@ -305,7 +308,7 @@ void main() {
       ('التقدم', (p) => ProgressPage(palette: p)),
       ('المصحف', (p) => MushafPage(palette: p)),
       ('البث', (p) => LiveRoomPage(palette: p)),
-      ('الاختبارات', (p) => ExamsPage(palette: p)),
+      ('الاختبارات', (p) => const QuizPage()),
     ]) {
       testWidgets(name, (tester) async {
         tester.view.physicalSize = const Size(360, 740);

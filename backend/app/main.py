@@ -88,6 +88,7 @@ from .idempotency import (
     hash_identity,
     hash_key,
 )
+from .log_safety import install_log_safety
 from .jobs import (
     PRIORITY_LOW,
     PRIORITY_NORMAL,
@@ -121,6 +122,7 @@ from .store_backends import build_store_backend
 
 VERSION = "0.1.0"
 _CHUNK = 64 * 1024
+install_log_safety()
 log = logging.getLogger("isghaa.api")
 # X-Client-Id (legacy shared-token path only) is a quota key, not a
 # credential: keep it short and boring so it cannot bloat memory or
@@ -237,13 +239,21 @@ class _GuardMiddleware:
     """Pure-ASGI guard for the authenticated upload surface.
 
     Runs, in order, before routing/multipart parsing:
-    1. Content-Length fast-path rejection of oversized bodies;
+    0. header sanity (count/total size, duplicate singleton
+       headers, oversized credential headers) and strict
+       Content-Length / Transfer-Encoding parsing — ambiguous
+       framing is refused, never guessed;
+    1. Content-Length fast-path rejection of oversized bodies
+       (audio cap on /v1/analyze, a small cap everywhere else);
     2. authentication for /v1/analyze and /v1/jobs/* (identity is
        stashed in scope state for the handler);
     3. submission rate limits (per IP+identity and aggregate
        per-IP) for POST /v1/analyze, and generous polling limits
        for GET /v1/jobs/*;
-    4. a hard cap on ACTUAL streamed body bytes for the upload:
+    4. for /v1/analyze, Content-Type (multipart + sane boundary)
+       and Idempotency-Key shape, before a byte is spooled;
+    5. a hard cap on ACTUAL streamed body bytes, under a whole-body
+       deadline (slow-drip bodies get 408, not a pinned spool):
        the body is spooled (RAM to 1MiB, then a temp file) while
        counting, and aborted with 413 the moment it passes
        max_audio_bytes + multipart margin. A chunked upload
@@ -271,6 +281,9 @@ class _GuardMiddleware:
         self._resolve_identity = resolve_identity
         self._client_ip = client_ip
         self._max_body_bytes = settings.max_audio_bytes + 64 * 1024
+        self._max_non_audio_body_bytes = (
+            settings.max_non_audio_body_bytes)
+        self._body_timeout = settings.request_body_timeout_seconds
 
     async def _send_json(self, send, status: int, payload: dict,
                          extra_headers=()) -> None:
@@ -289,6 +302,15 @@ class _GuardMiddleware:
         })
         await send({"type": "http.response.body", "body": body})
 
+    async def _send_error(self, send, status, code, ar, en,
+                          extra_headers=()) -> None:
+        await self._send_json(
+            send, status,
+            {"detail": {"code": code, "message_ar": ar,
+                        "message_en": en}},
+            extra_headers=extra_headers,
+        )
+
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
@@ -296,30 +318,82 @@ class _GuardMiddleware:
         method = scope["method"]
         path = scope["path"]
         headers = Headers(scope=scope)
+        is_analyze = method == "POST" and path == "/v1/analyze"
+        body_cap = (
+            self._max_body_bytes if is_analyze
+            else self._max_non_audio_body_bytes
+        )
+        too_large_code = (
+            "AUDIO_TOO_LARGE" if is_analyze else "REQUEST_TOO_LARGE"
+        )
 
+        # -- 0. Header/framing sanity, before anything is read.
+        # The ASGI server already bounds raw headers, but the guard
+        # must not depend on which server/proxy framed the request:
+        # duplicate singleton headers (two Content-Lengths, two
+        # Authorization lines) and CL+TE together are the classic
+        # request-smuggling shapes, and a multi-KiB credential
+        # header is never legitimate here.
+        raw_headers = scope.get("headers", [])
+        singleton_limits = {
+            b"authorization": 4096,
+            b"content-length": 32,
+            b"content-type": 512,
+            b"transfer-encoding": 64,
+            b"idempotency-key": 8192,
+            b"x-client-id": 8192,
+            b"x-metrics-token": 4096,
+            b"host": 512,
+        }
+        seen_singletons: set[bytes] = set()
+        header_bytes = 0
+        framing_error = len(raw_headers) > 100
+        for name, value in raw_headers:
+            lname = name.lower()
+            header_bytes += len(name) + len(value) + 4
+            if header_bytes > 64 * 1024:
+                framing_error = True
+                break
+            limit = singleton_limits.get(lname)
+            if limit is not None:
+                if lname in seen_singletons or len(value) > limit:
+                    framing_error = True
+                    break
+                seen_singletons.add(lname)
         length = headers.get("content-length")
-        if length is not None:
-            try:
-                too_big = int(length) > self._max_body_bytes
-            except ValueError:
-                too_big = True
-            if too_big:
-                self._metrics.record_error("audio")
-                # AUDIO_TOO_LARGE names the audio file itself; an
-                # oversized body on any other route (register,
-                # health, ...) is a plain request-size refusal, so
-                # clients never branch on an audio code for a
-                # request that carried no audio.
-                code = (
-                    "AUDIO_TOO_LARGE"
-                    if method == "POST" and path == "/v1/analyze"
-                    else "REQUEST_TOO_LARGE"
-                )
-                await self._send_json(send, 413, {"detail": {
-                    "code": code,
-                    "message_ar": "حجم الطلب يتجاوز الحد المسموح.",
-                    "message_en": "Request body exceeds the size limit."}})
-                return
+        transfer_encoding = headers.get("transfer-encoding")
+        declared_length: int | None = None
+        if not framing_error and length is not None:
+            stripped = length.strip()
+            if not re.fullmatch(r"[0-9]{1,20}", stripped):
+                framing_error = True  # negative / signed / junk
+            else:
+                declared_length = int(stripped)
+        if not framing_error and transfer_encoding is not None:
+            if length is not None or (
+                transfer_encoding.replace(" ", "").lower() != "chunked"
+            ):
+                framing_error = True
+        if framing_error:
+            self._metrics.record_error("validation")
+            await self._send_error(
+                send, 400, "BAD_REQUEST",
+                "طلب غير صالح.", "Bad request.")
+            return
+
+        # -- 1. Declared-size fast path (route-specific cap).
+        if declared_length is not None and declared_length > body_cap:
+            self._metrics.record_error("audio")
+            # AUDIO_TOO_LARGE names the audio file itself; an
+            # oversized body on any other route (register,
+            # health, ...) is a plain request-size refusal, so
+            # clients never branch on an audio code for a
+            # request that carried no audio.
+            await self._send_error(
+                send, 413, too_large_code,
+                "حجم الطلب يتجاوز الحد المسموح.",
+                "Request body exceeds the size limit.")
+            return
 
         # Authenticate BEFORE routing/multipart parsing, so an
         # unauthenticated or forged-token upload is rejected
@@ -373,9 +447,7 @@ class _GuardMiddleware:
             self._poll_limiter.record(identity_key)
             self._poll_ip_limiter.record(ip_key)
 
-        spool = None
-        downstream_receive = receive
-        if method == "POST" and path == "/v1/analyze":
+        if is_analyze:
             # Rate-limit before the upload is read/spooled: a
             # limited flood must not pay (or make us pay) full
             # upload + spool cost per request.
@@ -404,17 +476,99 @@ class _GuardMiddleware:
                 return
             self._limiter.record(identity_key)
             self._ip_limiter.record(ip_key)
-            # Spool the body under the byte cap (see class notes).
+            # Cheap shape checks BEFORE spooling up to 10 MiB: a
+            # non-multipart body or a malformed Idempotency-Key
+            # used to be discovered only after the whole upload
+            # was spooled and multipart-parsed.
+            content_type = headers.get("content-type") or ""
+            media_type, _, params = content_type.partition(";")
+            boundary = None
+            for param in params.split(";"):
+                key, _, value = param.partition("=")
+                if key.strip().lower() == "boundary":
+                    boundary = value.strip().strip('"')
+            media = media_type.strip().lower()
+            if content_type.strip() and (
+                # urlencoded is allowed through to field
+                # validation (it cannot carry the file, so it
+                # 422s there, as before); anything that is not a
+                # form encoding at all is refused before spooling.
+                media not in (
+                    "multipart/form-data",
+                    "application/x-www-form-urlencoded",
+                )
+                or (
+                    media == "multipart/form-data"
+                    and (
+                        not boundary
+                        or not re.fullmatch(
+                            r"[A-Za-z0-9'()+_,\-./:=?]{1,70}",
+                            boundary)
+                    )
+                )
+            ):
+                self._metrics.record_error("validation")
+                await self._send_error(
+                    send, 415, "UNSUPPORTED_MEDIA_TYPE",
+                    "يجب إرسال الصوت بصيغة multipart/form-data.",
+                    "Audio must be sent as multipart/form-data.")
+                return
+            idempotency_key = (
+                headers.get("idempotency-key") or "").strip()
+            if idempotency_key and not IDEMPOTENCY_KEY_RE.match(
+                idempotency_key
+            ):
+                self._metrics.record_error("validation")
+                await self._send_error(
+                    send, 422, "INVALID_IDEMPOTENCY_KEY",
+                    "مفتاح عدم التكرار غير صالح.",
+                    "Invalid Idempotency-Key.")
+                return
+
+        spool = None
+        downstream_receive = receive
+        # Spool any body that actually arrives (analyze always, so
+        # an empty/missing body still reaches validation; other
+        # routes only when a body is declared or chunked) under
+        # the route cap AND a whole-body deadline. Without the
+        # deadline a slow-drip upload pinned its connection and
+        # spool file indefinitely; without spooling non-audio
+        # routes, a chunked register/health body was unbounded.
+        if is_analyze or transfer_encoding is not None or (
+            declared_length or 0
+        ) > 0:
             tmp_dir = self._settings.tmp_dir
             if tmp_dir is not None:
                 tmp_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
             spool = tempfile.SpooledTemporaryFile(
-                max_size=1024 * 1024,
+                max_size=min(1024 * 1024, body_cap),
                 dir=str(tmp_dir) if tmp_dir is not None else None,
             )
             seen = 0
+            deadline = time.monotonic() + self._body_timeout
             while True:
-                message = await receive()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    spool.close()
+                    self._metrics.record_error("request_timeout")
+                    await self._send_error(
+                        send, 408, "REQUEST_TIMEOUT",
+                        "استغرق إرسال الطلب وقتًا طويلًا؛ حاول مجددًا.",
+                        "Request body took too long to arrive; "
+                        "retry.")
+                    return
+                try:
+                    message = await asyncio.wait_for(
+                        receive(), timeout=remaining)
+                except TimeoutError:
+                    spool.close()
+                    self._metrics.record_error("request_timeout")
+                    await self._send_error(
+                        send, 408, "REQUEST_TIMEOUT",
+                        "استغرق إرسال الطلب وقتًا طويلًا؛ حاول مجددًا.",
+                        "Request body took too long to arrive; "
+                        "retry.")
+                    return
                 if message["type"] == "http.disconnect":
                     spool.close()
                     return  # client went away mid-upload
@@ -422,13 +576,13 @@ class _GuardMiddleware:
                     continue
                 chunk = message.get("body", b"")
                 seen += len(chunk)
-                if seen > self._max_body_bytes:
+                if seen > body_cap:
                     spool.close()
                     self._metrics.record_error("audio")
-                    await self._send_json(send, 413, {"detail": {
-                        "code": "AUDIO_TOO_LARGE",
-                        "message_ar": "حجم الطلب يتجاوز الحد المسموح.",
-                        "message_en": "Request body exceeds the size limit."}})
+                    await self._send_error(
+                        send, 413, too_large_code,
+                        "حجم الطلب يتجاوز الحد المسموح.",
+                        "Request body exceeds the size limit.")
                     return
                 spool.write(chunk)
                 if not message.get("more_body", False):
@@ -682,6 +836,23 @@ def create_app(
         analysis_started = time.monotonic()
         outcome = "failed"
         try:
+            if (
+                time.monotonic() - job.enqueued_monotonic
+                >= settings.queue_max_wait_seconds
+            ):
+                # Belt to the queue reaper's braces (injected
+                # queues may not reap): never analyse audio that
+                # waited past the ceiling.
+                outcome = "timeout"
+                job.status = "failed"
+                job.error = "QUEUE_WAIT_TIMEOUT"
+                log.warning(
+                    "job %s expired in queue; audio deleted, quota "
+                    "refunded", job.id)
+                refund_quota(job.identity,
+                             job.request.duration_seconds,
+                             job.quota_day)
+                return
             job_store.update(job)
             job.result = await asyncio.wait_for(
                 model.analyze(job.audio_path, job.request),
@@ -734,7 +905,11 @@ def create_app(
                 outcome, time.monotonic() - analysis_started
             )
             if outcome != "succeeded":
-                metrics.record_error(f"analysis_{outcome}")
+                metrics.record_error(
+                    "queue_wait_timeout"
+                    if job.error == "QUEUE_WAIT_TIMEOUT"
+                    else f"analysis_{outcome}"
+                )
             # Audio is deleted ALWAYS: success, model error, anything.
             job.audio_path.unlink(missing_ok=True)
             job.audio_deleted = not job.audio_path.exists()
@@ -745,9 +920,11 @@ def create_app(
                 log.exception("job store update failed for job %s", job.id)
 
     def refund_dropped(dropped: Job) -> None:
-        # Crash-recovered jobs (durable backends): their quota
+        # Queue-expired and crash-recovered jobs: their quota
         # reservation is refunded to its original day, exactly like
         # stop()-dropped jobs in the lifespan below.
+        if dropped.error == "QUEUE_WAIT_TIMEOUT":
+            metrics.record_error("queue_wait_timeout")
         refund_quota(dropped.identity,
                      dropped.request.duration_seconds,
                      dropped.quota_day)
@@ -800,8 +977,10 @@ def create_app(
                     orphan.unlink()
                     swept += 1
                 except OSError:
-                    log.warning("could not delete orphan temp audio %s",
-                                orphan.name)
+                    # No filename: a planted name could carry
+                    # arbitrary text into the log.
+                    log.warning("could not delete an orphan temp "
+                                "audio file")
             if swept:
                 log.info("deleted %d orphan temp audio file(s)", swept)
         await queue.start()
@@ -815,7 +994,25 @@ def create_app(
             try:
                 warmup = getattr(model, "warmup", None)
                 if warmup is not None:
-                    await warmup()
+                    # Explicit ceiling: a hung weight load must
+                    # fail readiness, not leave it pending forever
+                    # while analyze queues audio onto a model that
+                    # never becomes ready. Cancelling cannot kill
+                    # a load thread already running (to_thread);
+                    # it frees readiness to report the failure.
+                    await asyncio.wait_for(
+                        warmup(),
+                        timeout=settings.model_warmup_timeout_seconds,
+                    )
+            except TimeoutError:
+                readiness.mark_failed()
+                metrics.record_warmup("failed")
+                metrics.record_error("warmup_failed")
+                log.error(
+                    "model warmup timed out after %.3fs; replica is "
+                    "not ready (restart to retry)",
+                    settings.model_warmup_timeout_seconds,
+                )
             except asyncio.CancelledError:
                 task = asyncio.current_task()
                 if task is not None and task.cancelling() > 0:
@@ -1131,6 +1328,9 @@ def create_app(
         "NOT_FOUND": "not_found",
         "METHOD_NOT_ALLOWED": "method_not_allowed",
         "REQUEST_TOO_LARGE": "audio",
+        "REQUEST_TIMEOUT": "request_timeout",
+        "UNSUPPORTED_MEDIA_TYPE": "validation",
+        "BAD_REQUEST": "validation",
     }
 
     # Framework-raised HTTP errors (routing/method) carry a plain

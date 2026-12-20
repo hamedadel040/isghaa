@@ -1377,7 +1377,7 @@ class _KidsPageState extends State<KidsPage> {
                   const SizedBox(height: 8),
                   Text(
                     '{0} • {1} • ×{2}'.trf(context.language, [
-                      item.categoryTitle,
+                      item.categoryTitle.tr(context.language),
                       item.dhikr.reference ?? '',
                       item.dhikr.repeat,
                     ]),
@@ -1412,7 +1412,7 @@ class _KidsPageState extends State<KidsPage> {
           const SizedBox(height: 8),
           Text(
             '{0} • {1}'.trf(context.language, [
-              open.categoryTitle,
+              open.categoryTitle.tr(context.language),
               open.dhikr.reference ?? '',
             ]),
             textAlign: TextAlign.center,

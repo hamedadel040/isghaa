@@ -59,8 +59,9 @@ Booking book(
   participantId: participant,
   displayName: participant,
   declaredMinor: minor,
-  ageYears: age,
+  ageYears: age ?? (minor ? null : 30),
   guardianName: guardian,
+  guardianAgeYears: guardianPresent ? 40 : null,
   guardianPresent: guardianPresent,
   guardianConsentsToAttend: guardianPresent,
   recordingConsent: consent,
@@ -73,6 +74,27 @@ void expectError(void Function() fn, VolunteersError error) {
     fn,
     throwsA(isA<VolunteersException>().having((e) => e.error, 'error', error)),
   );
+}
+
+class _FlakyStore implements VolunteersStore {
+  _FlakyStore(this.inner, {this.failLoads = 0, this.failSaves = false});
+  final MemoryVolunteersStore inner;
+  int failLoads;
+  final bool failSaves;
+  @override
+  Future<VolunteersState> load() async {
+    if (failLoads > 0) {
+      failLoads--;
+      throw StateError('load failed');
+    }
+    return inner.load();
+  }
+
+  @override
+  Future<void> save(VolunteersState state) async {
+    if (failSaves) throw StateError('save failed');
+    return inner.save(state);
+  }
 }
 
 void main() {
@@ -977,6 +999,7 @@ void main() {
       expect(find.textContaining('القاصر يحتاج ولي أمر حاضرًا'), findsWidgets);
 
       await tester.enterText(find.byKey(const Key('book-guardian')), 'أم نور');
+      await tester.enterText(find.byKey(const Key('book-guardian-age')), '40');
       await reveal(tester, find.text('ولي الأمر حاضر وموافق على الحضور'));
       await tester.tap(find.text('ولي الأمر حاضر وموافق على الحضور'));
       await tester.pumpAndSettle();
@@ -996,10 +1019,134 @@ void main() {
       await tester.tap(find.byKey(Key('open-session-${session.id}')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('book-name')), 'الثاني');
+      await tester.enterText(find.byKey(const Key('book-age')), '30');
       await reveal(tester, find.byKey(const Key('book-submit')));
       await tester.tap(find.byKey(const Key('book-submit')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('قائمة الانتظار رقم 1'), findsWidgets);
+      expect(find.textContaining('قائمة الانتظار رقم ١'), findsWidgets);
+    });
+    test('unknown age is not assumed adult; guardian age required', () {
+      final state = stateWith(fullyVerified());
+      final session = schedule(
+        state,
+        capacity: 5,
+        audience: SessionAudience.minors,
+      );
+      expectError(
+        () => state.bookSeat(
+          sessionId: session.id,
+          participantId: 'x',
+          displayName: 'x',
+          now: now,
+        ),
+        VolunteersError.invalidInput,
+      );
+      expectError(
+        () => state.bookSeat(
+          sessionId: session.id,
+          participantId: 'kid',
+          displayName: 'kid',
+          declaredMinor: true,
+          guardianName: 'ولي',
+          guardianPresent: true,
+          guardianConsentsToAttend: true,
+          now: now,
+        ),
+        VolunteersError.guardianMustBeAdult,
+      );
+    });
+
+    testWidgets('empty states are explicit, no live claim in title', (
+      tester,
+    ) async {
+      await pumpPage(tester, VolunteersState());
+      expect(find.text('المتطوعون والجلسات المحلية'), findsOneWidget);
+      expect(find.textContaining('لا ملفات شخصية للشيوخ بعد'), findsOneWidget);
+      await reveal(tester, find.textContaining('لا جلسات مجدولة بعد'));
+      expect(find.textContaining('لا جلسات مجدولة بعد'), findsOneWidget);
+      await reveal(tester, find.textContaining('لا بلاغات بعد'));
+      expect(find.textContaining('لا بلاغات بعد'), findsOneWidget);
+    });
+
+    testWidgets('session time phase does not claim a live broadcast', (
+      tester,
+    ) async {
+      final state = stateWith(fullyVerified());
+      state.sessions.add(
+        LiveSession(
+          id: 's-now',
+          sheikhId: 'sheikh-1',
+          title: 'حلقة الآن',
+          startsAt: now.subtract(const Duration(minutes: 10)),
+          endsAt: now.add(const Duration(minutes: 35)),
+          capacity: 5,
+          audience: SessionAudience.adults,
+          createdAt: now.subtract(const Duration(days: 1)),
+        ),
+      );
+      await pumpPage(tester, state);
+      await reveal(tester, find.text('وقت الجلسة الآن — بلا بث'));
+      expect(find.text('وقت الجلسة الآن — بلا بث'), findsOneWidget);
+      expect(find.text('جارية الآن'), findsNothing);
+    });
+
+    testWidgets('load failure shows error and retry recovers', (tester) async {
+      final store = _FlakyStore(MemoryVolunteersStore(), failLoads: 1);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VolunteersPage(store: store, now: () => now),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('volunteers-load-error')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('volunteers-retry')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('volunteers-load-error')), findsNothing);
+      expect(find.textContaining('لا بث صوت أو فيديو بعد'), findsOneWidget);
+    });
+
+    testWidgets('save failure is reported, not shown as success', (
+      tester,
+    ) async {
+      final store = _FlakyStore(
+        MemoryVolunteersStore(VolunteersState(sheikhs: [fullyVerified()])),
+        failSaves: true,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VolunteersPage(store: store, now: () => now),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'عنوان الجلسة'),
+        'حلقة',
+      );
+      await reveal(tester, find.byKey(const Key('schedule-submit')));
+      await tester.tap(find.byKey(const Key('schedule-submit')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('تعذّر الحفظ على هذا الجهاز'), findsWidgets);
+      expect(find.textContaining('جُدولت «حلقة»'), findsNothing);
+    });
+
+    testWidgets('cancelled session hides booking form with reason', (
+      tester,
+    ) async {
+      final state = stateWith(fullyVerified());
+      final session = schedule(state);
+      state.cancelSession(
+        session.id,
+        actorRole: ActorRole.hostSheikh,
+        actorId: 'sheikh-1',
+        now: now,
+      );
+      await pumpPage(tester, state);
+      await reveal(tester, find.byKey(Key('open-session-${session.id}')));
+      await tester.tap(find.byKey(Key('open-session-${session.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('booking-unavailable')), findsOneWidget);
+      expect(find.text('هذه الجلسة ملغاة.'), findsOneWidget);
+      expect(find.byKey(const Key('book-submit')), findsNothing);
     });
   });
 }

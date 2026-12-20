@@ -12,6 +12,8 @@ void main() {
       sections.map((s) => '${s.titleAr}\n${s.bodyAr}').join('\n');
   String allEn(List<LegalSection> sections) =>
       sections.map((s) => '${s.titleEn}\n${s.bodyEn}').join('\n');
+  String allId(List<LegalSection> sections) =>
+      sections.map((s) => '${s.titleId}\n${s.bodyId}').join('\n');
 
   group('محتوى المسودة', () {
     test('كل قسم مكتمل باللغتين', () {
@@ -20,6 +22,8 @@ void main() {
         expect(section.bodyAr.trim(), isNotEmpty);
         expect(section.titleEn.trim(), isNotEmpty);
         expect(section.bodyEn.trim(), isNotEmpty);
+        expect(section.titleId.trim(), isNotEmpty);
+        expect(section.bodyId.trim(), isNotEmpty);
       }
       expect(kPrivacySections.length, greaterThanOrEqualTo(10));
       expect(kTermsSections.length, greaterThanOrEqualTo(7));
@@ -98,6 +102,26 @@ void main() {
       expect(en, contains('Idempotency-Key'));
       expect(ar, contains('لحدّ معدل'));
       expect(en, contains('rate limiting'));
+      // تدقيق 2026-12-20: تجديد جلسة تلقائي عند فتح الحساب،
+      // حقول عائلة الخادم، النسختان التلقائيتان المحليتان،
+      // spool الباك إند ومسح اليتامى المشروط، وحدود الجرد.
+      final id = allId(kPrivacySections);
+      expect(ar, contains('توكن التحديث وحده تلقائيًا عند فتح قسم'));
+      expect(en, contains('send the refresh token alone'));
+      expect(id, contains('mengirim token penyegaran saja'));
+      expect(ar, contains('بصمة كود الدعوة'));
+      expect(en, contains('invite-code fingerprint'));
+      expect(id, contains('sidik jari kode undangan'));
+      expect(ar, contains('نسخة أمان قبل الاسترجاع اليدوي'));
+      expect(en, contains('pre-restore safety copy'));
+      expect(id, contains('salinan pengaman sebelum pemulihan'));
+      expect(ar, contains('مسح اليتامى عند الإقلاع التالي يعمل فقط'));
+      expect(en, contains('orphan sweep at next startup runs only'));
+      expect(id, contains('pembersihan berkas yatim'));
+      expect(ar, contains('لا يُفحص حضوره الفعلي حاليًا'));
+      expect(en, contains('does not currently check its actual presence'));
+      expect(ar, isNot(contains('وكلها تظهر في جرد الخصوصية')));
+      expect(en, isNot(contains('all are listed in the privacy inventory')));
       // لا ادعاءات كاذبة شائعة.
       expect(ar, isNot(contains('نحذف تسجيلك من جهازك تلقائيًا')));
       expect(en.toLowerCase(), isNot(contains('we never store anything')));
@@ -114,6 +138,11 @@ void main() {
       expect(en, contains('AGPL-3.0-or-later'));
       expect(ar, contains('لا ضمان توفر'));
       expect(en, contains('No availability is guaranteed'));
+      // لا ادعاء «لا حساب» مع عميل حساب اختياري خامل في الكود.
+      expect(ar, isNot(contains('لأنه لا حساب ولا نسخة لدينا')));
+      expect(en, isNot(contains('there is no account and no copy')));
+      expect(ar, contains('في الاستخدام المحلي كضيف'));
+      expect(en, contains('in local guest use'));
     });
 
     test('وثائق docs موجودة ومتسقة في التحفظات', () {
@@ -131,6 +160,14 @@ void main() {
       expect(privacy, contains('first-setup choices'));
       expect(privacy, contains('لا بحث صوتيًا في التطبيق'));
       expect(privacy, contains('no voice search'));
+      // وثائق docs لا تنفي عائلة الخادم/الحساب الاختياري.
+      expect(privacy, contains('عائلة الخادم الاختيارية'));
+      expect(privacy, contains('optional server family'));
+      expect(privacy, contains('isghaa.pre_restore_safety.v1'));
+      expect(privacy, contains('ISGHAA_TMP_DIR'));
+      expect(privacy, isNot(contains('ولا تُرسل لخادم في الكود الحالي')));
+      expect(terms, isNot(contains('لأنه لا حساب ولا نسخة لدينا')));
+      expect(terms, isNot(contains('there are no accounts,')));
       expect(terms, contains('AGPL-3.0-or-later'));
       expect(terms, contains('privacy-policy.md'));
     });

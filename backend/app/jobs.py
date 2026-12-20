@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -53,8 +54,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Awaitable, Callable
 
+from .log_safety import install_log_safety
 from .model_port import AnalysisRequest, AnalysisResult
 
+install_log_safety()
 log = logging.getLogger("isghaa.jobs")
 
 PRIORITY_NORMAL = "normal"
@@ -69,6 +72,12 @@ REFUSAL_IDENTITY_LIMIT = "identity_queue_limit"  # own waiting cap
 # submit) while bounding one identity to 16/1000 of the default
 # global queue and its queued-audio disk footprint.
 DEFAULT_MAX_WAITING_PER_IDENTITY = 16
+
+# Default hard ceiling on queue wait (config overrides it). Past
+# it a queued job fails as QUEUE_WAIT_TIMEOUT (audio deleted,
+# quota refunded via on_dropped): a recording must not sit on
+# disk waiting for days behind a deep queue.
+DEFAULT_QUEUE_MAX_WAIT_SECONDS = 3600.0
 
 
 @dataclass(frozen=True)
@@ -258,14 +267,23 @@ class JobQueue:
         handler: Callable[[Job], Awaitable[None]],
         store=None,  # JobStorePort (app/ports.py); in-memory default
         max_waiting_per_identity: int = DEFAULT_MAX_WAITING_PER_IDENTITY,
+        queue_max_wait_seconds: float = DEFAULT_QUEUE_MAX_WAIT_SECONDS,
+        on_dropped: Callable[[Job], None] | None = None,
     ) -> None:
         if max_waiting_per_identity <= 0:
             raise ValueError("max_waiting_per_identity must be positive")
+        if not math.isfinite(queue_max_wait_seconds) or (
+            queue_max_wait_seconds <= 0
+        ):
+            raise ValueError(
+                "queue_max_wait_seconds must be positive and finite")
         self._max_concurrency = max_concurrency
         self._max_size = max_size
         self._max_waiting_per_identity = max_waiting_per_identity
         self._low_max_wait = low_priority_max_wait_seconds
         self._handler = handler
+        self._queue_max_wait = queue_max_wait_seconds
+        self._on_dropped = on_dropped
         self.store = store or InMemoryJobStore()
         self._waiting: list[Job] = []
         self._running = 0
@@ -275,6 +293,7 @@ class JobQueue:
         self._running_by_identity: dict[str, int] = {}
         self._condition = asyncio.Condition()
         self._workers: list[asyncio.Task] = []
+        self._reaper: asyncio.Task | None = None
         self._closed = False
 
     # -- lifecycle -----------------------------------------------------
@@ -284,6 +303,57 @@ class JobQueue:
             asyncio.create_task(self._worker(), name=f"isghaa-worker-{i}")
             for i in range(self._max_concurrency)
         ]
+        self._reaper = asyncio.create_task(
+            self._expire_loop(), name="isghaa-queue-expiry")
+
+    def _fail_waiting(self, job: Job, error: str) -> None:
+        job.audio_path.unlink(missing_ok=True)
+        job.audio_deleted = not job.audio_path.exists()
+        job.status = "failed"
+        job.error = error
+        job.finished_at = datetime.now(timezone.utc)
+        try:
+            self.store.update(job)
+        except Exception:
+            log.exception("job store update failed for job %s", job.id)
+
+    async def expire_waiting(self) -> list[Job]:
+        """Fail jobs that waited past the ceiling (audio deleted,
+        quota refunded via on_dropped). Removal under the
+        condition lock races worker claims safely: a job is
+        either claimed, expired, or stop()-dropped, never two."""
+        now = time.monotonic()
+        async with self._condition:
+            expired = [
+                job for job in self._waiting
+                if now - job.enqueued_monotonic >= self._queue_max_wait
+            ]
+            for job in expired:
+                self._waiting.remove(job)
+        for job in expired:
+            self._fail_waiting(job, "QUEUE_WAIT_TIMEOUT")
+            log.warning(
+                "job %s expired in queue after %.3fs; audio deleted, "
+                "quota refunded", job.id, self._queue_max_wait)
+            if self._on_dropped is not None:
+                try:
+                    self._on_dropped(job)
+                except Exception:
+                    log.exception("on_dropped failed for job %s", job.id)
+        return expired
+
+    async def _expire_loop(self) -> None:
+        interval = min(30.0, max(0.05, self._queue_max_wait / 4))
+        while not self._closed:
+            await asyncio.sleep(interval)
+            if self._closed:
+                break
+            try:
+                await self.expire_waiting()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("queue expiry sweep failed; retrying")
 
     async def stop(self) -> list[Job]:
         """Stop workers. Queued-but-never-run jobs still hold audio on
@@ -299,16 +369,15 @@ class JobQueue:
             self._closed = True
             dropped = list(self._waiting)
             self._waiting.clear()
-        for job in dropped:
-            job.audio_path.unlink(missing_ok=True)
-            job.audio_deleted = not job.audio_path.exists()
-            job.status = "failed"
-            job.error = "SERVICE_SHUTDOWN"
-            job.finished_at = datetime.now(timezone.utc)
+        if self._reaper is not None:
+            self._reaper.cancel()
             try:
-                self.store.update(job)
-            except Exception:
-                log.exception("job store update failed for job %s", job.id)
+                await self._reaper
+            except asyncio.CancelledError:
+                pass
+            self._reaper = None
+        for job in dropped:
+            self._fail_waiting(job, "SERVICE_SHUTDOWN")
         for task in self._workers:
             task.cancel()
         for task in self._workers:
@@ -338,6 +407,7 @@ class JobQueue:
             )
             if own_waiting >= self._max_waiting_per_identity:
                 return QueueSubmission(refusal=REFUSAL_IDENTITY_LIMIT)
+            job.enqueued_monotonic = time.monotonic()
             job.fair_round = own_waiting + self._running_by_identity.get(
                 job.identity, 0)
             self.store.put(job)

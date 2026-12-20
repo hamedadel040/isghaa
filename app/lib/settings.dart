@@ -823,13 +823,12 @@ const List<LocalDataItem> kLocalDataRegistry = [
   LocalDataItem(
     key: 'isghaa.volunteers.v1',
     titleArabic: 'المعلمون المتطوعون والحجوزات',
-    descriptionArabic: 'جلسات التسميع المباشر وحجوزاتها على هذا الجهاز.',
+    descriptionArabic:
+        'سجلات جلسات المتطوعين وحجوزاتها المحلية على هذا الجهاز (لا بث بعد).',
     titleEnglish: 'Volunteer teachers & bookings',
-    descriptionEnglish:
-        'Live recitation sessions and their bookings on this device.',
+    descriptionEnglish: 'Local volunteer-session records and bookings on this device (no live broadcast yet).',
     titleIndonesian: 'Guru sukarelawan & pemesanan',
-    descriptionIndonesian:
-        'Sesi bacaan langsung dan pemesanannya di perangkat ini.',
+    descriptionIndonesian: 'Catatan sesi sukarelawan lokal dan pemesanannya di perangkat ini (belum ada siaran langsung).',
     sensitivity: LocalDataSensitivity.personal,
     valueKind: LocalDataValueKind.jsonString,
   ),
@@ -978,6 +977,18 @@ const List<LocalDataItem> kLocalDataRegistry = [
     valueKind: LocalDataValueKind.jsonString,
     backupEligible: false,
   ),
+  LocalDataItem(
+    key: 'isghaa.pre_restore_safety.v1',
+    titleArabic: 'نسخة أمان قبل الاسترجاع',
+    descriptionArabic: 'نسخة تلقائية من بياناتك المحلية تُحفظ على الجهاز قبل أي استرجاع يدوي، للتراجع إن فشل الاسترجاع أو غيّرت رأيك بعده. لا تدخل النسخة الاحتياطية ولا تغادر الجهاز، ويمكن حذفها من صفحة الاسترجاع اليدوي.',
+    titleEnglish: 'Pre-restore safety copy',
+    descriptionEnglish: 'An automatic on-device copy of your local data taken before any manual restore, so you can undo if the restore fails or you change your mind afterwards. Never in backups and never leaves the device; you can delete it from the manual restore page.',
+    titleIndonesian: 'Salinan pengaman sebelum pemulihan',
+    descriptionIndonesian: 'Salinan otomatis data lokal Anda di perangkat yang diambil sebelum pemulihan manual apa pun, agar Anda dapat membatalkannya jika pemulihan gagal atau Anda berubah pikiran sesudahnya. Tidak pernah dalam cadangan dan tidak meninggalkan perangkat; Anda dapat menghapusnya dari halaman pemulihan manual.',
+    sensitivity: LocalDataSensitivity.personal,
+    valueKind: LocalDataValueKind.jsonString,
+    backupEligible: false,
+  ),
 ];
 
 LocalDataItem? localDataItemForKey(String key) {
@@ -1078,6 +1089,16 @@ enum BackupErrorKind {
 
   /// إصدار/طريقة تشفير أحدث مما تعرفه هذه النسخة من التطبيق.
   unsupportedVersion,
+
+  /// تعذّر حفظ نسخة الأمان قبل الاسترجاع؛ أُلغي قبل لمس أي شيء.
+  safetyCopyFailed,
+
+  /// فشل الاسترجاع في المنتصف وتم التراجع كاملًا من نسخة الأمان.
+  restoreRolledBack,
+
+  /// فشل الاسترجاع وفشل التراجع التلقائي؛ نسخة الأمان باقية
+  /// للتراجع اليدوي.
+  restoreRollbackFailed,
 }
 
 /// رفض نسخة احتياطية تالفة/غير صالحة، برسالة عربية للمستخدم.
@@ -1169,6 +1190,17 @@ const Map<String, String> kBackupMessagesIndonesian = {
       'Cadangan mengandung item yang tidak diizinkan.',
   'بصمة سلامة النسخة لا تطابق محتواها؛ الملف تالف أو معدّل. لم يُستعد أي شيء.': 'Checksum integritas cadangan tidak cocok dengan isinya; berkas rusak atau diubah. Tidak ada yang dipulihkan.',
   'النسخة تالفة عند بيانات التنزيلات.': 'Cadangan rusak pada data unduhan.',
+  'تعذّر حفظ نسخة أمان من بياناتك الحالية، فأُلغي الاسترجاع قبل لمس أي شيء.': 'Salinan pengaman data Anda saat ini tidak dapat disimpan, sehingga pemulihan dibatalkan sebelum menyentuh apa pun.',
+  'بياناتك الحالية أكبر من أن تُحفظ نسخة أمان منها على الجهاز، فأُلغي الاسترجاع قبل لمس أي شيء.': 'Data Anda saat ini terlalu besar untuk menyimpan salinan pengamannya di perangkat ini, sehingga pemulihan dibatalkan sebelum menyentuh apa pun.',
+  'فشل الاسترجاع في المنتصف، فأُعيدت بياناتك السابقة كاملة من نسخة الأمان. لم يضع شيء.': 'Pemulihan gagal di tengah jalan, sehingga data Anda sebelumnya dikembalikan sepenuhnya dari salinan pengaman. Tidak ada yang hilang.',
+  'فشل التراجع في المنتصف، فأُعيدت حالتك قبل التراجع كاملة. لم يضع شيء.': 'Pembatalan gagal di tengah jalan, sehingga keadaan Anda sebelum pembatalan dikembalikan sepenuhnya. Tidak ada yang hilang.',
+  'فشل استرجاع نسخة ما قبل الترقية في المنتصف، فأُعيدت بياناتك السابقة كاملة من نسخة الأمان. لم يضع شيء.': 'Memulihkan salinan sebelum peningkatan gagal di tengah jalan, sehingga data Anda sebelumnya dikembalikan sepenuhnya dari salinan pengaman. Tidak ada yang hilang.',
+  'فشل الاسترجاع وفشل التراجع التلقائي أيضًا. نسخة الأمان ما تزال محفوظة على الجهاز؛ جرّب التراجع اليدوي من صفحة الاسترجاع ولا تحذف بيانات التطبيق.': 'Pemulihan gagal dan pengembalian otomatis juga gagal. Salinan pengaman masih ada di perangkat ini; coba pembatalan manual di halaman pemulihan dan jangan hapus data aplikasi.',
+  'لا توجد نسخة أمان صالحة للتراجع إليها. لم يُغيَّر أي شيء.': 'Tidak ada salinan pengaman yang valid untuk dibatalkan. Tidak ada yang diubah.',
+  'لا توجد نسخة ما قبل ترقية صالحة لاسترجاعها. لم يُغيَّر أي شيء.': 'Tidak ada salinan sebelum peningkatan yang valid untuk dipulihkan. Tidak ada yang diubah.',
+  'بيانات هذا الجهاز من إصدار أحدث من التطبيق؛ حدّث التطبيق أولًا. لم يُلمس أي شيء.': 'Data perangkat ini dari versi aplikasi yang lebih baru; perbarui aplikasi terlebih dahulu. Tidak ada yang disentuh.',
+  'علامة إصدار البيانات على الجهاز تالفة؛ لم يُلمس أي شيء حتى لا تضيع بياناتك.': 'Penanda versi data di perangkat ini rusak; tidak ada yang disentuh agar data Anda tidak hilang.',
+  'نسخة ما قبل الترقية هذه لترقية أحدث مما يدعمه هذا التطبيق؛ حدّث التطبيق أولًا. لم يُلمس أي شيء.': 'Salinan sebelum peningkatan ini untuk peningkatan yang lebih baru daripada yang didukung aplikasi ini; perbarui aplikasi terlebih dahulu. Tidak ada yang disentuh.',
 };
 
 /// نسخة احتياطية مُتحقق منها وجاهزة للتطبيق بعد تأكيد المستخدم.

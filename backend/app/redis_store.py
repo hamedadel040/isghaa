@@ -35,6 +35,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import time
 import uuid
 from datetime import date, datetime, timezone
@@ -49,6 +50,7 @@ from .idempotency import (
 from .job_record import record_to_job
 from .jobs import (
     DEFAULT_MAX_WAITING_PER_IDENTITY,
+    DEFAULT_QUEUE_MAX_WAIT_SECONDS,
     REFUSAL_IDENTITY_LIMIT,
     REFUSAL_QUEUE_FULL,
     Job,
@@ -356,14 +358,21 @@ class RedisJobQueue:
         recovery_interval_seconds: float = 30.0,
         instance_id: str | None = None,
         max_waiting_per_identity: int = DEFAULT_MAX_WAITING_PER_IDENTITY,
+        queue_max_wait_seconds: float = DEFAULT_QUEUE_MAX_WAIT_SECONDS,
     ) -> None:
         if max_waiting_per_identity <= 0:
             raise ValueError("max_waiting_per_identity must be positive")
+        if not math.isfinite(queue_max_wait_seconds) or (
+            queue_max_wait_seconds <= 0
+        ):
+            raise ValueError(
+                "queue_max_wait_seconds must be positive and finite")
         self._client = client
         self.store = store
         self._max_concurrency = max_concurrency
         self._max_size = max_size
         self._max_waiting_per_identity = max_waiting_per_identity
+        self._queue_max_wait = queue_max_wait_seconds
         self._low_max_wait = low_priority_max_wait_seconds
         self._handler = handler
         self._prefix = prefix
@@ -429,11 +438,15 @@ class RedisJobQueue:
 
     async def _heartbeat_loop(self) -> None:
         while not self._stopping:
-            await asyncio.sleep(max(self._heartbeat_ttl / 3, 0.01))
+            await asyncio.sleep(min(
+                max(self._heartbeat_ttl / 3, 0.01),
+                max(0.05, self._queue_max_wait / 4),
+            ))
             if self._stopping:
                 break
             try:
                 self._heartbeat()
+                self.expire_waiting()
                 now = time.monotonic()
                 if now - self._last_recovery >= self._recovery_interval:
                     self._last_recovery = now
@@ -501,6 +514,7 @@ class RedisJobQueue:
             # refunds quota and deletes the audio.
             return QueueSubmission(refusal=REFUSAL_QUEUE_FULL)
         job.instance_id = self.instance_id
+        job.enqueued_monotonic = time.monotonic()
         job.enqueued_at = datetime.now(timezone.utc)
         self._registry[job.id] = job
         now_ms = int(time.time() * 1000)
@@ -556,6 +570,52 @@ class RedisJobQueue:
     @property
     def running(self) -> int:
         return self._running
+
+    def expire_waiting(self) -> list[Job]:
+        """Fail own jobs that waited past the ceiling. Winning the
+        ZREM from a waiting set is the atomic claim race: if a
+        worker claimed the job first, the member is in the running
+        set and expiry does nothing."""
+        now = time.monotonic()
+        candidates = {
+            job.id: job for job in list(self._registry.values())
+            if job.status == "queued"
+            and now - job.enqueued_monotonic >= self._queue_max_wait
+        }
+        if not candidates:
+            return []
+        expired: list[Job] = []
+        for key in (self._normal_key, self._low_key):
+            for member in self._client.zrange(key, 0, -1):
+                owner, job_id = _parse_member(member)
+                job = candidates.get(job_id)
+                if owner != self.instance_id or job is None:
+                    continue
+                if not self._client.zrem(key, member):
+                    continue  # claimed first
+                candidates.pop(job_id, None)
+                self._registry.pop(job_id, None)
+                job.audio_path.unlink(missing_ok=True)
+                job.audio_deleted = not job.audio_path.exists()
+                job.status = "failed"
+                job.error = "QUEUE_WAIT_TIMEOUT"
+                job.finished_at = datetime.now(timezone.utc)
+                try:
+                    self.store.update(job)
+                except Exception:
+                    log.exception(
+                        "job store update failed for job %s", job.id)
+                log.warning(
+                    "job %s expired in queue; audio deleted, quota "
+                    "refunded", job.id)
+                expired.append(job)
+                if self._on_dropped is not None:
+                    try:
+                        self._on_dropped(job)
+                    except Exception:
+                        log.exception(
+                            "on_dropped failed for job %s", job.id)
+        return expired
 
     # -- crash recovery --------------------------------------------------
     def recover_orphaned(self) -> list[Job]:

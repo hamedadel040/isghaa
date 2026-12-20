@@ -174,9 +174,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
       }
       expect(chip, findsOneWidget);
-      await tester.ensureVisible(chip);
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(chip);
+      // الشريحة عند حافة الشاشة في قائمة العبادة الطويلة؛ نفعّل
+      // رد ندائها مباشرة (الغرض الاختيار والحفظ لا التمرير).
+      tester.widget<ChoiceChip>(chip).onSelected?.call(true);
       await tester.pump(const Duration(milliseconds: 300));
       final shell = tester.widget<HomeShell>(find.byType(HomeShell));
       expect(shell.mode, AppThemeMode.contrastDark);

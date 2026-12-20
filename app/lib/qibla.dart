@@ -39,7 +39,11 @@ const double _earthRadiusKm = 6371;
 
 /// نتيجة حساب القبلة لمكان واحد.
 class QiblaResult {
-  const QiblaResult({required this.bearingDegrees, required this.distanceKm});
+  const QiblaResult({
+    required this.bearingDegrees,
+    required this.distanceKm,
+    this.isBearingUndefined = false,
+  });
 
   /// اتجاه القبلة بالدرجات من الشمال الحقيقي، في المجال [0, 360).
   final double bearingDegrees;
@@ -49,13 +53,20 @@ class QiblaResult {
 
   /// الاتجاه بالعربية (شمال/شمال شرق/شرق...).
   String get cardinalArabic => cardinalDirectionArabic(bearingDegrees);
+
+  /// لا اتجاه ذا معنى: عند الكعبة نفسها (أي اتجاه حولها)، أو عند
+  /// نقطة مقابلتها تمامًا على الكرة (كل الاتجاهات دوائر عظمى تمر
+  /// بالكعبة)، أو عند القطبين (خط الطول نفسه اختياري هناك).
+  /// [bearingDegrees] عندها قيمة شكلية لا تُعرض كاتجاه.
+  final bool isBearingUndefined;
 }
 
 void _validateCoordinates(double latitude, double longitude) {
-  if (latitude < -90 || latitude > 90) {
+  // isFinite أولًا: مقارنات NaN كلها false فكان يمرّ وينتج اتجاه NaN.
+  if (!latitude.isFinite || latitude < -90 || latitude > 90) {
     throw ArgumentError.value(latitude, 'latitude', 'يجب أن يكون بين -90 و90');
   }
-  if (longitude < -180 || longitude > 180) {
+  if (!longitude.isFinite || longitude < -180 || longitude > 180) {
     throw ArgumentError.value(
       longitude,
       'longitude',
@@ -95,14 +106,27 @@ double qiblaDistanceKm({required double latitude, required double longitude}) {
   return 2 * _earthRadiusKm * math.asin(math.sqrt(a.clamp(0.0, 1.0)));
 }
 
-/// الاتجاه والمسافة معًا.
+/// الاتجاه والمسافة معًا، مع علم «لا اتجاه ذا معنى» عند الكعبة
+/// ونقطة مقابلتها والقطبين (انظر [QiblaResult.isBearingUndefined]).
 QiblaResult calculateQibla({
   required double latitude,
   required double longitude,
-}) => QiblaResult(
-  bearingDegrees: qiblaBearingDegrees(latitude: latitude, longitude: longitude),
-  distanceKm: qiblaDistanceKm(latitude: latitude, longitude: longitude),
-);
+}) {
+  final distance = qiblaDistanceKm(latitude: latitude, longitude: longitude);
+  // أقصى مسافة على الكرة π×6371 ≈ 20015 كم (نقطة المقابلة).
+  final undefined =
+      distance < 0.5 ||
+      distance > math.pi * _earthRadiusKm - 0.5 ||
+      latitude.abs() >= 90;
+  return QiblaResult(
+    bearingDegrees: qiblaBearingDegrees(
+      latitude: latitude,
+      longitude: longitude,
+    ),
+    distanceKm: distance,
+    isBearingUndefined: undefined,
+  );
+}
 
 const List<String> _cardinalsArabic = [
   'شمال',
@@ -117,6 +141,13 @@ const List<String> _cardinalsArabic = [
 
 /// اسم الاتجاه بالعربية لأقرب جهة من الجهات الثماني.
 String cardinalDirectionArabic(double bearingDegrees) {
+  if (!bearingDegrees.isFinite) {
+    throw ArgumentError.value(
+      bearingDegrees,
+      'bearingDegrees',
+      'يجب أن يكون رقمًا منتهيًا',
+    );
+  }
   final index = ((_normalizeDegrees(bearingDegrees) + 22.5) ~/ 45) % 8;
   return _cardinalsArabic[index];
 }
@@ -127,6 +158,9 @@ double signedTurnToQibla({
   required double headingDegrees,
   required double bearingDegrees,
 }) {
+  if (!headingDegrees.isFinite || !bearingDegrees.isFinite) {
+    throw ArgumentError('اتجاه غير منتهٍ (NaN/لانهاية) لا معنى له');
+  }
   var diff = _normalizeDegrees(bearingDegrees - headingDegrees);
   if (diff > 180) diff -= 360;
   return diff;
@@ -156,7 +190,10 @@ class FixedCompassPort implements CompassPort {
 
   @override
   Stream<double?> get headingStream => Stream<double?>.value(
-    headingDegrees == null ? null : _normalizeDegrees(headingDegrees!),
+    // قراءة NaN/لانهاية من حساس معطوب = لا حساس، لا بوصلة NaN.
+    headingDegrees == null || !headingDegrees!.isFinite
+        ? null
+        : _normalizeDegrees(headingDegrees!),
   );
 }
 
@@ -164,7 +201,7 @@ class FixedCompassPort implements CompassPort {
 /// فيتحدث الويدجت فورًا. مفيد أيضًا في الاختبارات.
 class ManualCompassPort implements CompassPort {
   ManualCompassPort([double? initialHeading])
-    : _heading = initialHeading == null
+    : _heading = initialHeading == null || !initialHeading.isFinite
           ? null
           : _normalizeDegrees(initialHeading);
 
@@ -175,7 +212,7 @@ class ManualCompassPort implements CompassPort {
   double? get headingDegrees => _heading;
 
   void setHeading(double? headingDegrees) {
-    _heading = headingDegrees == null
+    _heading = headingDegrees == null || !headingDegrees.isFinite
         ? null
         : _normalizeDegrees(headingDegrees);
     _controller.add(_heading);
@@ -256,10 +293,28 @@ class _QiblaPageState extends State<QiblaPage> {
           text: scheme.onSurface,
           muted: scheme.onSurfaceVariant,
         );
-    final result = calculateQibla(
-      latitude: widget.latitude,
-      longitude: widget.longitude,
-    );
+    final QiblaResult result;
+    try {
+      result = calculateQibla(
+        latitude: widget.latitude,
+        longitude: widget.longitude,
+      );
+    } on ArgumentError {
+      return Directionality(
+        textDirection: context.language.textDirection,
+        child: Scaffold(
+          appBar: AppBar(title: Text('القبلة'.tr(context.language))),
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              'تعذّر حساب القبلة: الإحداثيات غير صالحة. اختر مدينة أو صحّح خطي العرض والطول.'
+                  .tr(context.language),
+              style: TextStyle(color: palette.text, fontSize: 15),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Directionality(
       textDirection: context.language.textDirection,
@@ -268,7 +323,11 @@ class _QiblaPageState extends State<QiblaPage> {
         body: StreamBuilder<double?>(
           stream: widget.compassPort?.headingStream,
           builder: (context, snapshot) {
-            final sensorHeading = snapshot.data;
+            // حساس يبث NaN/لانهاية يُعامل كغياب حساس لا كاتجاه.
+            final rawHeading = snapshot.data;
+            final sensorHeading = rawHeading != null && rawHeading.isFinite
+                ? rawHeading
+                : null;
             final heading = sensorHeading ?? _manualHeading;
             return SingleChildScrollView(
               padding: const EdgeInsets.all(16),
@@ -283,10 +342,13 @@ class _QiblaPageState extends State<QiblaPage> {
                     ),
                   const SizedBox(height: 8),
                   Text(
-                    'اتجاه القبلة: {0}° ({1})'.trf(context.language, [
-                      result.bearingDegrees.round(),
-                      result.cardinalArabic.tr(context.language),
-                    ]),
+                    result.isBearingUndefined
+                        ? 'أنت عند الكعبة أو نقطة مقابلتها أو أحد القطبين، فلا اتجاه واحدًا ذا معنى هنا.'
+                              .tr(context.language)
+                        : 'اتجاه القبلة: {0}° ({1})'.trf(context.language, [
+                            result.bearingDegrees.round(),
+                            result.cardinalArabic.tr(context.language),
+                          ]),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: palette.text,
@@ -362,7 +424,11 @@ class _QiblaPageState extends State<QiblaPage> {
   ) {
     final String message;
     final IconData icon;
-    if (heading == null) {
+    if (result.isBearingUndefined) {
+      icon = Icons.explore_outlined;
+      message = 'لا اتجاه قبلة واحدًا يُحسب من هذا الموضع تحديدًا؛ ابتعد قليلًا عن النقطة نفسها وسيظهر الاتجاه.'
+          .tr(context.language);
+    } else if (heading == null) {
       icon = Icons.explore_off_outlined;
       message = 'لا يتوفر حساس بوصلة حاليًا، فالبوصلة ثابتة وشمالها لأعلى. وجّه أعلى الهاتف نحو الشمال ثم أدره {0}° باتجاه عقارب الساعة ({1})، أو أدخل اتجاه الهاتف يدويًا بالأسفل.'
           .trf(context.language, [

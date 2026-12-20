@@ -84,12 +84,35 @@ class TafsirData {
 
   static TafsirData? _cached;
 
-  static Future<TafsirData> load({AssetBundle? bundle}) async {
-    if (_cached != null) return _cached!;
-    final assets = bundle ?? rootBundle;
+  /// تحميل جارٍ يُشارَك بين النداءات المتزامنة على المسار
+  /// الافتراضي: بدونه كل نداء قبل اكتمال الأول يحلّل 2.53MB
+  /// نسخةً إضافية. [bundle] محقون seam اختبار فلا يُشارَك.
+  /// و[_generation] يرتفع عند الإخلاء حتى لا يعيد تحميلٌ بدأ
+  /// قبله ملءَ الكاش بعد ضغط الذاكرة.
+  static Future<TafsirData>? _loading;
+  static var _generation = 0;
+
+  static Future<TafsirData> load({AssetBundle? bundle}) {
+    if (_cached != null) return Future.value(_cached);
+    if (bundle != null) return _load(bundle, _generation);
+    final loading = _loading;
+    if (loading != null) return loading;
+    final future = _load(rootBundle, _generation);
+    _loading = future;
+    future.then((_) => _forget(future), onError: (_) => _forget(future));
+    return future;
+  }
+
+  static void _forget(Future<TafsirData> future) {
+    if (identical(_loading, future)) _loading = null;
+  }
+
+  static Future<TafsirData> _load(AssetBundle assets, int generation) async {
     final raw = await assets.loadString(tafsirAssetPath);
     try {
-      return _cached = parse(raw);
+      final data = parse(raw);
+      if (generation == _generation) _cached = data;
+      return data;
     } finally {
       // النص الخام (2.53MB) لا يبقى في كاش الـbundle بعد التحليل؛
       // النسخة المحللة في _cached هي المرجع الوحيد.
@@ -99,10 +122,17 @@ class TafsirData {
 
   /// إخلاء عند ضغط الذاكرة: يُعاد التحليل من الـasset عند
   /// الفتح التالي، والصفحة المفتوحة تحتفظ بمرجعها.
-  static void releaseCache() => _cached = null;
+  static void releaseCache() {
+    _generation++;
+    _cached = null;
+  }
 
   @visibleForTesting
-  static void clearCacheForTesting() => _cached = null;
+  static void clearCacheForTesting() {
+    _generation++;
+    _cached = null;
+    _loading = null;
+  }
 
   /// يحلّل ملف البيانات ويتحقق من سلامة بنيته: 114 سورة مرقمة
   /// بالتتابع، وكل مدخل نص غير فارغ. يرمي [FormatException] عند

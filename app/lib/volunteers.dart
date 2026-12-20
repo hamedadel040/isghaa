@@ -1,4 +1,4 @@
-// طبقة «المتطوعون واللايف» في «إصغاء» — جدولة وحجز وإشراف محليًا فقط.
+// طبقة «المتطوعون والجلسات المحلية» في «إصغاء» — جدولة وحجز وإشراف محليًا فقط.
 //
 // حدود صادقة (لا ادعاء بث):
 // - لا يوجد خادم بث بعد: لا صوت ولا فيديو ولا WebRTC في هذه الطبقة.
@@ -318,7 +318,7 @@ extension RoomPhaseLabel on RoomPhase {
   String get arabicLabel => switch (this) {
     RoomPhase.upcoming => 'قادمة',
     RoomPhase.open => 'غرفة الانتظار مفتوحة',
-    RoomPhase.live => 'جارية الآن',
+    RoomPhase.live => 'وقت الجلسة الآن — بلا بث',
     RoomPhase.ended => 'منتهية',
     RoomPhase.cancelled => 'ملغاة',
   };
@@ -1088,6 +1088,11 @@ class VolunteersState {
       _fail(VolunteersError.kickedFromSession);
     }
 
+    // لا افتراض «بالغ» عند غياب العمر: إما عمر معلوم أو تصريح قاصر،
+    // حتى لا يدخل قاصر جلسة بالغين بمجرد ترك الحقل فارغًا.
+    if (ageYears == null && !declaredMinor) {
+      _fail(VolunteersError.invalidInput);
+    }
     final isMinor = declaredMinor || (ageYears != null && ageYears < 18);
     if (isMinor) {
       if (!session.audience.allowsMinors) {
@@ -1103,7 +1108,8 @@ class VolunteersState {
           guardianName.trim().isEmpty) {
         _fail(VolunteersError.guardianRequired);
       }
-      if (guardianAgeYears != null && guardianAgeYears < 18) {
+      // بلوغ الولي يجب أن يُصرَّح بعمره، لا يُفترض من غياب المعلومة.
+      if (guardianAgeYears == null || guardianAgeYears < 18) {
         _fail(VolunteersError.guardianMustBeAdult);
       }
       if (recordingConsent && !recordingConsentByGuardian) {

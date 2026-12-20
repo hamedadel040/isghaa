@@ -1,4 +1,4 @@
-/// صفحة «المتطوعون واللايف» في «إصغاء» — جدولة وحجز وإشراف محليًا.
+/// صفحة «المتطوعون والجلسات المحلية» في «إصغاء» — جدولة وحجز وإشراف محليًا.
 ///
 /// حدود معلنة في الواجهة نفسها:
 /// - لا بث فعلي بعد: لا صوت ولا فيديو، وزر الدخول معطّل حتى يصل
@@ -59,6 +59,7 @@ class _VolunteersPageState extends State<VolunteersPage> {
   late final VolunteersStore _store =
       widget.store ?? SharedPrefsVolunteersStore();
   VolunteersState? _state;
+  bool _loadFailed = false;
   String? _noticeTemplate;
   List<Object?> _noticeArgs = const [];
 
@@ -90,24 +91,48 @@ class _VolunteersPageState extends State<VolunteersPage> {
   }
 
   Future<void> _load() async {
-    final state = await _store.load();
-    if (!mounted) return;
-    setState(() => _state = state);
+    try {
+      final state = await _store.load();
+      if (!mounted) return;
+      setState(() {
+        _state = state;
+        _loadFailed = false;
+      });
+    } catch (_) {
+      // فشل التحميل حالة خطأ صريحة مع إعادة محاولة، لا دوران لا نهائي
+      // ولا حالة فارغة توهم بأن البيانات حُذفت.
+      if (!mounted) return;
+      setState(() => _loadFailed = true);
+    }
   }
 
-  Future<void> _persist([
+  /// يعيد false عند فشل الحفظ حتى لا تعرض الصفحات نجاحًا لم يُحفظ.
+  Future<bool> _persist([
     String? notice,
     List<Object?> noticeArgs = const [],
   ]) async {
     final state = _state;
-    if (state == null) return;
-    await _store.save(state);
-    if (!mounted) return;
+    if (state == null) return false;
+    try {
+      await _store.save(state);
+    } catch (_) {
+      if (!mounted) return false;
+      const template =
+          'تعذّر الحفظ على هذا الجهاز؛ التغيير ظاهر الآن لكنه قد لا يبقى بعد إغلاق التطبيق.';
+      setState(() {
+        _noticeTemplate = template;
+        _noticeArgs = const [];
+      });
+      _snack(template.tr(context.language));
+      return false;
+    }
+    if (!mounted) return true;
     setState(() {
       _noticeTemplate = notice;
       _noticeArgs = noticeArgs;
     });
     if (notice != null) _snack(notice.trf(context.language, noticeArgs));
+    return true;
   }
 
   void _showError(Object error) {
@@ -231,9 +256,33 @@ class _VolunteersPageState extends State<VolunteersPage> {
         backgroundColor: p.background,
         foregroundColor: p.text,
         elevation: 0,
-        title: Text('المتطوعون واللايف'.tr(context.language)),
+        title: Text('المتطوعون والجلسات المحلية'.tr(context.language)),
       ),
-      body: state == null
+      body: _loadFailed
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'تعذّر تحميل بيانات المتطوعين المحلية. لم تُحذف بياناتك؛ أعد المحاولة.'
+                          .tr(context.language),
+                      key: const Key('volunteers-load-error'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: p.text, height: 1.7),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      key: const Key('volunteers-retry'),
+                      onPressed: _load,
+                      child: Text('إعادة المحاولة'.tr(context.language)),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : state == null
           ? const Center(child: CircularProgressIndicator())
           : Directionality(
               textDirection: context.language.textDirection,
@@ -252,10 +301,13 @@ class _VolunteersPageState extends State<VolunteersPage> {
                     const SizedBox(height: 12),
                     _card(
                       p,
-                      child: Text(
-                        _noticeTemplate!.trf(context.language, _noticeArgs),
-                        key: const Key('volunteers-notice'),
-                        style: TextStyle(color: p.text, height: 1.6),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _noticeTemplate!.trf(context.language, _noticeArgs),
+                          key: const Key('volunteers-notice'),
+                          style: TextStyle(color: p.text, height: 1.6),
+                        ),
                       ),
                     ),
                   ],
@@ -758,7 +810,7 @@ class VolunteersSessionPage extends StatefulWidget {
   final VolunteersPalette palette;
   final VolunteersState state;
   final String sessionId;
-  final Future<void> Function([String? notice]) onChanged;
+  final Future<bool> Function([String? notice]) onChanged;
   final DateTime Function()? now;
 
   @override
@@ -799,8 +851,18 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
     String notice, [
     List<Object?> noticeArgs = const [],
   ]) async {
-    await widget.onChanged();
+    final saved = await widget.onChanged();
     if (!mounted) return;
+    if (!saved) {
+      const template =
+          'تعذّر الحفظ على هذا الجهاز؛ التغيير ظاهر الآن لكنه قد لا يبقى بعد إغلاق التطبيق.';
+      setState(() {
+        _noticeTemplate = template;
+        _noticeArgs = const [];
+      });
+      _snack(template.tr(context.language));
+      return;
+    }
     setState(() {
       _noticeTemplate = notice;
       _noticeArgs = noticeArgs;
@@ -1013,6 +1075,15 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
       status: BookingStatus.waitlisted,
     );
     final missingConsents = state.missingRecordingConsents(session.id);
+    // الحجز مغلق صراحة عند الإلغاء/الانتهاء/سحب الاعتماد: لا نموذج
+    // يوحي بإمكان الحجز ثم يرفض عند الإرسال فقط.
+    final bookingClosedReason = phase == RoomPhase.cancelled
+        ? 'هذه الجلسة ملغاة.'
+        : phase == RoomPhase.ended
+        ? 'انتهت هذه الجلسة.'
+        : (sheikh == null || sheikh.revoked)
+        ? 'اعتماد هذا الشيخ مسحوب.'
+        : null;
     return Scaffold(
       backgroundColor: p.background,
       appBar: AppBar(
@@ -1072,98 +1143,110 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
             ),
             if (_noticeTemplate != null) ...[
               const SizedBox(height: 12),
-              Text(
-                _noticeTemplate!.trf(context.language, _noticeArgs),
-                key: const Key('session-notice'),
-                style: TextStyle(color: p.text, height: 1.6),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _noticeTemplate!.trf(context.language, _noticeArgs),
+                  key: const Key('session-notice'),
+                  style: TextStyle(color: p.text, height: 1.6),
+                ),
               ),
             ],
             const SizedBox(height: 20),
-            Text(
-              'حجز مقعد'.tr(context.language),
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: p.text,
-              ),
-            ),
-            TextField(
-              key: const Key('book-name'),
-              controller: _nameController,
-              decoration: InputDecoration(
-                labelText: 'اسم المشارك'.tr(context.language),
-              ),
-            ),
-            TextField(
-              controller: _ageController,
-              onChanged: (_) => setState(() {}),
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: InputDecoration(
-                labelText: 'العمر (اختياري — أقل من ١٨ يعني قاصرًا)'.tr(
-                  context.language,
+            if (bookingClosedReason != null)
+              Text(
+                bookingClosedReason.tr(context.language),
+                key: const Key('booking-unavailable'),
+                style: TextStyle(color: p.muted, height: 1.7),
+              )
+            else ...[
+              Text(
+                'حجز مقعد'.tr(context.language),
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: p.text,
                 ),
               ),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text('المشارك قاصر'.tr(context.language)),
-              subtitle: Text(
-                'يحتاج ولي أمر حاضرًا وشيخًا موثقًا بالكامل وجلسة غير خاصة.'.tr(
-                  context.language,
-                ),
-              ),
-              value: _isMinor,
-              onChanged: (v) => setState(() => _isMinor = v),
-            ),
-            if (_effectiveMinor) ...[
               TextField(
-                key: const Key('book-guardian'),
-                controller: _guardianController,
+                key: const Key('book-name'),
+                controller: _nameController,
                 decoration: InputDecoration(
-                  labelText: 'اسم ولي الأمر الحاضر'.tr(context.language),
+                  labelText: 'اسم المشارك'.tr(context.language),
                 ),
               ),
               TextField(
-                controller: _guardianAgeController,
+                key: const Key('book-age'),
+                controller: _ageController,
+                onChanged: (_) => setState(() {}),
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: InputDecoration(
-                  labelText: 'عمر ولي الأمر (يجب أن يكون بالغًا)'.tr(
+                  labelText: 'العمر (إلزامي — أقل من ١٨ يعني قاصرًا)'.tr(
                     context.language,
                   ),
                 ),
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(
-                  'ولي الأمر حاضر وموافق على الحضور'.tr(context.language),
+                title: Text('المشارك قاصر'.tr(context.language)),
+                subtitle: Text(
+                  'يحتاج ولي أمر حاضرًا وشيخًا موثقًا بالكامل وجلسة غير خاصة.'
+                      .tr(context.language),
                 ),
-                value: _guardianPresent,
-                onChanged: (v) => setState(() => _guardianPresent = v),
+                value: _isMinor,
+                onChanged: (v) => setState(() => _isMinor = v),
+              ),
+              if (_effectiveMinor) ...[
+                TextField(
+                  key: const Key('book-guardian'),
+                  controller: _guardianController,
+                  decoration: InputDecoration(
+                    labelText: 'اسم ولي الأمر الحاضر'.tr(context.language),
+                  ),
+                ),
+                TextField(
+                  key: const Key('book-guardian-age'),
+                  controller: _guardianAgeController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(
+                    labelText: 'عمر ولي الأمر (إلزامي — يجب أن يكون بالغًا)'.tr(
+                      context.language,
+                    ),
+                  ),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    'ولي الأمر حاضر وموافق على الحضور'.tr(context.language),
+                  ),
+                  value: _guardianPresent,
+                  onChanged: (v) => setState(() => _guardianPresent = v),
+                ),
+              ],
+              if (session.recordingRequested)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    _effectiveMinor
+                        ? 'ولي الأمر يوافق على التسجيل'.tr(context.language)
+                        : 'أوافق على تسجيل الجلسة'.tr(context.language),
+                  ),
+                  subtitle: Text(
+                    'الافتراضي الرفض، ورفض واحد يمنع التسجيل كله.'.tr(
+                      context.language,
+                    ),
+                  ),
+                  value: _recordingConsent,
+                  onChanged: (v) => setState(() => _recordingConsent = v),
+                ),
+              FilledButton(
+                key: const Key('book-submit'),
+                onPressed: () => _book(session),
+                child: Text('احجز محليًا'.tr(context.language)),
               ),
             ],
-            if (session.recordingRequested)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  _effectiveMinor
-                      ? 'ولي الأمر يوافق على التسجيل'.tr(context.language)
-                      : 'أوافق على تسجيل الجلسة'.tr(context.language),
-                ),
-                subtitle: Text(
-                  'الافتراضي الرفض، ورفض واحد يمنع التسجيل كله.'.tr(
-                    context.language,
-                  ),
-                ),
-                value: _recordingConsent,
-                onChanged: (v) => setState(() => _recordingConsent = v),
-              ),
-            FilledButton(
-              key: const Key('book-submit'),
-              onPressed: () => _book(session),
-              child: Text('احجز محليًا'.tr(context.language)),
-            ),
             const SizedBox(height: 20),
             Text(
               'المشاركون المؤكدون'.tr(context.language),
@@ -1196,13 +1279,15 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
             Text(
               session.recordingRequested
                   ? (state.canRecord(session.id, now: _now())
-                        ? 'التسجيل مؤهل: موافقة الجميع موجودة والجلسة جارية (لا تسجيل فعلي في هذه الطبقة).'
+                        ? 'موافقة التسجيل مكتملة ووقت الجلسة الآن (لا تسجيل فعلي ولا بث في هذه الطبقة).'
                               .tr(context.language)
                         : 'التسجيل غير مؤهل: {0} مشارك مؤكد لم يوافق بعد{1}.'
                               .trf(context.language, [
                                 missingConsents.length,
                                 phase != RoomPhase.live
-                                    ? ' والجلسة ليست جارية'.tr(context.language)
+                                    ? ' ووقت الجلسة لم يبدأ أو انتهى'.tr(
+                                        context.language,
+                                      )
                                     : '',
                               ]))
                   : 'التسجيل غير مطلوب لهذه الجلسة.'.tr(context.language),

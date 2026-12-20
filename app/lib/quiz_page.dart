@@ -78,7 +78,6 @@ class _QuizPageState extends State<QuizPage> {
   QuizAnswerOutcome? _outcome;
   Timer? _timer;
   int _secondsLeft = 0;
-  final Stopwatch _questionWatch = Stopwatch();
   final Stopwatch _sessionWatch = Stopwatch();
   bool _savedResult = false;
   bool _isNewBest = false;
@@ -155,9 +154,6 @@ class _QuizPageState extends State<QuizPage> {
 
   void _startQuestionTimer() {
     _timer?.cancel();
-    _questionWatch
-      ..reset()
-      ..start();
     final limit = _session?.secondsPerQuestion;
     if (limit == null) return;
     _secondsLeft = limit;
@@ -179,10 +175,9 @@ class _QuizPageState extends State<QuizPage> {
     final session = _session;
     if (session == null || _outcome != null) return;
     _timer?.cancel();
-    _questionWatch.stop();
     final outcome = optionIndex == null
         ? session.timeout()
-        : session.answer(optionIndex, elapsed: _questionWatch.elapsed);
+        : session.answer(optionIndex);
     if (outcome == null) return;
     setState(() => _outcome = outcome);
   }
@@ -331,13 +326,11 @@ class _QuizPageState extends State<QuizPage> {
           contentPadding: EdgeInsets.zero,
           title: Text('مؤقت لكل سؤال'.tr(context.language)),
           subtitle: Text(
-            '{0} ثانية في المستوى {1}، والإجابة الأسرع تمنح نقاطًا إضافية'.trf(
-              context.language,
-              [
-                _difficulty.timerSeconds,
-                _difficulty.labelFor(context.language),
-              ],
-            ),
+            '{0} ثانية في المستوى {1}، والمؤقت لتنظيم وقتك فقط؛ النقاط على الصواب لا على السرعة'
+                .trf(context.language, [
+                  _difficulty.timerSeconds,
+                  _difficulty.labelFor(context.language),
+                ]),
           ),
           value: _timerEnabled,
           onChanged: (value) => setState(() => _timerEnabled = value),
@@ -482,8 +475,8 @@ class _QuizPageState extends State<QuizPage> {
         ),
         const SizedBox(height: 12),
         Text(
-          question.prompt,
-          textDirection: TextDirection.rtl,
+          question.promptFor(context.language),
+          textDirection: context.language.textDirection,
           style: theme.textTheme.titleLarge,
         ),
         if (question.quote != null) ...[
@@ -538,11 +531,11 @@ class _QuizPageState extends State<QuizPage> {
                               : outcome.timedOut
                               ? 'انتهى الوقت. الصواب: {0}'.trf(
                                   context.language,
-                                  [question.correctOption],
+                                  [question.correctOptionFor(context.language)],
                                 )
                               : 'ليست الإجابة الصحيحة. الصواب: {0}'.trf(
                                   context.language,
-                                  [question.correctOption],
+                                  [question.correctOptionFor(context.language)],
                                 ),
                           style: theme.textTheme.titleMedium,
                         ),
@@ -550,10 +543,15 @@ class _QuizPageState extends State<QuizPage> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Text(question.explanation, textDirection: TextDirection.rtl),
+                  Text(
+                    question.explanationFor(context.language),
+                    textDirection: context.language.textDirection,
+                  ),
                   const SizedBox(height: 4),
                   Text(
-                    'المصدر: {0}'.trf(context.language, [question.source]),
+                    'المصدر: {0}'.trf(context.language, [
+                      question.sourceFor(context.language),
+                    ]),
                     style: theme.textTheme.bodySmall,
                   ),
                 ],
@@ -602,8 +600,14 @@ class _QuizPageState extends State<QuizPage> {
         key: Key('quiz-option-$index'),
         leading: CircleAvatar(child: Text(letter)),
         title: Text(
-          question.options[index],
-          textDirection: TextDirection.rtl,
+          question.optionsFor(context.language)[index],
+          // Ayah/dhikr completions are religious text: RTL in every
+          // UI language. Other options follow the UI direction.
+          textDirection:
+              question.type == QuizQuestionType.ayahCompletion ||
+                  question.type == QuizQuestionType.dhikrCompletion
+              ? TextDirection.rtl
+              : context.language.textDirection,
           style: theme.textTheme.bodyLarge?.copyWith(
             height: 1.7,
             // تكملات الآيات والأذكار بخط المصحف مثل النص المعروض.

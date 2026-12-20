@@ -1,14 +1,14 @@
 # شروط استخدام «إصغاء» — مسودة قبل الإطلاق / Isghaa Terms of Use — Pre-launch Draft
 
 > **الحالة / Status:** مسودة مبنية على سلوك الكود الفعلي في
-> 2026-12-19، لا وعود مخترعة. لا خدمة إنتاجية ولا جهة مشغّلة ولا
+> 2026-12-20، لا وعود مخترعة. لا خدمة إنتاجية ولا جهة مشغّلة ولا
 > جهة اتصال منشورة بعد؛ قبل أي نشر عام تُستكمل هوية المشغّل وجهة
 > الاتصال والقانون الواجب التطبيق بعد مراجعة قانونية وشرعية،
 > وتُحدَّث نسخة التطبيق (`lib/legal.dart`) وهذا الملف معًا.
 > استخدام نسخة تطويرية يعني قبول أنها تجريبية.
 >
 > **Status:** A draft based on the actual code behavior on
-> 2026-12-19, with no invented promises. There is no production
+> 2026-12-20, with no invented promises. There is no production
 > service, published operator, or contact yet; before any public
 > release the operator identity, contact, and governing law must
 > be completed after legal and scholarly review, updating the
@@ -70,15 +70,20 @@
 [سياسة الخصوصية](privacy-policy.md))؛ أنت مسؤول عن نسخها
 الاحتياطي وحماية جهازك وكلمات مرور تصديرك وأرقام قفل الوالدين.
 فقدان الجهاز أو حذف البيانات أو نسيان كلمة مرور التصدير قد يعني
-فقدانًا لا نستطيع استرجاعه، لأنه لا حساب ولا نسخة لدينا. التسجيل
+فقدانًا لا نستطيع استرجاعه في الاستخدام المحلي كضيف، إذ لا نسخة
+خادمية عندها. وإن فعّلت حسابًا/مزامنة في بناء مهيأ فالنسخة
+الخادمية جزئية بحسب سياسة الخصوصية ولا تشمل التسجيلات وملحوظات
+الأخطاء والإعدادات، فلا تعتمد عليها وحدها نسخةً احتياطية. التسجيل
 المحلي يبقى على جهازك حتى تحذفه؛ ونسخة الخادم المؤقتة تُحذف بعد
 المهمة بحدود موثقة في سياسة الخصوصية.
 
 ### 6. الأطفال والعائلة والمعلمون
 
-وضع الأطفال والعائلة والحلقات سجلات محلية يديرها وليّ
-الأمر/المشرف على الجهاز نفسه؛ لا حسابات ولا محادثة ولا جلسات
-مباشرة مفعّلة في الكود الحالي. شارات/حجوزات المعلمين المتطوعين
+وضع الأطفال والعائلة المحلية والحلقات سجلات محلية يديرها وليّ
+الأمر/المشرف على الجهاز نفسه؛ لا محادثة ولا جلسات مباشرة مفعّلة،
+والحساب الاختياري وعائلة الخادم خاملان بلا إعداد بناء وغير
+مفعّلين لمستخدمين بعد، ومشاركة ملخص تقدم طفل فيهما بموافقة صريحة
+مسجلة فقط كما في سياسة الخصوصية. شارات/حجوزات المعلمين المتطوعين
 الحالية سجل محلي تجريبي لا يثبت هوية أو إجازة أي شخص في الواقع،
 ولا يجوز الاعتماد عليها وحدها للتواصل مع قاصر أو تسليمه أو دفع
 مال. قبل تفعيل جلسات حقيقية يلزم تحقق هوية وإشراف وقواعد حماية
@@ -174,17 +179,23 @@ Your progress and data are local on your device (see the
 [privacy policy](privacy-policy.md)); you are responsible for
 backing them up and protecting your device, export passwords, and
 parent-lock PINs. Losing the device, deleting data, or forgetting
-an export password may mean loss we cannot recover, because there
-is no account and no copy with us. The local recording stays on
+an export password may mean loss we cannot recover in local guest
+use, where there is no server copy. If you enable an
+account/sync in a configured build, the server copy is partial
+per the privacy policy and excludes recordings, error notes,
+and settings, so do not rely on it alone as a backup. The local recording stays on
 your device until you delete it; the server's temporary copy is
 deleted after the job, within the limits documented in the
 privacy policy.
 
 ### 6. Children, family, and teachers
 
-Kids mode, family, and circles are local records managed by the
-guardian/supervisor on the same device; there are no accounts,
-chat, or live sessions enabled in the current code. Current
+Kids mode, local family, and circles are local records managed
+by the guardian/supervisor on the same device; there is no
+chat or live sessions enabled, and the optional account and
+server family are inactive without build configuration and not
+enabled for users yet, with any child progress-summary sharing
+only by recorded explicit consent as in the privacy policy. Current
 volunteer-teacher badges/bookings are an experimental local
 record and do not prove anyone's real identity or ijazah, and
 must not alone be relied on to contact or entrust a minor or to

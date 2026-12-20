@@ -235,7 +235,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('نجحت المزامنة في'), findsOneWidget);
     expect(
-      find.textContaining('رُفعت 2 علامة ونُزّلت 0 علامة'),
+      find.textContaining('رُفعت ٢ علامة ونُزّلت ٠ علامة'),
       findsOneWidget,
     );
     expect(find.text('مزامنة التقدم مجددًا'), findsOneWidget);

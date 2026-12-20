@@ -41,10 +41,11 @@ DOCUMENTED_CODES = {
     "RATE_LIMITED", "IDENTITY_QUEUE_LIMIT",
     "DEVICE_REGISTRATION_DISABLED", "MODEL_NOT_READY",
     "QUEUE_FULL", "SERVICE_UNAVAILABLE", "BAD_REQUEST", "FORBIDDEN",
+    "REQUEST_TIMEOUT", "UNSUPPORTED_MEDIA_TYPE",
     "HTTP_ERROR", "INTERNAL_ERROR",
     # Job-level failure codes (GET /v1/jobs/{id} -> error, HTTP 200)
     "ANALYSIS_FAILED", "ANALYSIS_TIMEOUT", "ANALYSIS_CANCELLED",
-    "SERVICE_SHUTDOWN",
+    "SERVICE_SHUTDOWN", "QUEUE_WAIT_TIMEOUT",
 }
 
 EXPECTED_ROUTES = {
@@ -127,6 +128,10 @@ def test_default_limits_are_pinned():
     assert settings.max_concurrency == 2
     assert settings.low_priority_max_wait_seconds == 300.0
     assert settings.analysis_timeout_seconds == 600.0
+    assert settings.request_body_timeout_seconds == 120.0
+    assert settings.max_non_audio_body_bytes == 16 * 1024
+    assert settings.queue_max_wait_seconds == 3600.0
+    assert settings.model_warmup_timeout_seconds == 900.0
     assert settings.job_retention_seconds == 3600.0
     assert settings.idempotency_retention_seconds == 24 * 3600.0
     assert settings.enable_docs is False

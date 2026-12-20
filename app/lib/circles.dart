@@ -8,6 +8,7 @@
 //
 // لا محتوى ديني هنا: أسماء وأرقام ورد فقط يدخلها المستخدم.
 
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:math';
 
@@ -52,18 +53,45 @@ String _formatDate(DateTime date) {
   return '${d.year}-$month-$day';
 }
 
+final _datePattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+
 DateTime? _parseDate(Object? raw) {
   if (raw is! String) return null;
-  final parts = raw.split('-');
-  if (parts.length != 3) return null;
-  final year = int.tryParse(parts[0]);
-  final month = int.tryParse(parts[1]);
-  final day = int.tryParse(parts[2]);
-  if (year == null || month == null || day == null) return null;
+  // شكل صارم YYYY-MM-DD فقط: لا إشارات ولا مسافات ولا خانات ناقصة،
+  // وسنة معقولة لبيانات تطبيق (تلفٌ مثل 0001 أو 9999 يُرفض).
+  final match = _datePattern.firstMatch(raw);
+  if (match == null) return null;
+  final year = int.parse(match.group(1)!);
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  if (year < 1900 || year > 2100) return null;
   final date = DateTime.utc(year, month, day);
   // DateTime يفيض بصمت (شهر ١٣ يصبح يناير التالي)؛ نرفض غير الصحيح.
   if (date.year != year || date.month != month || date.day != day) return null;
   return date;
+}
+
+/// عدد صحيح من JSON متسامحًا مع double صحيح القيمة (10.0 من كاتب
+/// آخر)؛ الكسور والقيم غير المنتهية تُرفض.
+int? _asInt(Object? raw) {
+  if (raw is int) return raw;
+  if (raw is double && raw.isFinite && raw == raw.roundToDouble()) {
+    return raw.toInt();
+  }
+  return null;
+}
+
+/// قصّ نص متجاوز للحد عند الإنقاذ من بيانات تالفة بدل إسقاط
+/// الحلقة كلها، دون كسر زوج surrogate في آخر النص.
+String _truncate(String text, int maxLength) {
+  final trimmed = text.trim();
+  if (trimmed.length <= maxLength) return trimmed;
+  var cut = trimmed.substring(0, maxLength);
+  final last = cut.codeUnitAt(cut.length - 1);
+  if (last >= 0xD800 && last <= 0xDBFF) {
+    cut = cut.substring(0, cut.length - 1);
+  }
+  return cut.trimRight();
 }
 
 String _validateName(String name, int maxLength, String field) {
@@ -109,13 +137,17 @@ class CircleWirdSchedule {
   }
 
   /// عدد الأيام المجدولة في [from]..[to] شاملًا الطرفين.
+  /// حسابي O(1): مدى ضخم (سنوات) لا يدور يومًا بيوم.
   int scheduledDaysBetween(DateTime from, DateTime to) {
-    var cursor = circleDateOnly(from);
+    var start = circleDateOnly(from);
     final end = circleDateOnly(to);
-    var count = 0;
-    while (!cursor.isAfter(end)) {
-      if (isScheduledOn(cursor)) count++;
-      cursor = cursor.add(const Duration(days: 1));
+    if (start.isBefore(startDate)) start = startDate;
+    if (end.isBefore(start)) return 0;
+    final totalDays = end.difference(start).inDays + 1;
+    final fullWeeks = totalDays ~/ 7;
+    var count = fullWeeks * weekdays.length;
+    for (var i = fullWeeks * 7; i < totalDays; i++) {
+      if (weekdays.contains(start.add(Duration(days: i)).weekday)) count++;
     }
     return count;
   }
@@ -150,18 +182,17 @@ class CircleWirdSchedule {
 
   static CircleWirdSchedule? fromJson(Object? json) {
     if (json is! Map<String, dynamic>) return null;
-    final ayahs = json['ayahsPerDay'];
+    final ayahs = _asInt(json['ayahsPerDay']);
     final rawDays = json['weekdays'];
     final start = _parseDate(json['startDate']);
-    if (ayahs is! int ||
-        rawDays is! List ||
-        rawDays.length > 7 ||
-        start == null) {
+    if (ayahs == null || rawDays is! List || start == null) {
       return null;
     }
+    // أيام مكررة في القائمة تُدمج بدل رفض الجدول كله.
     final days = <int>{};
-    for (final d in rawDays) {
-      if (d is! int) return null;
+    for (final raw in rawDays.take(64)) {
+      final d = _asInt(raw);
+      if (d == null) return null;
       days.add(d);
     }
     try {
@@ -192,7 +223,7 @@ class CircleMember {
   CircleMember({
     required this.id,
     required String name,
-    required this.role,
+    required this._role,
     DateTime? joinedAt,
   }) : name = _validateName(name, 40, 'name'),
        joinedAt = joinedAt ?? DateTime.now() {
@@ -202,8 +233,16 @@ class CircleMember {
   }
 
   final String id;
-  String name;
-  CircleRole role;
+
+  /// ثابت: لا إعادة تسمية في الواجهة، والتعديل الخارجي المباشر
+  /// كان يتجاوز التحقق ويُسقط العضو عند أول قراءة من القرص.
+  final String name;
+
+  CircleRole _role;
+
+  /// يتغير فقط عبر [Circle.setRole] الذي يحمي المشرف الوحيد.
+  CircleRole get role => _role;
+
   final DateTime joinedAt;
 
   Map<String, dynamic> toJson() => {
@@ -222,7 +261,8 @@ class CircleMember {
     try {
       return CircleMember(
         id: id,
-        name: name,
+        // اسم متجاوز للحد يُقصّ إنقاذًا للعضو وتسجيلاته.
+        name: _truncate(name, 40),
         role: role,
         joinedAt: DateTime.tryParse('${json['joinedAt']}'),
       );
@@ -266,8 +306,8 @@ class CircleCheckIn {
     if (json is! Map<String, dynamic>) return null;
     final memberId = json['memberId'];
     final date = _parseDate(json['date']);
-    final done = json['ayahsDone'];
-    if (memberId is! String || date == null || done is! int) return null;
+    final done = _asInt(json['ayahsDone']);
+    if (memberId is! String || date == null || done == null) return null;
     try {
       return CircleCheckIn(memberId: memberId, date: date, ayahsDone: done);
     } on ArgumentError {
@@ -342,20 +382,36 @@ String _newId(Random random) {
   return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
 }
 
+/// معرّف جديد لا يصطدم بـ[taken]: الاصطدام (ولو نادرًا) كان يجعل
+/// عضوين/حلقتين بمعرّف واحد فيختلط البحث والحذف والتقدم.
+String _uniqueId(Random random, Set<String> taken) {
+  for (var attempt = 0; attempt < 100; attempt++) {
+    final id = _newId(random);
+    if (!taken.contains(id)) return id;
+  }
+  throw StateError('could not generate a unique id');
+}
+
 /// حلقة واحدة: أعضاء وأدوار وجدول ورد وسجل إنجاز.
+///
+/// الثوابت مفروضة في البناء نفسه لا في القراءة فقط: عضو واحد على
+/// الأقل ومشرف واحد على الأقل، معرّفات فريدة، تسجيل واحد لكل
+/// عضو/يوم ولا تسجيلات لأعضاء غير موجودين، وسقوف الأعضاء
+/// والتسجيلات. حلقة تخالفها كانت تُحفظ ثم تختفي بصمت عند أول
+/// قراءة (decode يرفضها)، فالرفض هنا صريح وفوري.
 class Circle {
   Circle({
     required this.id,
     required String name,
     String description = '',
-    required this.schedule,
+    required this._schedule,
     List<CircleMember>? members,
     List<CircleCheckIn>? checkIns,
     DateTime? createdAt,
   }) : name = _validateName(name, 60, 'name'),
        description = description.trim(),
-       members = members ?? [],
-       checkIns = checkIns ?? [],
+       _members = _checkedMembers(members ?? const []),
+       _checkIns = _checkedCheckIns(checkIns ?? const [], members ?? const []),
        createdAt = createdAt ?? DateTime.now() {
     if (id.isEmpty || id.length > 128) {
       throw ArgumentError.value(id, 'id', 'must be 1..128 characters');
@@ -370,14 +426,82 @@ class Circle {
   }
 
   static const maxMembers = 200;
+  static const maxCheckIns = 20000;
+
+  static List<CircleMember> _checkedMembers(List<CircleMember> members) {
+    if (members.isEmpty || members.length > maxMembers) {
+      throw ArgumentError.value(
+        members.length,
+        'members',
+        'must be 1..$maxMembers members',
+      );
+    }
+    final ids = <String>{};
+    for (final member in members) {
+      if (!ids.add(member.id)) {
+        throw ArgumentError.value(member.id, 'members', 'duplicate member id');
+      }
+    }
+    if (!members.any((m) => m.role == CircleRole.supervisor)) {
+      throw ArgumentError.value(
+        members,
+        'members',
+        'a circle needs at least one supervisor',
+      );
+    }
+    // نسخة دفاعية: تعديل قائمة المتصل بعد البناء لا يمس الحلقة.
+    return List.of(members);
+  }
+
+  static List<CircleCheckIn> _checkedCheckIns(
+    List<CircleCheckIn> checkIns,
+    List<CircleMember> members,
+  ) {
+    if (checkIns.length > maxCheckIns) {
+      throw ArgumentError.value(
+        checkIns.length,
+        'checkIns',
+        'must be at most $maxCheckIns',
+      );
+    }
+    final memberIds = {for (final m in members) m.id};
+    final seen = <String>{};
+    for (final entry in checkIns) {
+      if (!memberIds.contains(entry.memberId)) {
+        throw ArgumentError.value(
+          entry.memberId,
+          'checkIns',
+          'check-in for unknown member',
+        );
+      }
+      if (!seen.add('${entry.memberId}|${_formatDate(entry.date)}')) {
+        throw ArgumentError.value(
+          entry.memberId,
+          'checkIns',
+          'duplicate check-in for member/day',
+        );
+      }
+    }
+    return List.of(checkIns);
+  }
 
   final String id;
-  String name;
-  String description;
-  CircleWirdSchedule schedule;
-  final List<CircleMember> members;
-  final List<CircleCheckIn> checkIns;
+  final String name;
+  final String description;
+  CircleWirdSchedule _schedule;
+  final List<CircleMember> _members;
+  final List<CircleCheckIn> _checkIns;
   final DateTime createdAt;
+
+  CircleWirdSchedule get schedule => _schedule;
+
+  /// تعديل الجدول من الواجهة؛ النوع نفسه مُتحقق منه عند بنائه.
+  void updateSchedule(CircleWirdSchedule schedule) => _schedule = schedule;
+
+  /// عرض غير قابل للتعديل: الإضافة/الحذف عبر دوال الحلقة فقط
+  /// حتى لا تُتجاوز السقوف وحماية المشرف الوحيد.
+  List<CircleMember> get members => UnmodifiableListView(_members);
+  List<CircleCheckIn> get checkIns => UnmodifiableListView(_checkIns);
 
   List<CircleMember> get supervisors =>
       members.where((m) => m.role == CircleRole.supervisor).toList();
@@ -389,20 +513,24 @@ class Circle {
     return null;
   }
 
+  /// يضيف عضوًا. الأسماء المكررة مسموحة عمدًا (طالبان بنفس
+  /// الاسم واقع)، والتمييز بالمعرّف الفريد لا بالاسم.
   CircleMember addMember({
     required String name,
     CircleRole role = CircleRole.member,
     Random? random,
   }) {
-    if (members.length >= maxMembers) {
+    if (_members.length >= maxMembers) {
       throw StateError('circle is full ($maxMembers members)');
     }
     final member = CircleMember(
-      id: _newId(random ?? Random.secure()),
+      id: _uniqueId(random ?? Random.secure(), {
+        for (final m in _members) m.id,
+      }),
       name: name,
       role: role,
     );
-    members.add(member);
+    _members.add(member);
     return member;
   }
 
@@ -416,7 +544,7 @@ class Circle {
         supervisors.length <= 1) {
       return false;
     }
-    member.role = role;
+    member._role = role;
     return true;
   }
 
@@ -428,8 +556,8 @@ class Circle {
     if (member.role == CircleRole.supervisor && supervisors.length <= 1) {
       return false;
     }
-    members.remove(member);
-    checkIns.removeWhere((c) => c.memberId == memberId);
+    _members.remove(member);
+    _checkIns.removeWhere((c) => c.memberId == memberId);
     return true;
   }
 
@@ -442,7 +570,9 @@ class Circle {
   }
 
   /// يسجّل إنجاز عضو في يوم (قيمة مطلقة تستبدل تسجيل اليوم نفسه).
-  /// يرجع false إن كان العضو غير موجود.
+  /// يرجع false إن كان العضو غير موجود، أو بلغ سجل الحلقة سقفه
+  /// ([maxCheckIns]، نفس سقف القراءة حتى لا يُحفظ ما يُقصّ لاحقًا)
+  /// والتسجيل جديد لا استبدال ليوم مسجل.
   bool recordCheckIn({
     required String memberId,
     required DateTime date,
@@ -454,8 +584,14 @@ class Circle {
       date: date,
       ayahsDone: ayahsDone,
     );
-    checkIns.removeWhere((c) => c.memberId == memberId && c.date == entry.date);
-    checkIns.add(entry);
+    if (checkInFor(memberId, entry.date) == null &&
+        _checkIns.length >= maxCheckIns) {
+      return false;
+    }
+    _checkIns.removeWhere(
+      (c) => c.memberId == memberId && c.date == entry.date,
+    );
+    _checkIns.add(entry);
     return true;
   }
 
@@ -468,9 +604,9 @@ class Circle {
 
   bool removeCheckIn(String memberId, DateTime date) {
     final day = circleDateOnly(date);
-    final before = checkIns.length;
-    checkIns.removeWhere((c) => c.memberId == memberId && c.date == day);
-    return checkIns.length != before;
+    final before = _checkIns.length;
+    _checkIns.removeWhere((c) => c.memberId == memberId && c.date == day);
+    return _checkIns.length != before;
   }
 
   /// تقدم الحلقة كلها في [from]..[to] شاملًا الطرفين. التسجيلات
@@ -503,8 +639,9 @@ class Circle {
 
   CircleGroupProgress progressOn(DateTime date) => groupProgress(date, date);
 
-  /// تقدم كل عضو في [from]..[to]، مرتّبًا بالأكثر إنجازًا أولًا
-  /// (لوحة الحلقة).
+  /// تقدم كل عضو في [from]..[to] بترتيب الأسماء فقط: لا ترتيب
+  /// بالإنجاز ولا لوحة صدارة، حتى لا يتحول الورد الجماعي إلى
+  /// مقارنة محرجة بين الأعضاء.
   List<CircleMemberProgress> memberProgress(DateTime from, DateTime to) {
     final start = circleDateOnly(from);
     final end = circleDateOnly(to);
@@ -532,9 +669,13 @@ class Circle {
         ),
       );
     }
+    // أسماء مكررة: كسر التعادل بتاريخ الانضمام ثم المعرّف حتى
+    // لا يتبدل موضع العضو بين قراءة وأخرى.
     result.sort((a, b) {
-      final byDone = b.doneAyahs.compareTo(a.doneAyahs);
-      return byDone != 0 ? byDone : a.member.name.compareTo(b.member.name);
+      final byName = a.member.name.compareTo(b.member.name);
+      if (byName != 0) return byName;
+      final byJoined = a.member.joinedAt.compareTo(b.member.joinedAt);
+      return byJoined != 0 ? byJoined : a.member.id.compareTo(b.member.id);
     });
     return result;
   }
@@ -565,21 +706,37 @@ class Circle {
         rawCheckIns is! List) {
       return null;
     }
-    final members = <CircleMember>[];
+    // المسح يتجاوز العناصر التالفة/المكررة ولا يقف عند أول
+    // maxMembers عنصرًا خامًا: مشرف صالح بعد مئتي عنصر تالف
+    // كان يُسقط الحلقة كلها. السقف على المقبول لا على الممسوح
+    // (مع حد مسح واسع ضد قوائم متضخمة).
+    final validMembers = <CircleMember>[];
     final seenIds = <String>{};
-    for (final raw in rawMembers.take(maxMembers)) {
+    for (final raw in rawMembers.take(10000)) {
       final member = CircleMember.fromJson(raw);
-      if (member != null && seenIds.add(member.id)) members.add(member);
+      if (member != null && seenIds.add(member.id)) validMembers.add(member);
     }
-    if (members.isEmpty ||
-        !members.any((m) => m.role == CircleRole.supervisor)) {
+    if (validMembers.isEmpty ||
+        !validMembers.any((m) => m.role == CircleRole.supervisor)) {
       return null;
     }
+    var members = validMembers;
+    if (validMembers.length > maxMembers) {
+      members = validMembers.take(maxMembers).toList();
+      if (!members.any((m) => m.role == CircleRole.supervisor)) {
+        // المشرف الوحيد بعد السقف يدخل مكان آخر عضو مقبول.
+        members[maxMembers - 1] = validMembers.firstWhere(
+          (m) => m.role == CircleRole.supervisor,
+        );
+      }
+    }
+    final memberIds = {for (final m in members) m.id};
     final checkIns = <CircleCheckIn>[];
     final seenCheckIns = <String>{};
-    for (final raw in rawCheckIns.take(20000)) {
+    for (final raw in rawCheckIns.take(100000)) {
+      if (checkIns.length >= maxCheckIns) break;
       final entry = CircleCheckIn.fromJson(raw);
-      if (entry == null || !seenIds.contains(entry.memberId)) continue;
+      if (entry == null || !memberIds.contains(entry.memberId)) continue;
       if (!seenCheckIns.add('${entry.memberId}|${_formatDate(entry.date)}')) {
         continue;
       }
@@ -588,9 +745,10 @@ class Circle {
     try {
       return Circle(
         id: id,
-        name: name,
+        // اسم/وصف متجاوز للحد يُقصّ إنقاذًا للحلقة وتقدمها.
+        name: _truncate(name, 60),
         description: json['description'] is String
-            ? json['description'] as String
+            ? _truncate(json['description'] as String, 200)
             : '',
         schedule: schedule,
         members: members,
@@ -605,14 +763,35 @@ class Circle {
 
 /// كل الحلقات المحلية + إنشاء/حذف.
 class CirclesState {
-  CirclesState({List<Circle>? circles}) : circles = circles ?? [];
+  CirclesState({List<Circle>? circles})
+    : _circles = _checkedCircles(circles ?? const []);
 
   static const maxCircles = 50;
 
-  final List<Circle> circles;
+  static List<Circle> _checkedCircles(List<Circle> circles) {
+    if (circles.length > maxCircles) {
+      throw ArgumentError.value(
+        circles.length,
+        'circles',
+        'must be at most $maxCircles',
+      );
+    }
+    final ids = <String>{};
+    for (final circle in circles) {
+      if (!ids.add(circle.id)) {
+        throw ArgumentError.value(circle.id, 'circles', 'duplicate circle id');
+      }
+    }
+    return List.of(circles);
+  }
+
+  final List<Circle> _circles;
+
+  /// عرض غير قابل للتعديل: الإنشاء/الحذف عبر دوال الحالة فقط.
+  List<Circle> get circles => UnmodifiableListView(_circles);
 
   Circle? byId(String id) {
-    for (final c in circles) {
+    for (final c in _circles) {
       if (c.id == id) return c;
     }
     return null;
@@ -626,36 +805,37 @@ class CirclesState {
     required CircleWirdSchedule schedule,
     Random? random,
   }) {
-    if (circles.length >= maxCircles) {
+    if (_circles.length >= maxCircles) {
       throw StateError('too many circles ($maxCircles)');
     }
     final rng = random ?? Random.secure();
+    final circleId = _uniqueId(rng, {for (final c in _circles) c.id});
     final circle = Circle(
-      id: _newId(rng),
+      id: circleId,
       name: name,
       description: description,
       schedule: schedule,
       members: [
         CircleMember(
-          id: _newId(rng),
+          id: _uniqueId(rng, {circleId}),
           name: supervisorName,
           role: CircleRole.supervisor,
         ),
       ],
     );
-    circles.add(circle);
+    _circles.add(circle);
     return circle;
   }
 
   bool removeCircle(String id) {
-    final before = circles.length;
-    circles.removeWhere((c) => c.id == id);
-    return circles.length != before;
+    final before = _circles.length;
+    _circles.removeWhere((c) => c.id == id);
+    return _circles.length != before;
   }
 
   Map<String, dynamic> toJson() => {
     'v': 1,
-    'circles': [for (final c in circles) c.toJson()],
+    'circles': [for (final c in _circles) c.toJson()],
   };
 
   String encode() => jsonEncode(toJson());
@@ -673,7 +853,10 @@ class CirclesState {
       if (rawCircles is! List) return CirclesState();
       final circles = <Circle>[];
       final seenIds = <String>{};
-      for (final entry in rawCircles.take(maxCircles)) {
+      // كالأعضاء: السقف على المقبول، فحلقة صالحة بعد خمسين
+      // تالفة/مكررة لا تضيع (مع حد مسح واسع).
+      for (final entry in rawCircles.take(10000)) {
+        if (circles.length >= maxCircles) break;
         final circle = Circle.fromJson(entry);
         if (circle != null && seenIds.add(circle.id)) circles.add(circle);
       }
