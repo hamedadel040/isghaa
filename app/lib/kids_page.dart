@@ -1697,7 +1697,11 @@ class _KidsPageState extends State<KidsPage> {
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
+                // إلغاء أثناء تحقق/حفظ جارٍ كان يغلق الحوار ثم
+                // يصل نجاح التحقق فيغلق الصفحة تحتها بpop ثانٍ.
+                onPressed: busy
+                    ? null
+                    : () => Navigator.of(dialogContext).pop(false),
                 child: Text(
                   'إلغاء'.tr(context.language),
                   style: TextStyle(fontSize: 18),
@@ -1707,16 +1711,22 @@ class _KidsPageState extends State<KidsPage> {
                 onPressed: busy
                     ? null
                     : () async {
+                        // نقرة مزدوجة أثناء حفظ الحارس: تحقق ثانٍ
+                        // كان يضاعف عدّ الفشل أو يغلق بpop ثانٍ
+                        // الصفحة تحت الحوار بعد نجاح الأول.
+                        if (busy) return;
+                        setLocal(() => busy = true);
                         // Escalating delay survives cancel/reopen:
                         // an attempt inside the wait is not verified
                         // and does not extend the wait (spamming must
                         // not lock the parent out indefinitely).
                         if (_pinLocked) {
-                          setLocal(
-                            () => error = 'الرقم غير صحيح، حاول مجددًا.'.tr(
+                          setLocal(() {
+                            busy = false;
+                            error = 'الرقم غير صحيح، حاول مجددًا.'.tr(
                               context.language,
-                            ),
-                          );
+                            );
+                          });
                           return;
                         }
                         if (_state!.lock.verify(controller.text.trim())) {
@@ -1725,6 +1735,7 @@ class _KidsPageState extends State<KidsPage> {
                           _pinLockTimer?.cancel();
                           _pinLockTimer = null;
                           await _persistPinGuard();
+                          busy = false;
                           if (dialogContext.mounted) {
                             Navigator.of(dialogContext).pop(true);
                           }
@@ -1756,18 +1767,23 @@ class _KidsPageState extends State<KidsPage> {
                                 .add(Duration(seconds: seconds))
                                 .millisecondsSinceEpoch,
                           );
-                          setLocal(() => busy = true);
-                          await Future<void>.delayed(
-                            Duration(seconds: seconds),
-                          );
+                          // الانتظار نفسه قابل للإلغاء وإعادة
+                          // الفتح (الحارس محفوظ ويبقى ساريًا)؛
+                          // المحظور هو الإلغاء أثناء التحقق/الحفظ.
                           if (dialogContext.mounted) {
                             setLocal(() => busy = false);
                           }
+                          await Future<void>.delayed(
+                            Duration(seconds: seconds),
+                          );
                         } else {
                           // حتى قبل بدء التأخير: العدد محفوظ،
                           // فإعادة الفتح لا تمنح محاولتين
                           // مجانيتين جديدتين كل مرة.
                           await _persistPinGuard();
+                        }
+                        if (dialogContext.mounted) {
+                          setLocal(() => busy = false);
                         }
                       },
                 child: Text(

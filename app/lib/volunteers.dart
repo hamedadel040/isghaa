@@ -1161,9 +1161,13 @@ class VolunteersState {
   bool revokeSheikh(String sheikhId, {required String reason}) {
     final sheikh = sheikhById(sheikhId);
     if (sheikh == null) return false;
+    // التنظيف/التحقق قبل أي تعديل: cascade كان يضبط _revoked
+    // أولًا ثم يرمي _cleanName لسبب خفي/طويل، فيبقى الاعتماد
+    // مسحوبًا رغم فشل العملية ظاهريًا وبلا سبب صالح.
+    final cleanReason = _cleanName(reason, max: 200);
     sheikh
       .._revoked = true
-      .._revocationReason = _cleanName(reason, max: 200);
+      .._revocationReason = cleanReason;
     return true;
   }
 
@@ -1646,11 +1650,17 @@ class VolunteersState {
     if (to.isTerminal && (note == null || note.trim().isEmpty)) {
       _fail(VolunteersError.reportNoteRequired);
     }
+    // التنظيف/التحقق قبل أي تعديل: cascade كان يضبط _status
+    // أولًا ثم يرمي _cleanName لملاحظة خفية/طويلة، فيصير
+    // البلاغ نهائيًا بلا ملاحظة صالحة — تركيبة يرفضها منشئ
+    // AbuseReport نفسه، فحفظها كان يجعل decode يرفض حالة
+    // المتطوعين كلها عند الفتح التالي.
+    final cleanNote = (note == null || note.trim().isEmpty)
+        ? report._reviewerNote
+        : _cleanName(note, max: 1000);
     report
       .._status = to
-      .._reviewerNote = (note == null || note.trim().isEmpty)
-          ? report._reviewerNote
-          : _cleanName(note, max: 1000)
+      .._reviewerNote = cleanNote
       .._reviewedAt = now;
     return report;
   }

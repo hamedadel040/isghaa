@@ -117,7 +117,7 @@ Future<WirdMushafIndex> _mushafIndex() =>
 /// وتُحفظ إن سُجّلت إشارة مؤكدة. غير المؤكد والتجريبي لا يغيّران
 /// شيئًا (hifz_ai_signal.dart). فشل التخزين لا يكسر التسميع:
 /// النتيجة معروضة للمستخدم أصلًا، والخطة تبقى كما هي.
-Future<AiPlanFeedback> _feedAiResultToHifzPlan(AnalysisJob job) async {
+Future<AiPlanFeedback> feedAiResultToHifzPlan(AnalysisJob job) async {
   try {
     final prefs = await SharedPreferences.getInstance();
     final plan = HifzPlan.decode(
@@ -130,7 +130,11 @@ Future<AiPlanFeedback> _feedAiResultToHifzPlan(AnalysisJob job) async {
       date: DateTime.now(),
     );
     if (updated != null && !identical(updated, plan)) {
-      await prefs.setString(kHifzPlanKey, updated.encode());
+      // false = لم تصل القرص: تُرمى فيرجع «لم تُسجَّل» بدل
+      // إعلان «سُجّلت في خطتك» لإشارة تختفي عند إعادة الفتح.
+      if (!await prefs.setString(kHifzPlanKey, updated.encode())) {
+        throw StateError('hifz plan AI signal save failed');
+      }
     }
     return feedback;
   } catch (_) {
@@ -1040,9 +1044,19 @@ class _ContinueReadingCardState extends State<_ContinueReadingCard> {
                 surah.englishName,
               );
         final hasPosition = loaded?.$2.lastPosition != null;
+        // فشل التحميل لا يترك بطاقة ميتة بنص «ابدأ من الفاتحة»
+        // يوحي أن لا موضع محفوظًا: خطأ معلن وضغطه إعادة محاولة،
+        // كما في شاشة المصحف.
+        final loadFailed = snapshot.hasError;
         return SoftCard(
           palette: p,
-          onTap: loaded == null || _opening ? null : () => _open(position),
+          onTap: loadFailed
+              ? () => setState(() {
+                  _future = _load();
+                })
+              : loaded == null || _opening
+              ? null
+              : () => _open(position),
           child: Row(
             children: [
               Icon(Icons.play_circle_fill, color: p.primary, size: 40),
@@ -1060,12 +1074,18 @@ class _ContinueReadingCardState extends State<_ContinueReadingCard> {
                       ),
                     ),
                     const SizedBox(height: 3),
-                    Text(
-                      hasPosition
-                          ? strings.surahAyah(surahName, position.ayah)
-                          : strings.homeContinueStart,
-                      style: TextStyle(color: p.muted),
-                    ),
+                    if (loadFailed)
+                      LiveRegionText(
+                        '${strings.mushafLoadError} ${strings.tasmeeTryAgain}',
+                        style: TextStyle(color: p.muted),
+                      )
+                    else
+                      Text(
+                        hasPosition
+                            ? strings.surahAyah(surahName, position.ayah)
+                            : strings.homeContinueStart,
+                        style: TextStyle(color: p.muted),
+                      ),
                   ],
                 ),
               ),
@@ -2423,7 +2443,7 @@ class _TasmeePageState extends State<TasmeePage> {
                     recordingController: _recordingController,
                     analysisController: _analysisController,
                     sessionStore: const SharedPrefsTasmeeSessionStore(),
-                    onAiAnalysisResult: _feedAiResultToHifzPlan,
+                    onAiAnalysisResult: feedAiResultToHifzPlan,
                     initialRiwaya: _initialRiwaya,
                   )
                 : Semantics(
@@ -3225,7 +3245,28 @@ class _HifzSectionState extends State<_HifzSection> {
           );
           if (plan != null) {
             _planRaw = plan.encode();
-            await prefs.setString(_key, _planRaw!);
+            try {
+              // false = لم تصل القرص: لا ندّعي خطة محفوظة؛
+              // تبقى معروضة (أول تقييم يحفظها كاملة) مع إعلان
+              // الفشل، و_planRaw فارغ فلا تُقارن إعادة القراءة
+              // بنص لم يُكتب أصلًا.
+              if (!await prefs.setString(_key, _planRaw!)) {
+                throw StateError('hifz plan create save failed');
+              }
+            } catch (_) {
+              _planRaw = null;
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(
+                        context.language,
+                      ),
+                    ),
+                  ),
+                );
+              }
+            }
           }
         }
       }

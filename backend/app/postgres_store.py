@@ -163,6 +163,12 @@ def _to_ms(seconds: float) -> int:
     # the in-memory adapter charged its exact fraction. Reserve
     # and refund compute the same ceil from the same duration, so
     # a refund still returns exactly what was charged.
+    # Negative/NaN/inf durations are refused here exactly as in
+    # the in-memory adapter: a negative reservation would mint
+    # quota in the shared counter, and the HTTP layer's duration
+    # validation must not be the only line of defence.
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ValueError("duration_seconds must be finite and >= 0")
     return int(math.ceil(seconds * 1000))
 
 
@@ -197,6 +203,11 @@ class PostgresQuota(_Base):
     def __init__(self, connection, daily_limit_minutes: float,
                  lock: threading.Lock | None = None) -> None:
         super().__init__(connection, lock)
+        if not math.isfinite(daily_limit_minutes) or (
+            daily_limit_minutes <= 0
+        ):
+            raise ValueError(
+                "daily_limit_minutes must be positive and finite")
         self._limit_ms = _to_ms(daily_limit_minutes * 60.0)
         self._last_cleanup_day: date | None = None
 

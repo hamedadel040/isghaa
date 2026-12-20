@@ -234,9 +234,26 @@ class ManualCompassPort implements CompassPort {
   }
 
   @override
-  Stream<double?> get headingStream async* {
-    yield _heading;
-    yield* _controller.stream;
+  Stream<double?> get headingStream {
+    // الاشتراك في الـbroadcast قبل بث القيمة الحالية، لا بعده:
+    // صيغة async* (yield ثم yield*) كانت تفقد تحديثًا يقع أثناء
+    // تسليم القيمة الأولى (مثل setHeading من داخل المستمع
+    // نفسه)، فيبقى المعروض على الاتجاه القديم حتى حركة تالية
+    // رغم أن headingDegrees تغيّر فعلًا.
+    late StreamController<double?> controller;
+    StreamSubscription<double?>? subscription;
+    controller = StreamController<double?>(
+      onListen: () {
+        subscription = _controller.stream.listen(
+          controller.add,
+          onError: controller.addError,
+          onDone: controller.close,
+        );
+        controller.add(_heading);
+      },
+      onCancel: () => subscription?.cancel(),
+    );
+    return controller.stream;
   }
 
   Future<void> dispose() => _controller.close();

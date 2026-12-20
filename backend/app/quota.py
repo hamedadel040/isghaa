@@ -20,6 +20,14 @@ from datetime import date, datetime, timezone
 
 
 def _charged_seconds(duration_seconds: float) -> float:
+    # A negative reservation would mint quota and a NaN would
+    # poison the day's counter (every comparison false, so
+    # over_quota never trips again that day). The HTTP layer
+    # validates duration before reserving; the port refuses
+    # nonsense itself so no caller can bypass the 30-minute
+    # policy through a crafted duration.
+    if not math.isfinite(duration_seconds) or duration_seconds < 0:
+        raise ValueError("duration_seconds must be finite and >= 0")
     return math.ceil(duration_seconds * 1000) / 1000.0
 
 
@@ -36,6 +44,11 @@ class QuotaSnapshot:
 
 class DailyQuota:
     def __init__(self, daily_limit_minutes: float) -> None:
+        if not math.isfinite(daily_limit_minutes) or (
+            daily_limit_minutes <= 0
+        ):
+            raise ValueError(
+                "daily_limit_minutes must be positive and finite")
         self._limit_seconds = daily_limit_minutes * 60.0
         self._used: dict[tuple[str, date], float] = {}
         self._lock = threading.Lock()

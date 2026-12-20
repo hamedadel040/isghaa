@@ -108,6 +108,8 @@ EXPECTED_PRIVATE_FUNCTIONS = (
     "guard_member_seat_change",
     "guard_sync_tombstone", "guard_ayah_mark_insert",
     "guard_stats_daily",
+    "clean_display_name", "guard_family_name",
+    "guard_member_display_name", "guard_profile_display_name",
 )
 
 EXPECTED_TRIGGERS = (
@@ -125,6 +127,8 @@ EXPECTED_TRIGGERS = (
     "family_members_seat_change_guard",
     "sync_tombstones_guard", "ayah_marks_guard_insert",
     "stats_daily_guard",
+    "families_name_guard", "family_members_name_guard",
+    "profiles_name_guard",
 )
 
 EXPECTED_RPCS = ("create_family", "accept_family_invite",

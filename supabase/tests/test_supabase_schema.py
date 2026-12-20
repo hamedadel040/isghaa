@@ -282,7 +282,9 @@ class FunctionHardeningTest(unittest.TestCase):
             self.assertIn(
                 "set search_path = ''", fn["attrs"], fn["name"]
             )
-            if fn["name"] != "is_valid_ayah":  # pure math, invoker ok
+            # Pure functions (math / text cleaning) need no definer
+            # rights; every guard/RPC must be security definer.
+            if fn["name"] not in ("is_valid_ayah", "clean_display_name"):
                 self.assertIn(
                     "security definer", fn["attrs"], fn["name"]
                 )
@@ -795,10 +797,10 @@ class DefinerGuardApiDetectionTest(unittest.TestCase):
         self.assertIn(
             "create trigger family_invites_guard_insert", SQL_LOWER)
 
-    def test_migration_11_is_last(self):
+    def test_migration_12_is_last(self):
         self.assertEqual(
             MIGRATIONS[-1].name,
-            "20261220235500_family_seat_bounds.sql",
+            "20261221010000_family_name_bounds.sql",
         )
 
 

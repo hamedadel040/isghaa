@@ -200,7 +200,11 @@ class Settings:
     # Torch intra-op threads. None = torch default (all cores). With
     # max_concurrency=2 on a 4-core box, 2 threads/job avoids thrash.
     model_threads: int | None = None
-    # Where uploaded audio lives briefly before deletion. None = system temp.
+    # Where uploaded audio lives briefly before deletion. None =
+    # shared system temp: crash orphans there are swept only once
+    # older than any live job (see _sweep_orphan_audio), so set a
+    # dedicated per-instance directory in production for an
+    # immediate startup sweep.
     tmp_dir: Path | None = None
     # Quota/job-store/queue backend: "memory" (default, single
     # process, no extra dependency), or the optional durable

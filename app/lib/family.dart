@@ -159,12 +159,13 @@ class FamilyMember {
     required this.id,
     required String name,
     required this.role,
-    this.age,
+    int? age,
     MemberProgress? progress,
     DateTime? createdAt,
   }) : _name = cleanFamilyMemberName(name),
        progress = progress ?? MemberProgress(),
        createdAt = createdAt ?? DateTime.now() {
+    _age = age;
     validate();
   }
 
@@ -183,8 +184,19 @@ class FamilyMember {
 
   FamilyRole role;
 
-  /// Optional age in years, 1..120.
-  int? age;
+  /// Optional age in years, 1..120. Direct assignment is
+  /// validated like [name]: an out-of-range age stored through
+  /// the field was silently dropped (with the whole member) by
+  /// decode on reload — a false save.
+  int? _age;
+  int? get age => _age;
+  set age(int? value) {
+    if (value != null && (value < 1 || value > 120)) {
+      throw ArgumentError.value(value, 'age', 'must be 1..120');
+    }
+    _age = value;
+  }
+
   MemberProgress progress;
   final DateTime createdAt;
 

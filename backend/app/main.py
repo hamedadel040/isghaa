@@ -49,6 +49,7 @@ import math
 import os
 import re
 import secrets
+import stat
 import tempfile
 import time
 import uuid
@@ -848,6 +849,61 @@ def _build_model(settings: Settings) -> ModelPort:
     )
 
 
+def _orphan_audio_min_age_seconds(settings: Settings) -> float:
+    """Age past which an isghaa-* temp file cannot belong to a
+    live job on ANY instance sharing the directory: one upload
+    spool (body deadline) + the queue-wait ceiling + the
+    analysis ceiling, plus margin. A younger file may be a
+    queued/running recording of a sibling instance and is never
+    touched by the age-bounded sweep."""
+    return (
+        settings.request_body_timeout_seconds
+        + settings.queue_max_wait_seconds
+        + settings.analysis_timeout_seconds
+        + 300.0
+    )
+
+
+def _sweep_orphan_audio(
+    directory: Path, *, min_age_seconds: float,
+    now: float | None = None,
+) -> int:
+    """Delete isghaa-* temp audio files at least
+    ``min_age_seconds`` old; return how many were deleted.
+
+    ``min_age_seconds=0`` is the startup sweep of a dedicated
+    per-instance directory (every file there belongs to a dead
+    process). A positive age is the sweep for a shared directory
+    (the system temp default, or periodic retries of a failed
+    deletion): only files older than any live job's maximum
+    lifetime are removed, so a sibling instance's queued audio
+    is never deleted under it. Directories are never removed,
+    symlinks are unlinked without following them, and no file
+    name is ever logged (a planted name could carry arbitrary
+    text into the log)."""
+    current = time.time() if now is None else now
+    swept = 0
+    try:
+        candidates = list(directory.glob("isghaa-*"))
+    except OSError:
+        log.warning("could not scan temp audio directory for orphans")
+        return 0
+    for orphan in candidates:
+        try:
+            info = orphan.lstat()
+            if stat.S_ISDIR(info.st_mode):
+                continue
+            if current - info.st_mtime < min_age_seconds:
+                continue
+            orphan.unlink()
+            swept += 1
+        except OSError:
+            log.warning("could not delete an orphan temp audio file")
+    if swept:
+        log.info("deleted %d orphan temp audio file(s)", swept)
+    return swept
+
+
 def create_app(
     settings: Settings | None = None,
     model: ModelPort | None = None,
@@ -1123,18 +1179,18 @@ def create_app(
             # recovered as failed + refunded). tmp_dir must
             # therefore be dedicated to this instance, never shared
             # between live instances.
-            swept = 0
-            for orphan in settings.tmp_dir.glob("isghaa-*"):
-                try:
-                    orphan.unlink()
-                    swept += 1
-                except OSError:
-                    # No filename: a planted name could carry
-                    # arbitrary text into the log.
-                    log.warning("could not delete an orphan temp "
-                                "audio file")
-            if swept:
-                log.info("deleted %d orphan temp audio file(s)", swept)
+            _sweep_orphan_audio(settings.tmp_dir, min_age_seconds=0)
+        else:
+            # No dedicated tmp_dir: audio lands in the shared
+            # system temp, where an unconditional sweep could
+            # delete a sibling instance's queued recording. The
+            # age-bounded sweep still removes crash orphans once
+            # they are older than any live job can be, instead of
+            # leaving a recording on disk until OS temp cleanup.
+            _sweep_orphan_audio(
+                Path(tempfile.gettempdir()),
+                min_age_seconds=_orphan_audio_min_age_seconds(settings),
+            )
         await queue.start()
 
         async def _warmup() -> None:
@@ -1223,9 +1279,25 @@ def create_app(
             # every minute; prune_finished_quietly throttles and
             # swallows store errors, so this loop cannot die on a
             # store hiccup.
+            sweeps = 0
             while True:
                 await asyncio.sleep(60.0)
                 prune_finished_quietly()
+                sweeps += 1
+                if sweeps % 10 == 0:
+                    # Age-bounded orphan retry every ~10 minutes:
+                    # a deletion that failed at job end
+                    # (audio_deleted=False), or a crash orphan in
+                    # the shared system temp that was too young
+                    # at startup, is removed once it is older
+                    # than any live job — never before, so a
+                    # sibling instance's audio is safe.
+                    _sweep_orphan_audio(
+                        settings.tmp_dir
+                        or Path(tempfile.gettempdir()),
+                        min_age_seconds=(
+                            _orphan_audio_min_age_seconds(settings)),
+                    )
 
         prune_finished_quietly()
         prune_task = asyncio.create_task(

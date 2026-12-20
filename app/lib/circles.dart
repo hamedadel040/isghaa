@@ -71,6 +71,20 @@ DateTime? _parseDate(Object? raw) {
   return date;
 }
 
+/// حدّ السنة نفسه في [_parseDate] مفروضًا في المنشئات: جدول أو
+/// تسجيل بتاريخ خارج ١٩٠٠..٢١٠٠ (ساعة جهاز شاذة مثلًا) كان
+/// يُبنى ويُحفظ ثم يسقط صامتًا عند إعادة الفتح لأن الاستعادة
+/// ترفضه — رفض صريح عند الإنشاء أصدق من اختفاء لاحق.
+void _requireRestorableDate(DateTime date, String field) {
+  if (date.year < 1900 || date.year > 2100) {
+    throw ArgumentError.value(
+      date,
+      field,
+      'year must be 1900..2100 so the value survives restore',
+    );
+  }
+}
+
 /// طابع زمني بصيغة الحفظ وحدها: `tryParse` كان يطبّع تاريخًا
 /// مستحيلًا (٢٠٢٦-٠٢-٣١ ← ٣ مارس) وإزاحة مستحيلة (+99:99)
 /// فيُعاد تأريخ انضمام/إنشاء مستعاد صامتًا، ويقبل أنواعًا غير
@@ -182,6 +196,7 @@ class CircleWirdSchedule {
         'must be a non-empty subset of 1..7 (Mon..Sun)',
       );
     }
+    _requireRestorableDate(this.startDate, 'startDate');
   }
 
   /// آيات الورد المطلوبة من كل عضو في اليوم المجدول.
@@ -352,6 +367,7 @@ class CircleCheckIn {
     if (ayahsDone < 0 || ayahsDone > 6236) {
       throw ArgumentError.value(ayahsDone, 'ayahsDone', 'must be 0..6236');
     }
+    _requireRestorableDate(date, 'date');
   }
 
   final String memberId;
@@ -641,6 +657,11 @@ class Circle {
     required int ayahsDone,
   }) {
     if (memberById(memberId) == null) return false;
+    // تاريخ خارج حدود الاستعادة (ساعة جهاز شاذة): رفض صريح
+    // false تعرضه الواجهة تنبيهًا، لا استثناء غير ملتقط ولا
+    // حفظ يختفي عند إعادة الفتح. مقدار الآيات الشاذ يبقى
+    // ArgumentError كما كان (خطأ برمجي لا حالة جهاز).
+    if (date.year < 1900 || date.year > 2100) return false;
     final entry = CircleCheckIn(
       memberId: memberId,
       date: date,

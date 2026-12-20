@@ -1084,9 +1084,10 @@ class UnifiedSearchIndex {
         countsBySource: outcome.countsBySource,
         terms: terms,
         elapsed: watch.elapsed,
-        // العلم على العدّ قبل فلتر المصدر: نتيجة تقريبية
-        // مخفية بالفلتر تبقى تقريبية في عدّ الشرائح.
-        isApproximate: outcome.countsBySource.values.any((c) => c > 0),
+        // العلم يصف النتائج المعروضة بعد فلتر المصدر؛ العدّ
+        // قبل الفلتر يبقى في الشرائح وحده، فلا إشعار تقريبي
+        // فوق قائمة فارغة.
+        isApproximate: outcome.totalMatches > 0,
       );
     }
 
@@ -1226,7 +1227,7 @@ class UnifiedSearchIndex {
       countsBySource: counts,
       terms: terms,
       elapsed: Duration.zero,
-      isApproximate: counts.values.any((c) => c > 0),
+      isApproximate: scored.isNotEmpty,
     );
   }
 
@@ -1442,7 +1443,7 @@ class UnifiedSearchIndex {
       countsBySource: counts,
       terms: terms,
       elapsed: Duration.zero,
-      isApproximate: counts.values.any((c) => c > 0),
+      isApproximate: scored.isNotEmpty,
     );
   }
 

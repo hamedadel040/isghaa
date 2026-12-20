@@ -273,14 +273,24 @@ class _CirclesPageState extends State<CirclesPage> {
                   );
                   return;
                 }
-                Navigator.pop(
-                  dialogContext,
-                  CircleWirdSchedule(
-                    ayahsPerDay: ayahs,
-                    weekdays: selectedDays,
-                    startDate: initial?.startDate ?? _today,
-                  ),
-                );
+                try {
+                  Navigator.pop(
+                    dialogContext,
+                    CircleWirdSchedule(
+                      ayahsPerDay: ayahs,
+                      weekdays: selectedDays,
+                      startDate: initial?.startDate ?? _today,
+                    ),
+                  );
+                } on ArgumentError {
+                  // تاريخ جهاز خارج نطاق الاستعادة (١٩٠٠..٢١٠٠):
+                  // خطأ داخل الحوار لا استثناء غير ملتقط.
+                  setDialogState(
+                    () => error = 'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(
+                      context.language,
+                    ),
+                  );
+                }
               },
               child: Text('حفظ'.tr(context.language)),
             ),
