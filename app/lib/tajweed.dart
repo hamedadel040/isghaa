@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'quran_data.dart' show hafsAyahCounts;
 import 'safe_prefs.dart';
 
 import 'i18n.dart';
@@ -124,11 +125,15 @@ class TajweedExample {
     final ayah = json['ayah'];
     final focus = json['focus'];
     final note = json['note'];
+    // حدّ الآية الأعلى بعدّ حفص نفسه: بطاقة المثال تفهرس
+    // verses[ayah - 1] مباشرة، فمرجع خارج السورة انهيار عند
+    // العرض لا عند التحليل إن مرّ من هنا.
     if (surah is! int ||
         surah < 1 ||
         surah > 114 ||
         ayah is! int ||
         ayah < 1 ||
+        ayah > hafsAyahCounts[surah - 1] ||
         focus is! String ||
         focus.trim().isEmpty ||
         note is! String ||
@@ -166,13 +171,20 @@ class TajweedSection {
         (letters != null && (letters is! String || letters.trim().isEmpty))) {
       throw FormatException('tajweed section incomplete: $title');
     }
+    final rawExamples = json['examples'];
+    if (rawExamples != null && rawExamples is! List) {
+      throw FormatException('tajweed section examples not a list: $title');
+    }
     return TajweedSection(
       title: title,
       body: body,
       letters: letters as String?,
       examples: [
-        for (final example in json['examples'] as List? ?? const [])
-          TajweedExample.fromJson(example as Map<String, dynamic>),
+        for (final example in rawExamples as List? ?? const [])
+          if (example is Map<String, dynamic>)
+            TajweedExample.fromJson(example)
+          else
+            throw FormatException('tajweed example is not an object: $title'),
       ],
     );
   }
@@ -229,23 +241,40 @@ class TajweedExercise {
   bool isCorrect(int choiceIndex) => choiceIndex == correctIndex;
 
   factory TajweedExercise.fromJson(Map<String, dynamic> json) {
-    final errorType = TajweedErrorType.fromCode(json['errorType'] as String);
+    // أنواع شاذة ترمي FormatException كعقد التحليل كله، لا
+    // TypeError من cast قبل أي فحص.
+    final rawErrorType = json['errorType'];
+    final errorType = rawErrorType is String
+        ? TajweedErrorType.fromCode(rawErrorType)
+        : null;
     if (errorType == null) {
       throw FormatException('نوع خطأ غير معروف: ${json['errorType']}');
     }
-    final choices = (json['choices'] as List).cast<String>();
-    final correctIndex = json['correctIndex'] as int;
+    final rawChoices = json['choices'];
+    final choices = rawChoices is List
+        ? [
+            for (final choice in rawChoices)
+              if (choice is String)
+                choice
+              else
+                throw FormatException('تمرين غير صالح: ${json['id']}'),
+          ]
+        : const <String>[];
+    final correctIndex = json['correctIndex'];
     final id = json['id'];
     final question = json['question'];
     final surah = json['surah'];
     final ayah = json['ayah'];
     final focus = json['focus'];
     final explanation = json['explanation'];
+    final rawKind = json['kind'];
     // خيار مكرر أو فارغ يجعل «الإجابة الصحيحة» ملتبسة، ومرجع
-    // خارج المصحف يكسر العرض؛ الكل يُرفض عند التحليل.
+    // خارج المصحف (سورة أو آية بعدّ حفص) يكسر العرض؛ الكل
+    // يُرفض عند التحليل.
     if (choices.length < 2 ||
         choices.toSet().length != choices.length ||
         choices.any((choice) => choice.trim().isEmpty) ||
+        correctIndex is! int ||
         correctIndex < 0 ||
         correctIndex >= choices.length ||
         id is! String ||
@@ -257,15 +286,17 @@ class TajweedExercise {
         surah > 114 ||
         ayah is! int ||
         ayah < 1 ||
+        ayah > hafsAyahCounts[surah - 1] ||
         focus is! String ||
         focus.trim().isEmpty ||
         explanation is! String ||
-        explanation.trim().isEmpty) {
+        explanation.trim().isEmpty ||
+        rawKind is! String) {
       throw FormatException('تمرين غير صالح: ${json['id']}');
     }
     return TajweedExercise(
       id: id,
-      kind: TajweedExerciseKind.fromCode(json['kind'] as String),
+      kind: TajweedExerciseKind.fromCode(rawKind),
       question: question,
       surah: surah,
       ayah: ayah,
@@ -309,19 +340,38 @@ class TajweedLesson {
     final title = json['title'];
     final summary = json['summary'];
     final minutes = json['minutes'];
+    // قوائم/عناصر بأنواع شاذة: FormatException لا TypeError.
+    List<dynamic> rawList(String key) {
+      final value = json[key];
+      if (value is! List) {
+        throw FormatException('درس تجويد غير مكتمل: $id ($key)');
+      }
+      return value;
+    }
+
     final errorTypes = [
-      for (final code in (json['errorTypes'] as List).cast<String>())
-        TajweedErrorType.fromCode(code) ??
-            (throw FormatException('نوع خطأ غير معروف: $code')),
+      for (final code in rawList('errorTypes'))
+        if (code is String)
+          TajweedErrorType.fromCode(code) ??
+              (throw FormatException('نوع خطأ غير معروف: $code'))
+        else
+          throw FormatException('نوع خطأ غير معروف: $code'),
     ];
     final sections = [
-      for (final section in json['sections'] as List)
-        TajweedSection.fromJson(section as Map<String, dynamic>),
+      for (final section in rawList('sections'))
+        if (section is Map<String, dynamic>)
+          TajweedSection.fromJson(section)
+        else
+          throw FormatException('درس تجويد غير مكتمل: $id (sections)'),
     ];
     final exercises = [
-      for (final exercise in json['exercises'] as List)
-        TajweedExercise.fromJson(exercise as Map<String, dynamic>),
+      for (final exercise in rawList('exercises'))
+        if (exercise is Map<String, dynamic>)
+          TajweedExercise.fromJson(exercise)
+        else
+          throw FormatException('درس تجويد غير مكتمل: $id (exercises)'),
     ];
+    final rawLevel = json['level'];
     // درس بلا أقسام أو بلا تمارين يكسر جلسة التمارين في
     // الإصدار (الـassert للتصحيح فقط)، وتمرين يعالج نوع خطأ
     // خارج درسه يضلّل ربط أخطاء التسميع بالدروس.
@@ -338,12 +388,13 @@ class TajweedLesson {
         errorTypes.toSet().length != errorTypes.length ||
         sections.isEmpty ||
         exercises.isEmpty ||
+        rawLevel is! String ||
         exercises.any((exercise) => !errorTypes.contains(exercise.errorType))) {
       throw FormatException('درس تجويد غير مكتمل: $id');
     }
     return TajweedLesson(
       id: id,
-      level: TajweedLevel.fromCode(json['level'] as String),
+      level: TajweedLevel.fromCode(rawLevel),
       title: title,
       summary: summary,
       minutes: minutes,
@@ -411,7 +462,11 @@ class TajweedData {
   /// معرفات الدروس والتمارين (المعرفات مفاتيح تقدم وبحث
   /// وربط أخطاء؛ تكرارها يخلط درسين صامتًا).
   static TajweedData parse(String raw) {
-    final json = jsonDecode(raw) as Map<String, dynamic>;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('tajweed data is not an object');
+    }
+    final json = decoded;
     final attribution = json['attribution'];
     if (attribution is! String || attribution.trim().isEmpty) {
       throw const FormatException('tajweed data missing attribution');
@@ -426,7 +481,10 @@ class TajweedData {
     }
     final lessons = [
       for (final lesson in rawLessons)
-        TajweedLesson.fromJson(lesson as Map<String, dynamic>),
+        if (lesson is Map<String, dynamic>)
+          TajweedLesson.fromJson(lesson)
+        else
+          throw const FormatException('tajweed lesson is not an object'),
     ];
     final lessonIds = <String>{};
     final exerciseIds = <String>{};

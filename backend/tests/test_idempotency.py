@@ -237,6 +237,42 @@ def test_failed_job_can_be_retried_with_same_key_and_recording(
             client, retry.json()["job_id"])["status"] == "failed"
 
 
+def test_stale_pending_claim_with_failed_job_is_superseded(tmp_audio_dir):
+    # The claiming process submitted the job but died (or its
+    # complete() failed) before marking the record complete, and
+    # the job then failed with its quota refunded. Adopting that
+    # record would replay the failure forever (until retention
+    # expiry): the same recording could never be retried. A stale
+    # pending claim whose job failed must supersede, exactly like
+    # a completed record whose job failed.
+    settings = Settings(tmp_dir=tmp_audio_dir, allow_unauthenticated=True)
+    with TestClient(create_app(settings, model=FailingModel())) as client:
+        first = post(client, key=KEY)
+        job = wait_for_job(client, first.json()["job_id"])
+        assert job["status"] == "failed"
+        assert used_minutes(client.app) == 0
+
+        store = client.app.state.idempotency_store
+        fingerprint = ContentFingerprint(
+            surah=1, ayah_start=1, ayah_end=7, riwaya="hafs")
+        fingerprint.update(make_wav_bytes(2.0))
+        record = store._records[
+            (hash_identity("legacy:device-1"), fingerprint.hexdigest())]
+        # Simulate the lost complete(): still pending, long stale.
+        record.state = "pending"
+        record.updated_at -= 3600
+
+        retry = post(client, key=KEY)
+        assert retry.status_code == 202
+        assert retry.json()["job_id"] != first.json()["job_id"]
+        assert retry.json()["idempotent_replay"] is False
+        assert wait_for_job(
+            client, retry.json()["job_id"])["status"] == "failed"
+        # The retry's own failure refunded its reservation too.
+        assert used_minutes(client.app) == 0
+        assert list(tmp_audio_dir.glob("isghaa-*")) == []
+
+
 class BlockingModel:
     name = "blocking-test-model"
     is_fake = True

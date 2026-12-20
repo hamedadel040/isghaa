@@ -160,6 +160,59 @@ void main() {
       adhkarOnly.forEach(verifyQuestion);
     });
 
+    test('بيانات مصغرة بجزء واحد: لا سؤال بخيار واحد ينهار بالجلسة', () {
+      // مصحف اصطناعي بجزء واحد و٦ سور: سؤال «جزء البداية» لا
+      // مشتتات له أصلًا، فكان يُولَّد بخيار وحيد يرفضه حارس
+      // QuizSession فينهار بدء الاختبار (فشل CI 50659199984).
+      final mini = QuranData.parse(
+        jsonEncode({
+          'surahs': [
+            for (var n = 1; n <= 6; n++)
+              {
+                'n': n,
+                'name': 'تجريبية $n',
+                'tname': 'Synthetic $n',
+                'ename': 'Synthetic $n',
+                'type': n.isOdd ? 'Meccan' : 'Medinan',
+                'order': n,
+                'verses': [
+                  for (var v = 1; v <= 6; v++)
+                    'كلمات تجريبية فريدة للسورة $n والموضع $v هنا تمامًا',
+                ],
+              },
+          ],
+          'juzStarts': [
+            [1, 1],
+          ],
+          'pageStarts': [
+            [1, 1],
+          ],
+        }),
+      );
+      final gen = QuizGenerator(quran: mini, adhkar: adhkar, seed: 7);
+      expect(
+        gen.generate(
+          count: 4,
+          difficulty: QuizDifficulty.easy,
+          types: {QuizQuestionType.surahStartJuz},
+        ),
+        isEmpty,
+      );
+      final mixed = QuizGenerator(
+        quran: mini,
+        adhkar: adhkar,
+        seed: 7,
+      ).generate(count: 10, difficulty: QuizDifficulty.easy);
+      expect(mixed, isNotEmpty);
+      expect(
+        mixed.every((q) => q.options.length >= 2),
+        isTrue,
+        reason: mixed.map((q) => q.id).join(','),
+      );
+      // الجلسة تُبنى بلا رمي: لا سؤال مولّد يخالف حارسها.
+      expect(() => QuizSession(mixed), returnsNormally);
+    });
+
     test('rejects invalid count and empty types', () {
       expect(
         () => generator(1).generate(count: 0, difficulty: QuizDifficulty.easy),

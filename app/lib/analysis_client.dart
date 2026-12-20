@@ -1332,6 +1332,13 @@ class AnalysisClient {
   /// على تسجيل واحد بدل سباق تسجيلات.
   Future<DeviceIdentity?>? _identityInFlight;
 
+  /// هل الجارية إعادة تسجيل بعد رفض خادمي؟ طلب إعادة تسجيل
+  /// ثانٍ متزامن يشاركها بدل تسجيل هوية أخرى تقلب التوكن تحت
+  /// مهام الطلب الأول (متابعتها تصبح لمالك آخر). أما قراءة/
+  /// تسجيل عادي جارٍ فقد يرجع بالتوكن المرفوض نفسه، فينتظره
+  /// طالب الإعادة ثم يعيد التقييم بدل مشاركة نتيجته.
+  bool _identityInFlightIsRefresh = false;
+
   bool get _deviceMode =>
       deviceTokenStore != null && (apiToken == null || apiToken!.isEmpty);
 
@@ -1914,68 +1921,75 @@ class AnalysisClient {
   }) async {
     if (!_deviceMode) return null;
     _ensureConfigured();
-    if (_identityEpoch != deviceIdentityEpoch) {
-      // مُسحت الهوية من خارج هذا العميل (حذف كل البيانات): النسخة
-      // في الذاكرة ميتة، والطلب التالي يعيد القراءة/التسجيل من جديد.
-      _identity = null;
-      _identityEpoch = deviceIdentityEpoch;
-    }
-    final cached = _identity;
-    if (cached != null && cached.isUsableAt(_now())) {
-      if (!forceRefresh || cached.token != failedToken) return cached.token;
-    }
-    final inFlight = _identityInFlight;
-    if (inFlight != null && !forceRefresh) {
-      final identity = await inFlight;
-      if (identity == null) {
-        throw const AnalysisClientException(
-          code: 'DEVICE_IDENTITY_CLEARED',
-          kind: AnalysisErrorKind.unauthorized,
-          canRetryManually: true,
-          messageAr:
-              'مُسحت هوية الجهاز أثناء التحضير للتحليل؛ لم يُرفع '
-              'تسجيلك. حاول مجددًا إن أردت التحليل.',
-          messageEn:
-              'The device identity was cleared while preparing the '
-              'analysis; your recording was not uploaded. Try again '
-              'if you want to analyze it.',
-          messageId:
-              'Identitas perangkat dihapus saat menyiapkan analisis; '
-              'rekaman Anda belum diunggah. Coba lagi jika ingin '
-              'menganalisisnya.',
-        );
+    while (true) {
+      if (_identityEpoch != deviceIdentityEpoch) {
+        // مُسحت الهوية من خارج هذا العميل (حذف كل البيانات): النسخة
+        // في الذاكرة ميتة، والطلب التالي يعيد القراءة/التسجيل من جديد.
+        _identity = null;
+        _identityEpoch = deviceIdentityEpoch;
       }
-      return identity.token;
-    }
-    final future = _loadOrRegister(forceRefresh: forceRefresh);
-    _identityInFlight = future;
-    try {
-      final identity = await future;
-      if (identity == null) {
-        // لا يحدث إلا بمسح هوية متزامن (حذف كل البيانات): نفشل
-        // مغلقًا قبل أي رفع بدل إرسال صوت بلا مصادقة.
-        throw const AnalysisClientException(
-          code: 'DEVICE_IDENTITY_CLEARED',
-          kind: AnalysisErrorKind.unauthorized,
-          canRetryManually: true,
-          messageAr:
-              'مُسحت هوية الجهاز أثناء التحضير للتحليل؛ لم يُرفع '
-              'تسجيلك. حاول مجددًا إن أردت التحليل.',
-          messageEn:
-              'The device identity was cleared while preparing the '
-              'analysis; your recording was not uploaded. Try again '
-              'if you want to analyze it.',
-          messageId:
-              'Identitas perangkat dihapus saat menyiapkan analisis; '
-              'rekaman Anda belum diunggah. Coba lagi jika ingin '
-              'menganalisisnya.',
-        );
+      final cached = _identity;
+      if (cached != null && cached.isUsableAt(_now())) {
+        if (!forceRefresh || cached.token != failedToken) {
+          return cached.token;
+        }
       }
-      return identity.token;
-    } finally {
-      if (identical(_identityInFlight, future)) _identityInFlight = null;
+      final inFlight = _identityInFlight;
+      if (inFlight != null) {
+        // إعادة تسجيل جارية يشاركها كل طالب (عادي أو إعادة):
+        // هوية واحدة للكل. قراءة عادية جارية يشاركها الطالب
+        // العادي فقط؛ طالب الإعادة ينتظرها ثم يعيد التقييم،
+        // فقد ترجع بالتوكن المرفوض نفسه من المخزن.
+        final joinable = !forceRefresh || _identityInFlightIsRefresh;
+        final DeviceIdentity? identity;
+        try {
+          identity = await inFlight;
+        } catch (_) {
+          if (joinable) rethrow;
+          continue;
+        }
+        if (identity == null) throw _identityClearedException;
+        if (joinable && !(forceRefresh && identity.token == failedToken)) {
+          return identity.token;
+        }
+        continue;
+      }
+      final future = _loadOrRegister(forceRefresh: forceRefresh);
+      _identityInFlight = future;
+      _identityInFlightIsRefresh = forceRefresh;
+      try {
+        final identity = await future;
+        if (identity == null) {
+          // لا يحدث إلا بمسح هوية متزامن (حذف كل البيانات): نفشل
+          // مغلقًا قبل أي رفع بدل إرسال صوت بلا مصادقة.
+          throw _identityClearedException;
+        }
+        return identity.token;
+      } finally {
+        if (identical(_identityInFlight, future)) {
+          _identityInFlight = null;
+          _identityInFlightIsRefresh = false;
+        }
+      }
     }
   }
+
+  static const _identityClearedException = AnalysisClientException(
+    code: 'DEVICE_IDENTITY_CLEARED',
+    kind: AnalysisErrorKind.unauthorized,
+    canRetryManually: true,
+    messageAr:
+        'مُسحت هوية الجهاز أثناء التحضير للتحليل؛ لم يُرفع '
+        'تسجيلك. حاول مجددًا إن أردت التحليل.',
+    messageEn:
+        'The device identity was cleared while preparing the '
+        'analysis; your recording was not uploaded. Try again '
+        'if you want to analyze it.',
+    messageId:
+        'Identitas perangkat dihapus saat menyiapkan analisis; '
+        'rekaman Anda belum diunggah. Coba lagi jika ingin '
+        'menganalisisnya.',
+  );
 
   Future<DeviceIdentity?> _loadOrRegister({required bool forceRefresh}) async {
     final store = deviceTokenStore!;

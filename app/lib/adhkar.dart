@@ -85,16 +85,93 @@ class AdhkarData {
   AdhkarCategory category(String id) =>
       categories.firstWhere((c) => c.id == id);
 
+  /// يحلّل ملف البيانات ويتحقق من سلامته كأخواته (حديث/معرفة/
+  /// تفسير/تجويد): إسناد مصدر إلزامي (شرط ترخيص CC BY، فأذكار
+  /// بلا إسناد ظاهر لا تُعرض)، ومعرفات فئات فريدة وذكر فريد داخل
+  /// فئته (العدّاد والاستئناف مفتاحاهما المعرفان، فتكرارهما يخلط
+  /// فئتين/ذكرين صامتًا؛ تكرار الذكر نفسه بين الصباح والمساء
+  /// مشروع في البيانات)، ونصوص غير فارغة، وتكرار عدد صحيح موجب
+  /// كما نُشر — 2.9 كان يُقتطع إلى 2 فيتغير العدد المنشور صامتًا.
+  /// أي خلل يرمي [FormatException] فتظهر حالة خطأ التحميل.
   static AdhkarData parse(String raw) {
-    final json = jsonDecode(raw) as Map<String, dynamic>;
-    final source = json['source'] as Map<String, dynamic>?;
-    return AdhkarData(
-      categories: [
-        for (final category in json['categories'] as List)
-          AdhkarCategory.fromJson(category as Map<String, dynamic>),
-      ],
-      attribution: source?['attribution'] as String?,
-    );
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('adhkar data is not an object');
+    }
+    final source = decoded['source'];
+    final attribution = source is Map<String, dynamic>
+        ? source['attribution']
+        : null;
+    if (attribution is! String || attribution.trim().isEmpty) {
+      throw const FormatException(
+        'adhkar data missing source attribution (CC BY term)',
+      );
+    }
+    final rawCategories = decoded['categories'];
+    if (rawCategories is! List || rawCategories.isEmpty) {
+      throw const FormatException('adhkar data has no categories');
+    }
+    String reqText(Map<String, dynamic> json, String key, String where) {
+      final value = json[key];
+      if (value is! String || value.trim().isEmpty) {
+        throw FormatException('adhkar $where missing "$key"');
+      }
+      return value;
+    }
+
+    String? optText(Map<String, dynamic> json, String key, String where) {
+      final value = json[key];
+      if (value == null) return null;
+      if (value is! String) {
+        throw FormatException('adhkar $where "$key" is not text');
+      }
+      return value.trim().isEmpty ? null : value;
+    }
+
+    final categories = <AdhkarCategory>[];
+    final categoryIds = <String>{};
+    for (final rawCategory in rawCategories) {
+      if (rawCategory is! Map<String, dynamic>) {
+        throw const FormatException('adhkar category is not an object');
+      }
+      final id = reqText(rawCategory, 'id', 'category');
+      final title = reqText(rawCategory, 'title', 'category $id');
+      if (!categoryIds.add(id)) {
+        throw FormatException('duplicate adhkar category id: $id');
+      }
+      final rawItems = rawCategory['items'];
+      if (rawItems is! List || rawItems.isEmpty) {
+        throw FormatException('adhkar category $id has no items');
+      }
+      final items = <Dhikr>[];
+      final itemIds = <String>{};
+      for (final rawItem in rawItems) {
+        if (rawItem is! Map<String, dynamic>) {
+          throw FormatException('adhkar item in $id is not an object');
+        }
+        final itemId = reqText(rawItem, 'id', 'item in $id');
+        if (!itemIds.add(itemId)) {
+          throw FormatException('duplicate adhkar item id in $id: $itemId');
+        }
+        final repeat = rawItem['repeat'];
+        if (repeat is! int || repeat < 1 || repeat > 100000) {
+          throw FormatException(
+            'adhkar item $itemId repeat is not a positive count: $repeat',
+          );
+        }
+        items.add(
+          Dhikr(
+            id: itemId,
+            text: reqText(rawItem, 'text', 'item $itemId'),
+            repeat: repeat,
+            reference: optText(rawItem, 'reference', 'item $itemId'),
+            note: optText(rawItem, 'note', 'item $itemId'),
+          ),
+        );
+      }
+      categories.add(AdhkarCategory(id: id, title: title, items: items));
+    }
+    return AdhkarData(categories: categories, attribution: attribution);
   }
 
   static AdhkarData? _cached;

@@ -392,6 +392,19 @@ void main() {
       final json = plan.toJson();
       (json['chunks'] as List).add((json['chunks'] as List).first);
       expect(HifzPlan.fromJson(index, json), isNull);
+      // إصدار مستقبلي حاضر لا يُفسَّر بتخمين، وغيابه (قديم) يُقبل.
+      final future = freshPlan().toJson()..['v'] = 2;
+      expect(HifzPlan.fromJson(index, future), isNull);
+      expect(HifzPlan.isValidJson(future), isFalse);
+      final noVersion = freshPlan().toJson()..remove('v');
+      expect(HifzPlan.fromJson(index, noVersion), isNotNull);
+      // reviewed حاضر تالف لا يُبتلع كأنه «لا مراجعة فعلية».
+      final badReviewed = freshPlan(memorized: ayahs(0, 9)).toJson();
+      ((badReviewed['chunks'] as List).first
+              as Map<String, dynamic>)['reviewed'] =
+          '2026-02-31';
+      expect(HifzPlan.fromJson(index, badReviewed), isNull);
+      expect(HifzPlan.isValidJson(badReviewed), isFalse);
     });
 
     test('سنة تاريخ شاذة تُرفض، وقبل ١٠٠٠ تُكتب محشوة قابلة للمزامنة', () {

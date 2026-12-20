@@ -419,6 +419,57 @@ void main() {
       );
     });
 
+    test(
+      'رفضان متزامنان: إعادة تسجيل واحدة مشتركة لا هويتان متنازعتان',
+      () async {
+        // تحليلان مختلفان بتوكن مرفوض واحد: كلاهما يطلب إعادة
+        // تسجيل. لو سجّل كلٌّ وحده لقلبت الهوية الثانية توكن
+        // الأولى تحت مهمتها (متابعتها تصبح 404 لمالك آخر) ولضاعت
+        // حصة/مهام إحداهما. المطلوب تسجيل واحد وتوكن واحد للكل.
+        final backend = _FakeBackend();
+        final gate = Completer<void>();
+        backend.onRegister = (attempt) async {
+          await gate.future;
+          return _json(_registerBody(attempt == 1 ? _token1 : _token2), 201);
+        };
+        backend.onAnalyze = (auth, attempt) async =>
+            auth != 'Bearer $_token1' && auth != 'Bearer $_token2'
+            ? _json(
+                _error(
+                  'DEVICE_TOKEN_EXPIRED',
+                  'انتهت صلاحية توكن الجهاز؛ سجّل الجهاز من جديد.',
+                  'Device token expired; register the device again.',
+                ),
+                401,
+              )
+            : _json(_submission(), 202);
+        final store = MemoryDeviceTokenStore(_stored('v1.rejected'));
+        final client = _client(backend, store);
+
+        final first = _submit(client);
+        final second = client.submitBytes(
+          bytes: [4, 5, 6],
+          filename: 'b.wav',
+          surah: 1,
+          ayahStart: 1,
+          ayahEnd: 7,
+        );
+        // دع الرفضين يصلان وبوابة التسجيل مغلقة حتى يتراكم الطلبان.
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        gate.complete();
+        await Future.wait([first, second]);
+
+        expect(backend.registerCalls, 1);
+        expect(backend.analyzeCalls, 4); // رفضان + إعادتان
+        expect(store.current?.token, _token1);
+        final retryAuths = backend.analyzeRequests
+            .skip(2)
+            .map((r) => r.headers['authorization'])
+            .toSet();
+        expect(retryAuths, {'Bearer $_token1'});
+      },
+    );
+
     test('رفض ثانٍ بعد إعادة التسجيل يظهر بلا حلقة', () async {
       final backend = _FakeBackend();
       backend.onAnalyze = (auth, attempt) async => _json(

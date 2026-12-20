@@ -224,21 +224,33 @@ double? _parseCoordinateText(
   required String negativeHemisphere,
 }) {
   var text = raw.trim();
-  if (text.isEmpty) return null;
+  if (text.isEmpty || text.length > 32) return null;
 
-  // حرف الاتجاه اختياري في النهاية أو البداية، ويفرض الإشارة.
+  // حرف الاتجاه اختياري واحد فقط في البداية أو النهاية، ويفرض
+  // الإشارة. حذفه من أي موضع كان يحوّل «3N0» إلى 30 صامتًا،
+  // وحرف ثانٍ/داخلي إدخال ملتبس يُرفض لا يُخمَّن.
   double? hemisphereSign;
   final upper = text.toUpperCase();
   for (final (letter, sign) in [
     (positiveHemisphere, 1.0),
     (negativeHemisphere, -1.0),
   ]) {
-    if (upper.startsWith(letter) || upper.endsWith(letter)) {
+    if (upper.startsWith(letter)) {
       hemisphereSign = sign;
-      text = text.replaceAll(RegExp(letter, caseSensitive: false), '');
+      text = text.substring(letter.length).trim();
+      break;
+    }
+    if (upper.endsWith(letter)) {
+      hemisphereSign = sign;
+      text = text.substring(0, text.length - letter.length).trim();
       break;
     }
   }
+  // علامة درجة واحدة في النهاية («33.86° S» بعد نزع الحرف).
+  if (text.endsWith('°')) {
+    text = text.substring(0, text.length - 1).trim();
+  }
+  if (text.isEmpty) return null;
 
   final buffer = StringBuffer();
   for (final rune in text.runes) {
@@ -250,13 +262,19 @@ double? _parseCoordinateText(
       buffer.write('.'); // ٫ أو فاصلة عشرية
     } else if (rune == 0x2212) {
       buffer.write('-'); // علامة ناقص رياضية
-    } else if (rune == 0xB0 || rune == 0x20) {
-      // درجة أو مسافة: تُتجاهل
     } else {
       buffer.writeCharCode(rune);
     }
   }
-  final value = double.tryParse(buffer.toString());
+  final normalized = buffer.toString();
+  // صورة عشرية صريحة فقط: لا ترميز علمي («3e1» كانت تصير 30)
+  // ولا مسافات/درجات داخلية («3 0»/«3°0» كانت تصير 30) ولا
+  // حروف متبقية؛ ما يقبله double.tryParse أوسع مما تعنيه خانة
+  // إحداثي، والتحويل الصامت هنا موقع آخر لا خطأ إدخال ظاهر.
+  if (!RegExp(r'^[+-]?(\d+(\.\d*)?|\.\d+)$').hasMatch(normalized)) {
+    return null;
+  }
+  final value = double.tryParse(normalized);
   if (value == null || !value.isFinite) return null;
   return hemisphereSign == null ? value : value.abs() * hemisphereSign;
 }

@@ -2218,9 +2218,16 @@ def create_app(
                     if not record.pending_is_stale():
                         delete_audio_file(audio_path)
                         return in_progress_response()
-                    if existing_job is None:
-                        # Claiming process died before submitting:
-                        # take over the claim.
+                    if existing_job is None or (
+                        existing_job.status == "failed"
+                    ):
+                        # Claiming process died before submitting,
+                        # or after submitting a job that then
+                        # failed (quota already refunded) before
+                        # the record was completed: take over the
+                        # claim. Adopting a failed job would replay
+                        # the failure until retention expiry and
+                        # block every retry of this recording.
                         supersede_job_id = record.job_id
                         continue
                     # Claiming process died after submitting but

@@ -456,6 +456,11 @@ class HifzChunk {
     final reps = json['reps'], lapses = json['lapses'];
     final learned = _parseDate(json['learned']);
     final due = _parseDate(json['due']);
+    // reviewed حاضر تالف لا يُبتلع كأنه غائب: غيابه يعني «لا
+    // مراجعة فعلية» فيُحسب الاستحقاق من learned/due، وابتلاع
+    // تاريخ مراجعة حقيقي مشوّه يغيّر الفاصل التالي صمتًا.
+    final reviewed = _parseDate(json['reviewed']);
+    if (json['reviewed'] != null && reviewed == null) return null;
     if (s is! int ||
         e is! int ||
         s < 0 ||
@@ -487,7 +492,7 @@ class HifzChunk {
       repetitions: reps,
       lapses: lapses,
       dueOn: due,
-      lastReviewedOn: _parseDate(json['reviewed']),
+      lastReviewedOn: reviewed,
     );
   }
 
@@ -1580,6 +1585,10 @@ class HifzPlan {
   _parseParts(Object? json, {WirdMushafIndex? index}) {
     final totalAyahs = index?.totalAyahs ?? LocalState.totalAyahs;
     if (json is! Map<String, dynamic>) return null;
+    // إصدار حاضر غير الحالي لا يُفسَّر بتخمين (شكل مستقبلي قد
+    // يحمل حقولًا لا نعرفها، وقراءته ثم إعادة حفظه يمحوها).
+    // غيابه وحده يُتسامح معه لنسخ قديمة، كما في إعدادات الإخفاء.
+    if (json['v'] != null && json['v'] != 1) return null;
     final settings = HifzSettings.fromJson(json['settings']);
     final startDate = _parseDate(json['startDate']);
     final rawChunks = json['chunks'];

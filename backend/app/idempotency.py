@@ -42,8 +42,10 @@ does not block a retry: the next submission supersedes it and runs
 as a new job, so a failed analysis can always be retried with the
 same recording. A ``pending`` record (claimed, job not yet accepted)
 older than ``PENDING_STALE_SECONDS`` is likewise superseded when no
-job exists for it — that is the crash-between-claim-and-submit
-recovery path.
+job exists for it, or when its job already failed (quota refunded)
+— that is the crash-between-claim-and-submit recovery path, and
+adopting the failed job would replay the failure until retention
+expiry instead of letting the recording be retried.
 
 Key bindings per fingerprint are capped
 (``MAX_BOUND_KEYS_PER_FINGERPRINT``): replaying the same recording

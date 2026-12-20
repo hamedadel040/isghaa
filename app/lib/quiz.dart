@@ -560,17 +560,19 @@ class QuizGenerator {
     );
   }
 
-  QuizQuestion _surahOrder(QuizDifficulty difficulty) {
+  QuizQuestion? _surahOrder(QuizDifficulty difficulty) {
     final surah = _pickSurah(difficulty);
-    final (options, correctIndex) = _options(
-      '${surah.number}',
-      _numericDistractors(
-        surah.number,
-        min: 1,
-        max: quran.surahs.length,
-        difficulty: difficulty,
-      ),
+    final distractors = _numericDistractors(
+      surah.number,
+      min: 1,
+      max: quran.surahs.length,
+      difficulty: difficulty,
     );
+    // نطاق أضيق من أربعة قيم (بيانات مصغرة/تالفة) لا يصنع سؤالًا
+    // رباعيًا؛ إرجاع سؤال بخيار أو خيارين كان يرفضه حارس الجلسة
+    // فينهار بدء الاختبار بدل تخطي النوع لنوع آخر.
+    if (distractors.length < 3) return null;
+    final (options, correctIndex) = _options('${surah.number}', distractors);
     return QuizQuestion(
       id: 'surahOrder:${surah.number}',
       type: QuizQuestionType.surahOrder,
@@ -609,19 +611,18 @@ class QuizGenerator {
     );
   }
 
-  QuizQuestion _surahStartJuz(QuizDifficulty difficulty) {
+  QuizQuestion? _surahStartJuz(QuizDifficulty difficulty) {
     final surah = _pickSurah(difficulty);
     final juz = quran.juzOf(surah.number, 1);
-    final (options, correctIndex) = _options(
-      'الجزء $juz',
-      _numericDistractors(
-        juz,
-        min: 1,
-        max: quran.juzCount,
-        difficulty: difficulty,
-        format: (v) => 'الجزء $v',
-      ),
+    final distractors = _numericDistractors(
+      juz,
+      min: 1,
+      max: quran.juzCount,
+      difficulty: difficulty,
+      format: (v) => 'الجزء $v',
     );
+    if (distractors.length < 3) return null;
+    final (options, correctIndex) = _options('الجزء $juz', distractors);
     return QuizQuestion(
       id: 'surahStartJuz:${surah.number}',
       type: QuizQuestionType.surahStartJuz,
@@ -656,17 +657,16 @@ class QuizGenerator {
     );
   }
 
-  QuizQuestion _surahAyahCount(QuizDifficulty difficulty) {
+  QuizQuestion? _surahAyahCount(QuizDifficulty difficulty) {
     final surah = _pickSurah(difficulty);
-    final (options, correctIndex) = _options(
-      '${surah.ayahCount}',
-      _numericDistractors(
-        surah.ayahCount,
-        min: 1,
-        max: 286,
-        difficulty: difficulty,
-      ),
+    final distractors = _numericDistractors(
+      surah.ayahCount,
+      min: 1,
+      max: 286,
+      difficulty: difficulty,
     );
+    if (distractors.length < 3) return null;
+    final (options, correctIndex) = _options('${surah.ayahCount}', distractors);
     return QuizQuestion(
       id: 'surahAyahCount:${surah.number}',
       type: QuizQuestionType.surahAyahCount,
