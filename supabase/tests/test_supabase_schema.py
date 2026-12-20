@@ -386,11 +386,13 @@ class CheckConstraintParityTest(unittest.TestCase):
         self.assertIn("between 1 and 60", SQL_LOWER)        # family name
 
     def test_ayah_counts_match_flutter_exactly(self):
-        dart = (ROOT / "app/lib/local_store.dart").read_text(
+        # Single definition lives in quran_data.dart (package v);
+        # local_store.ayahCounts is only an alias of it.
+        dart = (ROOT / "app/lib/quran_data.dart").read_text(
             encoding="utf-8"
         )
         dart_list = re.search(
-            r"ayahCounts\s*=\s*\[(.*?)\];", dart, re.DOTALL
+            r"hafsAyahCounts\s*=\s*<int>\[(.*?)\];", dart, re.DOTALL
         ).group(1)
         dart_counts = [int(n) for n in re.findall(r"\d+", dart_list)]
         sql_array = re.search(
@@ -486,6 +488,125 @@ class ConsentContractTest(unittest.TestCase):
         self.assertIn(
             "after update of role, profile_id, age_years", SQL_LOWER
         )
+
+
+class GuardianAdvisoryLockTest(unittest.TestCase):
+    """Migration 6: last-guardian checks serialized per family.
+
+    Static proof only: these tests pin the lock's presence, its key,
+    and its position before the guardian re-check in the final
+    definition of each guard function. They cannot prove concurrent
+    behaviour; that needs two simultaneous sessions on staging.
+    """
+
+    LOCK = "pg_advisory_xact_lock(\n      hashtextextended(" \
+           "old.family_id::text, 0))"
+
+    def final_function_body(self, name):
+        # Body of the LAST definition wins (create or replace), so a
+        # later migration silently dropping the lock fails here.
+        matches = list(re.finditer(
+            rf"create\s+or\s+replace\s+function\s+private\.{name}\(\)"
+            rf".*?as\s+\$\$(.*?)\$\$;",
+            SQL, re.IGNORECASE | re.DOTALL,
+        ))
+        self.assertTrue(matches, name)
+        return matches[-1].group(1).lower()
+
+    def test_migration_6_is_last_and_lock_only(self):
+        last = MIGRATIONS[-1]
+        self.assertEqual(
+            last.name,
+            "20261220160500_family_guardian_advisory_lock.sql",
+        )
+        body = strip_comments(
+            last.read_text(encoding="utf-8")).lower()
+        # No schema surface change: no tables, policies, triggers,
+        # or table grants ride along with the lock.
+        for banned in ("create table", "create policy",
+                       "create trigger", "alter table",
+                       "drop "):
+            self.assertNotIn(banned, body)
+        self.assertNotRegex(
+            body, r"grant\s+(select|insert|update|delete)")
+
+    def test_demotion_locks_before_guardian_count(self):
+        body = self.final_function_body("guard_family_member_update")
+        lock_at = body.index(self.LOCK)
+        count_at = body.index("select count(*)")
+        raise_at = body.index("cannot demote the last guardian")
+        self.assertLess(lock_at, count_at)
+        self.assertLess(count_at, raise_at)
+        # Lock only on the demotion path, keyed by the family.
+        self.assertIn(
+            "if old.role = 'guardian' and new.role = 'child' then",
+            body,
+        )
+        self.assertLess(
+            body.index("old.role = 'guardian'"), lock_at)
+        # Pre-existing protections survive the replacement verbatim.
+        self.assertIn(
+            "family member cannot move between families", body)
+        self.assertIn(
+            "linking an account requires an invite", body)
+        self.assertIn("m.role = 'guardian'", body)
+        self.assertIn("<= 1", body)
+
+    def test_delete_locks_before_guardian_existence_check(self):
+        body = self.final_function_body("guard_last_guardian_delete")
+        lock_at = body.index(self.LOCK)
+        # The deciding re-checks all sit after the lock: family
+        # still exists, no guardian remains, then reject or remove
+        # the orphaned family (account deletion never blocked).
+        not_exists_at = body.index("not exists")
+        raise_at = body.index("cannot remove the last guardian")
+        delete_family_at = body.index(
+            "delete from public.families")
+        self.assertLess(lock_at, not_exists_at)
+        self.assertLess(not_exists_at, raise_at)
+        self.assertLess(raise_at, delete_family_at)
+        self.assertIn("old.role = 'guardian'", body)
+        self.assertIn("m.role = 'guardian'", body)
+        self.assertIn(
+            "select 1 from public.profiles", body)
+
+    def test_one_lock_domain_per_family(self):
+        # Insert guard (migration 3), demotion, and seat deletion
+        # must share the exact key expression, or demote-vs-delete
+        # and insert-vs-demote races reopen.
+        keys = re.findall(
+            r"hashtextextended\((?:new|old)\.family_id::text, 0\)",
+            SQL_LOWER,
+        )
+        self.assertGreaterEqual(len(keys), 3)
+        # Transaction-scoped only: a session lock would leak across
+        # pooled connections, and no manual unlock may appear.
+        self.assertNotIn("pg_advisory_lock(", SQL_LOWER)
+        self.assertNotIn("pg_advisory_unlock", SQL_LOWER)
+
+    def test_replaced_functions_stay_hardened(self):
+        last = strip_comments(
+            MIGRATIONS[-1].read_text(encoding="utf-8")).lower()
+        for name in ("guard_family_member_update",
+                     "guard_last_guardian_delete"):
+            self.assertIn(f"function private.{name}()", last)
+            self.assertRegex(
+                last,
+                rf"revoke\s+all\s+on\s+function\s+private\.{name}"
+                rf"\(\)\s+from\s+public",
+            )
+            self.assertRegex(
+                last,
+                rf"revoke\s+all\s+on\s+function\s+private\.{name}"
+                rf"\(\)\s+from\s+anon",
+            )
+            self.assertRegex(
+                last,
+                rf"grant\s+execute\s+on\s+function\s+private\.{name}"
+                rf"\(\)\s+to\s+authenticated",
+            )
+        self.assertEqual(last.count("security definer"), 2)
+        self.assertEqual(last.count("set search_path = ''"), 2)
 
 
 class DocsTest(unittest.TestCase):

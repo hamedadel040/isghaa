@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/hadith.dart';
 import 'package:muaalem_app/knowledge.dart';
+import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/tafsir.dart';
 import 'package:muaalem_app/tafsir_page.dart';
 import 'package:muaalem_app/tajweed.dart';
@@ -65,7 +66,10 @@ TafsirData syntheticTafsir() => TafsirData.parse(
       for (var n = 1; n <= 114; n++)
         {
           'n': n,
-          'verses': ['تفسير تجريبي $n-1', 'تفسير تجريبي $n-2'],
+          'verses': [
+            for (var v = 1; v <= hafsAyahCounts[n - 1]; v++)
+              'تفسير تجريبي $n-$v',
+          ],
         },
     ],
   }),

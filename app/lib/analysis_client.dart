@@ -166,19 +166,19 @@ class AnalysisSubmission {
 
   factory AnalysisSubmission.fromJson(Map<String, dynamic> json) =>
       AnalysisSubmission(
-        jobId: json['job_id'] as String? ?? '',
+        jobId: _asString(json['job_id']),
         status: AnalysisJobStatus.parse(json['status']),
         priority: AnalysisPriority.parse(json['priority']),
         overQuota: json['over_quota'] == true,
         queuePosition: _asInt(json['queue_position']),
         // غيابه = باك إند قديم؛ الافتراضي false آمن.
         idempotentReplay: json['idempotent_replay'] == true,
-        pollUrl: json['poll_url'] as String? ?? '',
+        pollUrl: _asString(json['poll_url']),
         quota: json['quota'] is Map<String, dynamic>
             ? QuotaSnapshot.fromJson(json['quota'] as Map<String, dynamic>)
             : null,
-        messageAr: json['message_ar'] as String? ?? '',
-        messageEn: json['message_en'] as String? ?? '',
+        messageAr: _asString(json['message_ar']),
+        messageEn: _asString(json['message_en']),
       );
 
   final String jobId;
@@ -238,11 +238,11 @@ class RecitationErrorReport {
     return RecitationErrorReport(
       // موضع صالح يتقدم على الحقول المسطحة؛ غير ذلك القديم كما هو.
       ayah: position?.ayah ?? _asInt(json['ayah']),
-      type: json['type'] as String? ?? '',
-      severity: json['severity'] as String? ?? '',
-      messageAr: json['message_ar'] as String? ?? '',
-      messageEn: json['message_en'] as String? ?? '',
-      messageId: json['message_id'] as String? ?? '',
+      type: _asString(json['type']),
+      severity: _asString(json['severity']),
+      messageAr: _asString(json['message_ar']),
+      messageEn: _asString(json['message_en']),
+      messageId: _asString(json['message_id']),
       wordIndex: position != null
           ? position.wordIndex
           : json['word_index'] == null
@@ -484,18 +484,23 @@ class AnalysisReport {
   });
 
   factory AnalysisReport.fromJson(Map<String, dynamic> json) => AnalysisReport(
-    modelName: json['model_name'] as String? ?? '',
+    modelName: _asString(json['model_name']),
     isFake: json['is_fake'] == true,
     // غيابه = باك إند v1؛ الحقول القديمة تكفي دائمًا.
     contractVersion: json['contract_version'] is num
         ? (json['contract_version'] as num).toInt()
         : 1,
+    // قائمة مشوّهة النوع (خريطة/نص من خادم شاذ) لا تنهار بالتقرير:
+    // تُعامل كغيابها، فالنتيجة تُعرض بلا ملحوظات مخترعة.
     errors: [
-      for (final e in (json['errors'] as List? ?? const []))
+      for (final e
+          in json['errors'] is List ? json['errors'] as List : const [])
         if (e is Map<String, dynamic>) RecitationErrorReport.fromJson(e),
     ],
     warnings: [
-      for (final w in (json['warnings'] as List? ?? const [])) w.toString(),
+      for (final w
+          in json['warnings'] is List ? json['warnings'] as List : const [])
+        if (w is String) w,
     ],
     // غيابه/فساده = باك إند أقدم أو متناقض؛ النتيجة تُعرض كما هي
     // لكنها لا تؤثر في خطة الحفظ (اكتمال غير معروف).
@@ -543,7 +548,7 @@ class AnalysisRequestEcho {
         surah: _asInt(json['surah']),
         ayahStart: _asInt(json['ayah_start']),
         ayahEnd: _asInt(json['ayah_end']),
-        riwaya: json['riwaya'] as String? ?? '',
+        riwaya: _asString(json['riwaya']),
         durationSeconds: _asDouble(json['duration_seconds']),
       );
 
@@ -571,7 +576,7 @@ class AnalysisJob {
   });
 
   factory AnalysisJob.fromJson(Map<String, dynamic> json) => AnalysisJob(
-    jobId: json['job_id'] as String? ?? '',
+    jobId: _asString(json['job_id']),
     status: AnalysisJobStatus.parse(json['status']),
     priority: AnalysisPriority.parse(json['priority']),
     overQuota: json['over_quota'] == true,
@@ -581,7 +586,7 @@ class AnalysisJob {
     report: json['result'] is Map<String, dynamic>
         ? AnalysisReport.fromJson(json['result'] as Map<String, dynamic>)
         : null,
-    error: json['error'] as String?,
+    error: _asStringOrNull(json['error']),
     audioDeleted: json['audio_deleted'] == true,
     createdAt: _asDateTime(json['created_at']),
     startedAt: _asDateTime(json['started_at']),
@@ -628,10 +633,10 @@ class BackendHealth {
   });
 
   factory BackendHealth.fromJson(Map<String, dynamic> json) => BackendHealth(
-    status: json['status'] as String? ?? '',
-    version: json['version'] as String? ?? '',
-    modelBackend: json['model_backend'] as String? ?? '',
-    modelName: json['model_name'] as String? ?? '',
+    status: _asString(json['status']),
+    version: _asString(json['version']),
+    modelBackend: _asString(json['model_backend']),
+    modelName: _asString(json['model_name']),
     isFakeModel: json['is_fake_model'] == true,
     maxConcurrency: _asInt(json['max_concurrency']),
     queueDepth: _asInt(json['queue_depth']),
@@ -664,6 +669,12 @@ class BackendHealth {
   bool get isExperimental => isFakeModel;
 }
 
+/// نص من رد الخادم أو فارغ: حقل مشوّه النوع (رقم/قائمة من خادم
+/// شاذ أو وسيط) لا ينهار بتحويل قسري؛ غياب النص يفعّل مسارات
+/// «رد غير مفهوم» القائمة (رقم مهمة فارغ مثلًا) بدل استثناء خام
+/// لا تعرف الواجهة عرضه ولا إعادة المحاولة بعده.
+String _asString(Object? v) => v is String ? v : '';
+String? _asStringOrNull(Object? v) => v is String ? v : null;
 double _asDouble(Object? v) => v is num ? v.toDouble() : 0;
 int _asInt(Object? v) => v is num ? v.toInt() : 0;
 DateTime? _asDateTime(Object? v) => v is String ? DateTime.tryParse(v) : null;
@@ -2236,10 +2247,12 @@ class AnalysisClient {
     String? serverEn;
     String? serverId;
     if (detail is Map<String, dynamic>) {
-      code = detail['code'] as String? ?? code;
-      serverAr = detail['message_ar'] as String?;
-      serverEn = detail['message_en'] as String?;
-      serverId = detail['message_id'] as String?;
+      code = _asString(detail['code']).isEmpty
+          ? code
+          : _asString(detail['code']);
+      serverAr = _asStringOrNull(detail['message_ar']);
+      serverEn = _asStringOrNull(detail['message_en']);
+      serverId = _asStringOrNull(detail['message_id']);
     } else if (detail is String && detail.isNotEmpty) {
       serverEn = detail;
     }

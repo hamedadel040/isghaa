@@ -2898,15 +2898,25 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                     if (controller.hasLiveRecording) {
                       _lastRecordingPath = await controller.stopRecording();
                     } else {
-                      // التسجيل يُنسب لنطاق الجلسة التي بدأ فيها.
+                      // التسجيل يُنسب لنطاق الجلسة التي بدأ فيها،
+                      // لكن فشل البدء (إذن سُحب مثلًا) يبقي التسجيل
+                      // السابق على حاله: نسبته لجلسة لم يُسجَّل فيها
+                      // كانت تجعله قابلًا للتحليل على نطاقها خطأً،
+                      // ومسح تحليله السابق يخفي نتيجة ما زالت تصفه.
+                      final previousRangeKey = _recordingRangeKey;
                       if (session != null) {
                         _recordingRangeKey = _rangeKey(session);
                       }
-                      await controller.startRecording();
+                      final started = await controller.startRecording();
+                      if (!started) {
+                        _recordingRangeKey = previousRangeKey;
+                        if (mounted) setState(() {});
+                        return;
+                      }
+                      // نتيجة تحليل سابقة لا تصف تسجيلًا جديدًا.
+                      _clearDevOutcome(clearAmbiguous: true);
+                      widget.analysisController?.reset();
                     }
-                    // نتيجة تحليل سابقة لا تصف تسجيلًا جديدًا.
-                    _clearDevOutcome(clearAmbiguous: true);
-                    widget.analysisController?.reset();
                     if (mounted) setState(() {});
                   },
             style: controller.hasLiveRecording

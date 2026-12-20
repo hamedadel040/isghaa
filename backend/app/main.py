@@ -857,12 +857,22 @@ def create_app(
     def refund_quota_quietly(identity: str, duration_seconds: float,
                              quota_day: str | None = None) -> None:
         # Refund on a path that must still delete the audio and
-        # answer the client (queue refusal / submit failure): a
+        # answer the client (queue refusal / submit failure) or
+        # reach its terminal state (handle_job failure paths): a
         # durable quota store being down is exactly when those
         # paths run, and letting the refund raise there leaked
         # the temp recording on disk until the next startup sweep
         # and turned an explicit 503/429 into a bare 500. The
         # charge may stand (logged); the audio never does.
+        # Exactly one attempt, never a retry: a refund is not
+        # idempotent in any adapter, so a store error raised
+        # after the refund was applied (ack lost on a dropped
+        # connection) must not be retried — the second refund
+        # would erase another job's charge for the same day.
+        # In handle_job the queue-wait-expiry refund also sat
+        # inside the analysis try block, so that error fell into
+        # the generic handler, relabelled the job
+        # ANALYSIS_FAILED, and refunded again.
         try:
             refund_quota(identity, duration_seconds, quota_day)
         except Exception:
@@ -888,9 +898,9 @@ def create_app(
                 log.warning(
                     "job %s expired in queue; audio deleted, quota "
                     "refunded", job.id)
-                refund_quota(job.identity,
-                             job.request.duration_seconds,
-                             job.quota_day)
+                refund_quota_quietly(
+                    job.identity, job.request.duration_seconds,
+                    job.quota_day)
                 return
             job_store.update(job)
             async with asyncio.timeout(
@@ -919,8 +929,9 @@ def create_app(
                 log.exception(
                     "model raised TimeoutError spontaneously for job %s",
                     job.id)
-                refund_quota(job.identity, job.request.duration_seconds,
-                             job.quota_day)
+                refund_quota_quietly(
+                    job.identity, job.request.duration_seconds,
+                    job.quota_day)
             else:
                 outcome = "timeout"
                 # Hung/slow model: fail terminally, refund, and free
@@ -929,8 +940,9 @@ def create_app(
                 job.error = "ANALYSIS_TIMEOUT"
                 log.warning("analysis timed out for job %s after %.3fs",
                             job.id, settings.analysis_timeout_seconds)
-                refund_quota(job.identity, job.request.duration_seconds,
-                             job.quota_day)
+                refund_quota_quietly(
+                    job.identity, job.request.duration_seconds,
+                    job.quota_day)
         except asyncio.CancelledError:
             task = asyncio.current_task()
             if task is None or task.cancelling() == 0:
@@ -943,24 +955,27 @@ def create_app(
                 log.exception(
                     "model raised CancelledError spontaneously for job %s",
                     job.id)
-                refund_quota(job.identity, job.request.duration_seconds,
-                             job.quota_day)
+                refund_quota_quietly(
+                    job.identity, job.request.duration_seconds,
+                    job.quota_day)
             else:
                 # Shutdown mid-analysis: terminal state + quota
                 # refund, then propagate so the worker actually stops.
                 outcome = "cancelled"
                 job.status = "failed"
                 job.error = "ANALYSIS_CANCELLED"
-                refund_quota(job.identity, job.request.duration_seconds,
-                             job.quota_day)
+                refund_quota_quietly(
+                    job.identity, job.request.duration_seconds,
+                    job.quota_day)
                 raise
         except Exception:  # model failure must not kill the worker
             job.status = "failed"
             # Never echo exception text (paths, ffmpeg stderr) to clients.
             job.error = "ANALYSIS_FAILED"
             log.exception("analysis failed for job %s", job.id)
-            refund_quota(job.identity, job.request.duration_seconds,
-                         job.quota_day)
+            refund_quota_quietly(
+                job.identity, job.request.duration_seconds,
+                job.quota_day)
         finally:
             metrics.record_job(
                 outcome, time.monotonic() - analysis_started
