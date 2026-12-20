@@ -294,6 +294,27 @@ class _QiblaPageState extends State<QiblaPage> {
   /// اتجاه يدوي اختياري عند غياب الحساس؛ null حتى يحرّك المستخدم المنزلق.
   double? _manualHeading;
 
+  /// Stream البوصلة مخزَّن لا يُقرأ في كل build: منفذ يعيد stream
+  /// جديدًا عند كل قراءة ([FixedCompassPort]/[ManualCompassPort])
+  /// كان يجعل StreamBuilder يعيد الاشتراك في كل إطار، فيبثّ القيمة
+  /// فيعيد البناء فيعيد الاشتراك... حلقة إعادة بناء لا تستقر وتأكل
+  /// المعالج ما دامت الصفحة مفتوحة بحساس.
+  Stream<double?>? _headingStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _headingStream = widget.compassPort?.headingStream;
+  }
+
+  @override
+  void didUpdateWidget(QiblaPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.compassPort, oldWidget.compassPort)) {
+      _headingStream = widget.compassPort?.headingStream;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -334,7 +355,7 @@ class _QiblaPageState extends State<QiblaPage> {
       child: Scaffold(
         appBar: AppBar(title: Text('القبلة'.tr(context.language))),
         body: StreamBuilder<double?>(
-          stream: widget.compassPort?.headingStream,
+          stream: _headingStream,
           builder: (context, snapshot) {
             // حساس يبث NaN/لانهاية يُعامل كغياب حساس لا كاتجاه.
             final rawHeading = snapshot.data;

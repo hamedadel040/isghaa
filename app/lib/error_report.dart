@@ -922,7 +922,12 @@ class _AyahCard extends StatelessWidget {
     TextStyle baseStyle,
     TextStyle errorStyle,
   ) {
-    final word = token.wordIndex == null ? null : ayah.words[token.wordIndex!];
+    // فهرس شاذ (تقرير مبني يدويًا/بيانات تالفة) لا ينهار به
+    // العرض ولا يُنسب لغير كلمته: يُعرض التوكن بلا تمييز،
+    // والبحث بفهرس الكلمة المعلن لا بموضعها في القائمة.
+    final word = token.wordIndex == null
+        ? null
+        : ayah.words.where((w) => w.index == token.wordIndex).firstOrNull;
     return TextSpan(
       text: token.text,
       style: (word?.hasError ?? false) ? errorStyle : baseStyle,

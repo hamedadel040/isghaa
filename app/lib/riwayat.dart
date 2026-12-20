@@ -24,6 +24,246 @@ import 'pack_content.dart';
 // وخطًا محمّلًا ديناميكيًا)، وغيابها/تلفها حالة «نزّلها أولًا»
 // مهيكلة لا نص حفص ولا رواية أخرى بديلًا (pack_content.dart).
 
+/// عدد آيات كل سورة بعدّ ورش وقالون (متطابقان في بيانات
+/// المجمع بالمشروع، مجموعه 6214)؛ مشتق آليًا من ملفي
+/// `assets/riwayat/warsh.json` و`qaloon.json` ويحرسه اختبار
+/// ضدهما. فحص المجموع وحده لا يمنع انزياح آية بين سورتين.
+const _warshQaloonAyahCounts = <int>[
+  7,
+  285,
+  200,
+  175,
+  122,
+  167,
+  206,
+  76,
+  130,
+  109,
+  121,
+  111,
+  44,
+  54,
+  99,
+  128,
+  110,
+  105,
+  99,
+  134,
+  111,
+  76,
+  119,
+  62,
+  77,
+  226,
+  95,
+  88,
+  69,
+  59,
+  33,
+  30,
+  73,
+  54,
+  46,
+  82,
+  182,
+  86,
+  72,
+  84,
+  53,
+  50,
+  89,
+  56,
+  36,
+  34,
+  39,
+  29,
+  18,
+  45,
+  60,
+  47,
+  61,
+  55,
+  77,
+  99,
+  28,
+  21,
+  24,
+  13,
+  14,
+  11,
+  11,
+  18,
+  12,
+  12,
+  31,
+  52,
+  52,
+  44,
+  30,
+  28,
+  18,
+  55,
+  39,
+  31,
+  50,
+  40,
+  45,
+  42,
+  29,
+  19,
+  36,
+  25,
+  22,
+  17,
+  19,
+  26,
+  32,
+  20,
+  15,
+  21,
+  11,
+  8,
+  8,
+  20,
+  5,
+  8,
+  9,
+  11,
+  10,
+  8,
+  3,
+  9,
+  5,
+  5,
+  6,
+  3,
+  6,
+  3,
+  5,
+  4,
+  5,
+  6,
+];
+
+/// عدد آيات كل سورة بعدّ الدوري (مجموعه 6217)، مشتق آليًا من
+/// `assets/riwayat/doori.json` ويحرسه اختبار ضده.
+const _dooriAyahCounts = <int>[
+  7,
+  285,
+  200,
+  175,
+  122,
+  167,
+  206,
+  76,
+  130,
+  109,
+  122,
+  111,
+  44,
+  54,
+  99,
+  128,
+  110,
+  105,
+  98,
+  134,
+  111,
+  76,
+  119,
+  62,
+  77,
+  227,
+  95,
+  88,
+  69,
+  60,
+  33,
+  30,
+  73,
+  54,
+  45,
+  82,
+  182,
+  86,
+  72,
+  84,
+  53,
+  50,
+  89,
+  56,
+  36,
+  34,
+  39,
+  29,
+  18,
+  45,
+  60,
+  47,
+  61,
+  55,
+  77,
+  99,
+  28,
+  22,
+  24,
+  13,
+  14,
+  11,
+  11,
+  18,
+  12,
+  12,
+  30,
+  52,
+  52,
+  44,
+  30,
+  28,
+  20,
+  56,
+  39,
+  31,
+  50,
+  40,
+  45,
+  42,
+  29,
+  19,
+  36,
+  25,
+  22,
+  16,
+  19,
+  26,
+  32,
+  20,
+  16,
+  21,
+  11,
+  8,
+  8,
+  20,
+  5,
+  8,
+  8,
+  11,
+  10,
+  8,
+  3,
+  9,
+  5,
+  5,
+  6,
+  3,
+  6,
+  3,
+  5,
+  4,
+  5,
+  6,
+];
+
 /// الروايات المتاحة للقراءة اليدوية في هذه الطبقة.
 enum Riwaya {
   warsh(
@@ -33,6 +273,7 @@ enum Riwaya {
     assetPath: 'assets/riwayat/warsh.json',
     fontFamily: 'KFGQPCWarsh',
     expectedAyahs: 6214,
+    ayahCounts: _warshQaloonAyahCounts,
   ),
   qaloon(
     'قالون عن نافع',
@@ -41,6 +282,7 @@ enum Riwaya {
     assetPath: 'assets/riwayat/qaloon.json',
     fontFamily: 'KFGQPCQaloon',
     expectedAyahs: 6214,
+    ayahCounts: _warshQaloonAyahCounts,
   ),
   doori(
     'الدوري عن أبي عمرو',
@@ -49,6 +291,7 @@ enum Riwaya {
     assetPath: 'assets/riwayat/doori.json',
     fontFamily: 'KFGQPCDoori',
     expectedAyahs: 6217,
+    ayahCounts: _dooriAyahCounts,
   );
 
   const Riwaya(
@@ -58,6 +301,7 @@ enum Riwaya {
     required this.assetPath,
     required this.fontFamily,
     required this.expectedAyahs,
+    required this.ayahCounts,
   });
 
   final String label;
@@ -92,6 +336,10 @@ enum Riwaya {
   /// مجموع الآيات بعدّ هذه الرواية في بيانات المجمع؛ يتحقق منه
   /// التحليل حتى لا يُعرض نص ناقص أو مخلوط برواية أخرى.
   final int expectedAyahs;
+
+  /// عدد آيات كل سورة بعدّ هذه الرواية نفسه؛ يتحقق منه التحليل
+  /// سورةً سورة حتى لا تنزاح آية عن سورتها مع سلامة المجموع.
+  final List<int> ayahCounts;
 
   /// التصحيح الذكي لحفص فقط حاليًا؛ هذه الروايات قراءة يدوية.
   bool get aiCorrectionAvailable => false;
@@ -296,8 +544,9 @@ class RiwayaData {
   }
 
   /// يحلّل ملف البيانات ويتحقق من سلامته: 114 سورة مرقمة بالتتابع،
-  /// مجموع آياتها [Riwaya.expectedAyahs] بعدّ الرواية نفسها في
-  /// بيانات المجمع، ولا آية فارغة. يرمي [FormatException] عند أي خلل.
+  /// آيات كل منها بعددها بعدّ الرواية نفسها ([Riwaya.ayahCounts])
+  /// ومجموعها [Riwaya.expectedAyahs]، ولا آية فارغة. يرمي
+  /// [FormatException] عند أي خلل.
   static RiwayaData parse(
     Riwaya riwaya,
     String raw, {
@@ -346,8 +595,13 @@ class RiwayaData {
         );
       }
       final rawVerses = entry['verses'];
-      if (rawVerses is! List<dynamic> || rawVerses.isEmpty) {
-        throw FormatException('riwaya surah ${i + 1} has empty verses');
+      if (rawVerses is! List<dynamic> ||
+          rawVerses.length != riwaya.ayahCounts[i]) {
+        throw FormatException(
+          'riwaya ${riwaya.name} surah ${i + 1} must hold '
+          '${riwaya.ayahCounts[i]} ayahs, found '
+          '${rawVerses is List ? rawVerses.length : rawVerses.runtimeType}',
+        );
       }
       final verses = <String>[
         for (final verse in rawVerses)

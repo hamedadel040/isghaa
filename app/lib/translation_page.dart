@@ -135,7 +135,10 @@ class _AyahTranslationViewState extends State<AyahTranslationView> {
           return Text('تعذّر تحميل الترجمة من الجهاز.'.tr(context.language));
         }
         final data = snapshot.data;
-        if (data == null) {
+        // FutureBuilder يحتفظ بنتيجة الطبعة السابقة أثناء تحميل
+        // الجديدة: عرضها كان يقدّم ترجمة لغة سابقة مكان المطلوبة
+        // حتى يصل التحميل. لا يُعرض إلا نص الطبعة المطلوبة نفسها.
+        if (data == null || data.edition != widget.edition) {
           return const Center(child: CircularProgressIndicator());
         }
         final translation = data.translationFor(widget.surah, widget.ayah);
@@ -329,7 +332,11 @@ class _TranslationPageState extends State<TranslationPage> {
                   );
                 }
                 final data = snapshot.data;
-                if (data == null) {
+                // كما في RiwayatPage: نتيجة الطبعة السابقة تبقى في
+                // snapshot أثناء تحميل المختارة، وعرضها هنا كان
+                // يقدّم نص لغة سابقة بعنوان المختارة ورقائقها
+                // وإسنادها القديم. لا يُعرض إلا نص المختارة نفسها.
+                if (data == null || data.edition != _edition) {
                   return const Center(child: CircularProgressIndicator());
                 }
                 final verses = data.surahTranslation(_surah);

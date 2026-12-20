@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
+import 'quran_data.dart' show hafsAyahCounts;
+
 // طبقة بيانات التفسير: «التفسير الميسر» (مجمع الملك فهد لطباعة المصحف
 // الشريف) عبر QuranEnc.com، الإصدار 1.0.1، بشروط إعادة نشر المصدر
 // (نقل حرفي بلا تعديل + إسناد الناشر والمصدر ورقم الإصدار) —
@@ -135,8 +137,12 @@ class TafsirData {
   }
 
   /// يحلّل ملف البيانات ويتحقق من سلامة بنيته: 114 سورة مرقمة
-  /// بالتتابع، وكل مدخل نص غير فارغ. يرمي [FormatException] عند
-  /// أي خلل حتى لا يُعرض تفسير منسوب لآية غير آيته.
+  /// بالتتابع، ومداخل كل سورة بعدد آياتها بعدّ حفص نفسه
+  /// ([hafsAyahCounts])، وكل مدخل نص غير فارغ. فحص المجموع
+  /// وحده لا يكفي: زيادة مدخل في سورة ونقصه في أخرى يبقي
+  /// المجموع 6236 وينزاح التفسير عن آيته. يرمي
+  /// [FormatException] عند أي خلل حتى لا يُعرض تفسير منسوب
+  /// لآية غير آيته.
   static TafsirData parse(String raw) {
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, dynamic>) {
@@ -165,9 +171,13 @@ class TafsirData {
       }
       final rawVerses = entry['verses'];
       if (rawVerses is! List ||
-          rawVerses.isEmpty ||
+          rawVerses.length != hafsAyahCounts[i] ||
           rawVerses.any((v) => v is! String || v.trim().isEmpty)) {
-        throw FormatException('tafsir surah ${i + 1} has empty entries');
+        throw FormatException(
+          'tafsir surah ${i + 1} must hold ${hafsAyahCounts[i]} '
+          'entries, found '
+          '${rawVerses is List ? rawVerses.length : rawVerses.runtimeType}',
+        );
       }
       surahs.add(List.unmodifiable(rawVerses.cast<String>()));
     }

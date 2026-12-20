@@ -1747,7 +1747,14 @@ class SupabaseFamilySyncRemote implements FamilySyncRemote {
   }) async {
     _requireConfigured();
     final code = generateFamilyInviteCode(_random);
-    final expiresAt = _clock().toUtc().add(validFor);
+    // هامش انحراف ساعة: قيد الخادم expires_at <= created_at + ٧
+    // أيام بساعة الخادم، وساعة جهاز متقدمة ثوانيًا كانت تجعل
+    // دعوة «٧ أيام» تُرفض دائمًا. نقص دقيقتين من العمر المعلن
+    // أهون من دعوة لا تُنشأ أصلًا.
+    final skewMargin = validFor > const Duration(minutes: 8)
+        ? const Duration(minutes: 2)
+        : validFor ~/ 4;
+    final expiresAt = _clock().toUtc().add(validFor - skewMargin);
     final rows = await _sendRows(
       credentials,
       (client) => client.post(

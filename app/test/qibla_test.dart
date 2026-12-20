@@ -142,5 +142,33 @@ void main() {
       await tester.pump();
       expect(find.textContaining('أدر الهاتف يمينًا'), findsOneWidget);
     });
+
+    // منفذ يعيد stream جديدًا عند كل قراءة (Fixed/Manual): لو أخذ
+    // الويدجت stream جديدًا في كل build لأعاد StreamBuilder الاشتراك
+    // فبثّ القيمة فأعاد البناء بلا نهاية ولم يستقر الإطار أبدًا.
+    testWidgets('بحساس ثابت: يستقر الإطار ولا حلقة إعادة بناء', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: QiblaPage(compassPort: FixedCompassPort(136))),
+      );
+      await tester.pumpAndSettle(
+        const Duration(milliseconds: 50),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 5),
+      );
+      expect(find.textContaining('متجه نحو القبلة'), findsOneWidget);
+    });
+
+    testWidgets('تبديل منفذ البوصلة يحدّث الاتجاه المعروض', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: QiblaPage(compassPort: FixedCompassPort(0))),
+      );
+      await tester.pump();
+      expect(find.textContaining('أدر الهاتف يمينًا'), findsOneWidget);
+      await tester.pumpWidget(
+        const MaterialApp(home: QiblaPage(compassPort: FixedCompassPort(136))),
+      );
+      await tester.pump();
+      expect(find.textContaining('متجه نحو القبلة'), findsOneWidget);
+    });
   });
 }

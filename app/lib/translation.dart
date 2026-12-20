@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
 import 'pack_content.dart';
+import 'quran_data.dart' show hafsAyahCounts;
 
 // طبقة بيانات ترجمات معاني القرآن عبر QuranEnc.com بشروط إعادة
 // نشر المصدر (نقل حرفي بلا تعديل + إسناد الناشر والمصدر ورقم
@@ -481,9 +482,11 @@ class TranslationData {
   }
 
   /// يحلّل ملف البيانات ويتحقق من سلامته: مفتاح المصدر يطابق
-  /// الطبعة المطلوبة، و114 سورة مرقمة بالتتابع مجموع مداخلها
-  /// 6236، ولا ترجمة فارغة. يرمي [FormatException] عند أي خلل
-  /// حتى لا تُعرض ترجمة منسوبة لآية غير آيتها أو لغة غير لغتها.
+  /// الطبعة المطلوبة، و114 سورة مرقمة بالتتابع مداخل كل منها
+  /// بعدد آياتها بعدّ حفص نفسه ([hafsAyahCounts]؛ المجموع
+  /// وحده لا يمنع انزياح مدخل بين سورتين)، ولا ترجمة فارغة.
+  /// يرمي [FormatException] عند أي خلل حتى لا تُعرض ترجمة
+  /// منسوبة لآية غير آيتها أو لغة غير لغتها.
   static TranslationData parse(
     String raw, {
     TranslationEdition edition = TranslationEdition.english,
@@ -551,8 +554,11 @@ class TranslationData {
         }
         verses.add(AyahTranslation(text: text, footnotes: footnotes));
       }
-      if (verses.isEmpty) {
-        throw FormatException('translation surah ${i + 1} is empty');
+      if (verses.length != hafsAyahCounts[i]) {
+        throw FormatException(
+          'translation surah ${i + 1} must hold ${hafsAyahCounts[i]} '
+          'entries, found ${verses.length}',
+        );
       }
       total += verses.length;
       surahs.add(List.unmodifiable(verses));

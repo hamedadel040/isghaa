@@ -2520,6 +2520,15 @@ class _WorshipPageState extends State<WorshipPage> {
   final _notifications = _sharedNotifications;
   NotificationSettings _notifSettings = NotificationSettings();
 
+  /// تطبيق إعدادات إشعارات جارٍ من بطاقة هذا القسم (طلب إذن ثم
+  /// حفظ وجدولة): إعادة القراءة عند عودة القسم تنتظره حتى لا تقرأ
+  /// المخزن قبل حفظه فتردّ المفاتيح لقيمتها السابقة.
+  Future<void>? _notifApplyFuture;
+
+  /// يزيد مع كل تبديل: تطبيق تأخر في طلب الإذن لا يدهس تبديلًا
+  /// أحدث اكتمل قبله (إطفاء الكل مثلًا) بإعداداته الأقدم.
+  int _notifApplyGeneration = 0;
+
   /// حالة إذن إشعارات النظام لتنبيه الرفض في البطاقة؛ null حتى
   /// يكتمل الفحص أو إن تعذّر معرفتها.
   bool? _notifPermission;
@@ -2564,20 +2573,33 @@ class _WorshipPageState extends State<WorshipPage> {
   }
 
   Future<void> _reloadLocationAndSettings() async {
+    // تطبيق جارٍ من بطاقة هذا القسم يكتب المخزن؛ انتظر اكتماله
+    // حتى لا تقرأ إعادة القراءة ما قبله وتردّ المفاتيح.
+    await _notifApplyFuture;
     final saved = await const SharedPrefsLocationChoiceStore().load();
     final appSettings = await const SharedPrefsSettingsStore().load();
+    // إعدادات الإشعارات تُقرأ أيضًا: تغييرها من صفحة الإعدادات أو
+    // استعادة نسخة أو حذف البيانات كان يترك مفاتيح هذا القسم على
+    // قيمها القديمة، وأول تبديل بعدها يدهس المحفوظ الجديد بها.
+    final notifSettings = await _notifications.store.load();
     if (!mounted) return;
-    if ((saved != null && saved != _location) ||
+    // لا موقع محفوظ (حذف بيانات مثلًا) يعني الافتراضي، لا بقاء
+    // مدينة سابقة معروضة بينما الإشعارات تُجدول بالافتراضي.
+    final effectiveLocation = saved ?? LocationChoice.defaultCairo;
+    final locationOrMethodChanged =
+        effectiveLocation != _location ||
         appSettings.calculationMethod != _appSettings.calculationMethod ||
-        appSettings.asrMadhab != _appSettings.asrMadhab) {
+        appSettings.asrMadhab != _appSettings.asrMadhab;
+    if (locationOrMethodChanged || notifSettings != _notifSettings) {
       setState(() {
-        if (saved != null) _location = saved;
+        _location = effectiveLocation;
         _appSettings = appSettings;
+        _notifSettings = notifSettings;
       });
-      await _rescheduleNotifications();
     } else {
       _appSettings = appSettings;
     }
+    if (locationOrMethodChanged) await _rescheduleNotifications();
   }
 
   @override
@@ -2615,6 +2637,39 @@ class _WorshipPageState extends State<WorshipPage> {
       );
     } catch (e) {
       debugPrint('تعذّرت إعادة جدولة الإشعارات: $e');
+    }
+  }
+
+  /// حفظ إعدادات إشعارات جديدة من بطاقة القسم وجدولتها، مع طلب
+  /// الإذن عند التفعيل. لا يرمي: رفض الإذن أو فشل المنصة لا يمنع
+  /// حفظ اختيار المستخدم ولا يصعد خطأً غير ملتقط.
+  Future<void> _applyNotifSettings(
+    NotificationSettings settings,
+    int generation,
+  ) async {
+    if (settings.anyEnabled) {
+      try {
+        await _notifPort.requestPermissions(exactAlarm: true);
+      } catch (e) {
+        debugPrint('تعذّر طلب إذن الإشعارات: $e');
+      }
+      await _refreshNotifPermission();
+    }
+    // تبديل أحدث بدأ أثناء طلب الإذن: هو من يحفظ ويجدول، وهذا
+    // الأقدم لا يدهسه ولو وصل إلى الحفظ بعده.
+    if (generation != _notifApplyGeneration) return;
+    try {
+      final (hifzPlan, wirdPlan) = await _loadSmartPlans(settings);
+      if (generation != _notifApplyGeneration) return;
+      await _notifications.applySettings(
+        calculator: _calc(),
+        settings: settings,
+        hifzPlan: hifzPlan,
+        wirdPlan: wirdPlan,
+        calculatorForDate: _calcForDate(),
+      );
+    } catch (e) {
+      debugPrint('تعذّرت جدولة الإشعارات بالإعدادات الجديدة: $e');
     }
   }
 
@@ -2699,29 +2754,12 @@ class _WorshipPageState extends State<WorshipPage> {
             await _refreshNotifPermission();
             await _rescheduleNotifications();
           },
-          onChanged: (settings) async {
+          onChanged: (settings) {
             setState(() => _notifSettings = settings);
-            if (settings.anyEnabled) {
-              try {
-                await _notifPort.requestPermissions(exactAlarm: true);
-              } catch (e) {
-                // رفض/فشل الإذن لا يمنع حفظ اختيار المستخدم.
-                debugPrint('تعذّر طلب إذن الإشعارات: $e');
-              }
-              await _refreshNotifPermission();
-            }
-            try {
-              final (hifzPlan, wirdPlan) = await _loadSmartPlans(settings);
-              await _notifications.applySettings(
-                calculator: _calc(),
-                settings: settings,
-                hifzPlan: hifzPlan,
-                wirdPlan: wirdPlan,
-                calculatorForDate: _calcForDate(),
-              );
-            } catch (e) {
-              debugPrint('تعذّرت جدولة الإشعارات بالإعدادات الجديدة: $e');
-            }
+            _notifApplyFuture = _applyNotifSettings(
+              settings,
+              ++_notifApplyGeneration,
+            );
           },
         ),
         const SizedBox(height: 16),
@@ -2845,6 +2883,16 @@ class _WirdSectionState extends State<_WirdSection> {
   QuranData? _data;
   WirdPlan? _plan;
   bool _loaded = false;
+  bool _wasVisible = false;
+
+  /// نص الخطة المحفوظة كما قُرئ/كُتب آخر مرة: عودة القسم للظهور
+  /// تقارن النص أولًا، فلا يُفكّ ترميز خطة ضخمة (آية/يوم) في كل
+  /// تبديل تبويب ما لم تتغير فعلًا (استعادة/حذف من الإعدادات).
+  String? _planRaw;
+
+  /// حفظ خطة جارٍ من هذا القسم: إعادة القراءة تنتظره حتى لا
+  /// تقرأ ما قبل كتابته وتردّ التقدم المعروض.
+  Future<void>? _saveFuture;
 
   @override
   void initState() {
@@ -2852,10 +2900,38 @@ class _WirdSectionState extends State<_WirdSection> {
     _load();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // القسم حيّ في IndexedStack: استعادة نسخة أو حذف البيانات من
+    // الإعدادات يغيّران الخطة المحفوظة خلفه، فبلا إعادة قراءة عند
+    // العودة يبقى يعرض الخطة القديمة وإنجاز يوم منها يبعثها فوق
+    // المستعادة/المحذوفة.
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible && !_wasVisible && _loaded) _reloadPlan();
+    _wasVisible = visible;
+  }
+
+  Future<void> _reloadPlan() async {
+    await _saveFuture;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = safePrefsString(prefs, _key);
+    if (!mounted || raw == _planRaw) return;
+    if (raw == null) {
+      // اختفت الخطة (حذف/استعادة بلا خطة): مسار التحميل الكامل
+      // ينشئها من اختيارات الإعداد إن وُجدت كما عند أول فتح.
+      await _load();
+      return;
+    }
+    _planRaw = raw;
+    setState(() => _plan = WirdPlan.decode(raw));
+  }
+
   Future<void> _load() async {
     final data = await QuranData.load();
     final prefs = await SharedPreferences.getInstance();
-    var plan = WirdPlan.decode(safePrefsString(prefs, _key));
+    _planRaw = safePrefsString(prefs, _key);
+    var plan = WirdPlan.decode(_planRaw);
     if (plan == null) {
       // اختيارات إعداد محفوظة بلا خطة ورد (مثلًا بعد استعادة
       // نسخة): تُنشأ الخطة منها هنا، ولا تُستبدل خطة موجودة.
@@ -2867,7 +2943,10 @@ class _WirdSectionState extends State<_WirdSection> {
           profile: profile,
           index: WirdMushafIndex.fromData(data),
         );
-        if (plan != null) await prefs.setString(_key, plan.encode());
+        if (plan != null) {
+          _planRaw = plan.encode();
+          await prefs.setString(_key, _planRaw!);
+        }
       }
     }
     if (!mounted) return;
@@ -2878,9 +2957,16 @@ class _WirdSectionState extends State<_WirdSection> {
     });
   }
 
-  Future<void> _save(WirdPlan plan) async {
+  Future<void> _save(WirdPlan plan) {
+    final future = _saveNow(plan);
+    _saveFuture = future;
+    return future;
+  }
+
+  Future<void> _saveNow(WirdPlan plan) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, plan.encode());
+    _planRaw = plan.encode();
+    await prefs.setString(_key, _planRaw!);
     if (mounted) setState(() => _plan = plan);
     // إنجاز الورد يزيل سبب تذكير التأخر؛ إعادة الجدولة تلغيه قبل
     // إطلاقه (والعكس: خطة جديدة متأخرة تُقيَّم فورًا). لا تنتظرها

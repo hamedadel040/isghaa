@@ -61,6 +61,7 @@ import 'onboarding.dart' show OnboardingProfile;
 import 'location.dart' show LocationChoice;
 import 'family.dart' show FamilyState;
 import 'kids.dart' show KidsState;
+import 'plan_stats_sync.dart' show kPlanSyncMaxBytes;
 import 'progress_sync.dart' show ProgressSyncState;
 import 'focus_mode.dart' show FocusReadingSettings;
 import 'mushaf_pages.dart' show quranFontFamily;
@@ -1595,7 +1596,17 @@ class LocalBackupService {
         'mac': base64Encode(box.mac.bytes),
         'data': base64Encode(box.cipherText),
       };
-      return const JsonEncoder.withIndent('  ').convert(envelope);
+      final exported = const JsonEncoder.withIndent('  ').convert(envelope);
+      if (exported.length > maxBackupChars) {
+        // نسخة أكبر من حد الاستعادة ملف ميت: إعلان صريح الآن
+        // أهون من اكتشافه عند الحاجة للاسترجاع.
+        throw const BackupException(
+          'بياناتك أكبر من أن تدخل نسخة احتياطية واحدة قابلة للاسترجاع؛ لم يُنتج ملف.',
+          'Your data is too large for a single restorable backup file; '
+              'no file was produced.',
+        );
+      }
+      return exported;
     } finally {
       key.destroy();
     }
@@ -1951,7 +1962,7 @@ class LocalBackupService {
           // ومحتوى v2 قد يكون من جهاز تالف). المخازن الصارمة
           // تُتحقق بقواعدها نفسها، والمتسامحة تُنقَذ جزئيًا عند
           // القراءة لكن ضمن حدود حجم/بنية تمنع DoS.
-          if (!_isBoundedInnerJson(inner) ||
+          if (!_isBoundedInnerJson(inner, key: entry.key) ||
               !_isSemanticallyValidEntry(entry.key, value)) {
             throw BackupException(
               'النسخة تالفة عند «${item.titleArabic}».',
@@ -2021,7 +2032,14 @@ class LocalBackupService {
 
   /// حدود بنية JSON الداخلي لعنصر نسخة: عمق/عقد/قوائم/نصوص
   /// محصورة بسقوف واسعة فوق أي حالة حقيقية للمخازن الحالية.
-  static bool _isBoundedInnerJson(Object? root) {
+  /// استثناء واحد: حالة مزامنة التقدم تحمل خطة قانونية كاملة
+  /// كنص واحد داخلها بسقف مزامنة معلن (٤MB)، فحدّ النص العام
+  /// كان يستبعدها من التصدير صامتًا متى كبرت الخطة ويرفض نسخة
+  /// تحملها. سقفها هنا سقف المزامنة نفسه، وبقية الحدود كما هي.
+  static bool _isBoundedInnerJson(Object? root, {required String key}) {
+    final maxStringLength = key == 'isghaa.progress_sync.v1'
+        ? kPlanSyncMaxBytes
+        : 10000;
     var nodes = 0;
     bool visit(Object? value, int depth) {
       if (++nodes > 200000 || depth > 12) return false;
@@ -2033,7 +2051,7 @@ class LocalBackupService {
               ),
         final List<dynamic> list =>
           list.length <= 60000 && list.every((e) => visit(e, depth + 1)),
-        final String s => s.length <= 10000,
+        final String s => s.length <= maxStringLength,
         _ => true,
       };
     }
@@ -2140,7 +2158,7 @@ class LocalBackupService {
             innerVersion > _knownInnerVersionCeiling(item.key)) {
           return false;
         }
-        return _isBoundedInnerJson(inner) &&
+        return _isBoundedInnerJson(inner, key: item.key) &&
             _isSemanticallyValidEntry(item.key, value);
       case LocalDataValueKind.secretString:
         return false;
