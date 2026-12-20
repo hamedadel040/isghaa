@@ -256,7 +256,9 @@ class KidsProfile {
 /// Creates a validated profile. Nickname and age are both optional.
 KidsProfile createKidsProfile({String nickname = '', int? approxAge}) {
   final name = nickname.trim();
-  if (name.length > 30) {
+  // بالرونات كقصّ _clampNickname: اسم إيموجي ضمن ٣٠ حرفًا لا
+  // يُرفض لكون وحدات UTF-16 ضعف أحرفه.
+  if (name.runes.length > 30) {
     throw ArgumentError.value(nickname, 'nickname', 'too long (max 30)');
   }
   if (approxAge != null && (approxAge < 3 || approxAge > 17)) {
@@ -433,6 +435,94 @@ class KidsState {
       // Corrupt local data must never trap anyone in kids mode.
       return KidsState();
     }
+  }
+
+  /// هل هذا النص حالة أطفال كما يكتبها [encode] فعلًا؟ للنسخة
+  /// الاحتياطية: [decode] المتسامح ينقذ جزئيًا عند القراءة
+  /// المحلية، لكن قبول نسخة مصنوعة بملف/قفل مشوّه كان يستبدل
+  /// ملف طفل سليمًا وقفل والديه ثم يفرّغهما بصمت عند أول قراءة
+  /// مع إعلان استعادة ناجحة. هنا فشل مغلق: أي حقل خارج ما
+  /// يكتبه التطبيق (نوع/نطاق/تكرار/شكل غير قانوني) يرفض
+  /// العنصر كله. غياب completedActivities وحده مقبول (ملفات
+  /// قبل الأنشطة)، وملف بلا قفل أو قفل بلا ملف حالة جزئية
+  /// حقيقية بعد إنقاذ محلي فتبقى قابلة للنسخ كما هي.
+  static bool isValidEncoded(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic> || decoded['v'] != 1) {
+        return false;
+      }
+      final profile = decoded['profile'];
+      if (profile != null && !_isValidEncodedProfile(profile)) return false;
+      final lock = decoded['lock'];
+      if (lock is! Map<String, dynamic>) return false;
+      final salt = lock['salt'];
+      final hash = lock['hash'];
+      bool isHexOfLength(Object? value, int length) =>
+          value is String &&
+          value.length == length &&
+          RegExp(r'^[0-9a-fA-F]+$').hasMatch(value);
+      final bothAbsent = salt == null && hash == null;
+      final bothPresent = isHexOfLength(salt, 32) && isHexOfLength(hash, 64);
+      if (!bothAbsent && !bothPresent) return false;
+      final iterations = lock['iterations'];
+      return iterations == null ||
+          (iterations is int && iterations >= 1 && iterations <= 250000);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static bool _isValidEncodedProfile(Object? profile) {
+    if (profile is! Map<String, dynamic>) return false;
+    final nickname = profile['nickname'];
+    if (nickname is! String || nickname != _clampNickname(nickname)) {
+      return false;
+    }
+    final age = profile['approxAge'];
+    if (age != null && (age is! int || age < 3 || age > 17)) return false;
+    final stars = profile['stars'];
+    if (stars is! int || stars < 0 || stars > KidsProfile.maxStars) {
+      return false;
+    }
+    bool validList(Object? raw, int maxItems, bool Function(Object?) entryOk) {
+      if (raw is! List || raw.length > maxItems) return false;
+      final seen = <Object?>{};
+      for (final entry in raw) {
+        if (!entryOk(entry) || !seen.add(entry)) return false;
+      }
+      return true;
+    }
+
+    bool validAyahKey(Object? entry) {
+      if (entry is! String || entry.length > 8) return false;
+      final parts = entry.split(':');
+      if (parts.length != 2) return false;
+      final surah = int.tryParse(parts[0]);
+      final ayah = int.tryParse(parts[1]);
+      return surah != null &&
+          ayah != null &&
+          surah >= 1 &&
+          surah <= 114 &&
+          ayah >= 1 &&
+          ayah <= 286 &&
+          entry == KidsProfile.ayahKey(surah, ayah);
+    }
+
+    return validList(profile['completedAyahs'], 6236, validAyahKey) &&
+        validList(
+          profile['completedSurahs'],
+          114,
+          (e) => e is int && e >= 1 && e <= 114,
+        ) &&
+        (profile['completedActivities'] == null ||
+            validList(profile['completedActivities'], 5000, (e) {
+              return e is String &&
+                  e.isNotEmpty &&
+                  e.length <= 120 &&
+                  e == e.trim() &&
+                  !RegExp(r'[\s\u0000-\u001F\u007F]').hasMatch(e);
+            }));
   }
 }
 

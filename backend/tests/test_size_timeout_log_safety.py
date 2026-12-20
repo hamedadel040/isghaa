@@ -67,6 +67,31 @@ def test_sanitize_redacts_credentials_and_sensitive_payloads():
             assert leaked not in cleaned, (text, cleaned)
 
 
+def test_sanitize_redacts_quoted_keys_and_cookies():
+    # JSON / dict-repr shapes put a quote between key and colon,
+    # which defeated the bare key=value pattern: short secrets
+    # leaked verbatim (only >=48-char tokens were caught by the
+    # generic long-token patterns). Cookie values likewise.
+    cases = [
+        '{"password": "hunter2secret", "api_key": "abc123short"}',
+        "{'device_token': 'v1shorttoken', 'secret': 'shhh-value'}",
+        '"token": "shorttok"',
+        '{"transcript": "sensitive words here", "ok": 1}',
+        "Cookie: session=abc123short; theme=dark",
+        "Set-Cookie: session=abc123short; HttpOnly; Path=/",
+        "session_id=abc123short",
+    ]
+    for text in cases:
+        cleaned = sanitize_log_text(text)
+        for leaked in (
+            "hunter2secret", "abc123short", "v1shorttoken",
+            "shhh-value", "shorttok", "sensitive words",
+        ):
+            assert leaked not in cleaned, (text, cleaned)
+    # Non-sensitive neighbours survive: redaction is targeted.
+    assert '"ok": 1' in sanitize_log_text(cases[3])
+
+
 def test_sanitize_redacts_job_id_in_path_and_query():
     job_id = "0123456789abcdef" * 2
     cleaned = sanitize_log_text(

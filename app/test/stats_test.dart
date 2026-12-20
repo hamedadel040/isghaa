@@ -233,6 +233,40 @@ void main() {
       expect(events.single.ayahs, 10);
     });
 
+    test('overlapping hifz chunks count the union, not the sum', () {
+      Map<String, dynamic> chunk(int start, int end, String learned) => {
+        's': start,
+        'e': end,
+        'learned': learned,
+        'interval': 1,
+        'ease': 2.5,
+        'reps': 0,
+        'lapses': 0,
+        'due': '2026-12-19',
+      };
+      final raw = jsonEncode({
+        'v': 1,
+        // 0..9 and 5..14 overlap on 5 ayahs; 3..4 is fully inside.
+        'chunks': [
+          chunk(5, 14, '2026-12-18'),
+          chunk(0, 9, '2026-12-17'),
+          chunk(3, 4, '2026-12-18'),
+        ],
+        'events': <dynamic>[],
+      });
+      final memorized = statsEventsFromHifzJson(raw)
+          .where((e) => e.kind == StatsKind.memorized)
+          .toList();
+      expect(memorized.fold(0, (sum, e) => sum + e.ayahs), 15);
+    });
+
+    test('zero-only events are not dated history', () {
+      final data = StatsData(
+        events: [StatsEvent(date: today, kind: StatsKind.wird, count: 0)],
+      );
+      expect(data.hasDatedHistory, isFalse);
+    });
+
     test('corrupt hifz JSON yields no events, never throws', () {
       expect(statsEventsFromHifzJson(null), isEmpty);
       expect(statsEventsFromHifzJson('nope'), isEmpty);

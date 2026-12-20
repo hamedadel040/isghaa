@@ -162,7 +162,9 @@ class FamilyMember {
 
   void validate() {
     final trimmed = name.trim();
-    if (trimmed.isEmpty || trimmed.length > 40) {
+    // بالرونات لا بوحدات UTF-16، كحدّ char_length في عائلة
+    // الخادم: اسم إيموجي ضمن ٤٠ حرفًا مقبول هنا وهناك معًا.
+    if (trimmed.isEmpty || trimmed.runes.length > 40) {
       throw ArgumentError.value(name, 'name', 'must be 1..40 characters');
     }
     if (age != null && (age! < 1 || age! > 120)) {

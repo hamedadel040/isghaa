@@ -519,6 +519,7 @@ class _AccountSectionState extends State<AccountSection> {
           key: const ValueKey('account-email'),
           controller: _emailController,
           enabled: !busy,
+          autofillHints: const [AutofillHints.email],
           keyboardType: TextInputType.emailAddress,
           textInputAction: TextInputAction.next,
           autocorrect: false,
@@ -536,6 +537,10 @@ class _AccountSectionState extends State<AccountSection> {
           key: const ValueKey('account-password'),
           controller: _passwordController,
           enabled: !busy,
+          // مدير كلمات مرور النظام يميّز الدخول من الإنشاء.
+          autofillHints: [
+            _creating ? AutofillHints.newPassword : AutofillHints.password,
+          ],
           obscureText: !_showPassword,
           textInputAction: TextInputAction.done,
           autocorrect: false,
@@ -700,6 +705,7 @@ class _PasswordResetDialogState extends State<_PasswordResetDialog> {
                     key: const ValueKey('password-reset-email'),
                     controller: _emailController,
                     enabled: !_controller.isSending,
+                    autofillHints: const [AutofillHints.email],
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.done,
                     autocorrect: false,

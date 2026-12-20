@@ -173,8 +173,10 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
       '${context.digits(date.day)}/${context.digits(date.month)}/'
       '${context.digits(date.year)}';
 
-  String _rateLabel(double rate) =>
-      context.digits(rate.toStringAsFixed(rate >= 10 ? 0 : 1));
+  // معدل موجب صغير لا يُعرض «٠٫٠» بجانب ملحوظات موجودة فعلًا.
+  String _rateLabel(double rate) => context.digits(
+    rate.toStringAsFixed(rate >= 10 ? 0 : (rate > 0 && rate < 0.1 ? 2 : 1)),
+  );
 
   @override
   Widget build(BuildContext context) {

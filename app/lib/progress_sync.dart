@@ -1207,6 +1207,7 @@ class ProgressSyncEngine {
     // مستقل معلن: غياب جداولها خادميًا أو تلف خطة محلية لا
     // يلغي مزامنة العلامات ولا يُخفى عن الواجهة.
     PlanStatsSyncOutcome? extendedOutcome;
+    final ownerId = credentials.userId;
     final extendedRemote = _extendedRemote;
     final extendedLocal = _extendedLocal;
     if (extendedRemote != null && extendedLocal != null) {
@@ -1220,9 +1221,12 @@ class ProgressSyncEngine {
       extendedOutcome = result.outcome;
       if (result.baseChanged) {
         try {
+          // مسح شامل/خروج أثناء المرحلة الموسعة: لا تُبعث حالة
+          // مزامنة حُذفت للتو بحفظ قاعدتها بعد المسح.
+          credentials = await _revalidateCredentials(credentials);
           await _stateStore.save(
             ProgressSyncState(
-              ownerId: credentials.userId,
+              ownerId: ownerId,
               base: merge.merged,
               knownTombstones: merge.knownTombstonesAfter,
               lastSyncAt: now,
@@ -1231,16 +1235,17 @@ class ProgressSyncEngine {
               extended: result.base,
             ),
           );
-        } catch (_) {
+        } catch (error) {
           // الدفع والحفظ المحلي تمّا والقاعدة وحدها تأخرت؛
           // إعادة المحاولة تتقارب (اتحاد خطة وأكبر إحصاءات لا
-          // يضاعفان). يُعلن فشل حفظ للجزأين الناجحين.
+          // يضاعفان). يُعلن فشل حفظ للجزأين الناجحين، أو سبب
+          // فقدان الهوية نفسه إن كان هو ما منع الحفظ.
+          final saveError = error is ProgressSyncException
+              ? error.kind
+              : ProgressSyncErrorKind.localStorage;
           extendedOutcome = PlanStatsSyncOutcome(
-            planError:
-                extendedOutcome.planError ?? ProgressSyncErrorKind.localStorage,
-            statsError:
-                extendedOutcome.statsError ??
-                ProgressSyncErrorKind.localStorage,
+            planError: extendedOutcome.planError ?? saveError,
+            statsError: extendedOutcome.statsError ?? saveError,
             planPushed: extendedOutcome.planPushed,
             planPulled: extendedOutcome.planPulled,
             planSettingsSource: extendedOutcome.planSettingsSource,
@@ -1252,7 +1257,7 @@ class ProgressSyncEngine {
     }
 
     return ProgressSyncOutcome(
-      ownerId: credentials.userId,
+      ownerId: ownerId,
       merge: merge,
       syncedAt: now,
       localEditPreserved: localEditPreserved,
@@ -1309,6 +1314,24 @@ class ProgressSyncEngine {
 
     var currentBase = base;
     var baseChanged = false;
+    // اعتماد حي يُعاد التحقق منه قبل كل دفع وتطبيق محلي، كالمرحلة
+    // الأساسية: خروج/تبدّل حساب/مسح شامل أثناء جلب الخطة أو
+    // الإحصاءات يوقف الدفع والتطبيق قبل حدوثهما، فلا تُبعث خطة
+    // أو إحصاءات بعد مسح ولا تُدفع في سياق حساب آخر. فقدان
+    // الهوية في جزء يوقف الجزء التالي أيضًا بلا جلب زائد.
+    var liveCredentials = credentials;
+    ProgressSyncErrorKind? identityLost;
+    Future<void> revalidateIdentity() async {
+      try {
+        liveCredentials = await _revalidateCredentials(liveCredentials);
+      } on ProgressSyncException catch (e) {
+        if (e.kind == ProgressSyncErrorKind.notSignedIn ||
+            e.kind == ProgressSyncErrorKind.accountMismatch) {
+          identityLost = e.kind;
+        }
+        rethrow;
+      }
+    }
 
     // --- جزء الخطة ---
     ProgressSyncErrorKind? planError;
@@ -1331,7 +1354,7 @@ class ProgressSyncEngine {
         observedHash = localPlan.observationHash;
         observedAt = now;
       }
-      final remotePlan = await remote.fetchPlan(credentials);
+      final remotePlan = await remote.fetchPlan(liveCredentials);
       final merge = mergeHifzPlan(
         base: currentBase.planSynced ? currentBase.planBase : null,
         local: localPlan,
@@ -1347,7 +1370,8 @@ class ProgressSyncEngine {
       final needsPush = merged != remotePlan.snapshot;
       planPulled = merged != localPlan;
       if (needsPush) {
-        await remote.pushPlan(credentials, merged);
+        await revalidateIdentity();
+        await remote.pushPlan(liveCredentials, merged);
         planPushed = true;
       }
       // حماية تعديل خطة أثناء الجلب/الدفع كالأساسية: المدمج
@@ -1359,6 +1383,9 @@ class ProgressSyncEngine {
         currentData = await localPort.load();
       } catch (_) {
         throw const ProgressSyncException(ProgressSyncErrorKind.localStorage);
+      }
+      if (currentData.planRaw != localData.planRaw || planPulled) {
+        await revalidateIdentity();
       }
       if (currentData.planRaw != localData.planRaw) {
         final currentPlan = HifzPlanSyncSnapshot.fromLocalRaw(
@@ -1417,11 +1444,14 @@ class ProgressSyncEngine {
     var statsRowsPushed = 0;
     var statsRowsPulled = 0;
     try {
+      if (identityLost != null) {
+        throw ProgressSyncException(identityLost!);
+      }
       final aggregated = SafeStatsSnapshot.aggregate(
         localData.statsEntries,
         today: now,
       );
-      final remoteStats = await remote.fetchStats(credentials);
+      final remoteStats = await remote.fetchStats(liveCredentials);
       final merge = mergeSafeStats(
         base: currentBase.statsBase,
         local: aggregated.snapshot,
@@ -1429,7 +1459,8 @@ class ProgressSyncEngine {
       );
       statsRowsPulled = merge.pulledRows;
       if (!merge.push.isEmpty) {
-        await remote.pushStats(credentials, merge.push);
+        await revalidateIdentity();
+        await remote.pushStats(liveCredentials, merge.push);
         statsRowsPushed = merge.pushedRows;
       }
       // تعديل إحصاءات أثناء المزامنة يبقى فرقًا عن القاعدة
@@ -1459,6 +1490,7 @@ class ProgressSyncEngine {
           jsonEncode([for (final e in currentData.statsEntries) e.toJson()]) ==
           jsonEncode([for (final e in nextEntries) e.toJson()]);
       if (!unchanged) {
+        await revalidateIdentity();
         try {
           await localPort.saveStatsEntries(nextEntries);
         } catch (_) {

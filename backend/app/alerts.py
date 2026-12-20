@@ -165,7 +165,24 @@ class AlertEvaluator:
             # Nothing is lost by dropping: this evaluation's
             # deltas use the current counters, not the sample.
             cutoff = now - t.window_seconds
-            while len(self._samples) > 1 and self._samples[0][0] < cutoff:
+            # Keep the newest pre-window sample as the delta anchor
+            # (up to twice the window old). Pruning every sample
+            # older than the window broke the documented cron use:
+            # a checker polling every ~5 minutes (the window) plus
+            # a second of jitter found its only previous sample
+            # just past the cutoff, pruned it, and stayed in
+            # warming_up forever — counter alerts could never fire,
+            # however bad things were. The anchor's real age is
+            # reported as window_span_seconds, and an anchor older
+            # than twice the window is dropped rather than letting
+            # a day-old delta fire today's alert.
+            while (len(self._samples) > 1
+                    and self._samples[0][0] < cutoff
+                    and self._samples[1][0] < cutoff):
+                self._samples.popleft()
+            if (len(self._samples) > 1
+                    and now - self._samples[0][0]
+                    > 2 * t.window_seconds):
                 self._samples.popleft()
             while len(self._samples) > self._MAX_SAMPLES:
                 self._samples.popleft()
@@ -289,6 +306,14 @@ class AlertEvaluator:
         for check in active:
             if _RANK[check["status"]] > _RANK[overall]:
                 overall = check["status"]
+        if overall == "ok" and any(
+                c["status"] == "warming_up" for c in checks):
+            # Unknown must not read as ok: with a real model (no
+            # fake-model notice to mask it) the first polls after
+            # startup — or a checker whose poll gap is too long —
+            # reported overall "ok" while every counter check was
+            # still warming_up and could not have fired.
+            overall = "warming_up"
         return {
             "overall": overall,
             "window_seconds": t.window_seconds,

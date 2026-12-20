@@ -244,6 +244,26 @@ void main() {
       expect(fake.requests, isEmpty);
       expect(store.raw, isNull);
     });
+
+    test('طلب فاشل يعيد المُتحقق السابق بعمره الأصلي لا ممدّدًا', () async {
+      final store = MemoryPasswordResetVerifierStore();
+      final createdAt = _now.subtract(const Duration(minutes: 110));
+      await store.save('v' * 64, createdAt);
+      final fake = FakeHttpClient([
+        jsonResponse({'error_code': 'over_email_send_rate_limit'}, 429),
+      ]);
+      await expectLater(
+        portWith(
+          fake,
+          verifierStore: store,
+        ).requestPasswordReset(email: 'user@example.com'),
+        throwsA(isA<AccountRecoveryException>()),
+      );
+      // الرابط السابق ما زال صالحًا حتى انتهائه الأصلي فقط
+      // (بعد ١٠ دقائق)، لا ساعتين من الطلب الفاشل.
+      expect(await store.load(_now), 'v' * 64);
+      expect(await store.load(_now.add(const Duration(minutes: 11))), isNull);
+    });
   });
 
   group('إكمال الاستعادة من رابط العودة', () {

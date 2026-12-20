@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'accessibility.dart';
 import 'adhkar.dart';
 import 'quran_data.dart';
 import 'quiz.dart';
@@ -224,13 +225,20 @@ class _QuizPageState extends State<QuizPage> {
         appBar: AppBar(
           title: Text('المسابقات والاختبارات'.tr(context.language)),
         ),
-        body: switch (_phase) {
-          _Phase.loading => const Center(child: CircularProgressIndicator()),
-          _Phase.error => _buildError(),
-          _Phase.setup => _buildSetup(context),
-          _Phase.question => _buildQuestion(context),
-          _Phase.result => _buildResult(context),
-        },
+        body: ResponsiveContent(
+          child: switch (_phase) {
+            _Phase.loading => Center(
+              child: Semantics(
+                label: 'جارٍ تحميل المسابقة'.tr(context.language),
+                child: const CircularProgressIndicator(),
+              ),
+            ),
+            _Phase.error => _buildError(),
+            _Phase.setup => _buildSetup(context),
+            _Phase.question => _buildQuestion(context),
+            _Phase.result => _buildResult(context),
+          },
+        ),
       ),
     );
   }
@@ -240,10 +248,18 @@ class _QuizPageState extends State<QuizPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('تعذّر تحميل المصحف والأذكار المحلية'.tr(context.language)),
+          const Icon(Icons.error_outline, size: 44),
+          const SizedBox(height: 12),
+          LiveRegionText(
+            'تعذّر تحميل المصحف والأذكار المحلية'.tr(context.language),
+            textAlign: TextAlign.center,
+          ),
           const SizedBox(height: 12),
           FilledButton(
             onPressed: _load,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, A11y.minTouchTarget),
+            ),
             child: Text('حاول مرة أخرى'.tr(context.language)),
           ),
         ],
@@ -266,7 +282,7 @@ class _QuizPageState extends State<QuizPage> {
           style: theme.textTheme.bodyLarge,
         ),
         const SizedBox(height: 20),
-        Text(
+        AccessibleHeading(
           'المستوى'.tr(context.language),
           style: theme.textTheme.titleMedium,
         ),
@@ -288,7 +304,7 @@ class _QuizPageState extends State<QuizPage> {
           ],
         ),
         const SizedBox(height: 16),
-        Text(
+        AccessibleHeading(
           'عدد الأسئلة'.tr(context.language),
           style: theme.textTheme.titleMedium,
         ),
@@ -298,14 +314,14 @@ class _QuizPageState extends State<QuizPage> {
           children: [
             for (final count in [5, 10, 15, 20])
               ChoiceChip(
-                label: Text('$count'),
+                label: Text(context.digits(count)),
                 selected: _count == count,
                 onSelected: (_) => setState(() => _count = count),
               ),
           ],
         ),
         const SizedBox(height: 16),
-        Text(
+        AccessibleHeading(
           'نوع الأسئلة'.tr(context.language),
           style: theme.textTheme.titleMedium,
         ),
@@ -360,7 +376,7 @@ class _QuizPageState extends State<QuizPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            AccessibleHeading(
               'نتائجك على هذا الجهاز'.tr(context.language),
               style: theme.textTheme.titleMedium,
             ),
@@ -417,8 +433,10 @@ class _QuizPageState extends State<QuizPage> {
   String _formatDate(DateTime date) {
     final local = date.toLocal();
     String two(int v) => v.toString().padLeft(2, '0');
-    return '${local.day}/${local.month}/${local.year} — '
-        '${two(local.hour)}:${two(local.minute)}';
+    return context.digits(
+      '${local.day}/${local.month}/${local.year} — '
+      '${two(local.hour)}:${two(local.minute)}',
+    );
   }
 
   // ------------------------------------------------------------------
@@ -440,7 +458,12 @@ class _QuizPageState extends State<QuizPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
+        // Wrap لا Row: عند خط 200% على هاتف ضيق كانت الرقائق
+        // تزحم عدّاد السؤال حتى الفيض.
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
               'سؤال {0} من {1}'.trf(context.language, [
@@ -448,16 +471,21 @@ class _QuizPageState extends State<QuizPage> {
                 session.total,
               ]),
             ),
-            const Spacer(),
             if (session.secondsPerQuestion != null && outcome == null)
-              Chip(
-                avatar: const Icon(Icons.timer_outlined, size: 18),
-                label: Text('{0} ثانية'.trf(context.language, [_secondsLeft])),
-                backgroundColor: _secondsLeft <= 5
-                    ? theme.colorScheme.errorContainer
-                    : null,
+              Semantics(
+                label: 'الوقت المتبقي: {0} ثانية'.trf(context.language, [
+                  _secondsLeft,
+                ]),
+                child: Chip(
+                  avatar: const Icon(Icons.timer_outlined, size: 18),
+                  label: Text(
+                    '{0} ثانية'.trf(context.language, [_secondsLeft]),
+                  ),
+                  backgroundColor: _secondsLeft <= 5
+                      ? theme.colorScheme.errorContainer
+                      : null,
+                ),
               ),
-            const SizedBox(width: 8),
             Chip(
               avatar: const Icon(Icons.stars_outlined, size: 18),
               label: Text('{0} نقطة'.trf(context.language, [session.score])),
@@ -465,8 +493,13 @@ class _QuizPageState extends State<QuizPage> {
           ],
         ),
         const SizedBox(height: 8),
-        LinearProgressIndicator(
-          value: (session.index + (outcome == null ? 0 : 1)) / session.total,
+        Semantics(
+          label: 'تقدم المسابقة'.tr(context.language),
+          value:
+              '${context.digits(((session.index + (outcome == null ? 0 : 1)) / session.total * 100).round())}٪',
+          child: LinearProgressIndicator(
+            value: (session.index + (outcome == null ? 0 : 1)) / session.total,
+          ),
         ),
         const SizedBox(height: 16),
         Align(
@@ -522,7 +555,7 @@ class _QuizPageState extends State<QuizPage> {
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
+                        child: LiveRegionText(
                           outcome.correct
                               ? 'إجابة صحيحة، أحسنت! +{0} نقطة'.trf(
                                   context.language,
@@ -596,30 +629,43 @@ class _QuizPageState extends State<QuizPage> {
 
     return Card(
       color: background,
-      child: ListTile(
-        key: Key('quiz-option-$index'),
-        leading: CircleAvatar(child: Text(letter)),
-        title: Text(
-          question.optionsFor(context.language)[index],
-          // Ayah/dhikr completions are religious text: RTL in every
-          // UI language. Other options follow the UI direction.
-          textDirection:
-              question.type == QuizQuestionType.ayahCompletion ||
-                  question.type == QuizQuestionType.dhikrCompletion
-              ? TextDirection.rtl
-              : context.language.textDirection,
-          style: theme.textTheme.bodyLarge?.copyWith(
-            height: 1.7,
-            // تكملات الآيات والأذكار بخط المصحف مثل النص المعروض.
-            fontFamily:
+      child: Semantics(
+        // بعد الإجابة: الصواب واختيار المستخدم كانا أيقونة
+        // ولونًا فقط؛ التسمية تقولهما صراحة لقارئ الشاشة.
+        label: outcome == null
+            ? null
+            : isCorrect && isChosen
+            ? '${question.optionsFor(context.language)[index]} — ${'إجابتك — الإجابة الصحيحة'.tr(context.language)}'
+            : isCorrect
+            ? '${question.optionsFor(context.language)[index]} — ${'الإجابة الصحيحة'.tr(context.language)}'
+            : isChosen
+            ? '${question.optionsFor(context.language)[index]} — ${'إجابتك'.tr(context.language)}'
+            : null,
+        child: ListTile(
+          key: Key('quiz-option-$index'),
+          leading: CircleAvatar(child: Text(letter)),
+          title: Text(
+            question.optionsFor(context.language)[index],
+            // Ayah/dhikr completions are religious text: RTL in every
+            // UI language. Other options follow the UI direction.
+            textDirection:
                 question.type == QuizQuestionType.ayahCompletion ||
                     question.type == QuizQuestionType.dhikrCompletion
-                ? 'AmiriQuran'
-                : null,
+                ? TextDirection.rtl
+                : context.language.textDirection,
+            style: theme.textTheme.bodyLarge?.copyWith(
+              height: 1.7,
+              // تكملات الآيات والأذكار بخط المصحف مثل النص المعروض.
+              fontFamily:
+                  question.type == QuizQuestionType.ayahCompletion ||
+                      question.type == QuizQuestionType.dhikrCompletion
+                  ? 'AmiriQuran'
+                  : null,
+            ),
           ),
+          trailing: trailing == null ? null : Icon(trailing),
+          onTap: outcome == null ? () => _answer(index) : null,
         ),
-        trailing: trailing == null ? null : Icon(trailing),
-        onTap: outcome == null ? () => _answer(index) : null,
       ),
     );
   }
@@ -644,12 +690,12 @@ class _QuizPageState extends State<QuizPage> {
               children: [
                 const Icon(Icons.emoji_events_outlined, size: 56),
                 const SizedBox(height: 12),
-                Text(
+                AccessibleHeading(
                   'النتيجة'.tr(context.language),
                   style: theme.textTheme.titleLarge,
                 ),
                 const SizedBox(height: 8),
-                Text(
+                LiveRegionText(
                   '{0} نقطة'.trf(context.language, [session.score]),
                   style: theme.textTheme.displaySmall,
                 ),

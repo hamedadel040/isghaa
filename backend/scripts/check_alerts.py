@@ -14,7 +14,10 @@ Exit codes: 0 = ok/notice, 1 = warning, 2 = critical,
 Alert state itself is computed by the backend (app/alerts.py)
 over its rolling window; this script only reports it, so a
 single run right after startup may show counter checks still
-``warming_up`` — that is printed, not hidden.
+``warming_up`` — overall then reads ``warming_up`` and this
+script exits 3 (unknown yet), never green. Poll at most every
+~5 minutes: the evaluator samples on poll, and a much longer
+gap leaves the counter window without an anchor.
 """
 from __future__ import annotations
 
@@ -28,7 +31,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-EXIT_BY_OVERALL = {"ok": 0, "notice": 0, "warning": 1, "critical": 2}
+EXIT_BY_OVERALL = {
+    "ok": 0, "notice": 0, "warning": 1, "critical": 2,
+    # Counter window too short to judge: unknown, not ok.
+    "warming_up": 3,
+}
 EXIT_UNKNOWN = 3
 
 
@@ -49,9 +56,17 @@ def validate_url(url: str, *, allow_remote: bool) -> str:
     is_loopback = host.rstrip(".") == "localhost"
     if not is_loopback:
         try:
-            is_loopback = ipaddress.ip_address(host).is_loopback
+            address = ipaddress.ip_address(host)
         except ValueError:
             is_loopback = False
+        else:
+            # Same normalisation as the server-side gate
+            # (app/monitor.py): ::ffff:127.0.0.1 is loopback even
+            # though IPv6Address.is_loopback is False for it.
+            if isinstance(address, ipaddress.IPv6Address) \
+                    and address.ipv4_mapped is not None:
+                address = address.ipv4_mapped
+            is_loopback = address.is_loopback
     if not is_loopback:
         if not allow_remote:
             raise ValueError(
@@ -99,7 +114,11 @@ def evaluate_payload(payload: object) -> tuple[int, list[str]]:
     # code. Anything else is a malformed/foreign payload: exit 3,
     # never a traceback (exit 1 reads as "warning" to cron) and
     # never green.
-    rank = {"ok": 0, "notice": 1, "warning": 2, "critical": 3}
+    # warming_up ranks below notice: the backend only reports it
+    # as overall when nothing is active, so an active entry beside
+    # it is a contradiction (foreign/malformed payload).
+    rank = {"ok": 0, "warming_up": 0, "notice": 1,
+            "warning": 2, "critical": 3}
     for entry in active:
         if not isinstance(entry, dict) \
                 or not isinstance(entry.get("code"), str) \

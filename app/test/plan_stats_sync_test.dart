@@ -580,6 +580,54 @@ void main() {
       );
       expect(server.planFetchCount, fetches);
     });
+
+    test('تبدّل الحساب أثناء جلب الخطة يوقف دفعها وإحصاءاتها', () async {
+      final server = FakeExtendedServer();
+      var credentials = const ProgressSyncCredentials(
+        userId: 'user-1',
+        accessToken: 'token-1',
+      );
+      final extendedLocal = MemoryLocalPlanStatsPort(
+        planRaw: localPlanRaw(plan(chunks: [chunk(0, 9)])),
+        statsEntries: [
+          StatsEvent(
+            date: day(18),
+            kind: StatsKind.wird,
+            ayahs: 10,
+            count: 1,
+            minutes: 5,
+          ),
+        ],
+      );
+      final engine = ProgressSyncEngine(
+        remote: server,
+        extendedRemote: server,
+        extendedLocal: extendedLocal,
+        local: FakeLocalProgressPort(),
+        stateStore: MemoryProgressSyncStateStore(),
+        credentialsProvider: () async => credentials,
+        clock: () => DateTime.utc(2026, 12, 19, 12),
+      );
+      // خروج/دخول حساب آخر يحدث أثناء جلب الخطة، قبل أي دفع.
+      server.onFetchPlan = () {
+        credentials = const ProgressSyncCredentials(
+          userId: 'user-2',
+          accessToken: 'token-2',
+        );
+      };
+      final outcome = await engine.syncNow();
+      expect(
+        outcome.extended!.planError,
+        ProgressSyncErrorKind.accountMismatch,
+      );
+      expect(
+        outcome.extended!.statsError,
+        ProgressSyncErrorKind.accountMismatch,
+      );
+      expect(server.planPushCount, 0);
+      expect(server.statsPushCount, 0);
+      expect(server.plan, isNull);
+    });
   });
 
   group('محوّل PostgREST الموسّع بـHTTP وهمي', () {

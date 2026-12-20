@@ -30,6 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'safe_prefs.dart';
 
 import 'analysis_client.dart';
+import 'local_store.dart' show AyahPosition;
 import 'tajweed.dart';
 
 /// مصدر ملحوظة مسجلة.
@@ -62,7 +63,7 @@ class ErrorNoteRecord {
   /// كود نوع الخطأ كما أرسله الباك إند أو اختاره المستخدم يدويًا.
   final String code;
   final int surah; // 1-114
-  final int ayah; // 1-286
+  final int ayah; // داخل عدد آيات سورتها
   final int? wordIndex;
 
   /// low|medium|high كما أرسلها النموذج، أو null (يدوي/غير معروف).
@@ -118,8 +119,9 @@ class ErrorNoteRecord {
         surah < 1 ||
         surah > 114 ||
         ayah is! int ||
-        ayah < 1 ||
-        ayah > 286 ||
+        // آية خارج سورتها (٢٨٦ في سورة قصيرة من نسخة تالفة) موضع
+        // مستحيل لا يدخل الإحصاءات.
+        !AyahPosition.isValid(surah, ayah) ||
         source == null ||
         at == null ||
         at.year < 2000 ||
@@ -195,7 +197,8 @@ class AnalysisSessionRecord {
         end is! int ||
         start < 1 ||
         end < start ||
-        end > 286 ||
+        // نطاق يتجاوز سورتها ينفخ مقام المعدل بآيات غير موجودة.
+        !AyahPosition.isValid(surah, end) ||
         at == null ||
         at.year < 2000 ||
         at.year > 2100) {
@@ -307,7 +310,7 @@ class ErrorStatsLog {
         request.surah > 114 ||
         request.ayahStart < 1 ||
         request.ayahEnd < request.ayahStart ||
-        request.ayahEnd > 286) {
+        !AyahPosition.isValid(request.surah, request.ayahEnd)) {
       return const ErrorStatsRecordOutcome(
         status: ErrorStatsRecordStatus.incomplete,
       );
@@ -390,8 +393,12 @@ class ErrorStatsLog {
     if (surah < 1 || surah > 114) {
       throw ArgumentError.value(surah, 'surah', 'السورة بين ١ و١١٤');
     }
-    if (ayah < 1 || ayah > 286) {
-      throw ArgumentError.value(ayah, 'ayah', 'الآية بين ١ و٢٨٦');
+    if (!AyahPosition.isValid(surah, ayah)) {
+      throw ArgumentError.value(
+        ayah,
+        'ayah',
+        'الآية بين ١ و${AyahPosition.ayahCounts[surah - 1]} في هذه السورة',
+      );
     }
     seq++;
     final record = ErrorNoteRecord(

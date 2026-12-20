@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'accessibility.dart';
+import 'quran_data.dart' show SurahIndex, SurahMeta;
 import 'tafsir.dart';
 import 'i18n.dart';
 
@@ -75,7 +77,12 @@ class _TafsirAyahViewState extends State<TafsirAyahView> {
           }
           final loaded = snapshot.data;
           if (loaded == null) {
-            return const Center(child: CircularProgressIndicator());
+            return Center(
+              child: Semantics(
+                label: 'جارٍ تحميل التفسير'.tr(context.language),
+                child: const CircularProgressIndicator(),
+              ),
+            );
           }
           return _buildContent(context, loaded);
         },
@@ -91,7 +98,7 @@ class _TafsirAyahViewState extends State<TafsirAyahView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(_title, style: theme.textTheme.titleMedium),
+          AccessibleHeading(_title, style: theme.textTheme.titleMedium),
           if (widget.ayahText != null) ...[
             const SizedBox(height: 12),
             Text(
@@ -132,13 +139,17 @@ class _TafsirMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.menu_book_outlined, size: 40),
-          const SizedBox(height: 12),
-          Text(message, textAlign: TextAlign.center),
-        ],
+      child: Semantics(
+        container: true,
+        liveRegion: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.menu_book_outlined, size: 40),
+            const SizedBox(height: 12),
+            Text(message, textAlign: TextAlign.center),
+          ],
+        ),
       ),
     );
   }
@@ -155,6 +166,7 @@ class TafsirPage extends StatefulWidget {
     this.surahName,
     this.ayahTextOf,
     this.data,
+    this.surahIndex,
   });
 
   final int surah;
@@ -162,20 +174,42 @@ class TafsirPage extends StatefulWidget {
   final String? surahName;
 
   /// نص آية برقمها داخل السورة لعرضه فوق التفسير عند التنقل،
-  /// من بيانات المصحف عند الدمج. اختياري.
+  /// من بيانات المصحف عند الدمج. اختياري. يخص [surah] الابتدائية
+  /// فقط؛ عند اختيار سورة أخرى من المنتقي لا يُستدعى حتى لا
+  /// يُعرض نص آية من سورة فوق تفسير سورة أخرى.
   final String? Function(int ayah)? ayahTextOf;
 
   final TafsirData? data;
+
+  /// فهرس أسماء السور لمنتقي السورة؛ الافتراضي يُحمَّل كسولًا
+  /// من الأصل الخفيف (12KB) لا من المصحف كاملًا. قابل للحقن
+  /// في الاختبارات. فشل تحميله لا يحجب التفسير: يظهر المنتقي
+  /// بأرقام السور.
+  final Future<SurahIndex> Function()? surahIndex;
 
   @override
   State<TafsirPage> createState() => _TafsirPageState();
 }
 
 class _TafsirPageState extends State<TafsirPage> {
+  late int _surah = widget.surah;
   late int _ayah = widget.ayah;
   late final Future<TafsirData> _future = widget.data != null
       ? Future.value(widget.data)
       : TafsirData.load();
+  late final Future<SurahIndex?> _indexFuture =
+      (widget.surahIndex ?? SurahIndex.load)().then<SurahIndex?>(
+        (index) => index,
+        onError: (_) => null,
+      );
+
+  String _surahLabel(BuildContext context, SurahMeta? meta, int number) =>
+      meta == null
+      ? 'السورة {0}'.trf(context.language, [number])
+      : '{0} — {1}'.trf(context.language, [
+          number,
+          context.language.surahName(number, meta.name, meta.englishName),
+        ]);
 
   @override
   Widget build(BuildContext context) {
@@ -183,68 +217,134 @@ class _TafsirPageState extends State<TafsirPage> {
       textDirection: context.language.textDirection,
       child: Scaffold(
         appBar: AppBar(title: Text('التفسير الميسر'.tr(context.language))),
-        body: FutureBuilder<TafsirData>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Center(
-                child: _TafsirMessage(
-                  'تعذّر تحميل التفسير'.tr(context.language),
-                ),
-              );
-            }
-            final data = snapshot.data;
-            if (data == null) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final count = data.ayahCount(widget.surah);
-            // آية ابتدائية خارج السورة (رابط قديم/مرجع شاذ) تُحصر
-            // في أقرب حد بدل عرض «999 / 4» وتنقّل يزحف آية آية
-            // نحو النطاق؛ العرض والتنقل من القيمة المحصورة نفسها.
-            final ayah = count == 0 ? _ayah : _ayah.clamp(1, count);
-            return Column(
-              children: [
-                Expanded(
-                  child: TafsirAyahView(
-                    surah: widget.surah,
-                    ayah: ayah,
-                    surahName: widget.surahName,
-                    ayahText: widget.ayahTextOf?.call(ayah),
-                    data: data,
+        body: ResponsiveContent(
+          child: FutureBuilder<TafsirData>(
+            future: _future,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: _TafsirMessage(
+                    'تعذّر تحميل التفسير'.tr(context.language),
                   ),
-                ),
-                if (count > 0)
-                  SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          TextButton.icon(
-                            onPressed: ayah > 1
-                                ? () => setState(() => _ayah = ayah - 1)
-                                : null,
-                            icon: const Icon(Icons.arrow_forward),
-                            label: Text('الآية السابقة'.tr(context.language)),
+                );
+              }
+              final data = snapshot.data;
+              if (data == null) {
+                return Center(
+                  child: Semantics(
+                    label: 'جارٍ تحميل التفسير'.tr(context.language),
+                    child: const CircularProgressIndicator(),
+                  ),
+                );
+              }
+              final count = data.ayahCount(_surah);
+              // آية ابتدائية خارج السورة (رابط قديم/مرجع شاذ) تُحصر
+              // في أقرب حد بدل عرض «999 / 4» وتنقّل يزحف آية آية
+              // نحو النطاق؛ العرض والتنقل من القيمة المحصورة نفسها.
+              final ayah = count == 0 ? _ayah : _ayah.clamp(1, count);
+              return Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: FutureBuilder<SurahIndex?>(
+                      future: _indexFuture,
+                      builder: (context, indexSnapshot) {
+                        final index = indexSnapshot.data;
+                        return DropdownButtonFormField<int>(
+                          key: const ValueKey('tafsirSurahPicker'),
+                          initialValue: _surah.clamp(1, data.surahCount),
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: 'اختر السورة'.tr(context.language),
+                            border: const OutlineInputBorder(),
                           ),
-                          Text('$ayah / $count'),
-                          TextButton.icon(
-                            onPressed: ayah < count
-                                ? () => setState(() => _ayah = ayah + 1)
-                                : null,
-                            icon: const Icon(Icons.arrow_back),
-                            label: Text('الآية التالية'.tr(context.language)),
-                          ),
-                        ],
-                      ),
+                          items: [
+                            for (var n = 1; n <= data.surahCount; n++)
+                              DropdownMenuItem(
+                                value: n,
+                                child: Text(
+                                  _surahLabel(context, index?.surahs[n - 1], n),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value == null || value == _surah) return;
+                            setState(() {
+                              _surah = value;
+                              _ayah = 1;
+                            });
+                          },
+                        );
+                      },
                     ),
                   ),
-              ],
-            );
-          },
+                  Expanded(
+                    child: TafsirAyahView(
+                      surah: _surah,
+                      ayah: ayah,
+                      surahName: _surah == widget.surah
+                          ? widget.surahName
+                          : null,
+                      ayahText: _surah == widget.surah
+                          ? widget.ayahTextOf?.call(ayah)
+                          : null,
+                      data: data,
+                    ),
+                  ),
+                  if (count > 0)
+                    SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: TextButton.icon(
+                                onPressed: ayah > 1
+                                    ? () => setState(() => _ayah = ayah - 1)
+                                    : null,
+                                icon: Icon(context.language.backArrow),
+                                label: Text(
+                                  'الآية السابقة'.tr(context.language),
+                                ),
+                              ),
+                            ),
+                            Semantics(
+                              container: true,
+                              liveRegion: true,
+                              label: 'الآية {0} من {1}'.trf(context.language, [
+                                ayah,
+                                count,
+                              ]),
+                              child: ExcludeSemantics(
+                                child: Text(
+                                  '${context.digits(ayah)} / '
+                                  '${context.digits(count)}',
+                                ),
+                              ),
+                            ),
+                            Flexible(
+                              child: TextButton.icon(
+                                onPressed: ayah < count
+                                    ? () => setState(() => _ayah = ayah + 1)
+                                    : null,
+                                icon: Icon(context.language.forwardArrow),
+                                label: Text(
+                                  'الآية التالية'.tr(context.language),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

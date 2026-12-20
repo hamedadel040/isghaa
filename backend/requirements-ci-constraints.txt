@@ -7,7 +7,9 @@
 #               -r backend/requirements-dev.txt
 # Update deliberately: bump here, re-run tools/ci/check.sh locally,
 # and commit both together. Transitive closure of
-# fastapi/uvicorn/python-multipart/pytest/httpx on Python 3.12.
+# fastapi/uvicorn/python-multipart/pytest/httpx/PyYAML/numpy on
+# Python 3.12 (PyYAML pinned to the same 6.0.5 the static CI job
+# installs; numpy to the version in requirements-model.txt).
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
@@ -19,6 +21,7 @@ httpcore==1.0.9
 httpx==0.29.0
 idna==3.22
 iniconfig==2.3.1
+numpy==2.5.5
 opentelemetry-api==1.46.2
 packaging==26.4
 pluggy==1.7.0
@@ -27,6 +30,7 @@ pydantic-core==2.50.5
 pygments==2.21.0
 pytest==9.2.0
 python-multipart==0.0.37
+pyyaml==6.0.5
 starlette==1.11.0
 typing-extensions==4.16.0
 typing-inspection==0.4.5

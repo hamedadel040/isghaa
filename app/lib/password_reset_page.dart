@@ -170,6 +170,7 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
           key: const ValueKey('password-reset-new-password'),
           controller: _passwordController,
           enabled: canSubmit,
+          autofillHints: const [AutofillHints.newPassword],
           obscureText: !_showPassword,
           textInputAction: TextInputAction.next,
           autocorrect: false,

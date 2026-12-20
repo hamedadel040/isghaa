@@ -54,24 +54,39 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # URL userinfo: scheme://user:password@host (DSNs, redis URLs)
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s:]*(?::[^/@\s]*)?@"),
      r"\1" + _REDACTED + "@"),
+    # Cookie headers: the whole value is credential material,
+    # however short (the long-token patterns below would miss a
+    # short session id). Attributes after ';' go with it.
+    (re.compile(r"(?i)\b(cookie|set-cookie)(\s*:\s*)"
+                r"[^\s;]+(?:;\s*[^\s;]+)*"),
+     r"\1\2" + _REDACTED),
     # Labelled sensitive payloads: drop the value, keep the label.
     # Covers phoneme/transcript text and any audio representation.
+    # The optional quotes around the label cover JSON / dict-repr
+    # shapes ({"transcript": "..."}), which a bare label pattern
+    # missed because of the quote before the colon.
     (re.compile(
-        r"(?i)\b(predicted_phonemes|reference_phonemes|phonemes|"
+        r"(?i)[\"']?\b(predicted_phonemes|reference_phonemes|phonemes|"
         r"transcript|recitation_text|audio_bytes|audio_data|"
-        r"audio_base64|base64_audio)\b\s*[:=]\s*"
+        r"audio_base64|base64_audio)\b[\"']?\s*[:=]\s*"
         r"(?:'[^']*'|\"[^\"]*\"|\S+)"),
      r"\1=" + _REDACTED),
     # data:audio/...;base64,....
     (re.compile(r"(?i)\bdata:[^;\s]+;base64,[A-Za-z0-9+/=]+"),
      "data:" + _REDACTED),
-    # key=value / key: value secret assignments (quoted or bare)
+    # key=value / key: value secret assignments (quoted or bare).
+    # Optional quotes around the key cover JSON / dict-repr shapes
+    # ({"password": "short"}, {'api_key': 'short'}): without them
+    # the quote before the colon defeated the pattern and short
+    # secrets leaked verbatim (only >=48-char tokens were caught,
+    # by the generic patterns below).
     (re.compile(
-        r"(?i)\b(authorization|x-api-key|api[_-]?key|access[_-]?token|"
-        r"refresh[_-]?token|device[_-]?token|metrics[_-]?token|"
-        r"idempotency[_-]?key|token|secret|password|passwd|dsn|"
-        r"redis_url|postgres_dsn)\b(\s*[:=]\s*)"
-        r"(?:'[^']*'|\"[^\"]*\"|[^\s,;]+)"),
+        r"(?i)[\"']?\b(authorization|x-api-key|api[_-]?key|"
+        r"access[_-]?token|refresh[_-]?token|device[_-]?token|"
+        r"metrics[_-]?token|idempotency[_-]?key|session[_-]?id|"
+        r"token|secret|password|passwd|dsn|"
+        r"redis_url|postgres_dsn)\b[\"']?(\s*[:=]\s*)"
+        r"(?:'[^']*'|\"[^\"]*\"|[^\s,;}\]]+)"),
      r"\1\2" + _REDACTED),
     # Job ids inside request paths (access logs) + any query string.
     (re.compile(r"(/v1/jobs/)[0-9a-f]{32}\b"), r"\1" + _REDACTED),

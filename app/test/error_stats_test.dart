@@ -269,6 +269,29 @@ void main() {
       );
     });
 
+    test('آية خارج عدد آيات سورتها تُرفض يدويًا وعند الفك', () {
+      final log = ErrorStatsLog();
+      // الإخلاص ٤ آيات: الآية ٥ موضع مستحيل لا علامة.
+      expect(
+        () => log.addManual(
+          type: TajweedErrorType.waqf,
+          surah: 112,
+          ayah: 5,
+          now: _now,
+        ),
+        throwsArgumentError,
+      );
+      final decoded = ErrorStatsLog.decode(
+        '{"v":1,"seq":0,"records":[{"id":"x","code":"waqf","surah":112,'
+        '"ayah":286,"uncertain":false,"source":"manual",'
+        '"at":"2026-12-19T10:00:00.000"}],"sessions":[{"jobId":"j",'
+        '"at":"2026-12-19T10:00:00.000","surah":112,"ayahStart":1,'
+        '"ayahEnd":286}]}',
+      );
+      expect(decoded.records, isEmpty);
+      expect(decoded.sessions, isEmpty);
+    });
+
     test('حذف فردي وحذف شامل', () {
       final log = ErrorStatsLog();
       log.recordAnalysisJob(_job(), now: _now);

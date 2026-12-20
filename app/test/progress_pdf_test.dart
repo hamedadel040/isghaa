@@ -220,6 +220,41 @@ void main() {
       expect(text, contains('لا مراجعات مؤرخة في هذه الفترة'));
       expect(text, isNot(contains('المحفوظ إجمالًا: ٠')));
     });
+
+    test('tiny percent and tiny delta are not rounded to zero', () {
+      final lines = progressReportLines(
+        data: StatsData(
+          snapshot: const StatsSnapshot(memorizedAyahs: 3),
+          events: [
+            // Current week 251 vs previous 250: +0.4%.
+            ev(0, StatsKind.wird, ayahs: 251),
+            ev(8, StatsKind.wird, ayahs: 250),
+          ],
+        ),
+        period: StatsPeriod.week,
+        today: today,
+      );
+      final text = lines.join('\n');
+      expect(text, contains('أقل من ١ بالمئة من المصحف'));
+      expect(text, contains('قريب جدًا من الفترة السابقة'));
+      expect(text, isNot(contains('بـ٠ بالمئة')));
+    });
+
+    test('zero-only event reads as no dated activity', () {
+      final lines = progressReportLines(
+        data: StatsData(
+          events: [
+            ev(0, StatsKind.memorized, ayahs: 0, count: 0),
+            ev(0, StatsKind.wird, ayahs: 10),
+          ],
+        ),
+        period: StatsPeriod.week,
+        today: today,
+      );
+      final text = lines.join('\n');
+      expect(text, contains('لا حفظ جديد مؤرخًا في هذه الفترة'));
+      expect(text, isNot(contains('حفظ جديد في الفترة: ٠')));
+    });
   });
 
   group('PDF generation', () {

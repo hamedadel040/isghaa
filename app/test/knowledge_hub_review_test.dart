@@ -240,11 +240,11 @@ void main() {
         MaterialApp(home: TafsirPage(surah: 112, ayah: 999, data: data)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('2 / 2'), findsOneWidget);
+      expect(find.text('٢ / ٢'), findsOneWidget);
       expect(find.text('تفسير تجريبي 112-2'), findsOneWidget);
       await tester.tap(find.text('الآية السابقة'));
       await tester.pumpAndSettle();
-      expect(find.text('1 / 2'), findsOneWidget);
+      expect(find.text('١ / ٢'), findsOneWidget);
     });
   });
 

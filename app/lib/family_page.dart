@@ -88,6 +88,7 @@ class _FamilyPageState extends State<FamilyPage> {
   late final FamilyStore _store = widget.store ?? SharedPrefsFamilyStore();
 
   FamilyState? _state;
+  bool _loadError = false;
   String? _noticeTemplate;
   List<Object?> _noticeArgs = const [];
 
@@ -130,21 +131,43 @@ class _FamilyPageState extends State<FamilyPage> {
   }
 
   Future<void> _load() async {
-    final state = await _store.load();
-    if (mounted) setState(() => _state = state);
+    try {
+      final state = await _store.load();
+      if (mounted) {
+        setState(() {
+          _state = state;
+          _loadError = false;
+        });
+      }
+    } catch (_) {
+      // فشل تحميل لا يعلّق الصفحة على مؤشر تحميل أبدي ولا
+      // يحجب قسم الحساب بصمت: خطأ صريح وزر إعادة محاولة.
+      if (mounted) setState(() => _loadError = true);
+    }
   }
 
-  Future<void> _persist([
+  /// حفظ يعلن فشله بإشعار خطأ بدل رميه أو ادعاء نجاح لم يصل
+  /// القرص؛ التغيير يبقى في الذاكرة لهذه الجلسة وحفظ لاحق
+  /// ناجح يثبّته.
+  Future<bool> _persist([
     String? notice,
     List<Object?> noticeArgs = const [],
   ]) async {
-    await _store.save(_state!);
+    var saved = true;
+    try {
+      await _store.save(_state!);
+    } catch (_) {
+      saved = false;
+    }
     if (mounted) {
       setState(() {
-        _noticeTemplate = notice;
-        _noticeArgs = noticeArgs;
+        _noticeTemplate = saved
+            ? notice
+            : 'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.';
+        _noticeArgs = saved ? noticeArgs : const [];
       });
     }
+    return saved;
   }
 
   FamilyPalette _palette(BuildContext context) {
@@ -191,7 +214,37 @@ class _FamilyPageState extends State<FamilyPage> {
           label: Text('إضافة فرد'.tr(context.language)),
         ),
         body: state == null
-            ? const Center(child: CircularProgressIndicator())
+            ? (_loadError
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            LiveRegionText(
+                              'تعذّر تحميل البيانات المحلية.'.tr(
+                                context.language,
+                              ),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 18,
+                                color: palette.text,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            FilledButton(
+                              key: const ValueKey('family-load-retry'),
+                              onPressed: () {
+                                setState(() => _loadError = false);
+                                _load();
+                              },
+                              child: Text('حاول مجددًا'.tr(context.language)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : const Center(child: CircularProgressIndicator()))
             : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                 children: [

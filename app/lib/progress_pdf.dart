@@ -651,12 +651,22 @@ List<_Block> _reportBlocks({
   final streak = statsStreakDays(data.events, today);
   final totals = report.totals;
 
+  // حدث صفري وحده ليس نشاطًا في الفترة (كما في مجاميع stats.dart).
   bool hasKindInPeriod(StatsKind kind) => data.events.any(
     (e) =>
         e.kind == kind &&
+        !e.isZero &&
         !e.date.isBefore(report.start) &&
         !e.date.isAfter(report.end),
   );
+
+  // نسبة موجبة صغيرة لا تُقرَّب إلى «٠ بالمئة» بجانب عدد موجب.
+  String percentLabel(double fraction) {
+    final rounded = (fraction * 100).round();
+    return rounded == 0 && fraction > 0
+        ? 'أقل من ${pdfArabicDigits(1)} بالمئة'
+        : '${pdfArabicDigits(rounded)} بالمئة';
+  }
 
   final blocks = <_Block>[
     const _Block(_BlockKind.title, 'تقرير تقدم الحفظ والمراجعة'),
@@ -698,8 +708,7 @@ List<_Block> _reportBlocks({
         _BlockKind.body,
         'المحفوظ إجمالًا: ${pdfArabicDigits(snapshot.memorizedAyahs)} من '
         '${pdfArabicDigits(snapshot.totalAyahs)} آية '
-        '(${pdfArabicDigits((snapshot.memorizedFraction * 100).round())} '
-        'بالمئة من المصحف).',
+        '(${percentLabel(snapshot.memorizedFraction)} من المصحف).',
       ),
     );
   } else {
@@ -751,8 +760,7 @@ List<_Block> _reportBlocks({
         'خطة الورد (الختمة): أُنجز '
         '${pdfArabicDigits(snapshot.wirdCompletedDays)} من '
         '${pdfArabicDigits(snapshot.wirdTotalDays)} يومًا '
-        '(${pdfArabicDigits((snapshot.wirdFraction * 100).round())} '
-        'بالمئة). أيام الخطة بلا تواريخ إنجاز لكل يوم في البيانات '
+        '(${percentLabel(snapshot.wirdFraction)}). أيام الخطة بلا تواريخ إنجاز لكل يوم في البيانات '
         'المحلية، فهذا إجمالي لا تفصيل فترة.',
       ),
     );
@@ -835,6 +843,10 @@ List<_Block> _reportBlocks({
                   '${pdfArabicDigits(totals.totalAyahs)} آية، '
                   '${delta == 0
                       ? 'مثل الفترة السابقة تمامًا'
+                      : (delta * 100).round() == 0
+                      // تغير حقيقي أصغر من نصف بالمئة لا يُعرض
+                      // «أعلى بـ٠ بالمئة» ولا «مثلها تمامًا».
+                      ? 'قريب جدًا من الفترة السابقة (تغير أقل من ${pdfArabicDigits(1)} بالمئة)'
                       : delta > 0
                       ? 'أعلى من الفترة السابقة بـ${pdfArabicDigits((delta * 100).round())} بالمئة'
                       : 'أقل من الفترة السابقة بـ${pdfArabicDigits((-delta * 100).round())} بالمئة'}.',
@@ -902,8 +914,7 @@ List<_Block> _reportBlocks({
             _BlockKind.body,
             '${_sanitizeName(child.name)}: محفوظ '
             '${pdfArabicDigits(progress.memorizedAyahs)} آية '
-            '(${pdfArabicDigits((progress.memorizedFraction * 100).round())} '
-            'بالمئة)، $wird، نقاط تشجيع '
+            '(${percentLabel(progress.memorizedFraction)})، $wird، نقاط تشجيع '
             '${pdfArabicDigits(progress.points)}، آخر تحديث '
             '${_dateLabel(progress.updatedAt)}.',
           ),

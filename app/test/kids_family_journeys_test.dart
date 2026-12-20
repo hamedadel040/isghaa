@@ -54,6 +54,48 @@ void main() {
       expect(salvaged.stars, 5);
     });
 
+    test('emoji names count runes, not UTF-16 units', () {
+      expect(createKidsProfile(nickname: '🌙' * 30).nickname.runes.length, 30);
+      expect(() => createKidsProfile(nickname: '🌙' * 31), throwsArgumentError);
+      final family = FamilyState();
+      expect(
+        family
+            .addMember(name: '🌙' * 40, role: FamilyRole.child)
+            .name
+            .runes
+            .length,
+        40,
+      );
+    });
+
+    test('backup validation accepts only app-written kids state', () {
+      final state = KidsState(
+        profile: KidsProfile(nickname: 'نور', approxAge: 7, stars: 3),
+      );
+      state.lock.setPin('2468');
+      expect(KidsState.isValidEncoded(state.encode()), isTrue);
+      // Partial salvage states the app itself can hold stay valid.
+      expect(
+        KidsState.isValidEncoded(
+          KidsState(profile: KidsProfile(nickname: 'نور')).encode(),
+        ),
+        isTrue,
+      );
+      for (final bad in [
+        '{"v":1,"profile":{"nickname":5},"lock":{}}',
+        '{"v":1,"profile":null,"lock":{"salt":"zz","hash":null}}',
+        '{"v":1,"profile":{"nickname":"نور","approxAge":30,"stars":0,'
+            '"completedAyahs":[],"completedSurahs":[]},"lock":{}}',
+        '{"v":1,"profile":{"nickname":"نور","approxAge":7,"stars":-1,'
+            '"completedAyahs":[],"completedSurahs":[]},"lock":{}}',
+        '{"v":1,"profile":{"nickname":"نور","approxAge":7,"stars":0,'
+            '"completedAyahs":["001:1"],"completedSurahs":[]},"lock":{}}',
+        '{"v":2,"profile":null,"lock":{}}',
+      ]) {
+        expect(KidsState.isValidEncoded(bad), isFalse, reason: bad);
+      }
+    });
+
     test('localized int parsing accepts Arabic digits only as digits', () {
       expect(parseLocalizedInt('٧'), 7);
       expect(parseLocalizedInt('١٢٠'), 120);
@@ -161,6 +203,72 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(KidsPage), findsNothing);
       expect(find.text('افتح وضع الأطفال'), findsOneWidget);
+    });
+
+    testWidgets('setup over a salvaged profile keeps stars and progress', (
+      tester,
+    ) async {
+      final store = await pumpKids(
+        tester,
+        initial: KidsState(
+          profile: KidsProfile(
+            nickname: 'نور',
+            approxAge: 7,
+            stars: 5,
+            completedAyahs: {'112:1'},
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('kids-setup-consent')));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'رقم سري لولي الأمر (٤–٨ أرقام)'),
+        '2468',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'أعد الرقم السري'),
+        '2468',
+      );
+      await tester.tap(find.text('ابدأ وضع الأطفال'));
+      await tester.pumpAndSettle();
+      expect(find.text('أهلًا نور'), findsOneWidget);
+      expect(find.text('5'), findsOneWidget);
+      final saved = await store.load();
+      expect(saved.profile!.stars, 5);
+      expect(saved.profile!.completedAyahs, {'112:1'});
+      expect(saved.lock.verify('2468'), isTrue);
+    });
+
+    testWidgets('setup save failure rolls back and shows an error', (
+      tester,
+    ) async {
+      tallSurface(tester);
+      final store = _FailingKidsStore();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: KidsPage(
+            store: store,
+            dataLoader: () async => quran,
+            adhkarLoader: () async => adhkar,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kids-setup-consent')));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'رقم سري لولي الأمر (٤–٨ أرقام)'),
+        '2468',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'أعد الرقم السري'),
+        '2468',
+      );
+      await tester.tap(find.text('ابدأ وضع الأطفال'));
+      await tester.pumpAndSettle();
+      // Still on setup with an honest error; no in-memory lock
+      // trapping exit and nothing claimed saved.
+      expect(find.text('إعداد ولي الأمر'), findsOneWidget);
+      expect(find.textContaining('تعذّر الحفظ على هذا الجهاز'), findsOneWidget);
+      expect((await store.load()).isSetUp, isFalse);
     });
 
     testWidgets('weak PIN and non-numeric age are refused with guidance', (
@@ -281,6 +389,22 @@ void main() {
         ],
       );
       expect(FamilyState.decode(legacy.encode()).guardians, hasLength(1));
+    });
+
+    testWidgets('family load failure shows retry, not an endless spinner', (
+      tester,
+    ) async {
+      tallSurface(tester);
+      final store = _FlakyFamilyStore();
+      await tester.pumpWidget(MaterialApp(home: FamilyPage(store: store)));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('تعذّر تحميل البيانات المحلية'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('family-load-retry')));
+      await tester.pumpAndSettle();
+      expect(find.text('إضافة فرد'), findsOneWidget);
     });
 
     testWidgets('guardian first, child needs consent, progress in Arabic '
@@ -521,4 +645,31 @@ void main() {
       },
     );
   });
+}
+
+/// مخزن أطفال يفشل حفظه دائمًا (قرص ممتلئ/مخزن معطّل).
+class _FailingKidsStore implements KidsStore {
+  final KidsState _state = KidsState();
+
+  @override
+  Future<KidsState> load() async => KidsState.decode(_state.encode());
+
+  @override
+  Future<void> save(KidsState state) async => throw StateError('disk full');
+}
+
+/// مخزن عائلة يفشل تحميله أول مرة ثم ينجح (عطل عابر).
+class _FlakyFamilyStore implements FamilyStore {
+  int _loads = 0;
+  FamilyState _state = FamilyState();
+
+  @override
+  Future<FamilyState> load() async {
+    if (++_loads == 1) throw StateError('storage unavailable');
+    return FamilyState.decode(_state.encode());
+  }
+
+  @override
+  Future<void> save(FamilyState state) async =>
+      _state = FamilyState.decode(state.encode());
 }

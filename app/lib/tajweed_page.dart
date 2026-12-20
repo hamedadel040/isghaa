@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'accessibility.dart';
 import 'error_stats_page.dart';
 import 'mushaf_pages.dart' show quranFontFamily;
 import 'quran_data.dart';
@@ -37,8 +38,7 @@ class TajweedPage extends StatefulWidget {
 class _TajweedPageState extends State<TajweedPage> {
   late final TajweedProgressStore _store =
       widget.store ?? SharedPrefsTajweedProgressStore();
-  late final Future<(TajweedData, QuranData, TajweedProgress)> _future =
-      _load();
+  late Future<(TajweedData, QuranData, TajweedProgress)> _future = _load();
 
   TajweedLevel _level = TajweedLevel.beginner;
   String? _openLessonId;
@@ -68,46 +68,71 @@ class _TajweedPageState extends State<TajweedPage> {
       textDirection: context.language.textDirection,
       child: Scaffold(
         appBar: AppBar(title: Text('دروس التجويد'.tr(context.language))),
-        body: FutureBuilder<(TajweedData, QuranData, TajweedProgress)>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Center(
-                child: Text('تعذّر تحميل دروس التجويد'.tr(context.language)),
-              );
-            }
-            final loaded = snapshot.data;
-            if (loaded == null) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final (data, quran, progress) = loaded;
-            if (!_initialApplied) {
-              _initialApplied = true;
-              final initial = widget.initialLessonId == null
-                  ? null
-                  : data.lessonById(widget.initialLessonId!);
-              if (initial != null) {
-                _openLessonId = initial.id;
-                _level = initial.level;
+        body: ResponsiveContent(
+          child: FutureBuilder<(TajweedData, QuranData, TajweedProgress)>(
+            future: _future,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.error_outline, size: 44),
+                      const SizedBox(height: 12),
+                      LiveRegionText(
+                        'تعذّر تحميل دروس التجويد'.tr(context.language),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: () => setState(() => _future = _load()),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, A11y.minTouchTarget),
+                        ),
+                        child: Text('إعادة المحاولة'.tr(context.language)),
+                      ),
+                    ],
+                  ),
+                );
               }
-            }
-            final open = _openLessonId == null
-                ? null
-                : data.lessonById(_openLessonId!);
-            if (open != null) {
-              return TajweedLessonView(
-                // مفتاح بالدرس ليعاد بناء الجلسة عند تغيير الدرس.
-                key: ValueKey(open.id),
-                lesson: open,
-                quran: quran,
-                progress: progress.of(open.id),
-                onBack: () => setState(() => _openLessonId = null),
-                onQuizFinished: (correct, total) =>
-                    _recordAttempt(progress, open.id, correct, total),
-              );
-            }
-            return _buildList(context, data, quran, progress);
-          },
+              final loaded = snapshot.data;
+              if (loaded == null) {
+                return Center(
+                  child: Semantics(
+                    label: 'جارٍ تحميل دروس التجويد'.tr(context.language),
+                    child: const CircularProgressIndicator(),
+                  ),
+                );
+              }
+              final (data, quran, progress) = loaded;
+              if (!_initialApplied) {
+                _initialApplied = true;
+                final initial = widget.initialLessonId == null
+                    ? null
+                    : data.lessonById(widget.initialLessonId!);
+                if (initial != null) {
+                  _openLessonId = initial.id;
+                  _level = initial.level;
+                }
+              }
+              final open = _openLessonId == null
+                  ? null
+                  : data.lessonById(_openLessonId!);
+              if (open != null) {
+                return TajweedLessonView(
+                  // مفتاح بالدرس ليعاد بناء الجلسة عند تغيير الدرس.
+                  key: ValueKey(open.id),
+                  lesson: open,
+                  quran: quran,
+                  progress: progress.of(open.id),
+                  onBack: () => setState(() => _openLessonId = null),
+                  onQuizFinished: (correct, total) =>
+                      _recordAttempt(progress, open.id, correct, total),
+                );
+              }
+              return _buildList(context, data, quran, progress);
+            },
+          ),
         ),
       ),
     );
@@ -133,8 +158,13 @@ class _TajweedPageState extends State<TajweedPage> {
         Row(
           children: [
             Expanded(
-              child: LinearProgressIndicator(
-                value: progress.completedFraction(data),
+              child: Semantics(
+                label: 'تقدم دروس التجويد'.tr(context.language),
+                value:
+                    '${context.digits((progress.completedFraction(data) * 100).round())}٪',
+                child: LinearProgressIndicator(
+                  value: progress.completedFraction(data),
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -158,7 +188,7 @@ class _TajweedPageState extends State<TajweedPage> {
             subtitle: Text(
               'إحصاءات ملحوظات تسميعك ودرس كل نوع'.tr(context.language),
             ),
-            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+            trailing: Icon(context.language.forwardChevron, size: 16),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => ErrorStatsPage(quran: quran, tajweed: data),
@@ -189,20 +219,28 @@ class _TajweedPageState extends State<TajweedPage> {
               ),
               title: Text(lesson.title, textDirection: TextDirection.rtl),
               subtitle: Text(
-                '{0}\n{1} دقائق تقريبًا • {2} تمارين{3}'.trf(context.language, [
-                  lesson.summary,
-                  context.digits(lesson.minutes),
-                  context.digits(lesson.exercises.length),
-                  progress.of(lesson.id).bestTotal > 0
-                      ? ' • أفضل نتيجة {0}/{1}'.trf(context.language, [
-                          context.digits(progress.of(lesson.id).bestCorrect),
-                          context.digits(progress.of(lesson.id).bestTotal),
-                        ])
-                      : '',
-                ]),
+                '{0}\n{1} دقائق تقريبًا • {2} تمارين{3}{4}'.trf(
+                  context.language,
+                  [
+                    lesson.summary,
+                    context.digits(lesson.minutes),
+                    context.digits(lesson.exercises.length),
+                    progress.of(lesson.id).bestTotal > 0
+                        ? ' • أفضل نتيجة {0}/{1}'.trf(context.language, [
+                            context.digits(progress.of(lesson.id).bestCorrect),
+                            context.digits(progress.of(lesson.id).bestTotal),
+                          ])
+                        : '',
+                    // الإكمال كان أيقونة ولونًا فقط؛ نص ظاهر يقرأه
+                    // قارئ الشاشة ويراه من لا يميّز اللون.
+                    progress.isCompleted(lesson.id)
+                        ? ' • ${'مكتمل'.tr(context.language)}'
+                        : '',
+                  ],
+                ),
               ),
               isThreeLine: true,
-              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+              trailing: Icon(context.language.forwardChevron, size: 16),
               onTap: () => setState(() => _openLessonId = lesson.id),
             ),
           ),
@@ -260,14 +298,17 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
           children: [
             IconButton(
               tooltip: 'عودة للدروس'.tr(context.language),
-              icon: const Icon(Icons.arrow_back),
+              icon: Icon(context.language.backArrow),
               onPressed: widget.onBack,
             ),
             Expanded(
-              child: Text(
-                lesson.title,
-                textDirection: TextDirection.rtl,
-                style: theme.textTheme.titleLarge,
+              child: Semantics(
+                header: true,
+                child: Text(
+                  lesson.title,
+                  textDirection: TextDirection.rtl,
+                  style: theme.textTheme.titleLarge,
+                ),
               ),
             ),
           ],
@@ -288,10 +329,13 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
         ),
         const SizedBox(height: 16),
         for (final section in lesson.sections) ...[
-          Text(
-            section.title,
-            textDirection: TextDirection.rtl,
-            style: theme.textTheme.titleMedium,
+          Semantics(
+            header: true,
+            child: Text(
+              section.title,
+              textDirection: TextDirection.rtl,
+              style: theme.textTheme.titleMedium,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
@@ -324,7 +368,7 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
         ],
         const Divider(),
         const SizedBox(height: 8),
-        Text(
+        AccessibleHeading(
           'تمارين الدرس'.tr(context.language),
           style: theme.textTheme.titleMedium,
         ),
@@ -355,8 +399,13 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
         Row(
           children: [
             Expanded(
-              child: LinearProgressIndicator(
-                value: _quiz.results.length / _quiz.total,
+              child: Semantics(
+                label: 'تقدم التمارين'.tr(context.language),
+                value:
+                    '${context.digits((_quiz.results.length / _quiz.total * 100).round())}٪',
+                child: LinearProgressIndicator(
+                  value: _quiz.results.length / _quiz.total,
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -386,23 +435,36 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
                 : i == result.choiceIndex
                 ? theme.colorScheme.errorContainer
                 : null,
-            child: ListTile(
-              leading: Icon(
-                result == null
-                    ? Icons.radio_button_unchecked
-                    : i == exercise.correctIndex
-                    ? Icons.check_circle
-                    : i == result.choiceIndex
-                    ? Icons.cancel
-                    : Icons.radio_button_unchecked,
+            child: Semantics(
+              // بعد الإجابة: الصواب واختيار المستخدم كانا أيقونة
+              // ولونًا فقط؛ التسمية تقولهما صراحة لقارئ الشاشة.
+              label: result == null
+                  ? null
+                  : i == exercise.correctIndex && i == result.choiceIndex
+                  ? '${exercise.choices[i]} — ${'إجابتك — الإجابة الصحيحة'.tr(context.language)}'
+                  : i == exercise.correctIndex
+                  ? '${exercise.choices[i]} — ${'الإجابة الصحيحة'.tr(context.language)}'
+                  : i == result.choiceIndex
+                  ? '${exercise.choices[i]} — ${'إجابتك'.tr(context.language)}'
+                  : null,
+              child: ListTile(
+                leading: Icon(
+                  result == null
+                      ? Icons.radio_button_unchecked
+                      : i == exercise.correctIndex
+                      ? Icons.check_circle
+                      : i == result.choiceIndex
+                      ? Icons.cancel
+                      : Icons.radio_button_unchecked,
+                ),
+                title: Text(exercise.choices[i]),
+                onTap: result == null ? () => _answer(i) : null,
               ),
-              title: Text(exercise.choices[i]),
-              onTap: result == null ? () => _answer(i) : null,
             ),
           ),
         if (result != null) ...[
           const SizedBox(height: 8),
-          Text(
+          LiveRegionText(
             result.isCorrect
                 ? 'إجابة صحيحة. '.tr(context.language)
                 : 'إجابة غير صحيحة. '.tr(context.language),
@@ -435,7 +497,7 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
+            LiveRegionText(
               'نتيجتك: {0} من {1}'.trf(context.language, [
                 context.digits(_quiz.correctCount),
                 context.digits(_quiz.total),
@@ -537,6 +599,15 @@ class _ExampleCard extends StatelessWidget {
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall,
             ),
+            // موضع الحكم كان إبرازًا لونيًا فقط؛ يُسمّى نصيًا
+            // حتى يعرفه قارئ الشاشة ومن لا يميّز اللون.
+            if (focus.isNotEmpty)
+              Text(
+                'موضع الحكم: {0}'.trf(context.language, [focus]),
+                textDirection: TextDirection.rtl,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall,
+              ),
           ],
         ),
       ),

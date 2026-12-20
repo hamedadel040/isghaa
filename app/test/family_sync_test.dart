@@ -725,9 +725,20 @@ void main() {
 
     test('أسماء: رفض محارف الاتجاه إدخالًا وتجريدها من الخادم', () {
       expect(validateFamilyInputName('يوسف\u202E', maxLength: 40), isNull);
+      expect(validateFamilyInputName('يوسف\u061C', maxLength: 40), isNull);
       expect(validateFamilyInputName('  يوسف  ', maxLength: 40), 'يوسف');
       expect(validateFamilyInputName('   ', maxLength: 40), isNull);
       expect(sanitizeServerName('\u2066يوسف\u202E', maxLength: 40), 'يوسف');
+      expect(sanitizeServerName('\u061Cيوسف', maxLength: 40), 'يوسف');
+    });
+
+    test('أسماء إيموجي تُعدّ بالرونات ولا يُشطر زوج بديل عند القصّ', () {
+      final emojiName = '🌙' * 40;
+      expect(validateFamilyInputName(emojiName, maxLength: 40), emojiName);
+      expect(validateFamilyInputName('🌙' * 41, maxLength: 40), isNull);
+      final sanitized = sanitizeServerName('🌙' * 41, maxLength: 40);
+      expect(sanitized, emojiName);
+      expect(sanitized.runes.length, 40);
     });
   });
 

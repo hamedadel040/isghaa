@@ -9,6 +9,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'accessibility.dart';
 import 'knowledge.dart';
 import 'i18n.dart';
 
@@ -165,30 +166,32 @@ class _KnowledgePageState extends State<KnowledgePage> {
       textDirection: context.language.textDirection,
       child: Scaffold(
         appBar: AppBar(title: Text('المعرفة'.tr(context.language))),
-        body: FutureBuilder<KnowledgeData>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return Center(
-                child: Semantics(
-                  label: 'جارٍ تحميل بيانات المعرفة'.tr(context.language),
-                  child: CircularProgressIndicator(),
-                ),
-              );
-            }
-            if (snapshot.hasError || !snapshot.hasData) {
-              return _Message(
-                palette: p,
-                icon: Icons.error_outline,
-                text: 'تعذّر تحميل بيانات المعرفة المحلية.'.tr(
-                  context.language,
-                ),
-                actionLabel: 'إعادة المحاولة'.tr(context.language),
-                onAction: _retry,
-              );
-            }
-            return _content(p, snapshot.data!);
-          },
+        body: ResponsiveContent(
+          child: FutureBuilder<KnowledgeData>(
+            future: _future,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return Center(
+                  child: Semantics(
+                    label: 'جارٍ تحميل بيانات المعرفة'.tr(context.language),
+                    child: CircularProgressIndicator(),
+                  ),
+                );
+              }
+              if (snapshot.hasError || !snapshot.hasData) {
+                return _Message(
+                  palette: p,
+                  icon: Icons.error_outline,
+                  text: 'تعذّر تحميل بيانات المعرفة المحلية.'.tr(
+                    context.language,
+                  ),
+                  actionLabel: 'إعادة المحاولة'.tr(context.language),
+                  onAction: _retry,
+                );
+              }
+              return _content(p, snapshot.data!);
+            },
+          ),
         ),
       ),
     );
@@ -320,7 +323,7 @@ class _KnowledgePageState extends State<KnowledgePage> {
           backgroundColor: p.primary.withValues(alpha: 0.12),
           foregroundColor: p.primary,
           child: number != null
-              ? Text('$number')
+              ? Text(context.digits(number))
               : Icon(_sectionIcon(item.sectionId), size: 20),
         ),
         title: Text(
@@ -391,17 +394,19 @@ class _KnowledgeSectionPageState extends State<KnowledgeSectionPage> {
       textDirection: context.language.textDirection,
       child: Scaffold(
         appBar: AppBar(title: Text(section.title)),
-        body: section.isAvailable
-            ? _availableBody(p, section)
-            : _Message(
-                palette: p,
-                icon: Icons.hourglass_empty_outlined,
-                text: 'هذا القسم قيد المراجعة.\n{0}'.trf(context.language, [
-                  section.unavailableReason ??
-                      'لم يتوفر مصدر مرخّص موثق لهذا القسم بعد، ولن نعرض محتوى غير موثق المصدر.'
-                          .tr(context.language),
-                ]),
-              ),
+        body: ResponsiveContent(
+          child: section.isAvailable
+              ? _availableBody(p, section)
+              : _Message(
+                  palette: p,
+                  icon: Icons.hourglass_empty_outlined,
+                  text: 'هذا القسم قيد المراجعة.\n{0}'.trf(context.language, [
+                    section.unavailableReason ??
+                        'لم يتوفر مصدر مرخّص موثق لهذا القسم بعد، ولن نعرض محتوى غير موثق المصدر.'
+                            .tr(context.language),
+                  ]),
+                ),
+        ),
       ),
     );
   }
@@ -473,7 +478,7 @@ class _KnowledgeSectionPageState extends State<KnowledgeSectionPage> {
                         leading: CircleAvatar(
                           backgroundColor: p.primary.withValues(alpha: 0.12),
                           foregroundColor: p.primary,
-                          child: Text('$number'),
+                          child: Text(context.digits(number)),
                         ),
                         title: Text(
                           item.title,
@@ -536,87 +541,93 @@ class KnowledgeDetailPage extends StatelessWidget {
       textDirection: context.language.textDirection,
       child: Scaffold(
         appBar: AppBar(title: Text(item.sectionTitle)),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-          children: [
-            Text(
-              item.title,
-              style: TextStyle(
-                color: p.text,
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                height: 1.6,
-              ),
-            ),
-            if (item.subtitle != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                item.subtitle!,
-                style: TextStyle(color: p.muted, height: 1.6),
-              ),
-            ],
-            const SizedBox(height: 16),
-            // معاني الأسماء إنجليزية كما في المصدر: تُعرض LTR حتى لا
-            // تنعكس علامات الترقيم وترتيب الجمل داخل صفحة RTL.
-            Directionality(
-              textDirection: _isMostlyLatin(item.text)
-                  ? TextDirection.ltr
-                  : TextDirection.rtl,
-              child: Align(
-                alignment: _isMostlyLatin(item.text)
-                    ? Alignment.centerLeft
-                    : Alignment.centerRight,
-                child: Text(
-                  item.text.trim().isEmpty
-                      ? 'لا نص لهذا المدخل في المصدر المتاح.'.tr(
-                          context.language,
-                        )
-                      : item.text,
-                  style: TextStyle(color: p.text, fontSize: 19, height: 1.9),
-                ),
-              ),
-            ),
-            if (item.note != null) ...[
-              const SizedBox(height: 24),
-              const Divider(),
-              Text(
-                'المعنى كما ورد في المصدر'.tr(context.language),
+        body: ResponsiveContent(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+            children: [
+              AccessibleHeading(
+                item.title,
                 style: TextStyle(
                   color: p.text,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
                   height: 1.6,
                 ),
               ),
-              const SizedBox(height: 8),
+              if (item.subtitle != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  item.subtitle!,
+                  style: TextStyle(color: p.muted, height: 1.6),
+                ),
+              ],
+              const SizedBox(height: 16),
+              // معاني الأسماء إنجليزية كما في المصدر: تُعرض LTR حتى لا
+              // تنعكس علامات الترقيم وترتيب الجمل داخل صفحة RTL.
               Directionality(
-                textDirection: TextDirection.ltr,
+                textDirection: _isMostlyLatin(item.text)
+                    ? TextDirection.ltr
+                    : TextDirection.rtl,
                 child: Align(
-                  alignment: Alignment.centerLeft,
+                  alignment: _isMostlyLatin(item.text)
+                      ? Alignment.centerLeft
+                      : Alignment.centerRight,
                   child: Text(
-                    item.note!,
-                    style: TextStyle(color: p.muted, height: 1.7),
+                    item.text.trim().isEmpty
+                        ? 'لا نص لهذا المدخل في المصدر المتاح.'.tr(
+                            context.language,
+                          )
+                        : item.text,
+                    style: TextStyle(color: p.text, fontSize: 19, height: 1.9),
                   ),
                 ),
               ),
-            ],
-            const SizedBox(height: 24),
-            const Divider(),
-            if (item.reference != null)
+              if (item.note != null) ...[
+                const SizedBox(height: 24),
+                const Divider(),
+                AccessibleHeading(
+                  'المعنى كما ورد في المصدر'.tr(context.language),
+                  style: TextStyle(
+                    color: p.text,
+                    fontWeight: FontWeight.w600,
+                    height: 1.6,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Directionality(
+                  textDirection: _isMostlyLatin(item.note!)
+                      ? TextDirection.ltr
+                      : TextDirection.rtl,
+                  child: Align(
+                    alignment: _isMostlyLatin(item.note!)
+                        ? Alignment.centerLeft
+                        : Alignment.centerRight,
+                    child: Text(
+                      item.note!,
+                      style: TextStyle(color: p.muted, height: 1.7),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 24),
+              const Divider(),
+              if (item.reference != null)
+                _MetaRow(
+                  palette: p,
+                  label: 'المرجع'.tr(context.language),
+                  value: item.reference!,
+                ),
               _MetaRow(
                 palette: p,
-                label: 'المرجع'.tr(context.language),
-                value: item.reference!,
+                label: 'القسم'.tr(context.language),
+                value: item.sectionTitle,
               ),
-            _MetaRow(
-              palette: p,
-              label: 'القسم'.tr(context.language),
-              value: item.sectionTitle,
-            ),
-            if (attribution != null) ...[
-              const SizedBox(height: 16),
-              _AttributionText(text: attribution!, palette: p),
+              if (attribution != null) ...[
+                const SizedBox(height: 16),
+                _AttributionText(text: attribution!, palette: p),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -674,30 +685,29 @@ class _MetaRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final labelStyle = TextStyle(
+      color: palette.muted,
+      fontWeight: FontWeight.w600,
+      height: 1.6,
+    );
+    final valueStyle = TextStyle(color: palette.text, height: 1.6);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 90,
-            child: Text(
-              label,
-              style: TextStyle(
-                color: palette.muted,
-                fontWeight: FontWeight.w600,
-                height: 1.6,
-              ),
+      child: isLargeText(context)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: labelStyle),
+                Text(value, style: valueStyle),
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: 90, child: Text(label, style: labelStyle)),
+                Expanded(child: Text(value, style: valueStyle)),
+              ],
             ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: TextStyle(color: palette.text, height: 1.6),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -727,7 +737,7 @@ class _Message extends StatelessWidget {
           children: [
             Icon(icon, size: 44, color: palette.muted),
             const SizedBox(height: 12),
-            Text(
+            LiveRegionText(
               text,
               textAlign: TextAlign.center,
               style: TextStyle(color: palette.muted, height: 1.7),

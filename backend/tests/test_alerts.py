@@ -266,6 +266,70 @@ def test_prometheus_rules_reference_real_metrics():
             rule["alert"], referenced - exported)
 
 
+def test_sparse_polling_anchor_keeps_counter_alerts_alive():
+    # A checker polling every ~5 minutes (the window) plus jitter
+    # used to prune its only previous sample as just-past-cutoff
+    # and stay warming_up forever: counter alerts could never
+    # fire. The newest pre-window sample is kept as anchor (up to
+    # twice the window old), so a 302s cadence still evaluates.
+    clock = Clock()
+    ev = AlertEvaluator(clock=clock)
+    failed = 0
+    result = None
+    for _ in range(4):
+        failed += 20
+        result = evaluate(ev, snapshot(failed=failed))
+        clock.now += 302
+    assert by_code(result)["job_failure_rate"]["status"] == "critical"
+    assert result["overall"] == "critical"
+    assert result["window_span_seconds"] >= 300
+    # But an anchor far older than the window is dropped, not
+    # stretched: an hourly poller gets warming_up (unknown),
+    # never a day-old delta firing as if it were current.
+    clock = Clock()
+    ev = AlertEvaluator(clock=clock)
+    evaluate(ev, snapshot())
+    clock.now += 3600
+    stale = evaluate(ev, snapshot(failed=100))
+    assert by_code(stale)["job_failure_rate"]["status"] == "warming_up"
+    assert stale["overall"] == "warming_up"
+
+
+def test_overall_warming_up_never_reads_ok():
+    # Real model, everything else green, counter window too
+    # short: overall must say warming_up, not ok — ok would claim
+    # checks passed that could not have fired yet.
+    clock = Clock()
+    ev = AlertEvaluator(clock=clock)
+    first = evaluate(ev, snapshot(failed=100))
+    assert first["overall"] == "warming_up"
+    clock.now += 60
+    second = evaluate(ev, snapshot(succeeded=20, failed=100))
+    assert second["overall"] == "ok"
+
+
+def test_threshold_boundaries_fire_at_exact_value():
+    # Local evaluator and Prometheus rules agree at the boundary:
+    # exactly 70% queue / 10% / 50% failure rate fires (>=).
+    ev = AlertEvaluator(clock=Clock())
+    result = evaluate(ev, queue_depth=70, queue_max_size=100)
+    assert by_code(result)["queue_saturation"]["status"] == "warning"
+    clock = Clock()
+    ev = AlertEvaluator(clock=clock)
+    evaluate(ev, snapshot())
+    clock.now += 60
+    warn = evaluate(ev, snapshot(succeeded=9, failed=1))
+    assert by_code(warn)["job_failure_rate"]["status"] == "warning"
+    clock.now += 60
+    crit = evaluate(ev, snapshot(succeeded=9, failed=9))
+    # Window delta: 18 finished, 9 failed = exactly 50%.
+    assert by_code(crit)["job_failure_rate"]["status"] == "critical"
+    rules_text = (BACKEND / "ops" / "prometheus-alerts.yml").read_text(
+        encoding="utf-8")
+    for expr in (">= 0.70", ">= 0.90", ">= 0.10", ">= 0.50"):
+        assert expr in rules_text
+
+
 # -- checker CLI ------------------------------------------------------------
 
 def test_checker_url_validation():
@@ -291,6 +355,12 @@ def test_checker_url_validation():
     assert check_alerts.validate_url(
         "http://localhost.:8000", allow_remote=False
     ) == "http://localhost.:8000/admin/monitor.json"
+    # IPv4-mapped loopback is loopback, matching the server-side
+    # gate in app/monitor.py (is_loopback is False for the mapped
+    # form without normalisation).
+    assert check_alerts.validate_url(
+        "http://[::ffff:127.0.0.1]:8000", allow_remote=False
+    ).endswith("/admin/monitor.json")
 
 
 def test_checker_exit_codes_never_green_on_garbage():
@@ -298,6 +368,12 @@ def test_checker_exit_codes_never_green_on_garbage():
     assert check_alerts.evaluate_payload({})[0] == 3
     assert check_alerts.evaluate_payload(
         {"alerts": {"overall": "banana", "active": []}})[0] == 3
+    # warming_up is unknown-yet, not ok: exit 3, never green.
+    assert check_alerts.evaluate_payload(
+        {"alerts": {"overall": "warming_up", "active": [],
+                    "checks": [{"code": "job_failure_rate",
+                                "status": "warming_up"}],
+                    "window_span_seconds": 0}})[0] == 3
     for overall, code in (("ok", 0), ("notice", 0),
                           ("warning", 1), ("critical", 2)):
         payload = {"model": {"is_fake": True},

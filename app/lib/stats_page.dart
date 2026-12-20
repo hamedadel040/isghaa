@@ -97,7 +97,13 @@ class _StatsPageState extends State<StatsPage> {
       return 'لا بيانات في الفترة السابقة للمقارنة'.tr(context.language);
     }
     final percent = (delta * 100).round();
-    if (percent == 0) return 'مثل الفترة السابقة تمامًا'.tr(context.language);
+    if (delta == 0) return 'مثل الفترة السابقة تمامًا'.tr(context.language);
+    // تغير حقيقي أصغر من نصف بالمئة ليس «مثلها تمامًا».
+    if (percent == 0) {
+      return 'قريب جدًا من الفترة السابقة (تغير أقل من ١٪)'.tr(
+        context.language,
+      );
+    }
     return percent > 0
         ? 'أعلى من الفترة السابقة بـ{0}٪'.trf(context.language, [percent])
         : 'أقل من الفترة السابقة بـ{0}٪'.trf(context.language, [-percent]);
@@ -217,7 +223,16 @@ class _StatsPageState extends State<StatsPage> {
             snapshot.totalAyahs,
           ]),
           '{0}٪ من المصحف — {1} إشارة مرجعية'.trf(context.language, [
-            (snapshot.memorizedFraction * 100).toStringAsFixed(1),
+            // وسيط نصي لا يمر بتحويل أرقام trf، فنحوّله صراحة؛
+            // ونسبة موجبة دون ٠٫١٪ تظهر برقمين عشريين لا «٠٫٠».
+            context.digits(
+              (snapshot.memorizedFraction * 100).toStringAsFixed(
+                snapshot.memorizedFraction > 0 &&
+                        snapshot.memorizedFraction * 100 < 0.1
+                    ? 2
+                    : 1,
+              ),
+            ),
             snapshot.bookmarks,
           ]),
         ),
@@ -363,7 +378,8 @@ class _StatsPageState extends State<StatsPage> {
     );
   }
 
-  String _dateLabel(DateTime date) => '${date.day}/${date.month}';
+  String _dateLabel(DateTime date) =>
+      '${context.digits(date.day)}/${context.digits(date.month)}';
 }
 
 class _LegendDot extends StatelessWidget {
@@ -411,14 +427,28 @@ class StatsBarChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // عمود الشهر خمسة أيام: قارئ الشاشة يسمع المدى كاملًا لا
+    // يوم البداية وحده.
     final summary = buckets
         .map(
-          (b) => '{0}/{1}: {2} حفظ ومراجعة، {3} ورد'.trf(context.language, [
-            b.start.day,
-            b.start.month,
-            b.totals.memorizedAyahs + b.totals.reviewAyahs,
-            b.totals.wirdAyahs,
-          ]),
+          (b) => b.start == b.end
+              ? '{0}/{1}: {2} حفظ ومراجعة، {3} ورد'.trf(context.language, [
+                  b.start.day,
+                  b.start.month,
+                  b.totals.memorizedAyahs + b.totals.reviewAyahs,
+                  b.totals.wirdAyahs,
+                ])
+              : '{0}/{1} إلى {2}/{3}: {4} حفظ ومراجعة، {5} ورد'.trf(
+                  context.language,
+                  [
+                    b.start.day,
+                    b.start.month,
+                    b.end.day,
+                    b.end.month,
+                    b.totals.memorizedAyahs + b.totals.reviewAyahs,
+                    b.totals.wirdAyahs,
+                  ],
+                ),
         )
         .join('؛ ');
     return Semantics(
@@ -433,6 +463,7 @@ class StatsBarChart extends StatelessWidget {
             accentColor: accentColor,
             textColor: textColor,
             textDirection: Directionality.of(context),
+            digits: context.language.digits,
           ),
         ),
       ),
@@ -447,6 +478,7 @@ class _StatsBarChartPainter extends CustomPainter {
     required this.accentColor,
     required this.textColor,
     required this.textDirection,
+    required this.digits,
   });
 
   final List<StatsBucket> buckets;
@@ -454,6 +486,10 @@ class _StatsBarChartPainter extends CustomPainter {
   final Color accentColor;
   final Color textColor;
   final TextDirection textDirection;
+
+  /// أرقام لغة الواجهة (عربية مشرقية في العربية) لقيم الأعمدة
+  /// وتواريخها، بدل أرقام غربية تتسرب إلى الرسم وحده.
+  final String Function(Object) digits;
 
   static const _labelHeight = 22.0;
   static const _valueHeight = 18.0;
@@ -514,7 +550,7 @@ class _StatsBarChartPainter extends CustomPainter {
         if (value > 0) {
           _drawText(
             canvas,
-            '${value.round()}',
+            digits(value.round()),
             Offset(centerX, baseline - barHeight - _valueHeight),
             slotWidth,
           );
@@ -532,7 +568,7 @@ class _StatsBarChartPainter extends CustomPainter {
 
       _drawText(
         canvas,
-        '${bucket.start.day}/${bucket.start.month}',
+        '${digits(bucket.start.day)}/${digits(bucket.start.month)}',
         Offset(center, baseline + 4),
         slotWidth,
       );
@@ -565,5 +601,6 @@ class _StatsBarChartPainter extends CustomPainter {
       oldDelegate.primaryColor != primaryColor ||
       oldDelegate.accentColor != accentColor ||
       oldDelegate.textColor != textColor ||
-      oldDelegate.textDirection != textDirection;
+      oldDelegate.textDirection != textDirection ||
+      oldDelegate.digits != digits;
 }

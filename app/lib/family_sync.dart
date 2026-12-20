@@ -85,6 +85,7 @@ const int kFamilyAdultAgeYears = 18;
 bool _isBidiOrControl(int rune) =>
     rune < 0x20 ||
     rune == 0x7f ||
+    rune == 0x61c ||
     (rune >= 0x202a && rune <= 0x202e) ||
     (rune >= 0x2066 && rune <= 0x2069) ||
     rune == 0x200e ||
@@ -93,20 +94,24 @@ bool _isBidiOrControl(int rune) =>
 
 /// تنقية اسم قادم من الخادم للعرض: تجريد محارف التحكم بالاتجاه
 /// وقصّ الطول. الاسم الفارغ بعد التنقية يعني بيانات مشوّهة.
+/// القصّ بالرونات لا بوحدات UTF-16: قصّ substring قد يشطر زوج
+/// بديل (إيموجي) فيترك نصفًا وحيدًا في العرض، وحدّ الخادم
+/// char_length يعدّ الأحرف لا الوحدات.
 String sanitizeServerName(String raw, {required int maxLength}) {
-  final cleaned = String.fromCharCodes(
-    raw.runes.where((r) => !_isBidiOrControl(r)),
-  ).trim();
-  if (cleaned.length <= maxLength) return cleaned;
-  return cleaned.substring(0, maxLength).trim();
+  final runes = raw.runes.where((r) => !_isBidiOrControl(r)).toList();
+  final cleaned = String.fromCharCodes(runes).trim();
+  if (cleaned.runes.length <= maxLength) return cleaned;
+  return String.fromCharCodes(cleaned.runes.take(maxLength)).trim();
 }
 
 /// تحقق اسم يُدخله المستخدم قبل الشبكة؛ يرجع الاسم المقصوص أو
-/// null إن كان فارغًا/طويلًا/فيه محارف تحكم بالاتجاه.
+/// null إن كان فارغًا/طويلًا/فيه محارف تحكم بالاتجاه. الطول
+/// بالرونات مطابقةً لـchar_length خادميًا، فاسم إيموجي ضمن الحد
+/// لا يُرفض محليًا لكون وحداته ضعف أحرفه.
 String? validateFamilyInputName(String raw, {required int maxLength}) {
   if (raw.runes.any(_isBidiOrControl)) return null;
   final trimmed = raw.trim();
-  if (trimmed.isEmpty || trimmed.length > maxLength) return null;
+  if (trimmed.isEmpty || trimmed.runes.length > maxLength) return null;
   return trimmed;
 }
 

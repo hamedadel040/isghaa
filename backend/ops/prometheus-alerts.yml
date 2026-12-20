@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Isghaa backend alert rules for a self-hosted (free) Prometheus
 # scraping GET /metrics. Mirror of the local evaluator thresholds
-# in app/alerts.py; tune from the first real production baseline —
+# in app/alerts.py, including >= at the exact boundary (a queue at
+# exactly 70% or a failure rate of exactly 10% fires in both);
+# tune from the first real production baseline —
 # these are starting points, not measured production truth.
 #
 # Load ONLY against a production scrape target: IsghaaFakeModel
@@ -61,7 +63,7 @@ groups:
           description: "The labelled fake model must never serve production. Fix ISGHAA_MODEL_BACKEND/model path; do not silence this in production."
 
       - alert: IsghaaQueueSaturationWarning
-        expr: isghaa_queue_depth / isghaa_queue_capacity > 0.70
+        expr: isghaa_queue_depth / isghaa_queue_capacity >= 0.70
         for: 2m
         labels:
           severity: warning
@@ -70,7 +72,7 @@ groups:
           description: "Queue wait is growing; capacity is replicas/hardware, not blindly raising ISGHAA_MAX_CONCURRENCY."
 
       - alert: IsghaaQueueSaturationCritical
-        expr: isghaa_queue_depth / isghaa_queue_capacity > 0.90
+        expr: isghaa_queue_depth / isghaa_queue_capacity >= 0.90
         for: 1m
         labels:
           severity: critical
@@ -111,7 +113,7 @@ groups:
             sum(rate(isghaa_analysis_jobs_total{outcome=~"failed|timeout"}[5m]))
             /
             sum(rate(isghaa_analysis_jobs_total[5m]))
-          ) > 0.10
+          ) >= 0.10
           and sum(increase(isghaa_analysis_jobs_total[5m])) >= 10
         for: 2m
         labels:
@@ -126,7 +128,7 @@ groups:
             sum(rate(isghaa_analysis_jobs_total{outcome=~"failed|timeout"}[5m]))
             /
             sum(rate(isghaa_analysis_jobs_total[5m]))
-          ) > 0.50
+          ) >= 0.50
           and sum(increase(isghaa_analysis_jobs_total[5m])) >= 10
         for: 1m
         labels:

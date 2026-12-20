@@ -168,9 +168,18 @@ class _KidsPageState extends State<KidsPage> {
     }
   }
 
-  Future<void> _save() async {
+  /// حفظ يعلن فشله بدل رميه: أفعال ولي الأمر (إعداد/إعدادات/
+  /// حذف) تتراجع عن تعديلها في الذاكرة عند false فلا تُعرض
+  /// نتيجة لم تصل القرص ولا يبقى قفل في الذاكرة بلا حفظ.
+  Future<bool> _save() async {
     final state = _state;
-    if (state != null) await _store.save(state);
+    if (state == null) return false;
+    try {
+      await _store.save(state);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   KidsPalette _palette(BuildContext context) {
@@ -430,11 +439,33 @@ class _KidsPageState extends State<KidsPage> {
                 );
                 return;
               }
+              // ملف قائم بلا قفل (إنقاذ جزئي بعد تلف): الإعداد
+              // يضيف القفل ويحدّث الاسم/العمر فقط، ولا يستبدل
+              // الملف فيمسح نجوم الطفل وتقدمه.
+              final previousProfile = state.profile;
+              final previousNickname = previousProfile?.nickname;
+              final previousAge = previousProfile?.approxAge;
+              final previousSalt = state.lock.saltHex;
+              final previousHash = state.lock.hashHex;
+              final previousIterations = state.lock.iterations;
               try {
-                state.profile = createKidsProfile(
-                  nickname: nickname.text,
-                  approxAge: age.text.trim().isEmpty ? null : ageValue,
-                );
+                if (previousProfile == null) {
+                  state.profile = createKidsProfile(
+                    nickname: nickname.text,
+                    approxAge: age.text.trim().isEmpty ? null : ageValue,
+                  );
+                } else {
+                  if (nickname.text.trim().runes.length > 30 ||
+                      (ageValue != null && (ageValue < 3 || ageValue > 17))) {
+                    throw ArgumentError('nickname/age out of range');
+                  }
+                  if (nickname.text.trim().isNotEmpty) {
+                    previousProfile.nickname = nickname.text;
+                  }
+                  if (age.text.trim().isNotEmpty) {
+                    previousProfile.approxAge = ageValue;
+                  }
+                }
               } on ArgumentError {
                 setLocal(
                   () => error = 'راجع الاسم أو العمر (العمر من ٣ إلى ١٧).'.tr(
@@ -444,9 +475,28 @@ class _KidsPageState extends State<KidsPage> {
                 return;
               }
               state.lock.setPin(pin.text);
+              if (!await _save()) {
+                // تراجع كامل: لا قفل في الذاكرة بلا حفظ يحبس
+                // الخروج، ولا ملف جديد لم يصل القرص. حقول الرقم
+                // تبقى لإعادة المحاولة.
+                state.profile = previousProfile;
+                if (previousProfile != null) {
+                  previousProfile.nickname = previousNickname!;
+                  previousProfile.approxAge = previousAge;
+                }
+                state.lock
+                  ..saltHex = previousSalt
+                  ..hashHex = previousHash
+                  ..iterations = previousIterations;
+                setLocal(
+                  () => error = 'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(
+                    context.language,
+                  ),
+                );
+                return;
+              }
               pin.clear();
               pinAgain.clear();
-              await _save();
               if (mounted) setState(() {});
             },
             child: Text('ابدأ وضع الأطفال'.tr(context.language)),
@@ -1761,11 +1811,29 @@ class _KidsPageState extends State<KidsPage> {
                     ),
                   );
                   if (confirmed != true) return;
+                  final deletedProfile = state.profile;
+                  final deletedSalt = state.lock.saltHex;
+                  final deletedHash = state.lock.hashHex;
+                  final deletedIterations = state.lock.iterations;
                   state.profile = null;
                   state.lock
                     ..saltHex = null
                     ..hashHex = null;
-                  await _save();
+                  if (!await _save()) {
+                    // حذف لم يصل القرص ليس حذفًا: يعود الملف
+                    // والقفل كما كانا ويبقى الحوار مع الخطأ،
+                    // فلا يظن الولي أن بيانات الطفل مُسحت.
+                    state.profile = deletedProfile;
+                    state.lock
+                      ..saltHex = deletedSalt
+                      ..hashHex = deletedHash
+                      ..iterations = deletedIterations;
+                    setLocal(
+                      () => error = 'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'
+                          .tr(context.language),
+                    );
+                    return;
+                  }
                   if (dialogContext.mounted) {
                     Navigator.of(dialogContext).pop();
                   }
@@ -1799,7 +1867,7 @@ class _KidsPageState extends State<KidsPage> {
                 onPressed: () async {
                   // Same bounds as first setup: the settings path
                   // must not store what setup would refuse.
-                  if (nickname.text.trim().length > 30) {
+                  if (nickname.text.trim().runes.length > 30) {
                     setLocal(
                       () => error = 'الاسم المستعار حتى ٣٠ حرفًا.'.tr(
                         context.language,
@@ -1834,12 +1902,29 @@ class _KidsPageState extends State<KidsPage> {
                     );
                     return;
                   }
+                  final previousNickname = profile.nickname;
+                  final previousAge = profile.approxAge;
+                  final previousSalt = state.lock.saltHex;
+                  final previousHash = state.lock.hashHex;
+                  final previousIterations = state.lock.iterations;
                   profile.nickname = nickname.text.trim();
                   profile.approxAge = age.text.trim().isEmpty ? null : ageValue;
                   if (newPin.text.trim().isNotEmpty) {
                     state.lock.setPin(newPin.text);
                   }
-                  await _save();
+                  if (!await _save()) {
+                    profile.nickname = previousNickname;
+                    profile.approxAge = previousAge;
+                    state.lock
+                      ..saltHex = previousSalt
+                      ..hashHex = previousHash
+                      ..iterations = previousIterations;
+                    setLocal(
+                      () => error = 'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'
+                          .tr(context.language),
+                    );
+                    return;
+                  }
                   if (dialogContext.mounted) {
                     Navigator.of(dialogContext).pop();
                   }

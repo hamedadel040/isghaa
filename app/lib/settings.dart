@@ -60,6 +60,8 @@ import 'volunteers.dart' show VolunteersState;
 import 'onboarding.dart' show OnboardingProfile;
 import 'location.dart' show LocationChoice;
 import 'family.dart' show FamilyState;
+import 'kids.dart' show KidsState;
+import 'progress_sync.dart' show ProgressSyncState;
 import 'focus_mode.dart' show FocusReadingSettings;
 import 'mushaf_pages.dart' show quranFontFamily;
 import 'notifications.dart';
@@ -1985,6 +1987,13 @@ class LocalBackupService {
     try {
       return switch (key) {
         'isghaa.family.v1' => _familyStrictOk(value),
+        // ملف الطفل وقفل الوالدين: نسخة مصنوعة مشوّهة كانت
+        // تستبدل السليم ثم تُنقَذ فارغة عند أول قراءة.
+        'isghaa.kids.v1' => KidsState.isValidEncoded(value),
+        // حالة مزامنة مشوّهة كانت تُستعاد «بنجاح» ثم تفشل
+        // مغلقة عند أول مزامنة وتفرض إعادة ضبط.
+        'isghaa.progress_sync.v1' =>
+          ProgressSyncState.decodeStrict(value) != null,
         'isghaa.volunteers.v1' =>
           VolunteersState.fromJsonStrict(jsonDecode(value)) != null,
         'isghaa_wird_plan' => WirdPlan.decode(value) != null,

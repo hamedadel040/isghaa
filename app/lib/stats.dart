@@ -102,6 +102,9 @@ class StatsEvent {
   final int count;
   final int minutes;
 
+  /// حدث صفري بالكامل ليس نشاطًا (بيانات تالفة/مصنوعة).
+  bool get isZero => ayahs == 0 && count == 0 && minutes == 0;
+
   Map<String, dynamic> toJson() => {
     'date': _formatDate(date),
     'kind': kind.name,
@@ -203,7 +206,8 @@ class StatsData {
   final StatsSnapshot snapshot;
   final List<StatsEvent> events;
 
-  bool get hasDatedHistory => events.isNotEmpty;
+  /// نشاط مؤرخ فعلي: حدث صفري وحده لا يصنع تاريخًا ولا رسمًا.
+  bool get hasDatedHistory => events.any((e) => !e.isZero);
 }
 
 /// استخراج الأحداث المؤرخة من JSON خطة الحفظ المحفوظة، دون الحاجة
@@ -227,20 +231,37 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
     final chunkAyahsByStart = <int, int>{};
     // حدود ضد خطة مصنوعة متضخمة: نطاقات لا تتجاوز آيات المصحف،
     // وأحداث بسقف واسع لسنوات من الاستخدام اليومي.
+    final chunks = <HifzChunk>[];
     for (final entry in rawChunks.take(6236)) {
       final chunk = HifzChunk.fromJson(entry);
       if (chunk == null) continue;
-      // نطاق مكرر (بيانات مصنوعة/دمج) لا يضاعف آيات الحفظ.
-      if (chunkAyahsByStart.containsKey(chunk.startGlobal)) continue;
-      chunkAyahsByStart[chunk.startGlobal] = chunk.ayahCount;
-      events.add(
-        StatsEvent(
-          date: chunk.learnedOn,
-          kind: StatsKind.memorized,
-          ayahs: chunk.ayahCount,
-          count: 0,
-        ),
-      );
+      chunks.add(chunk);
+      // للمراجعة: طول النطاق كما هو، وأول نطاق عند بداية مكررة.
+      chunkAyahsByStart.putIfAbsent(chunk.startGlobal, () => chunk.ayahCount);
+    }
+    // نطاقات متداخلة (بيانات مصنوعة/دمج؛ خطة سليمة لا تتداخل
+    // أبدًا وHifzPlan.decode يرفضها) لا تضاعف آيات الحفظ: يُحسب
+    // اتحاد النطاقات، وكل نطاق يضيف جزأه غير المغطى فقط بيومه.
+    chunks.sort((a, b) {
+      final byStart = a.startGlobal.compareTo(b.startGlobal);
+      return byStart != 0 ? byStart : b.endGlobal.compareTo(a.endGlobal);
+    });
+    var coveredEnd = -1;
+    for (final chunk in chunks) {
+      final freshStart = chunk.startGlobal > coveredEnd
+          ? chunk.startGlobal
+          : coveredEnd + 1;
+      if (chunk.endGlobal >= freshStart) {
+        events.add(
+          StatsEvent(
+            date: chunk.learnedOn,
+            kind: StatsKind.memorized,
+            ayahs: chunk.endGlobal - freshStart + 1,
+            count: 0,
+          ),
+        );
+      }
+      if (chunk.endGlobal > coveredEnd) coveredEnd = chunk.endGlobal;
     }
     for (final entry in rawEvents.take(20000)) {
       final event = HifzEvent.fromJson(entry);

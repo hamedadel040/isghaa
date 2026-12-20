@@ -4025,6 +4025,21 @@ class LocalizedDirectionality extends StatelessWidget {
 /// English renderings keyed by exact Arabic source text (with {0} slots
 /// for parameterized strings). Filled in below; see rules above.
 const Map<String, String> kEnglishUi = {
+  'اختر السورة': 'Choose the surah',
+  'الآية {0} من {1}': 'Ayah {0} of {1}',
+  'جارٍ تحميل الأحاديث': 'Loading hadith',
+  'جارٍ تحميل التفسير': 'Loading tafsir',
+  'جارٍ تحميل دروس التجويد': 'Loading tajweed lessons',
+  'جارٍ تحميل المسابقة': 'Loading the quiz',
+  'الإجابة الصحيحة': 'The correct answer',
+  'إجابتك': 'Your answer',
+  'إجابتك — الإجابة الصحيحة': 'Your answer — the correct answer',
+  'موضع الحكم: {0}': 'Point of the rule: {0}',
+  'تقدم دروس التجويد': 'Tajweed lessons progress',
+  'تقدم التمارين': 'Exercises progress',
+  'تقدم المسابقة': 'Quiz progress',
+  'الوقت المتبقي: {0} ثانية': 'Time left: {0} seconds',
+  'مكتمل': 'Completed',
   'تظهر أول {0} نتيجة فقط؛ أضف كلمات لتضييق البحث.':
       'Showing only the first {0} results; add words to narrow the search.',
   'إزالة العلامة المرجعية': 'Remove bookmark',
@@ -4166,8 +4181,8 @@ const Map<String, String> kEnglishUi = {
   '(٣٥٤ يومًا)': '(354 days)',
   '٣ ختمات': '3 khatmas',
   '{0}\n\nحروف الحكم: {1}': '{0}\n\nLetters of the rule: {1}',
-  '{0}\n{1} دقائق تقريبًا • {2} تمارين{3}':
-      '{0}\nAbout {1} minutes • {2} exercises{3}',
+  '{0}\n{1} دقائق تقريبًا • {2} تمارين{3}{4}':
+      '{0}\nAbout {1} minutes • {2} exercises{3}{4}',
   '{0} ({1} نقاط للسؤال)': '{0} ({1} points per question)',
   '{0} {1} بلا ملحوظات، و': '{0} {1} with no notes, and',
   '{0} آيات': '{0} ayahs',
@@ -5184,6 +5199,10 @@ const Map<String, String> kEnglishUi = {
   'مثال: 100000': 'Example: 100000',
   'مثال: جنيه': 'Example: pounds',
   'مثل الفترة السابقة تمامًا': 'Exactly like the previous period',
+  'قريب جدًا من الفترة السابقة (تغير أقل من ١٪)':
+      'Very close to the previous period (change under 1%)',
+  '{0}/{1} إلى {2}/{3}: {4} حفظ ومراجعة، {5} ورد':
+      '{0}/{1} to {2}/{3}: {4} memorized and review, {5} wird',
   'مجاز باختبار حي — اعتماد غير مكتمل':
       'Certified with live test — accreditation incomplete',
   'لا شيخ معتمد متصل بعد': 'No accredited sheikh connected yet',
@@ -5828,6 +5847,21 @@ const Map<String, String> kEnglishUi = {
 /// test/i18n_indonesian_test.dart fails on any missing, extra,
 /// empty, placeholder-mismatched, or Arabic-script entry.
 const Map<String, String> kIndonesianUi = {
+  'اختر السورة': 'Pilih surah',
+  'الآية {0} من {1}': 'Ayat {0} dari {1}',
+  'جارٍ تحميل الأحاديث': 'Memuat hadis',
+  'جارٍ تحميل التفسير': 'Memuat tafsir',
+  'جارٍ تحميل دروس التجويد': 'Memuat pelajaran tajwid',
+  'جارٍ تحميل المسابقة': 'Memuat kuis',
+  'الإجابة الصحيحة': 'Jawaban yang benar',
+  'إجابتك': 'Jawaban Anda',
+  'إجابتك — الإجابة الصحيحة': 'Jawaban Anda — jawaban yang benar',
+  'موضع الحكم: {0}': 'Titik hukum: {0}',
+  'تقدم دروس التجويد': 'Kemajuan pelajaran tajwid',
+  'تقدم التمارين': 'Kemajuan latihan',
+  'تقدم المسابقة': 'Kemajuan kuis',
+  'الوقت المتبقي: {0} ثانية': 'Sisa waktu: {0} detik',
+  'مكتمل': 'Selesai',
   'تظهر أول {0} نتيجة فقط؛ أضف كلمات لتضييق البحث.': 'Hanya menampilkan {0} hasil pertama; tambahkan kata untuk mempersempit pencarian.',
   'إزالة العلامة المرجعية': 'Hapus penanda',
   'المتطوعون والجلسات المحلية': 'Sukarelawan dan sesi lokal',
@@ -5965,8 +5999,8 @@ const Map<String, String> kIndonesianUi = {
   '(٣٥٤ يومًا)': '(354 hari)',
   '٣ ختمات': '3 khataman',
   '{0}\n\nحروف الحكم: {1}': '{0}\n\nHuruf-huruf kaidah: {1}',
-  '{0}\n{1} دقائق تقريبًا • {2} تمارين{3}':
-      '{0}\nSekitar {1} menit • {2} latihan{3}',
+  '{0}\n{1} دقائق تقريبًا • {2} تمارين{3}{4}':
+      '{0}\nSekitar {1} menit • {2} latihan{3}{4}',
   '{0} ({1} نقاط للسؤال)': '{0} ({1} poin per soal)',
   '{0} {1} بلا ملحوظات، و': '{0} {1} tanpa catatan, dan',
   '{0} آيات': '{0} ayat',
@@ -6983,6 +7017,10 @@ const Map<String, String> kIndonesianUi = {
   'مثال: 100000': 'Contoh: 100000',
   'مثال: جنيه': 'Contoh: rupiah',
   'مثل الفترة السابقة تمامًا': 'Persis seperti periode sebelumnya',
+  'قريب جدًا من الفترة السابقة (تغير أقل من ١٪)':
+      'Sangat dekat dengan periode sebelumnya (perubahan di bawah 1%)',
+  '{0}/{1} إلى {2}/{3}: {4} حفظ ومراجعة، {5} ورد':
+      '{0}/{1} sampai {2}/{3}: {4} hafalan dan ulangan, {5} wirid',
   'مجاز باختبار حي — اعتماد غير مكتمل':
       'Bersanad dengan tes langsung — akreditasi belum lengkap',
   'لا شيخ معتمد متصل بعد': 'Belum ada syaikh terakreditasi yang terhubung',

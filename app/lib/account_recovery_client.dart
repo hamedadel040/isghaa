@@ -137,6 +137,10 @@ abstract interface class PasswordResetVerifierStore {
   /// عند [now]؛ المنتهي/المشوّه يُمسح ويعيد null.
   Future<String?> load(DateTime now);
 
+  /// المُتحقق مع وقت إنشائه الأصلي، حتى تعيده إعادةُ طلب فاشل
+  /// بعمره الحقيقي لا بعمر جديد يمدّ صلاحيته ساعتين أخريين.
+  Future<({String verifier, DateTime createdAt})?> loadRecord(DateTime now);
+
   Future<void> clear();
 }
 
@@ -160,11 +164,16 @@ class SecurePasswordResetVerifierStore implements PasswordResetVerifierStore {
   );
 
   @override
-  Future<String?> load(DateTime now) async {
+  Future<String?> load(DateTime now) async => (await loadRecord(now))?.verifier;
+
+  @override
+  Future<({String verifier, DateTime createdAt})?> loadRecord(
+    DateTime now,
+  ) async {
     final raw = await _storage.read(key: kPasswordResetPkceStorageKey);
-    final verifier = decodePasswordResetVerifier(raw, now);
-    if (verifier == null && raw != null) await clear();
-    return verifier;
+    final record = decodePasswordResetVerifierRecord(raw, now);
+    if (record == null && raw != null) await clear();
+    return record;
   }
 
   @override
@@ -187,10 +196,15 @@ class MemoryPasswordResetVerifierStore implements PasswordResetVerifierStore {
   }
 
   @override
-  Future<String?> load(DateTime now) async {
-    final verifier = decodePasswordResetVerifier(_raw, now);
-    if (verifier == null) _raw = null;
-    return verifier;
+  Future<String?> load(DateTime now) async => (await loadRecord(now))?.verifier;
+
+  @override
+  Future<({String verifier, DateTime createdAt})?> loadRecord(
+    DateTime now,
+  ) async {
+    final record = decodePasswordResetVerifierRecord(_raw, now);
+    if (record == null) _raw = null;
+    return record;
   }
 
   @override
@@ -201,7 +215,14 @@ class MemoryPasswordResetVerifierStore implements PasswordResetVerifierStore {
 }
 
 /// فك مُتحقق محفوظ مع فحص الشكل والعمر؛ مشوّه/منتهٍ = null.
-String? decodePasswordResetVerifier(String? raw, DateTime now) {
+String? decodePasswordResetVerifier(String? raw, DateTime now) =>
+    decodePasswordResetVerifierRecord(raw, now)?.verifier;
+
+/// كالسابق مع وقت الإنشاء الأصلي، لإعادة حفظه بعمره الحقيقي.
+({String verifier, DateTime createdAt})? decodePasswordResetVerifierRecord(
+  String? raw,
+  DateTime now,
+) {
   if (raw == null || raw.isEmpty || raw.length > 1024) return null;
   try {
     final decoded = jsonDecode(raw);
@@ -218,7 +239,7 @@ String? decodePasswordResetVerifier(String? raw, DateTime now) {
         now.isAfter(createdAt.add(kPasswordResetVerifierTtl))) {
       return null;
     }
-    return verifier;
+    return (verifier: verifier, createdAt: createdAt);
   } catch (_) {
     return null;
   }
@@ -309,9 +330,9 @@ class SupabaseAccountRecoveryPort implements AccountRecoveryPort {
     final pair = await generatePkcePair(random: _random);
     // مُتحقق طلب سابق لم يُستعمل بعد: طلب جديد فاشل (شبكة/معدل/
     // خادم) لا يقتل رابط الرسالة السابقة التي قد تصل فعلًا.
-    String? previousVerifier;
+    ({String verifier, DateTime createdAt})? previousVerifier;
     try {
-      previousVerifier = await _verifierStore.load(_clock());
+      previousVerifier = await _verifierStore.loadRecord(_clock());
     } catch (_) {
       previousVerifier = null;
     }
@@ -562,12 +583,19 @@ class SupabaseAccountRecoveryPort implements AccountRecoveryPort {
 
   /// إعادة مُتحقق الطلب السابق بعد فشل طلب جديد لم تُرسل
   /// رسالته، أو مسح الجديد إن لم يكن سابق. أفضل-جهد صامت.
-  Future<void> _restoreVerifier(String? previousVerifier) async {
+  Future<void> _restoreVerifier(
+    ({String verifier, DateTime createdAt})? previousVerifier,
+  ) async {
     try {
       if (previousVerifier == null) {
         await _verifierStore.clear();
       } else {
-        await _verifierStore.save(previousVerifier, _clock());
+        // بوقت إنشائه الأصلي: إعادة الحفظ الآن كانت تمدّ عمر
+        // المُتحقق ساعتين من لحظة الطلب الفاشل لا من طلبه.
+        await _verifierStore.save(
+          previousVerifier.verifier,
+          previousVerifier.createdAt,
+        );
       }
     } catch (_) {}
   }

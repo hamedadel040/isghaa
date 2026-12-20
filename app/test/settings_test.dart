@@ -500,6 +500,23 @@ void main() {
       expect(parsed.entries, isNotEmpty);
     });
 
+    test('أطفال/حالة مزامنة مشوّهة تُستبعد من التصدير وحدهما', () async {
+      // عنصر مشوّه على الجهاز لا يدخل نسخة تُستعاد «بنجاح» ثم
+      // تفرّغ ملف الطفل وقفله أو تكسر أول مزامنة؛ يُستبعد وحده.
+      final prefs = await seed();
+      await prefs.setString(
+        'isghaa.kids.v1',
+        '{"v":1,"profile":{"nickname":5},"lock":{}}',
+      );
+      await prefs.setString('isghaa.progress_sync.v1', '{"v":2,"ownerId":""}');
+      final service = LocalBackupService();
+      final envelope = await service.exportJson(password: password);
+      final parsed = await service.parseAsync(envelope, password: password);
+      expect(parsed.entries.containsKey('isghaa.kids.v1'), isFalse);
+      expect(parsed.entries.containsKey('isghaa.progress_sync.v1'), isFalse);
+      expect(parsed.entries, isNotEmpty);
+    });
+
     test('كلمة خاطئة وعبث بالملف يفشلان بأمان دون مسح بيانات', () async {
       final prefs = await seed();
       final service = LocalBackupService();
