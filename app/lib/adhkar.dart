@@ -588,6 +588,10 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
   /// من الإعدادات بينما الصفحة حية في IndexedStack) عن حالتنا.
   String? _lastKnownEncoded;
   Future<void> _pendingSave = Future<void>.value();
+
+  /// تسلسل الحفظات: نجاح حفظة أقدم يكتمل بعد أحدث منها لا
+  /// يعيد [_lastKnownEncoded] لحالة لم تعد على القرص.
+  int _persistSequence = 0;
   bool _loaded = false;
 
   /// قراءة أولى تجاوزت المهلة وما زالت جارية في الخلفية: المهلة
@@ -808,9 +812,20 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
       },
     );
     // فشل حفظ لا يعطّل التسبيح؛ الحالة في الذاكرة تبقى، والضغطة
-    // التالية تعيد كتابة اللقطة كاملة.
-    _lastKnownEncoded = progress.encode();
-    _pendingSave = _store.save(progress).catchError((_) {});
+    // التالية تعيد كتابة اللقطة كاملة. و[_lastKnownEncoded] لا
+    // يتحدث إلا عند نجاح الحفظ فعلًا: تحديثه قبلها كان يجعل
+    // إعادة قراءة العودة من الخلفية ترى القرص القديم «تغييرًا
+    // خارجيًا» فتمسح تقدم الذاكرة الذي لم يُحفظ أصلًا.
+    final encoded = progress.encode();
+    final sequence = ++_persistSequence;
+    _pendingSave = _store
+        .save(progress)
+        .then((_) {
+          if (sequence == _persistSequence) {
+            _lastKnownEncoded = encoded;
+          }
+        })
+        .catchError((_) {});
     unawaited(_pendingSave);
   }
 

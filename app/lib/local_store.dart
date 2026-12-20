@@ -171,7 +171,12 @@ class SharedPrefsLocalStore implements LocalStore {
   @override
   Future<void> save(LocalState state) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, state.encode());
+    // false = لم تصل القرص: تُرمى فيتراجع المتحكم في الذاكرة
+    // وتعلن الواجهة الفشل، بدل علامة/محفوظة/موضع أخير يظهر
+    // محفوظًا ثم يختفي عند إعادة الفتح.
+    if (!await prefs.setString(_key, state.encode())) {
+      throw StateError('local state save failed');
+    }
   }
 }
 

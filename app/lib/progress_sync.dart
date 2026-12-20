@@ -725,13 +725,20 @@ class SharedPrefsProgressSyncStateStore implements ProgressSyncStateStore {
   @override
   Future<void> save(ProgressSyncState state) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(key, state.encode());
+    // قاعدة مزامنة لم تصل القرص لا تُعلن محفوظة: المزامنة
+    // التالية كانت ستقرأ القاعدة القديمة وتعيد دفع/حذف ما
+    // حُسم، أو تظن التطبيق المحلي تمّ وهو لم يتم.
+    if (!await prefs.setString(key, state.encode())) {
+      throw StateError('progress sync state save failed');
+    }
   }
 
   @override
   Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(key);
+    if (!await prefs.remove(key)) {
+      throw StateError('progress sync state clear failed');
+    }
   }
 }
 

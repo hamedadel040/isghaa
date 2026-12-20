@@ -184,12 +184,36 @@ class _VolunteersPageState extends State<VolunteersPage> {
   }
 
   Future<void> _pickStart() async {
-    final current = _startsAt ?? _now().add(const Duration(days: 1));
+    final now = _now();
+    final firstDate = DateTime(now.year, now.month, now.day);
+    final lastDate = DateTime(now.year, now.month, now.day + 365);
+    var current = _startsAt ?? now.add(const Duration(days: 1));
+    // الصفحة حية في الدرج: يوم البدء المختار قد يصير ماضيًا
+    // (أو يتجاوز الأفق) قبل فتح المنتقي، وinitialDate خارجه
+    // ينهار بتأكيد المنتقي. يُحصَر داخل النطاق بوقته كما هو.
+    final currentDay = DateTime(current.year, current.month, current.day);
+    if (currentDay.isBefore(firstDate)) {
+      current = DateTime(
+        firstDate.year,
+        firstDate.month,
+        firstDate.day,
+        current.hour,
+        current.minute,
+      );
+    } else if (currentDay.isAfter(lastDate)) {
+      current = DateTime(
+        lastDate.year,
+        lastDate.month,
+        lastDate.day,
+        current.hour,
+        current.minute,
+      );
+    }
     final date = await showDatePicker(
       context: context,
       initialDate: current,
-      firstDate: _now(),
-      lastDate: _now().add(const Duration(days: 365)),
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
     if (date == null || !mounted) return;
     final time = await showTimePicker(

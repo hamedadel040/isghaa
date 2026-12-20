@@ -33,6 +33,51 @@ import 'analysis_client.dart';
 import 'local_store.dart' show AyahPosition;
 import 'tajweed.dart';
 
+/// طابع زمني بصيغة الحفظ وحدها: `tryParse` كان يطبّع تاريخًا
+/// مستحيلًا (٢٠٢٦-٠٢-٣١ ← ٣ مارس) وإزاحة مستحيلة (+99:99)
+/// فينزاح يوم ملحوظة/جلسة مستعادة لأسبوع آخر في الاتجاه
+/// صامتًا. المستحيل يُرفض فيسقط العنصر وحده كأي تلف،
+/// لا يُعاد تأريخه (كنمط volunteers/circles).
+DateTime? _parseTimestamp(Object? raw) {
+  if (raw is! String || raw.length > 64) return null;
+  final match = RegExp(
+    r'^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?$',
+  ).firstMatch(raw);
+  if (match == null) return null;
+  final parts = [for (var i = 1; i <= 5; i++) int.parse(match.group(i)!)];
+  final second = int.parse(match.group(6) ?? '0');
+  final probe = DateTime.utc(
+    parts[0],
+    parts[1],
+    parts[2],
+    parts[3],
+    parts[4],
+    second,
+  );
+  if (probe.year != parts[0] ||
+      probe.month != parts[1] ||
+      probe.day != parts[2] ||
+      probe.hour != parts[3] ||
+      probe.minute != parts[4] ||
+      probe.second != second ||
+      !_isRealUtcOffset(match.group(7))) {
+    return null;
+  }
+  return DateTime.tryParse(raw);
+}
+
+bool _isRealUtcOffset(String? offset) {
+  if (offset == null || offset == 'Z') return true;
+  final sign = offset.startsWith('-') ? -1 : 1;
+  final digits = offset.substring(1).replaceAll(':', '');
+  final minutes =
+      sign *
+      (int.parse(digits.substring(0, 2)) * 60 + int.parse(digits.substring(2)));
+  return int.parse(digits.substring(2)) <= 59 &&
+      minutes >= -12 * 60 &&
+      minutes <= 14 * 60;
+}
+
 /// مصدر ملحوظة مسجلة.
 enum ErrorNoteSource {
   /// من تقرير تحليل فعلي مكتمل (حفص، غير تجريبي).
@@ -107,9 +152,7 @@ class ErrorNoteRecord {
     final surah = json['surah'];
     final ayah = json['ayah'];
     final source = ErrorNoteSource.values.asNameMap()[json['source']];
-    final at = json['at'] is String
-        ? DateTime.tryParse(json['at'] as String)
-        : null;
+    final at = _parseTimestamp(json['at']);
     if (id is! String ||
         id.isEmpty ||
         id.length > 200 ||
@@ -184,9 +227,7 @@ class AnalysisSessionRecord {
     final surah = json['surah'];
     final start = json['ayahStart'];
     final end = json['ayahEnd'];
-    final at = json['at'] is String
-        ? DateTime.tryParse(json['at'] as String)
-        : null;
+    final at = _parseTimestamp(json['at']);
     if (jobId is! String ||
         jobId.isEmpty ||
         jobId.length > 200 ||
@@ -581,7 +622,12 @@ class SharedPrefsErrorStatsStore implements ErrorStatsStore {
   @override
   Future<void> save(ErrorStatsLog log) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(key, log.encode());
+    // false = لم تصل القرص: تُرمى فتتراجع صفحة الإحصاءات
+    // للحالة المحفوظة وتعلن الفشل، ولا تُسجَّل جلسة تحليل
+    // كمحفوظة وهي ليست على القرص.
+    if (!await prefs.setString(key, log.encode())) {
+      throw StateError('error stats save failed');
+    }
   }
 }
 

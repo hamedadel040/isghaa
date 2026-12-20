@@ -605,7 +605,7 @@ class _KidsPageState extends State<KidsPage> {
             Icon(Icons.star, size: 40, color: p.accent),
             const SizedBox(width: 8),
             Text(
-              '${profile.stars}',
+              context.digits(profile.stars),
               style: TextStyle(
                 fontSize: 32,
                 fontWeight: FontWeight.w900,
@@ -743,7 +743,7 @@ class _KidsPageState extends State<KidsPage> {
             Icon(Icons.star, size: 32, color: p.accent),
             const SizedBox(width: 6),
             Text(
-              '${profile.stars}',
+              context.digits(profile.stars),
               style: TextStyle(
                 fontSize: 26,
                 fontWeight: FontWeight.w900,
@@ -1028,7 +1028,7 @@ class _KidsPageState extends State<KidsPage> {
             Icon(Icons.star, size: 32, color: p.accent),
             const SizedBox(width: 6),
             Text(
-              '${profile.stars}',
+              context.digits(profile.stars),
               style: TextStyle(
                 fontSize: 26,
                 fontWeight: FontWeight.w900,

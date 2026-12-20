@@ -676,13 +676,20 @@ class SharedPrefsTasmeeSessionStore implements TasmeeSessionStore {
   @override
   Future<void> save(TasmeeSessionSnapshot snapshot) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(key, snapshot.encode());
+    // false = لم تصل القرص: تُرمى كبقية مخازن الطبقة حتى لا
+    // يُعامل حفظ/مسح لم يحدث كأنه حدث (مسح منتهية بـfalse كان
+    // يُبعثها للاستئناف عند الفتح التالي بلا أي إشارة).
+    if (!await prefs.setString(key, snapshot.encode())) {
+      throw StateError('tasmee session snapshot save failed');
+    }
   }
 
   @override
   Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(key);
+    if (!await prefs.remove(key)) {
+      throw StateError('tasmee session snapshot clear failed');
+    }
   }
 }
 

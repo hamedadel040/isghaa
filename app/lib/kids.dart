@@ -614,7 +614,11 @@ class SharedPrefsKidsStore implements KidsStore {
   @override
   Future<void> save(KidsState state) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, state.encode());
+    // false من المنصة = لم يصل القرص، وحارس محاولات PIN خصوصًا
+    // لا يجوز أن يُدّعى محفوظًا ثم يصفّره إعادة الفتح.
+    if (!await prefs.setString(_key, state.encode())) {
+      throw StateError('kids state save failed');
+    }
   }
 }
 

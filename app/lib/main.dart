@@ -3265,7 +3265,12 @@ class _HifzSectionState extends State<_HifzSection> {
     try {
       final prefs = await SharedPreferences.getInstance();
       _planRaw = plan.encode();
-      await prefs.setString(_key, _planRaw!);
+      // false = لم تصل القرص: تُرمى فيعلن مسار الفشل أدناه
+      // ويُصفَّر _planRaw، بدل عرض تقييم محفوظ وإعادة جدولة
+      // التذكيرات بخطة ليست على القرص ثم عودتها عند الفتح.
+      if (!await prefs.setString(_key, _planRaw!)) {
+        throw StateError('hifz plan save failed');
+      }
     } catch (_) {
       // لا ندّعي حفظ تقدم لم يصل القرص: إعلان صريح، وإعادة
       // القراءة عند العودة التالية تردّ المعروض لما هو محفوظ.

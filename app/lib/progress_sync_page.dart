@@ -98,11 +98,14 @@ extension ProgressSyncErrorMessage on ProgressSyncErrorKind {
 }
 
 /// وقت محلي مقروء `YYYY-MM-DD HH:MM` بلا حزمة تنسيق جديدة.
-String formatSyncTime(DateTime time) {
+String formatSyncTime(DateTime time, AppLanguage language) {
   final local = time.toLocal();
   String two(int value) => value.toString().padLeft(2, '0');
-  return '${local.year}-${two(local.month)}-${two(local.day)} '
-      '${two(local.hour)}:${two(local.minute)}';
+  // وسيط نصي في trf يمر حرفيًا، فأرقام الوقت بلغة الواجهة هنا.
+  return language.digits(
+    '${local.year}-${two(local.month)}-${two(local.day)} '
+    '${two(local.hour)}:${two(local.minute)}',
+  );
 }
 
 /// بطاقة مزامنة التقدم داخل قسم الحساب. المتحكمان محقونان
@@ -285,7 +288,7 @@ class _ProgressSyncSectionState extends State<ProgressSyncSection> {
             sync.lastSyncAt != null) {
           statusIcon = Icons.cloud_done_outlined;
           statusText = 'نجحت المزامنة في {0}.'.trf(lang, [
-            formatSyncTime(sync.lastSyncAt!),
+            formatSyncTime(sync.lastSyncAt!, lang),
           ]);
         } else {
           statusIcon = Icons.cloud_upload_outlined;
@@ -385,7 +388,7 @@ class _ProgressSyncSectionState extends State<ProgressSyncSection> {
                 const SizedBox(height: 8),
                 Text(
                   'آخر مزامنة ناجحة: {0}'.trf(lang, [
-                    formatSyncTime(sync.lastSyncAt!),
+                    formatSyncTime(sync.lastSyncAt!, lang),
                   ]),
                   key: const ValueKey('progress-sync-last-at'),
                   style: TextStyle(color: p.muted, height: 1.6),

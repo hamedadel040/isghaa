@@ -991,10 +991,13 @@ class SharedPrefsLocalPlanStatsPort implements LocalPlanStatsPort {
   @override
   Future<void> savePlanRaw(String? raw) async {
     final prefs = await SharedPreferences.getInstance();
-    if (raw == null) {
-      await prefs.remove(statsHifzPlanPrefsKey);
-    } else {
-      await prefs.setString(statsHifzPlanPrefsKey, raw);
+    // خطة مدمجة لم تصل القرص لا تُعلن مطبقة محليًا: قاعدة
+    // المزامنة كانت ستتقدّم فوقها فيُقرأ غيابها حذفًا محليًا.
+    final saved = raw == null
+        ? await prefs.remove(statsHifzPlanPrefsKey)
+        : await prefs.setString(statsHifzPlanPrefsKey, raw);
+    if (!saved) {
+      throw StateError('hifz plan save failed');
     }
   }
 

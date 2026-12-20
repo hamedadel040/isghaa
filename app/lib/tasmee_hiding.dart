@@ -502,7 +502,12 @@ class SharedPrefsTasmeeHidingStore implements TasmeeHidingStore {
   @override
   Future<void> save(TasmeeHidingSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(key, settings.encode());
+    // false = لم تصل القرص: تُرمى فتعلن شاشة التسميع تعذّر
+    // الحفظ (مسار _hidingStoreErrorKey القائم) بدل اختيار
+    // إخفاء يختفي صامتًا عند إعادة الفتح.
+    if (!await prefs.setString(key, settings.encode())) {
+      throw StateError('tasmee hiding settings save failed');
+    }
   }
 }
 

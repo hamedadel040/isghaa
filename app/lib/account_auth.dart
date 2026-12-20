@@ -251,7 +251,7 @@ class AccountSession {
 
   /// من JSON المخزن الآمن، أو null إن كان مشوّهًا/ناقصًا (عندها
   /// يعامل كأنه لا جلسة ويبقى المستخدم ضيفًا كاملًا).
-  static AccountSession? fromStorageJson(String? raw) {
+  static AccountSession? fromStorageJson(String? raw, {DateTime? now}) {
     if (raw == null || raw.isEmpty || raw.length > 32768) return null;
     try {
       final decoded = jsonDecode(raw);
@@ -264,9 +264,16 @@ class AccountSession {
           : null;
       final id = decoded['user_id'];
       final email = decoded['email'];
+      // سقف الانتهاء نفسه في fromAuthJson: طابع مخزّن أبعد من
+      // ٣٠ يومًا لا يمكن أن يكون جلسة كتبها التطبيق، وقبوله
+      // كان يمنع التجديد أبدًا فتُرفض المزامنة 401 بلا مخرج
+      // إلا خروج يدوي، رغم بقاء توكن تحديث صالح.
       if (!_looksLikeToken(access) ||
           !_looksLikeToken(refresh) ||
           expiresAt == null ||
+          expiresAt.isAfter(
+            (now ?? DateTime.now()).add(const Duration(days: 30)),
+          ) ||
           id is! String ||
           id.isEmpty ||
           id.length > 128) {

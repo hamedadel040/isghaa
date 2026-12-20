@@ -77,7 +77,7 @@ class DeviceIdentity {
 
   /// من JSON التخزين المحلي الآمن، أو null إن كان مشوّهًا/ناقصًا
   /// (عندها يعامل كأنه لا هوية ويُعاد التسجيل عند أول تحليل).
-  static DeviceIdentity? fromStorageJson(String? raw) {
+  static DeviceIdentity? fromStorageJson(String? raw, {DateTime? now}) {
     if (raw == null || raw.isEmpty || raw.length > 32768) return null;
     try {
       final decoded = jsonDecode(raw);
@@ -91,7 +91,13 @@ class DeviceIdentity {
           token.trim().isEmpty ||
           token.length > 8192 ||
           token.trim().contains(RegExp(r'\s')) ||
-          expiresAt == null) {
+          expiresAt == null ||
+          // سقف السنة نفسه في _parseExpiry: انتهاء مخزّن أبعد
+          // منه لا كتبه التطبيق، وقبوله يمنع إعادة التسجيل
+          // الاستباقية ويترك توكنًا ميتًا يُرفض عند كل رفع.
+          expiresAt.isAfter(
+            (now ?? DateTime.now()).add(const Duration(days: 366)),
+          )) {
         return null;
       }
       final deviceId = decoded['device_id'];

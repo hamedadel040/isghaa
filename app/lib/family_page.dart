@@ -381,22 +381,22 @@ class _FamilyPageState extends State<FamilyPage> {
           children: [
             stat(
               'أبناء'.tr(context.language),
-              '${state.childrenCount}',
+              context.digits(state.childrenCount),
               Icons.family_restroom,
             ),
             stat(
               'آيات محفوظة'.tr(context.language),
-              '${state.totalMemorizedAyahs}',
+              context.digits(state.totalMemorizedAyahs),
               Icons.menu_book_outlined,
             ),
             stat(
               'نقاط'.tr(context.language),
-              '${state.totalPoints}',
+              context.digits(state.totalPoints),
               Icons.stars_outlined,
             ),
             stat(
               'إنجاز الورد'.tr(context.language),
-              '$percent٪',
+              '${context.digits(percent)}٪',
               Icons.today_outlined,
             ),
           ],

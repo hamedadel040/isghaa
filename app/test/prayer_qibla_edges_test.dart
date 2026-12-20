@@ -384,7 +384,7 @@ void main() {
           );
       await tester.pumpWidget(card(30.0444, 31.2357, 2, 'القاهرة'));
       expect(find.textContaining('القاهرة'), findsOneWidget);
-      final cairoDhuhr = find.textContaining('11:');
+      final cairoDhuhr = find.textContaining('١١:');
       expect(cairoDhuhr, findsWidgets);
       // سفر إلى ساموا عبر خط التاريخ: لا مواقيت غد ولا انهيار.
       await tester.pumpWidget(card(-13.8507, -171.7514, 13, 'ساموا'));

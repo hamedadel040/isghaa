@@ -410,8 +410,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('لوحة ولي الأمر'), findsOneWidget);
-      expect(find.text('420'), findsOneWidget); // total memorized
-      expect(find.text('125'), findsOneWidget); // total points
+      expect(find.text('٤٢٠'), findsOneWidget); // total memorized
+      expect(find.text('١٢٥'), findsOneWidget); // total points
       expect(find.text('نور'), findsOneWidget);
       expect(find.text('عمر'), findsOneWidget);
       expect(find.text('أبو نور'), findsOneWidget);

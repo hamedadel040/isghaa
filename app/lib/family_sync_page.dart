@@ -107,10 +107,12 @@ extension FamilySyncErrorMessage on FamilySyncErrorKind {
   };
 }
 
-String _formatDate(DateTime time) {
+String _formatDate(DateTime time, AppLanguage language) {
   final local = time.toLocal();
   String two(int value) => value.toString().padLeft(2, '0');
-  return '${local.year}-${two(local.month)}-${two(local.day)}';
+  // وسيط نصي في trf يمر حرفيًا، فأرقام التاريخ بلغة الواجهة
+  // هنا لا غربية دائمًا في واجهة عربية.
+  return language.digits('${local.year}-${two(local.month)}-${two(local.day)}');
 }
 
 /// قسم عائلة الخادم داخل قسم الحساب. المتحكمان محقونان دائمًا
@@ -636,7 +638,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                   child: Text(switch (status) {
                     ConsentStatus.active => 'موافقة مشاركة نشطة منذ {0}'.trf(
                       lang,
-                      [_formatDate(consent!.grantedAt)],
+                      [_formatDate(consent!.grantedAt, lang)],
                     ),
                     ConsentStatus.pendingGuardianConfirmation =>
                       'بانتظار تأكيد ولي الأمر بعد منح صاحب المقعد'.tr(lang),
@@ -675,7 +677,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
         (usable
                 ? 'صالحة حتى {0} • استخدام واحد'
                 : 'منتهية أو مستخدمة • انتهت {0}')
-            .trf(lang, [_formatDate(invite.expiresAt)]),
+            .trf(lang, [_formatDate(invite.expiresAt, lang)]),
         style: TextStyle(color: p.muted),
       ),
       trailing: IconButton(

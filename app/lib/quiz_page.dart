@@ -59,7 +59,7 @@ class QuizPage extends StatefulWidget {
   State<QuizPage> createState() => _QuizPageState();
 }
 
-class _QuizPageState extends State<QuizPage> {
+class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
   late final QuizScoreStore _store =
       widget.store ?? SharedPrefsQuizScoreStore();
 
@@ -89,9 +89,16 @@ class _QuizPageState extends State<QuizPage> {
   /// عبر TickerMode ونوقف المؤقت وساعة الجلسة حتى العودة.
   bool _visible = true;
 
+  /// خلفية النظام (مكالمة/تطبيق آخر) كالإخفاء داخل التطبيق:
+  /// المؤقّت لا ينقضي والمستخدم خارج التطبيق أصلًا.
+  bool _resumed = true;
+
+  bool get _active => _visible && _resumed;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
@@ -101,7 +108,19 @@ class _QuizPageState extends State<QuizPage> {
     final visible = TickerMode.valuesOf(context).enabled;
     if (visible == _visible) return;
     _visible = visible;
-    if (!visible) {
+    _applyActivity();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed == _resumed) return;
+    _resumed = resumed;
+    _applyActivity();
+  }
+
+  void _applyActivity() {
+    if (!_active) {
       _timer?.cancel();
       _sessionWatch.stop();
     } else if (_phase == _Phase.question) {
@@ -112,6 +131,7 @@ class _QuizPageState extends State<QuizPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
@@ -179,8 +199,9 @@ class _QuizPageState extends State<QuizPage> {
     final limit = _session?.secondsPerQuestion;
     if (limit == null) return;
     if (reset) _secondsLeft = limit;
-    // مخفية الآن: يُسلَّح عند عودة الظهور بما تبقى، لا ينقضي غيابًا.
-    if (!_visible) return;
+    // مخفية/في الخلفية الآن: يُسلَّح عند العودة بما تبقى،
+    // لا ينقضي غيابًا.
+    if (!_active) return;
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();

@@ -500,7 +500,11 @@ class SharedPrefsFamilyStore implements FamilyStore {
   @override
   Future<void> save(FamilyState state) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, state.encode());
+    // false من المنصة = لم يصل القرص: الرمي يجعل الواجهة تعلن
+    // تعذّر الحفظ بدل نجاح كاذب يختفي عند إعادة الفتح.
+    if (!await prefs.setString(_key, state.encode())) {
+      throw StateError('family state save failed');
+    }
   }
 }
 
