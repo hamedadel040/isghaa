@@ -341,10 +341,11 @@ def map_raw_output(raw: RawMuaalemOutput, request: AnalysisRequest) -> AnalysisR
             "alignment_confidence is a heuristic tier label, not "
             "measured accuracy."
         )
-    if raw.predicted_phonemes:
-        warnings.append(f"PREDICTED_PHONEMES: {raw.predicted_phonemes}")
-    if raw.reference_phonemes:
-        warnings.append(f"REFERENCE_PHONEMES: {raw.reference_phonemes}")
+    # Raw predicted/reference phoneme strings are NOT put in
+    # warnings: warnings are stored with the job record and shown
+    # in the app report, and the predicted string is effectively a
+    # transcript of the user's recitation. Only the counts below
+    # (contract v3 coverage) leave this function.
     # Coverage facts for contract v3: reference words from the same
     # per-ayah texts fed to explain_error, and phoneme counts from
     # the runner's own strings. Absent reference material stays

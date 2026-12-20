@@ -471,7 +471,7 @@ class DevAnalysisResult {
               e.map((k, v) => MapEntry(k.toString(), v)),
             ),
     ];
-    final advisoryAr = _asString(json['advisory_ar']).trim();
+    final advisoryAr = _capText(_asString(json['advisory_ar']).trim(), 1000);
     return DevAnalysisResult(
       ok: json['ok'] == true,
       model: _asString(json['model']),
@@ -486,14 +486,14 @@ class DevAnalysisResult {
       predictedPhonemes: _asString(json['predicted_phonemes']),
       referencePhonemes: _asString(json['reference_phonemes']),
       errors: List.unmodifiable(errors),
-      // error_count من الخادم، وإن غاب فطول القائمة نفسها.
-      errorCount: json['error_count'] is num
-          ? _asInt(json['error_count'])
-          : errors.length,
+      // القائمة المعروضة هي الحقيقة: error_count متناقض معها
+      // (صفر مع ملحوظات، أو عدد بلا قائمة) كان يجعل الواجهة
+      // تقول «لا أخطاء» فوق قائمة أخطاء أو العكس.
+      errorCount: errors.length,
       sifatCount: _asInt(json['sifat_count']),
       // لا نتيجة بلا إشعار AI: احتياطي محلي إن غاب من الرد.
       advisoryAr: advisoryAr.isEmpty ? kDevAiAdvisoryAr : advisoryAr,
-      advisoryEn: _asString(json['advisory_en']),
+      advisoryEn: _capText(_asString(json['advisory_en']).trim(), 1000),
     );
   }
 
@@ -537,6 +537,11 @@ String _asString(Object? v) => v is String
       )
     : '';
 String? _asStringOrNull(Object? v) => v is String ? _asString(v) : null;
+
+/// سقف طول بلا قصّ زوج بديل (surrogate) في منتصفه.
+String _capText(String text, int maxRunes) => text.runes.length <= maxRunes
+    ? text
+    : '${String.fromCharCodes(text.runes.take(maxRunes))}…';
 double _asDouble(Object? v) => v is num ? v.toDouble() : 0;
 double? _asDoubleOrNull(Object? v) => v is num ? v.toDouble() : null;
 int _asInt(Object? v) => v is num ? v.toInt() : 0;
@@ -962,6 +967,15 @@ class DevTunnelClient {
     if (!result.ok) {
       throw _unreadable(isSubmission: true);
     }
+    // نتيجة لا تصدي نطاق الطلب (وسيط/نفق آخر/رد مختلط) لا
+    // تُنسب لهذا التسجيل: ملحوظات سورة أخرى على آيات هذه السورة
+    // أسوأ من خطأ صريح غامض يمنع إعادة الرفع المكررة.
+    if (result.surah != surah ||
+        result.ayahStart != ayahStart ||
+        result.ayahEnd != ayahEnd ||
+        result.riwaya.trim().toLowerCase() != 'hafs') {
+      throw _unreadable(isSubmission: true);
+    }
     return result;
   }
 
@@ -1293,10 +1307,7 @@ class DevTunnelClient {
       '',
     );
     cleaned = cleaned.trim();
-    const maxLength = 300;
-    if (cleaned.length > maxLength) {
-      cleaned = '${cleaned.substring(0, maxLength)}…';
-    }
+    cleaned = _capText(cleaned, 300);
     return cleaned;
   }
 

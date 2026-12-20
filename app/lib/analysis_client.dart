@@ -1550,6 +1550,16 @@ class AnalysisClient {
     AnalysisRetryCallback? onRetry,
   }) async {
     _validateRange(surah, ayahStart, ayahEnd, riwaya);
+    // مدة NaN/لانهائية/غير موجبة كانت تسافر في الحقل وبصمة
+    // عدم التكرار وترجع خطأ خادم غامضًا؛ تُرفض محليًا قبل أي شبكة.
+    if (durationSeconds != null &&
+        (!durationSeconds.isFinite || durationSeconds <= 0)) {
+      throw ArgumentError.value(
+        durationSeconds,
+        'durationSeconds',
+        'مدة التسجيل غير صالحة.',
+      );
+    }
     if (bytes.isEmpty || bytes.length > kMaxAnalysisUploadBytes) {
       throw ArgumentError.value(
         bytes.length,
@@ -1558,10 +1568,12 @@ class AnalysisClient {
       );
     }
     // اسم ملف فقط: لا فواصل مسار ولا اقتباس/أسطر تُحقن في multipart.
-    final safeName = filename
+    var safeName = filename
         .split(RegExp(r'[/\\]'))
         .last
-        .replaceAll(RegExp(r'["\r\n]'), '_');
+        .replaceAll(RegExp(r'["\x00-\x1F\x7F]'), '_')
+        .trim();
+    if (safeName.isEmpty) safeName = 'recitation.wav';
     final fingerprint = await _submissionFingerprint(
       bytes: bytes,
       surah: surah,
@@ -1791,7 +1803,12 @@ class AnalysisClient {
     AnalysisRetryCallback? onRetry,
   }) async {
     final deadline = _now().add(timeout ?? pollTimeout);
-    final baseWait = interval ?? pollInterval;
+    // انتظار صفر/سالب كان حلقة متابعة بلا نوم تطرق الخادم حتى
+    // المهلة؛ الحد الأدنى يحفظ الإيقاع مهما مرّر المستدعي.
+    final requestedWait = interval ?? pollInterval;
+    final baseWait = requestedWait < const Duration(milliseconds: 50)
+        ? const Duration(milliseconds: 50)
+        : requestedWait;
     var wait = baseWait;
     var lastStatus = AnalysisJobStatus.unknown;
     var attempts = 0;
@@ -2568,8 +2585,8 @@ class AnalysisClient {
     );
     cleaned = cleaned.trim();
     const maxLength = 300;
-    if (cleaned.length > maxLength) {
-      cleaned = '${cleaned.substring(0, maxLength)}…';
+    if (cleaned.runes.length > maxLength) {
+      cleaned = '${String.fromCharCodes(cleaned.runes.take(maxLength))}…';
     }
     return cleaned;
   }
@@ -2733,7 +2750,7 @@ class AnalysisController extends ChangeNotifier {
 
   void _set(AnalysisPhase phase) {
     _phase = phase;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   /// يرفع ويتابع حتى النهاية. يعيد المهمة النهائية أو null عند خطأ
@@ -2751,7 +2768,7 @@ class AnalysisController extends ChangeNotifier {
     String riwaya = 'hafs',
     double? durationSeconds,
   }) async {
-    if (isBusy || _starting) return null;
+    if (_disposed || isBusy || _starting) return null;
     // يُضبط متزامنًا قبل أي await: ضغطتان متتاليتان أثناء قراءة
     // بيانات الملف لا تبدآن تحليلين متوازيين يتصارعان على الحالة.
     _starting = true;
@@ -2770,6 +2787,10 @@ class AnalysisController extends ChangeNotifier {
   }
 
   bool _starting = false;
+
+  /// بعد [dispose] لا إشعار: تحليل جارٍ قد يكمل بعد إغلاق
+  /// الشاشة، وnotifyListeners بعد dispose يرمي في وجه المستدعي.
+  bool _disposed = false;
 
   Future<AnalysisJob?> _analyzeRecording({
     required String filePath,
@@ -2923,6 +2944,10 @@ class AnalysisController extends ChangeNotifier {
   }
 
   void reset() {
+    // تصفير أثناء تحليل جارٍ كان يخفي حالته ثم تصل نتيجته فوق
+    // سياق جديد؛ التحليل الجاري يُترك يكمل، ومن يعرضه مسؤول عن
+    // نسبته لجلسته (انظر حارس النطاق في شاشة التسميع).
+    if (_disposed || isBusy) return;
     _submission = null;
     _job = null;
     _error = null;
@@ -2934,6 +2959,7 @@ class AnalysisController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     client.close();
     super.dispose();
   }

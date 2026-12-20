@@ -241,6 +241,17 @@ class LocalStateController {
     return future;
   }
 
+  /// إعادة قراءة الحالة من المخزن بعد استبدال خارجي لبيانات
+  /// الجهاز (حذف شامل أو استعادة نسخة احتياطية من الإعدادات):
+  /// بلا هذا تبقى نسخة الذاكرة القديمة فيُبعث تقدم مُسح عند أول
+  /// تبديل تالٍ، أو يدهس تقدمًا استُعيد للتو. متسلسلة مع طابور
+  /// التعديلات حتى لا تتسابق مع حفظ جارٍ.
+  Future<LocalState> reloadFromStore() => _enqueue(() async {
+    _state = await _store.load();
+    _loaded = true;
+    return _state;
+  });
+
   void _forgetLoad(Future<LocalState> future) {
     if (identical(_loading, future)) _loading = null;
   }
@@ -312,6 +323,25 @@ class LocalStateController {
       rethrow;
     }
     return added;
+  }
+
+  /// إزالة صريحة لا تبديل: قائمة علامات قديمة (أزالها سطح آخر أو
+  /// دمج مزامنة بعد عرضها) لا يجوز أن تعيد إضافتها بضغطة «إزالة».
+  /// تعيد true إن أُزيلت فعلًا؛ غيابها أو استحالة الموضع false
+  /// بلا كتابة. فشل الحفظ يتراجع ويرمي كالتبديل.
+  Future<bool> removeBookmark(AyahPosition position) {
+    if (!position.isValidPosition) return Future<bool>.value(false);
+    return _enqueue(() async {
+      await load();
+      if (!_state.bookmarks.remove(position)) return false;
+      try {
+        await _persist();
+      } catch (_) {
+        _state.bookmarks.add(position);
+        rethrow;
+      }
+      return true;
+    });
   }
 
   bool isBookmarked(AyahPosition position) =>

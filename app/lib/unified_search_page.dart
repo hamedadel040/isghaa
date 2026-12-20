@@ -51,6 +51,10 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
   int _limit = _pageSize;
   SearchOutcome _outcome = SearchOutcome.empty;
 
+  /// جيل التحميل الجاري: فهرس يصل من الأب أثناء تحميل لا
+  /// يدهسه اكتمال التحميل الأقدم بعده.
+  int _loadGeneration = 0;
+
   @override
   void initState() {
     super.initState();
@@ -58,22 +62,42 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
     if (_index == null) _load();
   }
 
+  @override
+  void didUpdateWidget(UnifiedSearchPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // فهرس مستبدل من الأب (مشاركة فهرس أعيد بناؤه) يُعتمد
+    // ويُعاد بحث الاستعلام الحالي عليه؛ بلا هذا تبقى النتائج
+    // من الفهرس القديم مهما تغير المدخل.
+    if (widget.index != null && !identical(widget.index, oldWidget.index)) {
+      _loadGeneration++;
+      _index = widget.index;
+      _loading = false;
+      _loadFailed = false;
+      _runSearch();
+    } else if (widget.index == null &&
+        oldWidget.index != null &&
+        _index == null) {
+      _load();
+    }
+  }
+
   /// البناء يجري في isolate خلفي ([UnifiedSearchIndex.load]) فلا
   /// تتجمد الشاشة: الحقل ظاهر وقابل للكتابة أثناء التجهيز، وما
   /// كُتب يُبحث فور وصول الفهرس دون إعادة كتابة.
   Future<void> _load() async {
+    final generation = ++_loadGeneration;
     _loading = true;
     _loadFailed = false;
     try {
       final index = await (widget.indexLoader ?? UnifiedSearchIndex.load)();
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _index = index;
         _loading = false;
         _runSearch();
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _loading = false;
         _loadFailed = true;
@@ -330,7 +354,7 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
             ListTile(
               leading: Icon(_sourceIcon(source)),
               title: Text(source.labelFor(context.language)),
-              trailing: Text('${counts[source] ?? 0}'),
+              trailing: Text(context.digits(counts[source] ?? 0)),
               onTap: () => setState(() => _filter = source),
             ),
         ],
@@ -411,66 +435,84 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
     );
   }
 
-  void _showHit(BuildContext context, SearchHit hit) {
+  bool _sheetOpen = false;
+
+  Future<void> _showHit(BuildContext context, SearchHit hit) async {
+    // ضغطة مزدوجة على بطاقة لا تكدّس ورقتي نتيجة.
+    if (_sheetOpen) return;
+    _sheetOpen = true;
     final theme = Theme.of(context);
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => Directionality(
-        textDirection: context.language.textDirection,
-        child: DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.6,
-          maxChildSize: 0.92,
-          builder: (context, scrollController) => ListView(
-            controller: scrollController,
-            padding: const EdgeInsets.all(20),
-            children: [
-              Wrap(
-                spacing: 8,
-                children: [
-                  Chip(
-                    avatar: Icon(_sourceIcon(hit.source), size: 18),
-                    label: Text(hit.source.labelFor(context.language)),
-                  ),
-                  Chip(label: Text(hit.kind.labelFor(context.language))),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                hit.title,
-                textDirection: TextDirection.rtl,
-                style: theme.textTheme.titleLarge,
-              ),
-              const SizedBox(height: 4),
-              Text(hit.location, style: theme.textTheme.bodySmall),
-              // زر التنقل قبل النص: نص كامل طويل قد يدفعه خارج الشاشة.
-              if (widget.onOpenHit != null) ...[
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: () {
-                    Navigator.of(sheetContext).pop();
-                    widget.onOpenHit!(hit);
-                  },
-                  icon: const Icon(Icons.open_in_new_outlined),
-                  label: Text('فتح في موضعه'.tr(context.language)),
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (sheetContext) => Directionality(
+          textDirection: context.language.textDirection,
+          child: DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.6,
+            maxChildSize: 0.92,
+            builder: (context, scrollController) => ListView(
+              controller: scrollController,
+              padding: const EdgeInsets.all(20),
+              children: [
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    Chip(
+                      avatar: Icon(_sourceIcon(hit.source), size: 18),
+                      label: Text(hit.source.labelFor(context.language)),
+                    ),
+                    Chip(label: Text(hit.kind.labelFor(context.language))),
+                  ],
                 ),
-              ],
-              const SizedBox(height: 16),
-              SelectableText(
-                hit.entry.fullText,
-                textDirection: TextDirection.rtl,
-                style: theme.textTheme.bodyLarge?.copyWith(height: 1.9),
-              ),
-              if (hit.entry.attribution != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  hit.title,
+                  textDirection: TextDirection.rtl,
+                  style: theme.textTheme.titleLarge,
+                ),
+                const SizedBox(height: 4),
+                // الموضع نص عربي دائمًا (جزء/صفحة/مرجع): فقرة RTL
+                // صريحة حتى لا يعيد بيدي واجهة LTR ترتيب أرقامه.
+                Text(
+                  hit.location,
+                  textDirection: TextDirection.rtl,
+                  style: theme.textTheme.bodySmall,
+                ),
+                // زر التنقل قبل النص: نص كامل طويل قد يدفعه خارج الشاشة.
+                if (widget.onOpenHit != null) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () {
+                      Navigator.of(sheetContext).pop();
+                      widget.onOpenHit!(hit);
+                    },
+                    icon: const Icon(Icons.open_in_new_outlined),
+                    label: Text('فتح في موضعه'.tr(context.language)),
+                  ),
+                ],
                 const SizedBox(height: 16),
-                Text(hit.entry.attribution!, style: theme.textTheme.bodySmall),
+                SelectableText(
+                  hit.entry.fullText,
+                  textDirection: TextDirection.rtl,
+                  style: theme.textTheme.bodyLarge?.copyWith(height: 1.9),
+                ),
+                if (hit.entry.attribution != null) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    hit.entry.attribution!,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _sheetOpen = false;
+    }
   }
 }
 
@@ -535,7 +577,11 @@ class _HitCard extends StatelessWidget {
                   style: theme.textTheme.titleMedium,
                 ),
                 const SizedBox(height: 2),
-                Text(hit.location, style: theme.textTheme.bodySmall),
+                Text(
+                  hit.location,
+                  textDirection: TextDirection.rtl,
+                  style: theme.textTheme.bodySmall,
+                ),
                 const SizedBox(height: 8),
                 _HighlightedText(
                   text: hit.snippet,

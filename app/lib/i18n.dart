@@ -4126,6 +4126,7 @@ const Map<String, String> kEnglishUi = {
       'The backup could not be verified; nothing in your data was changed.',
   'الملف أكبر من أن يكون نسخة إصغاء صالحة؛ لم يُغيَّر أي شيء.':
       'The file is too large to be a valid Isghaa backup; nothing was changed.',
+  'بياناتك أكبر من أن تدخل نسخة احتياطية واحدة قابلة للاسترجاع؛ لم يُنتج ملف.': 'Your data is too large to fit in a single restorable backup; no file was produced.',
   'تعذّرت قراءة الملف المختار؛ تأكد أنه ملف نسخة إصغاء نصي. لم يُغيَّر أي شيء.': 'The chosen file could not be read; make sure it is a text Isghaa backup file. Nothing was changed.',
   'لا توجد نسخة محفوظة داخل التطبيق بعد؛ أنشئ نسخة من الإعدادات واحفظها ملفًا، أو اختر ملفًا من جهازك.': 'No backup is saved inside the app yet; create one in Settings and save it as a file, or choose a file from your device.',
   'تم الاسترجاع: استُعيد {0} عنصرًا وحُذف {1} عنصرًا غائبًا من النسخة. نسخة أمان من حالتك قبل الاسترجاع محفوظة على الجهاز للتراجع عند الحاجة.': 'Restore complete: {0} items restored and {1} items absent from the backup deleted. A safety copy of your pre-restore state is kept on the device for undo if needed.',
@@ -4414,6 +4415,10 @@ const Map<String, String> kEnglishUi = {
   'اكتمل التحليل': 'Analysis complete',
   'اكتمل التحليل.': 'Analysis complete.',
   'اكتمل التسجيل.': 'Recording complete.',
+  'تعذّر إيقاف التسجيل: {0}. ما زال الميكروفون يسجّل؛ حاول الإيقاف مجددًا أو ألغِ التسجيل.': 'Could not stop recording: {0}. The microphone is still recording; try stopping again or cancel the recording.',
+  'تعذّر إيقاف التسجيل مؤقتًا: {0}. ما زال الميكروفون يسجّل؛ يمكنك إيقافه وحفظه أو إلغاءه.': 'Could not pause the recording: {0}. The microphone is still recording; you can stop and save it or cancel it.',
+  'تعذّر إلغاء التسجيل: {0}. ما زال التسجيل قائمًا؛ حاول الإلغاء مجددًا أو أوقفه لحفظه.': 'Could not cancel the recording: {0}. The recording is still active; try canceling again or stop it to save it.',
+  'اكتمل التسجيل وحُفظ على جهازك، لكنه أطول من حد التحليل (٣ دقائق)؛ قسّم التسميع لمقاطع أقصر عند الوقفات لتحليله.': 'Recording complete and saved on your device, but it is longer than the analysis limit (3 minutes); split the recitation into shorter clips at pauses to analyze it.',
   'أُوقف التسجيل مؤقتًا. اضغط استئناف للمتابعة من حيث توقفت.':
       'Recording paused. Tap Resume to continue from where you stopped.',
   'استُؤنف التسجيل…': 'Recording resumed…',
@@ -5677,8 +5682,7 @@ const Map<String, String> kEnglishUi = {
   '{0} (أنت)': '{0} (you)',
   '{0} سنة': '{0} years old',
   'لا ملخص تقدم مشارك على الخادم.': 'No shared progress summary on the server.',
-  'ملخص موجود على الخادم لكنه محجوب حتى تفعيل موافقة مشاركة نشطة.':
-      'A summary exists on the server but is withheld until active sharing consent is in place.',
+  'ملخص موجود على الخادم لكنه محجوب حتى تفعيل موافقة مشاركة نشطة.': 'A summary exists on the server but is withheld until active sharing consent is in place.',
   'موافقة مشاركة نشطة منذ {0}': 'Sharing consent active since {0}',
   'بانتظار تأكيد ولي الأمر بعد منح صاحب المقعد':
       'Waiting for guardian confirmation after the seat holder granted',
@@ -5951,6 +5955,7 @@ const Map<String, String> kIndonesianUi = {
   'تعذّر التحقق من النسخة؛ لم يُغيَّر أي شيء من بياناتك.':
       'Cadangan tidak dapat diverifikasi; tidak ada data Anda yang diubah.',
   'الملف أكبر من أن يكون نسخة إصغاء صالحة؛ لم يُغيَّر أي شيء.': 'Berkas terlalu besar untuk menjadi cadangan Isghaa yang valid; tidak ada yang diubah.',
+  'بياناتك أكبر من أن تدخل نسخة احتياطية واحدة قابلة للاسترجاع؛ لم يُنتج ملف.': 'Data Anda terlalu besar untuk muat dalam satu cadangan yang dapat dipulihkan; tidak ada berkas yang dibuat.',
   'تعذّرت قراءة الملف المختار؛ تأكد أنه ملف نسخة إصغاء نصي. لم يُغيَّر أي شيء.': 'Berkas yang dipilih tidak dapat dibaca; pastikan itu berkas cadangan teks Isghaa. Tidak ada yang diubah.',
   'لا توجد نسخة محفوظة داخل التطبيق بعد؛ أنشئ نسخة من الإعدادات واحفظها ملفًا، أو اختر ملفًا من جهازك.': 'Belum ada cadangan yang tersimpan di dalam aplikasi; buat satu di Pengaturan dan simpan sebagai berkas, atau pilih berkas dari perangkat Anda.',
   'تم الاسترجاع: استُعيد {0} عنصرًا وحُذف {1} عنصرًا غائبًا من النسخة. نسخة أمان من حالتك قبل الاسترجاع محفوظة على الجهاز للتراجع عند الحاجة.': 'Pemulihan selesai: {0} item dipulihkan dan {1} item yang tidak ada dalam cadangan dihapus. Salinan pengaman keadaan Anda sebelum pemulihan disimpan di perangkat untuk pembatalan bila perlu.',
@@ -6240,6 +6245,10 @@ const Map<String, String> kIndonesianUi = {
   'اكتمل التحليل': 'Analisis selesai',
   'اكتمل التحليل.': 'Analisis selesai.',
   'اكتمل التسجيل.': 'Perekaman selesai.',
+  'تعذّر إيقاف التسجيل: {0}. ما زال الميكروفون يسجّل؛ حاول الإيقاف مجددًا أو ألغِ التسجيل.': 'Tidak dapat menghentikan perekaman: {0}. Mikrofon masih merekam; coba hentikan lagi atau batalkan perekaman.',
+  'تعذّر إيقاف التسجيل مؤقتًا: {0}. ما زال الميكروفون يسجّل؛ يمكنك إيقافه وحفظه أو إلغاءه.': 'Tidak dapat menjeda perekaman: {0}. Mikrofon masih merekam; Anda dapat menghentikan dan menyimpannya atau membatalkannya.',
+  'تعذّر إلغاء التسجيل: {0}. ما زال التسجيل قائمًا؛ حاول الإلغاء مجددًا أو أوقفه لحفظه.': 'Tidak dapat membatalkan perekaman: {0}. Perekaman masih aktif; coba batalkan lagi atau hentikan untuk menyimpannya.',
+  'اكتمل التسجيل وحُفظ على جهازك، لكنه أطول من حد التحليل (٣ دقائق)؛ قسّم التسميع لمقاطع أقصر عند الوقفات لتحليله.': 'Perekaman selesai dan tersimpan di perangkat Anda, tetapi lebih panjang dari batas analisis (3 menit); bagi bacaan menjadi klip yang lebih pendek di jeda untuk menganalisisnya.',
   'أُوقف التسجيل مؤقتًا. اضغط استئناف للمتابعة من حيث توقفت.': 'Perekaman dijeda. Ketuk Lanjutkan untuk meneruskan dari tempat Anda berhenti.',
   'استُؤنف التسجيل…': 'Perekaman dilanjutkan…',
   'أُلغي التسجيل وحُذف ما سُجّل منه.':
@@ -7501,8 +7510,7 @@ const Map<String, String> kIndonesianUi = {
   '{0} سنة': '{0} tahun',
   'لا ملخص تقدم مشارك على الخادم.':
       'Tidak ada ringkasan kemajuan bersama di server.',
-  'ملخص موجود على الخادم لكنه محجوب حتى تفعيل موافقة مشاركة نشطة.':
-      'Ringkasan ada di server tetapi ditahan sampai persetujuan berbagi aktif berlaku.',
+  'ملخص موجود على الخادم لكنه محجوب حتى تفعيل موافقة مشاركة نشطة.': 'Ringkasan ada di server tetapi ditahan sampai persetujuan berbagi aktif berlaku.',
   'موافقة مشاركة نشطة منذ {0}': 'Persetujuan berbagi aktif sejak {0}',
   'بانتظار تأكيد ولي الأمر بعد منح صاحب المقعد':
       'Menunggu konfirmasi wali setelah pemilik kursi memberikan persetujuan',

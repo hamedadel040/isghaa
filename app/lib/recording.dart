@@ -456,6 +456,11 @@ class RecordingController extends ChangeNotifier {
   /// notifyListeners بعد dispose يرمي، وبدء الميكروفون بعده تسريب.
   bool _disposed = false;
 
+  /// مقاطعة وصلت أثناء عملية مشغولة (إيقاف مؤقت/طلب إذن/بدء):
+  /// إسقاطها كان يترك الميكروفون يسجّل في الخلفية أو يضيّع ما
+  /// أنهته المنصة. تُنفَّذ فور انتهاء العملية الجارية.
+  ({bool platformStopped, String? path})? _pendingInterruption;
+
   RecordingPhase get phase => _phase;
   RecorderPermission get permission => recorder.permission;
   bool get isRecording => _phase == RecordingPhase.recording;
@@ -510,6 +515,57 @@ class RecordingController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  /// إنهاء عملية مشغولة وتنفيذ أي مقاطعة انتظرتها، إن بقي تسجيل
+  /// حي تخصه. بدء فشل بعد مقاطعة لا يحتاج شيئًا (لا ميكروفون).
+  void _endBusy() {
+    _busy = false;
+    final pending = _pendingInterruption;
+    _pendingInterruption = null;
+    if (pending == null || _disposed) return;
+    // انتهاء المنصة أثناء إيقاف مؤقت فاشل ترك المرحلة «خطأ» لا
+    // حية، لكن الملف المكتوب ما زال يستحق الحفظ والرسالة؛ أما
+    // مقاطعة دورة حياة بلا تسجيل حي فلا شيء توقفه.
+    if (!pending.platformStopped && !hasLiveRecording) return;
+    if (pending.platformStopped &&
+        _recordingPath != null &&
+        (pending.path == null || pending.path == _recordingPath)) {
+      return; // الإيقاف العادي سبقها وحفظ الملف نفسه.
+    }
+    scheduleMicrotask(() {
+      if (_disposed || _busy) return;
+      if (pending.platformStopped) {
+        unawaited(_finalizeInterrupted(pending.path, fromPending: true));
+      } else if (hasLiveRecording) {
+        unawaited(handleInterruption());
+      }
+    });
+  }
+
+  void _ensureTicker() {
+    _ticker ??= Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (isRecording && !_disposed) notifyListeners();
+    });
+  }
+
+  /// فشل إيقاف/إيقاف مؤقت/إلغاء والمسجل ما زال حيًا على المنصة:
+  /// الحالة تعود حية (يسجّل/موقوف كما يقول المسجل) حتى يبقى زر
+  /// الإيقاف/الإلغاء متاحًا؛ مرحلة «خطأ» كانت تحبس الميكروفون
+  /// مفتوحًا بلا أي مسار واجهة لإغلاقه.
+  void _failLiveOperation(String liveTemplate, String deadTemplate, Object e) {
+    if (recorder.isRecording) {
+      if (!recorder.isPaused) _ensureTicker();
+      _set(
+        recorder.isPaused ? RecordingPhase.paused : RecordingPhase.recording,
+        messageAr: liveTemplate,
+        messageArgs: [e],
+      );
+    } else {
+      _ticker?.cancel();
+      _ticker = null;
+      _set(RecordingPhase.error, messageAr: deadTemplate, messageArgs: [e]);
+    }
+  }
+
   /// يبدأ التسجيل بعد طلب الإذن. يعيد true إن بدأ فعلًا.
   Future<bool> startRecording() async {
     if (_disposed || _busy || hasLiveRecording) return false;
@@ -537,9 +593,8 @@ class RecordingController extends ChangeNotifier {
       _problem = null;
       _uploadPreview = null;
       _ticker?.cancel();
-      _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
-        if (isRecording && !_disposed) notifyListeners();
-      });
+      _ticker = null;
+      _ensureTicker();
       _set(RecordingPhase.recording, messageAr: 'جارٍ التسجيل…');
       return true;
     } on RecorderPermissionException catch (e) {
@@ -561,7 +616,7 @@ class RecordingController extends ChangeNotifier {
       }
       return false;
     } finally {
-      _busy = false;
+      _endBusy();
     }
   }
 
@@ -575,16 +630,14 @@ class RecordingController extends ChangeNotifier {
       final path = await recorder.stop();
       return await _finalize(path, interrupted: false);
     } catch (e) {
-      _ticker?.cancel();
-      _ticker = null;
-      _set(
-        RecordingPhase.error,
-        messageAr: 'تعذّر إيقاف التسجيل: {0}',
-        messageArgs: [e],
+      _failLiveOperation(
+        'تعذّر إيقاف التسجيل: {0}. ما زال الميكروفون يسجّل؛ حاول الإيقاف مجددًا أو ألغِ التسجيل.',
+        'تعذّر إيقاف التسجيل: {0}',
+        e,
       );
       return null;
     } finally {
-      _busy = false;
+      _endBusy();
     }
   }
 
@@ -606,14 +659,14 @@ class RecordingController extends ChangeNotifier {
       );
       return true;
     } catch (e) {
-      _set(
-        RecordingPhase.error,
-        messageAr: 'تعذّر إيقاف التسجيل مؤقتًا: {0}',
-        messageArgs: [e],
+      _failLiveOperation(
+        'تعذّر إيقاف التسجيل مؤقتًا: {0}. ما زال الميكروفون يسجّل؛ يمكنك إيقافه وحفظه أو إلغاءه.',
+        'تعذّر إيقاف التسجيل مؤقتًا: {0}',
+        e,
       );
       return false;
     } finally {
-      _busy = false;
+      _endBusy();
     }
   }
 
@@ -637,7 +690,7 @@ class RecordingController extends ChangeNotifier {
       );
       return false;
     } finally {
-      _busy = false;
+      _endBusy();
     }
   }
 
@@ -667,14 +720,14 @@ class RecordingController extends ChangeNotifier {
       _set(RecordingPhase.idle, messageAr: 'أُلغي التسجيل وحُذف ما سُجّل منه.');
       return true;
     } catch (e) {
-      _set(
-        RecordingPhase.error,
-        messageAr: 'تعذّر إلغاء التسجيل: {0}',
-        messageArgs: [e],
+      _failLiveOperation(
+        'تعذّر إلغاء التسجيل: {0}. ما زال التسجيل قائمًا؛ حاول الإلغاء مجددًا أو أوقفه لحفظه.',
+        'تعذّر إلغاء التسجيل: {0}',
+        e,
       );
       return false;
     } finally {
-      _busy = false;
+      _endBusy();
     }
   }
 
@@ -695,7 +748,14 @@ class RecordingController extends ChangeNotifier {
       }
       return;
     }
-    if (_busy || !hasLiveRecording) return;
+    if (_busy) {
+      // حتى أثناء طلب الإذن/البدء: إن اكتمل البدء بعد خروج
+      // التطبيق من المقدمة أوقفته المقاطعة المنتظرة فورًا بدل
+      // تسجيل في الخلفية بلا علم المستخدم.
+      _pendingInterruption ??= (platformStopped: false, path: null);
+      return;
+    }
+    if (!hasLiveRecording) return;
     _busy = true;
     try {
       final path = await recorder.stop();
@@ -718,7 +778,7 @@ class RecordingController extends ChangeNotifier {
         );
       }
     } finally {
-      _busy = false;
+      _endBusy();
     }
   }
 
@@ -737,13 +797,22 @@ class RecordingController extends ChangeNotifier {
   }
 
   /// انتهاء من جهة المنصة وصل عبر [RecorderPort.onStopped].
-  Future<void> _finalizeInterrupted(String? path) async {
-    if (_busy || !hasLiveRecording) return;
+  Future<void> _finalizeInterrupted(
+    String? path, {
+    bool fromPending = false,
+  }) async {
+    if (_busy) {
+      // المنصة أنهته فعلًا؛ إسقاط الحدث كان يترك الواجهة تعتقد
+      // أن الميكروفون يسجّل ويضيّع الملف المكتوب.
+      _pendingInterruption = (platformStopped: true, path: path);
+      return;
+    }
+    if (!hasLiveRecording && !fromPending) return;
     _busy = true;
     try {
       await _finalize(path ?? recorder.lastRecordingPath, interrupted: true);
     } finally {
-      _busy = false;
+      _endBusy();
     }
   }
 
@@ -795,12 +864,21 @@ class RecordingController extends ChangeNotifier {
     _invalidPath = null;
     _problem = null;
     _uploadPreview = await _previewFor(path);
+    // حد تحليل الباك إند الافتراضي ١٨٠ ثانية: تسجيل أطول يبقى
+    // صالحًا للتشغيل والحفظ المحلي، لكن إعلان ذلك الآن أوفر من
+    // رفض بعد رفع كامل. المعاينة بعد تقليم الصمت قد تدخله الحد.
+    final preparedSeconds = _uploadPreview?.preparedDuration.inSeconds;
+    final tooLongForAnalysis =
+        _lastDuration > const Duration(seconds: 180) &&
+        (preparedSeconds == null || preparedSeconds > 180);
     _set(
       interrupted ? RecordingPhase.interrupted : RecordingPhase.recorded,
       messageAr: interrupted
           ? 'توقّف التسجيل بسبب مقاطعة (مكالمة أو خروج من التطبيق). '
                 'ما سُجّل قبلها محفوظ على جهازك؛ يمكنك تشغيله أو '
                 'تحليله أو تسجيل جديد.'
+          : tooLongForAnalysis
+          ? 'اكتمل التسجيل وحُفظ على جهازك، لكنه أطول من حد التحليل (٣ دقائق)؛ قسّم التسميع لمقاطع أقصر عند الوقفات لتحليله.'
           : 'اكتمل التسجيل.',
     );
     return path;
@@ -832,7 +910,11 @@ class RecordingController extends ChangeNotifier {
   Future<bool> playRecording() async {
     final path = _recordingPath;
     final player = playback;
-    if (_disposed || path == null || player == null || hasLiveRecording) {
+    if (_disposed ||
+        _busy ||
+        path == null ||
+        player == null ||
+        hasLiveRecording) {
       return false;
     }
     try {
@@ -891,7 +973,7 @@ class RecordingController extends ChangeNotifier {
       );
       return false;
     } finally {
-      _busy = false;
+      _endBusy();
     }
   }
 
@@ -911,6 +993,7 @@ class RecordingController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _pendingInterruption = null;
     _ticker?.cancel();
     _completeSub?.cancel();
     _stoppedSub?.cancel();

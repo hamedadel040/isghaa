@@ -66,11 +66,17 @@ enum MatchKind {
 }
 
 /// تطبيع عربي موحّد للبحث عبر كل المصادر: حذف التشكيل وعلامات الوقف
-/// القرآنية والتطويل، توحيد صور الألف (آ أ إ ٱ ← ا) والياء (ى ئ ← ي)
-/// والتاء المربوطة (ة ← ه) والهمزة على واو (ؤ ← و)، فكّ رمزي ﷲ وﷺ،
-/// الأرقام العربية المشرقية والفارسية إلى غربية، علامات الترقيم إلى
-/// مسافات (حتى تطابق العبارة عبر فاصلة في النص)، خفض اللاتينية،
-/// وطيّ المسافات.
+/// القرآنية والتطويل، توحيد صور الألف (آ أ إ ٱ وألفات الهمزة
+/// العالية ← ا) والياء (ى ئ ی ے ← ي) والتاء المربوطة وصور الهاء
+/// الفارسية/الأردية (ة ھ ہ ← ه) والهمزة على واو (ؤ ← و) والكاف
+/// الفارسية (ک ← ك) — كما في بحث المصحف ([quran.normalizeArabic])
+/// حتى لا يجد الاستعلام نفسه السورة هناك ويضيع هنا — فكّ رمزي
+/// ﷲ وﷺ، الأرقام العربية المشرقية والفارسية إلى غربية، علامات
+/// الترقيم إلى مسافات (حتى تطابق العبارة عبر فاصلة في النص)،
+/// وطيّ المسافات. اللاتينية تُطوى كنقحرة أسماء السور في بحث
+/// المصحف: خفض، ee←i وoo←u، ضغط تكرار الحرف (Faatiha/Rahmaan)،
+/// وإسقاط h أخيرة في كلمة أطول من 3 (baqarah/fatihah)؛ يطبَّق
+/// على النص والاستعلام معًا فتلتقي الصورتان.
 String normalizeSearchText(String input) {
   // حلقة على وحدات UTF-16 مباشرة وطيّ المسافات أثناءها: التطبيع
   // يعمل على ملايين الحروف عند بناء الفهرس، فلا regex ولا مرور ثانٍ.
@@ -79,11 +85,27 @@ String normalizeSearchText(String input) {
   // writeCharCode لكل حرف (قياس طبقة الأداء 2026-12-19).
   final buffer = <int>[];
   var pendingSpace = false;
+  // حالة الكلمة اللاتينية الجارية لطيّ النقحرة أثناء البث:
+  // آخر حرف لاتيني مكتوب وطول الكلمة المكتوب (حروف وأرقام).
+  var prevLatin = 0;
+  var latinWordLength = 0;
+
+  // نهاية كلمة لاتينية: h أخيرة في كلمة أطول من 3 تُسقط
+  // (baqarah ← baqara كما في بحث السور بالمصحف).
+  void endLatinWord() {
+    if (prevLatin == 0x68 && latinWordLength > 3 && buffer.isNotEmpty) {
+      buffer.removeLast();
+    }
+    prevLatin = 0;
+    latinWordLength = 0;
+  }
 
   for (final rune in input.codeUnits) {
-    // التشكيل والألف الخنجرية والتطويل وعلامات الوقف القرآنية.
+    // التشكيل والهمزة العالية والألف الخنجرية والتطويل وعلامات
+    // الوقف القرآنية.
     if ((rune >= 0x064B && rune <= 0x065F) ||
         rune == 0x0670 ||
+        rune == 0x0674 ||
         rune == 0x0640 ||
         (rune >= 0x0610 && rune <= 0x061A) ||
         (rune >= 0x06D6 && rune <= 0x06ED)) {
@@ -91,11 +113,36 @@ String normalizeSearchText(String input) {
     }
     // مسافات وعلامات ترقيم: فواصل كلمات تُطوى لمسافة واحدة.
     if (_isWhitespace(rune) || _isPunctuation(rune)) {
+      endLatinWord();
       pendingSpace = true;
       continue;
     }
     if (pendingSpace && buffer.isNotEmpty) buffer.add(0x20);
     pendingSpace = false;
+    // حرف لاتيني: طيّ النقحرة (ee←i، oo←u، ضغط التكرار).
+    if ((rune >= 0x41 && rune <= 0x5A) || (rune >= 0x61 && rune <= 0x7A)) {
+      final letter = rune >= 0x41 && rune <= 0x5A ? rune + 0x20 : rune;
+      if (letter == prevLatin && (letter == 0x65 || letter == 0x6F)) {
+        // ee/oo: الحرف المكتوب نفسه يتحول i/u بدل إضافة ثانٍ.
+        final folded = letter == 0x65 ? 0x69 : 0x75;
+        buffer[buffer.length - 1] = folded;
+        prevLatin = folded;
+      } else if (letter != prevLatin) {
+        buffer.add(letter);
+        prevLatin = letter;
+        latinWordLength++;
+      }
+      continue;
+    }
+    if (rune >= 0x30 && rune <= 0x39) {
+      // رقم داخل كلمة لاتينية يكملها (h قبله ليست أخيرة) ويقطع
+      // ضغط التكرار عبره.
+      buffer.add(rune);
+      if (latinWordLength > 0) latinWordLength++;
+      prevLatin = 0;
+      continue;
+    }
+    endLatinWord();
     // رمزا الجلالة والصلاة على النبي كما يردان في بعض المصادر.
     if (rune == 0xFDF2) {
       buffer.addAll('الله'.codeUnits);
@@ -108,15 +155,23 @@ String normalizeSearchText(String input) {
       buffer.add(0x30 + rune - 0x06F0);
     } else {
       buffer.add(switch (rune) {
-        0x0622 || 0x0623 || 0x0625 || 0x0671 => 0x0627, // آ أ إ ٱ ← ا
-        0x0649 || 0x0626 => 0x064A, // ى ئ ← ي
-        0x0629 => 0x0647, // ة ← ه
-        0x0624 => 0x0648, // ؤ ← و
-        >= 0x41 && <= 0x5A => rune + 0x20, // A-Z ← a-z
+        // آ أ إ ٱ وألفات الهمزة العالية ← ا
+        0x0622 ||
+        0x0623 ||
+        0x0625 ||
+        0x0671 ||
+        0x0672 ||
+        0x0673 ||
+        0x0675 => 0x0627,
+        0x0649 || 0x0626 || 0x06CC || 0x06D2 || 0x0677 => 0x064A, // ى ئ ی ے ← ي
+        0x0629 || 0x06BE || 0x06C1 => 0x0647, // ة ھ ہ ← ه
+        0x0624 || 0x0676 => 0x0648, // ؤ ← و
+        0x06A9 => 0x0643, // ک ← ك
         _ => rune,
       });
     }
   }
+  endLatinWord();
   return String.fromCharCodes(buffer);
 }
 
@@ -1029,7 +1084,9 @@ class UnifiedSearchIndex {
         countsBySource: outcome.countsBySource,
         terms: terms,
         elapsed: watch.elapsed,
-        isApproximate: outcome.totalMatches > 0,
+        // العلم على العدّ قبل فلتر المصدر: نتيجة تقريبية
+        // مخفية بالفلتر تبقى تقريبية في عدّ الشرائح.
+        isApproximate: outcome.countsBySource.values.any((c) => c > 0),
       );
     }
 
@@ -1169,7 +1226,7 @@ class UnifiedSearchIndex {
       countsBySource: counts,
       terms: terms,
       elapsed: Duration.zero,
-      isApproximate: scored.isNotEmpty,
+      isApproximate: counts.values.any((c) => c > 0),
     );
   }
 
@@ -1385,7 +1442,7 @@ class UnifiedSearchIndex {
       countsBySource: counts,
       terms: terms,
       elapsed: Duration.zero,
-      isApproximate: scored.isNotEmpty,
+      isApproximate: counts.values.any((c) => c > 0),
     );
   }
 
@@ -1816,18 +1873,25 @@ class UnifiedSearchIndex {
   ) sync* {
     for (var surah = 1; surah <= data.surahCount; surah++) {
       final verses = data.surahTafsir(surah);
-      final name = quranData?.surah(surah).name;
+      // مصحف أقصر من التفسير (مقطوع/مصغر) لا ينهار به بناء
+      // الفهرس كله: ما خارج المصحف يُفهرس بلا اسم/جزء/صفحة
+      // مختلقة، كما لو غاب المصحف أصلًا.
+      final quranSurah = (quranData != null && surah <= quranData.surahs.length)
+          ? quranData.surah(surah)
+          : null;
+      final name = quranSurah?.name;
       for (var i = 0; i < verses.length; i++) {
         final ayah = i + 1;
+        final located = quranSurah != null && ayah <= quranSurah.ayahCount;
         yield SearchEntry(
           source: SearchSource.tafsir,
           ref: 'tafsir:$surah:$ayah',
           title: name == null
               ? 'تفسير سورة رقم $surah — الآية $ayah'
               : 'تفسير سورة $name — الآية $ayah',
-          location: quranData == null
+          location: !located
               ? 'التفسير الميسر — سورة $surah آية $ayah'
-              : 'التفسير الميسر — الجزء ${quranData.juzOf(surah, ayah)} — '
+              : 'التفسير الميسر — الجزء ${quranData!.juzOf(surah, ayah)} — '
                     'صفحة المصحف ${quranData.pageOf(surah, ayah)}',
           displayText: verses[i],
           searchTitle: '',

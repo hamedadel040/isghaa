@@ -269,7 +269,7 @@ void main() {
               'ename': 'Synthetic $n',
               'type': 'Meccan',
               'order': n,
-              'ayas': 2,
+              'ayas': hafsAyahCounts[n - 1],
             },
         ];
         mutate(surahs.first);

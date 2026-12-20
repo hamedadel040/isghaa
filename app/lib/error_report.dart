@@ -315,8 +315,7 @@ class TasmeeErrorReport {
           : null,
       warnings: [
         for (final warning in report.warnings.take(20))
-          if (_cleanServerText(warning, maxLength: 500).isNotEmpty)
-            _cleanServerText(warning, maxLength: 500),
+          if (_displayWarning(warning).isNotEmpty) _displayWarning(warning),
       ],
       modelName: report.modelName,
       unlocatedErrors: otherSurahErrors,
@@ -568,9 +567,25 @@ String _cleanServerText(String text, {required int maxLength}) {
         '',
       )
       .trim();
-  return cleaned.length <= maxLength
+  return cleaned.runes.length <= maxLength
       ? cleaned
-      : '${cleaned.substring(0, maxLength)}…';
+      : '${String.fromCharCodes(cleaned.runes.take(maxLength))}…';
+}
+
+/// تحذير خادم بصيغة العرض: إشعار الذكاء الاصطناعي الإلزامي يبقى
+/// بنصه بلا بادئة آلية، وباقي التحذيرات المرمّزة آليًا
+/// (`PREDICTED_PHONEMES:` فونيمات تلاوة المستخدم الخام،
+/// `FAKE_RESULT:`، إسناد غير مؤكد تشرحه البطاقات أصلًا) لا
+/// تُعرض نصًا تقنيًا للمستخدم. التحذير البشري العادي يمر كما هو.
+String _displayWarning(String warning) {
+  final cleaned = _cleanServerText(warning, maxLength: 500);
+  for (final prefix in const ['AI_ADVISORY_AR:', 'AI_ADVISORY_EN:']) {
+    if (cleaned.startsWith(prefix)) {
+      return cleaned.substring(prefix.length).trim();
+    }
+  }
+  if (RegExp(r'^[A-Z][A-Z0-9_]{2,}:').hasMatch(cleaned)) return '';
+  return cleaned;
 }
 
 /// تنبيه ثابت أسفل كل تقرير: الذكاء الاصطناعي مساعد لا بديل عن شيخ.

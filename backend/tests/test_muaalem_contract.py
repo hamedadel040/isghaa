@@ -87,7 +87,10 @@ def test_map_raw_output_contract():
 
     joined = "\n".join(result.warnings)
     assert "AI_ADVISORY_AR" in joined and "AI_ADVISORY_EN" in joined
-    assert "PREDICTED_PHONEMES" in joined
+    # Raw phoneme strings never ride in warnings (stored + shown);
+    # only coverage counts do.
+    assert "PREDICTED_PHONEMES" not in joined
+    assert "REFERENCE_PHONEMES" not in joined
     # Single-ayah request: no attribution caveat needed.
     assert "AYAH_ATTRIBUTION" not in joined
 

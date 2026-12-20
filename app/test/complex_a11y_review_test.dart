@@ -54,7 +54,7 @@ Future<SurahIndex> syntheticIndex() async => SurahIndex.parse(
           'ename': 'Synthetic $n',
           'type': 'Meccan',
           'order': n,
-          'ayas': 2,
+          'ayas': hafsAyahCounts[n - 1],
         },
     ],
   }),

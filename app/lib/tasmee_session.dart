@@ -2877,6 +2877,11 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     final canRetry =
         (_devException?.canRetryManually ?? false) ||
         (analysis?.canRetryManually ?? false);
+    // نتيجة تحليل تخص جلسة التسجيل التي بدأ فيها وحده: إنهاء
+    // الجلسة وبدء أخرى أثناء المتابعة كان يعرض تقرير التسجيل
+    // القديم منسوبًا لسورة/نطاق الجلسة الجديدة وكلماتها.
+    final outcomeForThisSession =
+        session != null && _recordingRangeKey == _rangeKey(session);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -3084,14 +3089,17 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             ),
           ],
         ],
-        if (_devBusy ||
-            _devError != null ||
-            _devException != null ||
-            _devResult != null) ...[
+        if (outcomeForThisSession &&
+            (_devBusy ||
+                _devError != null ||
+                _devException != null ||
+                _devResult != null)) ...[
           const SizedBox(height: 16),
           _buildDevOutcome(context),
         ],
-        if (analysis != null && analysis.phase != AnalysisPhase.idle) ...[
+        if (outcomeForThisSession &&
+            analysis != null &&
+            analysis.phase != AnalysisPhase.idle) ...[
           const SizedBox(height: 16),
           Card(
             child: Padding(
@@ -3168,7 +3176,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
               ),
             ),
           ),
-          if (analysis.report != null && session != null) ...[
+          if (analysis.report != null) ...[
             const SizedBox(height: 16),
             ErrorReportView(
               report: TasmeeErrorReport.fromAnalysis(

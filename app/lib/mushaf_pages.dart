@@ -233,7 +233,7 @@ class MushafPagesTab extends StatelessWidget {
 /// `shrinkWrap` داخل قائمة الشاشة فبنت البلاطات كلها دفعة
 /// واحدة (نحو 27 ألف عنصر و~3 ثوانٍ أول إطار في بيئة
 /// الاختبار) كلما فُتح التبويب أو أُعيد بناء الشاشة.
-class MushafPagesSliver extends StatelessWidget {
+class MushafPagesSliver extends StatefulWidget {
   const MushafPagesSliver({
     super.key,
     required this.data,
@@ -245,22 +245,36 @@ class MushafPagesSliver extends StatelessWidget {
   final MushafPagesPalette? palette;
   final MushafPositionCallback? onPosition;
 
-  void _open(BuildContext context, int page) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => MushafPageReaderPage(
-          data: data,
-          initialPage: page,
-          palette: palette,
-          onPosition: onPosition,
+  @override
+  State<MushafPagesSliver> createState() => _MushafPagesSliverState();
+}
+
+class _MushafPagesSliverState extends State<MushafPagesSliver> {
+  /// ضغطة مزدوجة على بلاطة/زر قفز لا تفتح قارئي صفحات متراكبين.
+  bool _opening = false;
+
+  Future<void> _open(BuildContext context, int page) async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => MushafPageReaderPage(
+            data: widget.data,
+            initialPage: page,
+            palette: widget.palette,
+            onPosition: widget.onPosition,
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _opening = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final p = MushafPagesPalette.of(context, palette);
+    final p = MushafPagesPalette.of(context, widget.palette);
     final s = context.strings;
     return SliverMainAxisGroup(
       slivers: [
@@ -271,13 +285,15 @@ class MushafPagesSliver extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _PageJumpField(
-                  pageCount: data.pageCount,
+                  pageCount: widget.data.pageCount,
                   palette: p,
                   onJump: (page) => _open(context, page),
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  s.fmt(s.mushafPagesIntroTemplate, {'count': data.pageCount}),
+                  s.fmt(s.mushafPagesIntroTemplate, {
+                    'count': widget.data.pageCount,
+                  }),
                   style: TextStyle(color: p.muted, height: 1.6),
                 ),
                 const SizedBox(height: 14),
@@ -300,11 +316,11 @@ class MushafPagesSliver extends StatelessWidget {
             mainAxisExtent:
                 116 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
           ),
-          itemCount: data.pageCount,
+          itemCount: widget.data.pageCount,
           itemBuilder: (context, index) {
             final page = index + 1;
-            final (surahNumber, ayah) = data.pageStart(page);
-            final surah = data.surah(surahNumber);
+            final (surahNumber, ayah) = widget.data.pageStart(page);
+            final surah = widget.data.surah(surahNumber);
             return Material(
               color: p.surface,
               borderRadius: BorderRadius.circular(18),

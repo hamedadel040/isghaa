@@ -760,9 +760,9 @@ abstract interface class AccountSessionStore {
 /// شاشة أخرى («حذف كل البيانات» في الإعدادات) يرفعه، فيلاحظ
 /// [AccountController] أن نسخته في الذاكرة لم تعد صالحة ولا
 /// يعيد استعمال توكن مُسح من الجهاز. لا يحمل أي قيمة سرية.
-int _accountSessionEpoch = 0;
-int get accountSessionEpoch => _accountSessionEpoch;
-void _bumpAccountSessionEpoch() => _accountSessionEpoch++;
+final ValueNotifier<int> _accountSessionEpochNotifier = ValueNotifier<int>(0);
+int get accountSessionEpoch => _accountSessionEpochNotifier.value;
+void _bumpAccountSessionEpoch() => _accountSessionEpochNotifier.value++;
 
 /// مفتاح مُتحقق PKCE لطلب استعادة كلمة مرور جارٍ في المخزن
 /// الآمن (account_recovery_client.dart). معرّف هنا لأن مسح
@@ -870,7 +870,12 @@ class AccountController extends ChangeNotifier {
        _clock = clock ?? DateTime.now,
        _status = auth.isConfigured
            ? AccountStatus.restoring
-           : AccountStatus.notConfigured;
+           : AccountStatus.notConfigured {
+    // مسح خارجي (حذف شامل من الإعدادات) يُسقط نسخة الذاكرة فورًا
+    // لا عند أول استعمال تالٍ: قسم عائلة/مزامنة حي تحت شاشة
+    // الإعدادات كان يعرض لقطة حساب مُسحت بياناته حتى تفاعل تالٍ.
+    _accountSessionEpochNotifier.addListener(_syncWithExternalClear);
+  }
 
   /// الإنتاجي: إعداد dart-define + مخزن المنصة الآمن.
   factory AccountController.production() => AccountController(
@@ -1178,7 +1183,11 @@ class AccountController extends ChangeNotifier {
     future = () async {
       try {
         final refreshed = await _auth.refresh(refreshToken);
-        if (accountSessionEpoch != epochAtStart) return null;
+        if (accountSessionEpoch != epochAtStart) {
+          // لا تبقى الواجهة «جارٍ» بعد مسح خارجي أثناء التحديث.
+          _setGuest();
+          return null;
+        }
         await _persist(refreshed);
         // مسح أثناء حفظ الجلسة نفسها يعالجه _persist بإعادة
         // المسح؛ عندها لا جلسة تُسلَّم لطالبها.
@@ -1331,6 +1340,7 @@ class AccountController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _accountSessionEpochNotifier.removeListener(_syncWithExternalClear);
     super.dispose();
   }
 }

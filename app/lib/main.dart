@@ -1124,7 +1124,9 @@ class _MushafPageState extends State<MushafPage> {
 
   Future<void> _removeBookmark(AyahPosition position) async {
     try {
-      await LocalStateController.instance.toggleBookmark(position);
+      // إزالة صريحة لا تبديل: قائمة قديمة أزالها سطح آخر لا
+      // تعيد إضافتها بضغطة «إزالة».
+      await LocalStateController.instance.removeBookmark(position);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1142,6 +1144,21 @@ class _MushafPageState extends State<MushafPage> {
   List<Surah> _searchedSurahs = const [];
   AyahSearchOutcome _searchedAyahs = AyahSearchOutcome.empty;
 
+  /// هل الاستعلام مما يُبحث في نص الآيات أصلًا؟ اسم سورة لاتيني/
+  /// إندونيسي («The Cow»/«Asy-Syams») لا يرد في نص عربي، فعرض
+  /// «نتائج الآيات (٠) — لا نتائج» فوق بطاقة السورة الموجودة
+  /// يكذب على المستخدم. المرجع الصريح «2:255» يُبحث آيةً رغم
+  /// غياب الحرف العربي.
+  bool get _ayahSearching {
+    final normalized = normalizeArabic(_query);
+    if (normalized.length < 2) return false;
+    if (normalized.codeUnits.any((u) => u >= 0x0621 && u <= 0x064A)) {
+      return true;
+    }
+    return RegExp(r'^[0-9٠-٩۰-۹]+\s*[:/]\s*[0-9٠-٩۰-۹]+$')
+        .hasMatch(_query.trim());
+  }
+
   void _ensureSearch(QuranData data) {
     if (_searchedQuery == _query && identical(_searchedData, data)) return;
     _searchedQuery = _query;
@@ -1152,26 +1169,36 @@ class _MushafPageState extends State<MushafPage> {
       _query,
       alsoMatchNames: kIndonesianSurahNames,
     );
-    _searchedAyahs = normalizeArabic(_query).length >= 2
+    _searchedAyahs = _ayahSearching
         ? data.searchDetailed(_query)
         : AyahSearchOutcome.empty;
   }
+
+  /// ضغطة مزدوجة سريعة على بطاقة لا تفتح قارئين متراكبين
+  /// يعود منهما المستخدم مرتين.
+  bool _openingSurah = false;
 
   Future<void> _openSurah(
     QuranData data,
     Surah surah, {
     int? highlightAyah,
   }) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SurahReaderPage(
-          palette: widget.palette,
-          data: data,
-          surah: surah,
-          highlightAyah: highlightAyah,
+    if (_openingSurah) return;
+    _openingSurah = true;
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SurahReaderPage(
+            palette: widget.palette,
+            data: data,
+            surah: surah,
+            highlightAyah: highlightAyah,
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _openingSurah = false;
+    }
     if (mounted) {
       setState(() {});
       _refreshBookmarks();
@@ -1234,7 +1261,7 @@ class _MushafPageState extends State<MushafPage> {
         }
 
         _ensureSearch(data);
-        final searching = normalizeArabic(_query).length >= 2;
+        final searching = _ayahSearching;
         final surahs = _searchedSurahs;
         final ayahSearch = _searchedAyahs;
         final ayahResults = ayahSearch.results;
@@ -1270,8 +1297,14 @@ class _MushafPageState extends State<MushafPage> {
                           ),
                           const SizedBox(height: 20),
                           TextField(
-                            onChanged: (value) =>
-                                setState(() => _query = value),
+                            onChanged: (value) => setState(() {
+                              _query = value;
+                              // البحث يخص فهرس السور والآيات:
+                              // الكتابة وأنت على العلامات/الأجزاء/
+                              // الصفحات كانت تخفي نتائج السور خلف
+                              // تبويب لا يفلتره البحث أصلًا.
+                              if (value.trim().isNotEmpty) _tab = 0;
+                            }),
                             // حقل نصي عادي: إملاء لوحة مفاتيح النظام (زر
                             // الميكروفون فيها إن وُجد) يعمل فيه كما في أي حقل؛
                             // التطبيق نفسه لا يسجّل ولا يتعرّف على الصوت

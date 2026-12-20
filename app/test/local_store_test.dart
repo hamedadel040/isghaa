@@ -100,4 +100,33 @@ void main() {
       expect(ayah, lessThanOrEqualTo(data.surah(surah).ayahCount));
     }
   });
+
+  test('reloadFromStore drops wiped progress instead of reviving it', () async {
+    final store = MemoryLocalStore();
+    final controller = LocalStateController(store);
+    await controller.toggleMemorized(const AyahPosition(surah: 1, ayah: 1));
+    await controller.setLastPosition(const AyahPosition(surah: 36, ayah: 58));
+    expect(controller.state.memorized, isNotEmpty);
+    // حذف شامل/استعادة من الإعدادات يستبدل المخزن تحت المتحكم الحي.
+    await store.save(LocalState());
+    final reloaded = await controller.reloadFromStore();
+    expect(reloaded.memorized, isEmpty);
+    expect(reloaded.lastPosition, isNull);
+    // أول تبديل تالٍ لا يُبعث التقدم الممسوح.
+    await controller.toggleBookmark(const AyahPosition(surah: 2, ayah: 255));
+    final persisted = await store.load();
+    expect(persisted.memorized, isEmpty);
+    expect(persisted.bookmarks, {const AyahPosition(surah: 2, ayah: 255)});
+  });
+
+  test('reloadFromStore picks up restored progress', () async {
+    final store = MemoryLocalStore();
+    final controller = LocalStateController(store);
+    await controller.load();
+    await store.save(
+      LocalState(memorized: {const AyahPosition(surah: 112, ayah: 1)}),
+    );
+    final reloaded = await controller.reloadFromStore();
+    expect(reloaded.memorized, {const AyahPosition(surah: 112, ayah: 1)});
+  });
 }

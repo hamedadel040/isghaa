@@ -274,8 +274,14 @@ class SurahIndex {
         () {
           final s = _jsonMapValue(entries[i], 'surah_index.surahs[$i]');
           final ayahCount = _jsonInt(s['ayas'], 'surah_index ayas');
-          if (ayahCount < 1) {
-            throw FormatException('surah_index: surah ${i + 1} has no ayahs');
+          // العدد بعدّ حفص نفسه: فهرس منزاح العدد (سورة زادت
+          // وأخرى نقصت) تلف لا رقم يُعرض أو تُبنى عليه ملاحة
+          // تفسير، ولو بقي المجموع سليمًا.
+          if (i >= hafsAyahCounts.length || ayahCount != hafsAyahCounts[i]) {
+            throw FormatException(
+              'surah_index: surah ${i + 1} ayas $ayahCount != '
+              '${i < hafsAyahCounts.length ? hafsAyahCounts[i] : 'none'}',
+            );
           }
           final order = _jsonRevelationOrder(s['order'], 'surah_index order');
           if (!seenOrders.add(order)) {

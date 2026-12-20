@@ -217,7 +217,7 @@ void main() {
         filename: 'a.wav',
         surah: 1,
         ayahStart: 1,
-        ayahEnd: 1,
+        ayahEnd: 7,
       );
       expect(result.advisoryAr, kDevAiAdvisoryAr);
     });
@@ -493,7 +493,7 @@ void main() {
         filename: '/home/someone/rec.wav',
         surah: 1,
         ayahStart: 1,
-        ayahEnd: 1,
+        ayahEnd: 7,
         riwaya: ' Hafs ',
       );
       final body = (seen as http.Request).body;

@@ -513,14 +513,14 @@ class GuardianAdvisoryLockTest(unittest.TestCase):
         self.assertTrue(matches, name)
         return matches[-1].group(1).lower()
 
-    def test_migration_6_is_last_and_lock_only(self):
-        last = MIGRATIONS[-1]
-        self.assertEqual(
-            last.name,
-            "20261220160500_family_guardian_advisory_lock.sql",
+    def test_migration_6_is_lock_only(self):
+        migration_6 = next(
+            p for p in MIGRATIONS
+            if p.name
+            == "20261220160500_family_guardian_advisory_lock.sql"
         )
         body = strip_comments(
-            last.read_text(encoding="utf-8")).lower()
+            migration_6.read_text(encoding="utf-8")).lower()
         # No schema surface change: no tables, policies, triggers,
         # or table grants ride along with the lock.
         for banned in ("create table", "create policy",
@@ -585,8 +585,11 @@ class GuardianAdvisoryLockTest(unittest.TestCase):
         self.assertNotIn("pg_advisory_unlock", SQL_LOWER)
 
     def test_replaced_functions_stay_hardened(self):
-        last = strip_comments(
-            MIGRATIONS[-1].read_text(encoding="utf-8")).lower()
+        last = strip_comments(next(
+            p for p in MIGRATIONS
+            if p.name
+            == "20261220160500_family_guardian_advisory_lock.sql"
+        ).read_text(encoding="utf-8")).lower()
         for name in ("guard_family_member_update",
                      "guard_last_guardian_delete"):
             self.assertIn(f"function private.{name}()", last)
@@ -607,6 +610,58 @@ class GuardianAdvisoryLockTest(unittest.TestCase):
             )
         self.assertEqual(last.count("security definer"), 2)
         self.assertEqual(last.count("set search_path = ''"), 2)
+
+
+class ConsentAgeTransitionTest(unittest.TestCase):
+    """Migration 7: clearing/raising a linked minor's stated age
+    must not activate an unconfirmed consent."""
+
+    def final_seat_change_body(self):
+        matches = list(re.finditer(
+            r"create\s+or\s+replace\s+function\s+"
+            r"private\.guard_member_seat_change\(\)"
+            r".*?as\s+\$\$(.*?)\$\$;",
+            SQL, re.IGNORECASE | re.DOTALL,
+        ))
+        self.assertTrue(matches)
+        return matches[-1].group(1).lower()
+
+    def test_migration_7_is_last_and_function_only(self):
+        last = MIGRATIONS[-1]
+        self.assertEqual(
+            last.name,
+            "20261220183000_family_consent_age_transition.sql",
+        )
+        body = strip_comments(
+            last.read_text(encoding="utf-8")).lower()
+        for banned in ("create table", "create policy",
+                       "create trigger", "alter table",
+                       "drop "):
+            self.assertNotIn(banned, body)
+        self.assertNotRegex(
+            body, r"grant\s+(select|insert|update|delete)")
+        self.assertEqual(body.count("security definer"), 1)
+        self.assertEqual(body.count("set search_path = ''"), 1)
+
+    def test_unconfirmed_minor_age_clear_deletes_consent(self):
+        body = self.final_seat_change_body()
+        # Linked seat, stated minor age cleared or raised to
+        # adult, consent without guardian confirmation: the
+        # consent row is deleted (purge trigger drops summary).
+        self.assertIn("old.age_years is not null and old.age_years < 18",
+                      body)
+        self.assertIn(
+            "(new.age_years is null or new.age_years >= 18)", body)
+        self.assertIn("c.guardian_confirmed_by is null", body)
+        self.assertIn(
+            "delete from public.family_progress_consents", body)
+        # Migration-5 protections survive the replacement.
+        self.assertIn("guardian seat requires an adult stated age",
+                      body)
+        self.assertIn("old.role = 'guardian'", body)
+        self.assertIn(
+            "old.profile_id is not null and new.profile_id is null",
+            body)
 
 
 class DocsTest(unittest.TestCase):

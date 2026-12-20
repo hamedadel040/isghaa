@@ -42,6 +42,7 @@ import 'focus_mode.dart' show FocusReadingSettings;
 import 'i18n.dart';
 import 'language_switcher.dart';
 import 'legal.dart';
+import 'local_store.dart' show LocalStateController;
 import 'location.dart';
 import 'notifications.dart';
 import 'prayer_times.dart';
@@ -1046,6 +1047,7 @@ class _SettingsPageState extends State<SettingsPage> {
         manager: widget.manager,
       )).report;
       await _controller.reload();
+      await _reloadLiveProgress();
       if (!_notifControlled) {
         _notifSettings =
             await (widget.notificationStore ??
@@ -1103,6 +1105,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         manager: widget.manager,
                         onRestored: () async {
                           await _controller.reload();
+                          await _reloadLiveProgress();
                           if (!_notifControlled) {
                             _notifSettings =
                                 await (widget.notificationStore ??
@@ -1169,6 +1172,16 @@ class _SettingsPageState extends State<SettingsPage> {
 
   // --- الخصوصية والحذف ---------------------------------------------------
 
+  /// حالة التقدم الحية (singleton) تُعاد قراءتها من المخزن بعد
+  /// حذف شامل/استعادة، وإلا بعث أول تبديل تالٍ تقدمًا مُسح أو
+  /// دهس تقدمًا استُعيد. فشلها لا ينفي نجاح الحذف/الاستعادة
+  /// نفسه؛ القراءة التالية من المخزن عند إعادة الفتح تصحح.
+  Future<void> _reloadLiveProgress() async {
+    try {
+      await LocalStateController.instance.reloadFromStore();
+    } catch (_) {}
+  }
+
   Future<void> _deleteAll() async {
     final first = await showDialog<bool>(
       context: context,
@@ -1214,6 +1227,7 @@ class _SettingsPageState extends State<SettingsPage> {
         accountSessionStore: _accountSessionStore,
       );
       await _controller.reload();
+      await _reloadLiveProgress();
       if (!_notifControlled) _notifSettings = NotificationSettings();
       await _refreshInventory();
       widget.onDataWiped?.call();

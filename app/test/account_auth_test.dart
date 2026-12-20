@@ -697,6 +697,25 @@ void main() {
       c.dispose();
     });
 
+    test('مسح خارجي يُسقط الجلسة فورًا بلا استعمال تالٍ', () async {
+      // حذف شامل من الإعدادات وقسم الحساب/العائلة حي تحتها:
+      // الحالة المعروضة يجب أن تصبح ضيفًا لحظة المسح، لا عند
+      // أول validSession تالٍ، وإلا بقيت لقطة العائلة معروضة.
+      final auth = FakeAuthPort();
+      final store = MemoryAccountSessionStore(makeSession());
+      final c = controller(auth, store);
+      await c.restore();
+      expect(c.isSignedIn, isTrue);
+      var notified = 0;
+      c.addListener(() => notified++);
+      await store.clear();
+      expect(c.isSignedIn, isFalse);
+      expect(c.session, isNull);
+      expect(c.status, AccountStatus.guest);
+      expect(notified, greaterThan(0));
+      c.dispose();
+    });
+
     test('مسح خارجي يمسح بريد انتظار التأكيد أيضًا', () async {
       final auth = FakeAuthPort()
         ..signUpOutcome = const SignUpNeedsEmailConfirmation('new@example.com');
