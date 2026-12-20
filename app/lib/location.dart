@@ -388,7 +388,13 @@ class LocationChoice {
 
   String displayLabelForLanguage(AppLanguage language) {
     if (language == AppLanguage.ar) return labelArabic;
-    final city = knownCityById(cityId);
+    // اسم المدينة لمصدر مدينة/افتراضي فقط: موقع جهاز/يدوي يحمل
+    // cityId قديمًا كان يُعرض «Cairo» بالإنجليزية بينما تسميته
+    // العربية «موقعي الحالي» ومواقيته لغير القاهرة.
+    final city =
+        source == LocationSource.city || source == LocationSource.defaultCity
+        ? knownCityById(cityId)
+        : null;
     if (city != null) {
       final name = city.nameForLanguage(language);
       if (source != LocationSource.defaultCity) return name;
@@ -426,11 +432,27 @@ class LocationChoice {
       orElse: () => LocationSource.manual,
     );
     final label = json['labelArabic'];
-    final cityId = json['cityId'];
+    final rawCityId = json['cityId'];
+    final cityId = rawCityId is String && rawCityId.length <= 64
+        ? rawCityId
+        : null;
     final updatedAtRaw = json['updatedAt'];
+    // مصدر مدينة/افتراضي عقدُه أن الإحداثيات إحداثيات تلك
+    // المدينة بعينها: محفوظٌ بمعرّف القاهرة وإحداثيات مدينة
+    // أخرى كان يعرض اسم القاهرة فوق مواقيت وقبلة غيرها.
+    // المدينة المعروفة تُفرض إحداثياتها الحالية (يحفظ الاختيار
+    // إن دُقّقت إحداثياتها بين إصدارين)، والمجهولة تُرفض كلها
+    // فيرجع المنسّق للافتراضي الصريح.
+    KnownCity? city;
+    if (source == LocationSource.city || source == LocationSource.defaultCity) {
+      city = knownCityById(cityId);
+      if (city == null) return null;
+    }
     // خصوصية عند الترحيل: موقع جهاز دقيق من نسخة/إصدار أقدم يُقرَّب
     // لثلاث خانات (~100م) عند القراءة، كما عند الحفظ الجديد.
-    final effectiveCoordinates = source == LocationSource.device
+    final effectiveCoordinates = city != null
+        ? city.coordinates
+        : source == LocationSource.device
         ? GeoCoordinates(
             double.parse(coordinates.latitude.toStringAsFixed(3)),
             double.parse(coordinates.longitude.toStringAsFixed(3)),
@@ -439,10 +461,21 @@ class LocationChoice {
     return LocationChoice(
       coordinates: effectiveCoordinates,
       source: source,
-      labelArabic: label is String && label.trim().isNotEmpty
+      // تسمية المدينة من بياناتها لا من المحفوظ، وإلا اسم مدينة
+      // فوق مواقيت أخرى. الافتراضي وحده يحتفظ بتنبيهه الصريح.
+      labelArabic: city != null
+          ? (source == LocationSource.defaultCity
+                ? '${city.arabicName} (افتراضيًا حتى تختار موقعك)'
+                : city.arabicName)
+          : label is String && label.trim().isNotEmpty
           ? (label.length > 80 ? label.substring(0, 80) : label)
           : source.arabicName,
-      cityId: cityId is String && cityId.length <= 64 ? cityId : null,
+      // معرّف مدينة مع مصدر جهاز/يدوي بقايا لا معنى لها؛
+      // إسقاطه يمنع تسمية وبحث مدينة لم يخترها المستخدم.
+      cityId:
+          source == LocationSource.city || source == LocationSource.defaultCity
+          ? cityId
+          : null,
       updatedAt: updatedAtRaw is String
           ? DateTime.tryParse(updatedAtRaw)
           : null,

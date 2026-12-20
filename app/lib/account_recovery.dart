@@ -319,12 +319,18 @@ class PasswordResetController extends ChangeNotifier {
     var remaining = Duration.zero;
     final last = _lastAcceptedAt;
     if (last != null) {
-      final until = last.add(cooldown).difference(now);
+      // ساعة رجعت للخلف بعد طلب مقبول: الباقي لا يتجاوز
+      // التهدئة نفسها في العرض، وإعادة التثبيت في
+      // _expireWindowIfNeeded تجعله ينقضي فعلًا بدل حبس
+      // الاستعادة مدة انزياح الساعة كاملة.
+      var until = last.add(cooldown).difference(now);
+      if (until > cooldown) until = cooldown;
       if (until > remaining) remaining = until;
     }
     final started = _windowStartedAt;
     if (started != null && _acceptedInWindow >= maxRequests) {
-      final until = started.add(window).difference(now);
+      var until = started.add(window).difference(now);
+      if (until > window) until = window;
       if (until > remaining) remaining = until;
     }
     return remaining;
@@ -400,6 +406,24 @@ class PasswordResetController extends ChangeNotifier {
   }
 
   void _expireWindowIfNeeded() {
+    // رجوع ساعة الجهاز بعد طلب مقبول كان يجمّد التهدئة
+    // والنافذة مدة الانزياح (يوم كامل مثلًا): تُزاح المراسي
+    // بمقدار الانزياح نفسه فيبقى المنقضي كما هو وتنقضي
+    // التهدئة بعد مدتها الحقيقية من لحظة الرصد، بلا منح
+    // طلبات إضافية داخل النافذة.
+    final now = _clock();
+    final last = _lastAcceptedAt;
+    if (last != null && last.isAfter(now)) {
+      final skew = last.difference(now);
+      _lastAcceptedAt = now;
+      final startedAt = _windowStartedAt;
+      if (startedAt != null) _windowStartedAt = startedAt.subtract(skew);
+    } else {
+      final startedAt = _windowStartedAt;
+      if (startedAt != null && startedAt.isAfter(now)) {
+        _windowStartedAt = now;
+      }
+    }
     final started = _windowStartedAt;
     if (started != null && !_clock().isBefore(started.add(window))) {
       _windowStartedAt = null;

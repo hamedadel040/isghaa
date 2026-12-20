@@ -40,17 +40,36 @@ class Dhikr {
   /// فضل أو تعليمة استعمال كما نشرها المصدر، إن وجدت.
   final String? note;
 
-  factory Dhikr.fromJson(Map<String, dynamic> json) => Dhikr(
-    id: json['id'] as String,
-    text: json['text'] as String,
-    // تكرار صفري/سالب/متضخم من بيانات تالفة لا يصنع عدّادًا
-    // مستحيلًا: يُثبَّت في مجال معقول عند القراءة.
-    repeat: DhikrCounter.saneRepeatValue(
-      (json['repeat'] as num?)?.toInt() ?? 1,
-    ),
-    reference: json['reference'] as String?,
-    note: json['note'] as String?,
-  );
+  /// بنفس صرامة [AdhkarData.parse]: المصنع العام كان بابًا
+  /// خلفيًا يقبل نصًا فارغًا ويقتطع تكرارًا كسريًا (2.9 ← 2)
+  /// ويرمي TypeError على الأنواع الشاذة، فيتغير العدد المنشور
+  /// صامتًا إن مرّت بيانات من هنا لا من المحلّل.
+  factory Dhikr.fromJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final text = json['text'];
+    final repeat = json['repeat'];
+    final reference = json['reference'];
+    final note = json['note'];
+    if (id is! String ||
+        id.trim().isEmpty ||
+        text is! String ||
+        text.trim().isEmpty ||
+        repeat is! int ||
+        repeat < 1 ||
+        repeat > 100000 ||
+        (reference != null &&
+            (reference is! String || reference.trim().isEmpty)) ||
+        (note != null && (note is! String || note.trim().isEmpty))) {
+      throw FormatException('adhkar item incomplete: $id');
+    }
+    return Dhikr(
+      id: id,
+      text: text,
+      repeat: repeat,
+      reference: reference as String?,
+      note: note as String?,
+    );
+  }
 }
 
 class AdhkarCategory {
@@ -64,14 +83,32 @@ class AdhkarCategory {
   final String title;
   final List<Dhikr> items;
 
-  factory AdhkarCategory.fromJson(Map<String, dynamic> json) => AdhkarCategory(
-    id: json['id'] as String,
-    title: json['title'] as String,
-    items: [
-      for (final item in json['items'] as List)
-        Dhikr.fromJson(item as Map<String, dynamic>),
-    ],
-  );
+  factory AdhkarCategory.fromJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final title = json['title'];
+    final rawItems = json['items'];
+    if (id is! String ||
+        id.trim().isEmpty ||
+        title is! String ||
+        title.trim().isEmpty ||
+        rawItems is! List ||
+        rawItems.isEmpty) {
+      throw FormatException('adhkar category incomplete: $id');
+    }
+    final items = <Dhikr>[];
+    final itemIds = <String>{};
+    for (final rawItem in rawItems) {
+      if (rawItem is! Map<String, dynamic>) {
+        throw FormatException('adhkar item in $id is not an object');
+      }
+      final item = Dhikr.fromJson(rawItem);
+      if (!itemIds.add(item.id)) {
+        throw FormatException('duplicate adhkar item id in $id: ${item.id}');
+      }
+      items.add(item);
+    }
+    return AdhkarCategory(id: id, title: title, items: items);
+  }
 }
 
 class AdhkarData {

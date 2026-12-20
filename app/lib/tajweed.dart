@@ -611,8 +611,17 @@ class TajweedLessonProgress {
         attempts > 100000) {
       return null;
     }
+    final completed = json['completed'] == true;
+    // تركيبات مستحيلة من recordAttempt: إتمام بلا محاولة، أو
+    // نتيجة بلا محاولة، أو محاولة بلا نتيجة — سجل مصنع يضخّم
+    // «أتممت كذا من كذا» بلا تمرين واحد.
+    if ((completed && attempts == 0) ||
+        (bestTotal > 0 && attempts == 0) ||
+        (attempts > 0 && (bestTotal == 0 || !completed))) {
+      return null;
+    }
     return TajweedLessonProgress(
-      completed: json['completed'] == true,
+      completed: completed,
       bestCorrect: bestCorrect,
       bestTotal: bestTotal,
       attempts: attempts,
@@ -674,7 +683,11 @@ class TajweedProgress {
     if (raw == null || raw.isEmpty) return TajweedProgress();
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return TajweedProgress();
+      // إصدار غير معروف لا يُقرأ كأنه الحالي، كبقية المخازن
+      // الصارمة: شكل مستقبلي مختلف كان يُنقَذ جزئيًا بصمت.
+      if (decoded is! Map<String, dynamic> || decoded['v'] != 1) {
+        return TajweedProgress();
+      }
       final lessons = decoded['lessons'];
       if (lessons is! Map<String, dynamic>) return TajweedProgress();
       // معرّفات دروس قصيرة وعدد محصور؛ التالف يُسقَط وحده.

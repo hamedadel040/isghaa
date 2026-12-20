@@ -104,7 +104,11 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
     if (widget.plan != oldWidget.plan) _plan = widget.plan;
     if (!identical(widget.data, oldWidget.data)) _index = null;
     if (widget.plan != oldWidget.plan ||
-        !identical(widget.memorized, oldWidget.memorized)) {
+        !identical(widget.memorized, oldWidget.memorized) ||
+        widget.today != oldWidget.today ||
+        !identical(widget.data, oldWidget.data)) {
+      // تغيّر اليوم (عبور منتصف الليل) يغيّر ما يعدّه الضمّ
+      // جديدًا ولو بقيت الخطة والمحفوظ كما هما.
       _refreshUnabsorbed();
     }
   }
@@ -570,7 +574,11 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
                 // هدف لمس ≥48dp ودلالة زر، لا نص مضغوط بارتفاع سطر واحد.
                 child: Semantics(
                   button: widget.onOpenRange != null,
-                  label: _rangeLabel(range),
+                  // حالة الإنجاز في التسمية نفسها: الأيقونة وحدها
+                  // لا تصل قارئ الشاشة.
+                  label: range.done
+                      ? '${_rangeLabel(range)} — ${context.strings.commonDone}'
+                      : _rangeLabel(range),
                   hint: widget.onOpenRange == null
                       ? null
                       : context.strings.hifzRangeTapHint,

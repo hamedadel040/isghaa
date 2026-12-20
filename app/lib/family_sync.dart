@@ -280,7 +280,18 @@ ConsentStatus consentStatusFor({
         ? ConsentStatus.notGranted
         : ConsentStatus.active;
   }
-  if (member.statesMinorAge && !consent.hasGuardianConfirmation) {
+  // مرتبط: المنح لصاحب المقعد وحده؛ موافقة مانحها غيره
+  // (ولي أمر منح نيابة عنه، أو بيانات خادم متناقضة وصلت من
+  // منفذ آخر غير المحوّل الصارم) ليست موافقة أصلًا فلا
+  // تُفعّل مشاركة ولا تُعرض معلّقة بانتظار تأكيد مستحيل.
+  if (consent.grantedBy != member.profileId) {
+    return ConsentStatus.notGranted;
+  }
+  // تأكيد ولي الأمر شخص ثانٍ حتمًا: تأكيد المانح نفسه
+  // (يمنعه قيد الخادم) لا يكمل منح قاصر مرتبط.
+  if (member.statesMinorAge &&
+      (!consent.hasGuardianConfirmation ||
+          consent.guardianConfirmedBy == consent.grantedBy)) {
     return ConsentStatus.pendingGuardianConfirmation;
   }
   return ConsentStatus.active;

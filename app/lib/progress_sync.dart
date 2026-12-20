@@ -663,6 +663,17 @@ DateTime? _parseTimestamp(Object? value) {
   return DateTime.tryParse(value)?.toUtc();
 }
 
+/// هامش انحراف ساعة مقبول لطابع كاتب من جهاز آخر. طابع أبعد
+/// من ذلك في المستقبل (ساعة جهاز مضبوطة خطأً أو صف مصنع)
+/// لا يصلح حكمًا في تعارض موضع/إعدادات خطة: كان يفوز على
+/// كل تعديل حقيقي لاحق حتى يبلغه الزمن، فيجمّد الموضع أو
+/// الإعدادات عند قيمة قديمة. يُعامل كطابع غائب (قواعد
+/// الغياب القائمة تحسم للمحلي) بدل رفض المزامنة كلها.
+const Duration kSyncClockSkewTolerance = Duration(minutes: 5);
+
+bool _isImplausiblyFuture(DateTime at, DateTime now) =>
+    at.isAfter(now.toUtc().add(kSyncClockSkewTolerance));
+
 /// نتيجة قراءة حالة المزامنة المحلية: غائبة (أول مزامنة) أو
 /// حاضرة سليمة أو تالفة/غير معروفة الإصدار (فشل مغلق).
 sealed class ProgressSyncStateLoad {
@@ -1350,6 +1361,11 @@ class ProgressSyncEngine {
       }
       var observedHash = currentBase.observedPlanHash;
       var observedAt = currentBase.observedPlanAt;
+      if (observedAt != null && _isImplausiblyFuture(observedAt, now)) {
+        // كرصد الموضع: طابع مستقبلي بعيد لا يحسم تعارض
+        // إعدادات الخطة لصالح المحلي إلى الأبد.
+        observedAt = now;
+      }
       if (localPlan != null && observedHash != localPlan.observationHash) {
         observedHash = localPlan.observationHash;
         observedAt = now;
@@ -1568,6 +1584,15 @@ class ProgressSyncEngine {
     if (_observedPosition != local.lastPosition) {
       _observedPosition = local.lastPosition;
       _observedPositionAt = _clock().toUtc();
+    } else {
+      // رصد محفوظ بطابع مستقبلي بعيد (ساعة كانت متقدمة ثم
+      // صُححت): إعادة تثبيته الآن حتى لا يفوز الموضع المحلي
+      // على كل تعديل جهاز آخر حقيقي حتى يبلغه الزمن.
+      final observedAt = _observedPositionAt;
+      final now = _clock().toUtc();
+      if (observedAt != null && _isImplausiblyFuture(observedAt, now)) {
+        _observedPositionAt = now;
+      }
     }
     return _observedPositionAt;
   }
@@ -1977,14 +2002,7 @@ class SupabaseProgressSyncRemote
           ProgressSyncErrorKind.invalidServerData,
         );
       }
-      if (row['client_updated_at'] != null) {
-        lastPositionAt = _parseTimestamp(row['client_updated_at']);
-        if (lastPositionAt == null) {
-          throw const ProgressSyncException(
-            ProgressSyncErrorKind.invalidServerData,
-          );
-        }
-      }
+      lastPositionAt = _clientTimestamp(row['client_updated_at']);
     }
 
     return RemoteProgress(
@@ -2130,15 +2148,7 @@ class SupabaseProgressSyncRemote
         ProgressSyncErrorKind.invalidServerData,
       );
     }
-    DateTime? clientUpdatedAt;
-    if (row['client_updated_at'] != null) {
-      clientUpdatedAt = _parseTimestamp(row['client_updated_at']);
-      if (clientUpdatedAt == null) {
-        throw const ProgressSyncException(
-          ProgressSyncErrorKind.invalidServerData,
-        );
-      }
-    }
+    final clientUpdatedAt = _clientTimestamp(row['client_updated_at']);
     return RemotePlan(
       hasRow: true,
       snapshot: snapshot,
@@ -2294,6 +2304,20 @@ class SupabaseProgressSyncRemote
         ProgressSyncErrorKind.invalidServerData,
       );
     }
+  }
+
+  /// طابع كاتب خادمي لحسم تعارض: صالح الشكل لكنه مستقبلي
+  /// بعيدًا عن ساعة هذا الجهاز يُرجع null (كغائب) بدل أن
+  /// يسمّم حسم الموضع/الخطة؛ الشكل الفاسد يبقى رفضًا.
+  DateTime? _clientTimestamp(Object? value) {
+    if (value == null) return null;
+    final parsed = _parseTimestamp(value);
+    if (parsed == null) {
+      throw const ProgressSyncException(
+        ProgressSyncErrorKind.invalidServerData,
+      );
+    }
+    return _isImplausiblyFuture(parsed, _clock()) ? null : parsed;
   }
 
   Future<List<Map<String, dynamic>>> _fetchAllPages(

@@ -2328,7 +2328,8 @@ class AppStrings {
     locationSaveManual: 'حفظ الإحداثيات اليدوية',
     locationSearchCity: 'ابحث عن مدينة أو دولة',
     locationUseMine: 'استخدام موقعي الحالي',
-    mushafAyahTapHint: 'اضغط لحفظها موضعًا أخيرًا للقراءة',
+    mushafAyahTapHint:
+        'اضغط لحفظها موضعًا أخيرًا للقراءة، واضغط مطولًا لعرض التفسير',
     mushafPageBoundaryNote: 'حدود الصفحة ببدايات الآيات من بيانات تنزيل: الآية التي تبدأ قرب نهاية صفحة قد تمتد في المصحف المطبوع إلى الصفحة التالية، وتُعرض هنا كاملة في صفحة بدايتها دون تقسيم. اضغط أي آية لحفظها موضعًا أخيرًا للقراءة.',
     mushafPageJumpErrorTemplate: 'أدخل رقم صفحة بين ١ و{count}.',
     mushafPageJumpHintTemplate: 'رقم الصفحة (١–{count})',
@@ -2889,7 +2890,8 @@ class AppStrings {
     locationSaveManual: 'Save manual coordinates',
     locationSearchCity: 'Search for a city or country',
     locationUseMine: 'Use my current location',
-    mushafAyahTapHint: 'Tap to save it as your last reading position',
+    mushafAyahTapHint:
+        'Tap to save it as your last reading position, long-press for tafsir',
     mushafPageBoundaryNote: 'Page boundaries follow ayah starts from Tanzil data: an ayah starting near the end of a page may extend into the next page in the printed mushaf; here it is shown in full on its starting page, unsplit. Tap any ayah to save it as your last reading position.',
     mushafPageJumpErrorTemplate: 'Enter a page number between 1 and {count}.',
     mushafPageJumpHintTemplate: 'Page number (1–{count})',
@@ -3484,8 +3486,7 @@ class AppStrings {
     locationSaveManual: 'Simpan koordinat manual',
     locationSearchCity: 'Cari kota atau negara',
     locationUseMine: 'Gunakan lokasi saya saat ini',
-    mushafAyahTapHint:
-        'Ketuk untuk menyimpannya sebagai posisi membaca terakhir Anda',
+    mushafAyahTapHint: 'Ketuk untuk menyimpannya sebagai posisi membaca terakhir Anda, tekan lama untuk tafsir',
     mushafPageBoundaryNote: 'Batas halaman mengikuti awal ayat dari data Tanzil: ayat yang dimulai dekat akhir halaman dapat berlanjut ke halaman berikutnya dalam mushaf cetak; di sini ia ditampilkan utuh pada halaman awalnya, tanpa terpotong. Ketuk ayat mana pun untuk menyimpannya sebagai posisi membaca terakhir Anda.',
     mushafPageJumpErrorTemplate: 'Masukkan nomor halaman antara 1 dan {count}.',
     mushafPageJumpHintTemplate: 'Nomor halaman (1–{count})',

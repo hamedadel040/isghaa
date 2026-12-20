@@ -2574,23 +2574,31 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                       ),
                     ),
                     OutlinedButton(
-                      onPressed: () => setState(() {
-                        _lastRevealedWord = null;
-                        _lastRevealedAyahIndex = null;
-                        session.revealAll();
-                      }),
+                      // بلا أثر ممكن (الكل ظاهر/الكل مخفي بلا كلمات
+                      // مكشوفة) الزر معطّل دلاليًا لا حيّ صامت.
+                      onPressed: session.revealMode == RevealMode.allShown
+                          ? null
+                          : () => setState(() {
+                              _lastRevealedWord = null;
+                              _lastRevealedAyahIndex = null;
+                              session.revealAll();
+                            }),
                       child: Text(s.tasmeeShowAll),
                     ),
                     OutlinedButton(
-                      onPressed: () => setState(() {
-                        _lastRevealedWord = null;
-                        _lastRevealedAyahIndex = null;
-                        _hiding.resetAll();
-                        session.hideAll();
-                        // إخفاء الكل وهو مخفي أصلًا لا يُعلم
-                        // الجلسة، لكنه صفّر الكلمات المكشوفة.
-                        _persistSnapshot();
-                      }),
+                      onPressed:
+                          session.revealMode == RevealMode.allHidden &&
+                              _hiding.extraRevealedSnapshot.isEmpty
+                          ? null
+                          : () => setState(() {
+                              _lastRevealedWord = null;
+                              _lastRevealedAyahIndex = null;
+                              _hiding.resetAll();
+                              session.hideAll();
+                              // إخفاء الكل وهو مخفي أصلًا لا يُعلم
+                              // الجلسة، لكنه صفّر الكلمات المكشوفة.
+                              _persistSnapshot();
+                            }),
                       child: Text(s.tasmeeHideAll),
                     ),
                   ],
@@ -2779,9 +2787,11 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             '${revealed ? s.tasmeeHideTooltip : s.tasmeeRevealTooltip}'
             ' — $ayahLabel',
         tooltip: revealed ? s.tasmeeHideTooltip : s.tasmeeRevealTooltip,
+        // الأيقونة تصف الفعل كالزر الرئيسي والتلميح، لا الحالة:
+        // عين مفتوحة على آية ظاهرة كانت توحي بعكس ما سيحدث.
         icon: revealed
-            ? Icons.visibility_outlined
-            : Icons.visibility_off_outlined,
+            ? Icons.visibility_off_outlined
+            : Icons.visibility_outlined,
         onPressed: () => setState(() => _toggleRevealAt(session, i)),
       ),
       onTap: () => setState(() {

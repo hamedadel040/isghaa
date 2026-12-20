@@ -7,6 +7,8 @@
 /// وتسجيل `assets/knowledge/knowledge.json` في pubspec.
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'accessibility.dart';
@@ -135,16 +137,34 @@ class _KnowledgePageState extends State<KnowledgePage> {
   late Future<KnowledgeData> _future;
   final _searchController = TextEditingController();
   String _query = '';
+  Timer? _debounce;
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
   void _clearSearch() {
+    _debounce?.cancel();
     _searchController.clear();
     setState(() => _query = '');
+  }
+
+  /// بحث المعرفة يمسح نصوصًا فوق مليون حرف متزامنًا؛ عند كل
+  /// ضغطة كان يجمّد الكتابة. إعادة بناء فورية لزر المسح،
+  /// والبحث نفسه بعد توقف قصير (نفس نمط البحث الموحد).
+  void _onSearchChanged(String value) {
+    _debounce?.cancel();
+    if (value.trim().isEmpty) {
+      setState(() => _query = '');
+      return;
+    }
+    setState(() {});
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) setState(() => _query = value);
+    });
   }
 
   @override
@@ -210,7 +230,7 @@ class _KnowledgePageState extends State<KnowledgePage> {
             hint: 'ابحث في السيرة والقصص والأسماء والأدعية…'.tr(
               context.language,
             ),
-            onChanged: (value) => setState(() => _query = value),
+            onChanged: _onSearchChanged,
           ),
         ),
         Expanded(
@@ -374,16 +394,32 @@ class KnowledgeSectionPage extends StatefulWidget {
 class _KnowledgeSectionPageState extends State<KnowledgeSectionPage> {
   final _searchController = TextEditingController();
   String _query = '';
+  Timer? _debounce;
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
   void _clearSearch() {
+    _debounce?.cancel();
     _searchController.clear();
     setState(() => _query = '');
+  }
+
+  // نفس تأجيل صفحة المعرفة: أبواب الكتب طويلة والبحث متزامن.
+  void _onSearchChanged(String value) {
+    _debounce?.cancel();
+    if (value.trim().isEmpty) {
+      setState(() => _query = '');
+      return;
+    }
+    setState(() {});
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) setState(() => _query = value);
+    });
   }
 
   @override
@@ -442,7 +478,7 @@ class _KnowledgeSectionPageState extends State<KnowledgeSectionPage> {
                 palette: p,
                 controller: _searchController,
                 hint: 'ابحث في {0}…'.trf(context.language, [section.title]),
-                onChanged: (value) => setState(() => _query = value),
+                onChanged: _onSearchChanged,
               ),
             ],
           ),

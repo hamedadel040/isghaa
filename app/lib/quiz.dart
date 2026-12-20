@@ -222,6 +222,14 @@ class QuizGenerator {
     QuizDifficulty difficulty,
     Set<String> usedSubjects,
   ) {
+    // بيانات ضيقة/فارغة (كل السور أطول من سقف المستوى، أو لا
+    // أذكار): النوع يُتخطى لنوع آخر بدل انهيار بدء الاختبار
+    // باختيار من قائمة فارغة، كما في مشتتات النطاق الضيق.
+    if (QuizQuestionType.adhkarTypes.contains(type)) {
+      if (_ai.entries.isEmpty) return null;
+    } else if (_surahPool(difficulty).isEmpty) {
+      return null;
+    }
     for (var attempt = 0; attempt < 80; attempt++) {
       final question = switch (type) {
         QuizQuestionType.ayahCompletion => _ayahCompletion(difficulty),
@@ -266,7 +274,9 @@ class QuizGenerator {
     };
     return [
       for (final s in quran.surahs)
-        if (s.ayahCount <= maxAyahs) s,
+        // سورة بلا آيات (بيانات مصغرة/تالفة) لا تصنع سؤال آية
+        // ولا عدد آيات؛ اختيارها كان ينهار عند nextInt(0).
+        if (s.ayahCount >= 1 && s.ayahCount <= maxAyahs) s,
     ];
   }
 

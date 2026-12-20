@@ -203,7 +203,14 @@ class HadithData {
   /// فارغة). أي خلل يرمي [FormatException] فتظهر حالة خطأ
   /// التحميل بدل عرض حديث بلا مصدر أو برقم منزاح.
   static HadithData parse(String raw) {
-    final json = jsonDecode(raw) as Map<String, dynamic>;
+    // أنواع شاذة (قائمة/نص في الجذر أو فئة أو مدخل) ترمي
+    // FormatException كعقد التحليل، لا TypeError من cast قبل
+    // أي فحص — كما في أخواته معرفة/تفسير/تجويد/أذكار.
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('hadith data is not an object');
+    }
+    final json = decoded;
     final source = json['source'];
     if (source is! Map<String, dynamic>) {
       throw const FormatException('hadith data missing source block');
@@ -236,7 +243,10 @@ class HadithData {
     final categoryIds = <String>{};
     final itemIds = <String>{};
     for (final rawCategory in rawCategories) {
-      final category = rawCategory as Map<String, dynamic>;
+      if (rawCategory is! Map<String, dynamic>) {
+        throw const FormatException('hadith category is not an object');
+      }
+      final category = rawCategory;
       final id = category['id'];
       final title = category['title'];
       final sourceNameOfCategory = category['sourceName'];
@@ -258,8 +268,12 @@ class HadithData {
       }
       final items = <Hadith>[];
       for (var i = 0; i < rawItems.length; i++) {
+        final rawItem = rawItems[i];
+        if (rawItem is! Map<String, dynamic>) {
+          throw FormatException('hadith item in $id is not an object');
+        }
         final item = _hadithFromJson(
-          rawItems[i] as Map<String, dynamic>,
+          rawItem,
           categoryId: id,
           categoryTitle: title,
         );

@@ -1138,7 +1138,7 @@ class _PrayerRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = isNext ? palette.primary : palette.text;
-    return Container(
+    final row = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
         color: isNext
@@ -1182,6 +1182,20 @@ class _PrayerRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (!isNext) return row;
+    // التمييز كان لونًا وخطًا عريضًا وأيقونة مستثناة دلاليًا،
+    // فصف القادمة عند قارئ الشاشة كأي صف. التسمية بنفس قالب
+    // بانر «القادمة» المترجم، بلا نص جديد.
+    final s = context.strings;
+    return Semantics(
+      container: true,
+      label: s.fmt(s.prayerNextTemplate, {
+        'name': entry.prayer.nameForLanguage(context.language),
+        'tomorrow': '',
+        'time': formatPrayerTime(entry.time, language: context.language),
+      }),
+      child: ExcludeSemantics(child: row),
     );
   }
 }

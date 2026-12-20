@@ -8,7 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/hadith.dart';
 import 'package:muaalem_app/knowledge.dart';
-import 'package:muaalem_app/quran_data.dart';
+// normalizeArabic هنا هي نسخة الحديث (تطوي الأرقام المشرقية)؛
+// نسخة المصحف بنفس الاسم تُخفى حتى لا يتعارض الاستيراد.
+import 'package:muaalem_app/quran_data.dart' hide normalizeArabic;
 import 'package:muaalem_app/tafsir.dart';
 import 'package:muaalem_app/tafsir_page.dart';
 import 'package:muaalem_app/tajweed.dart';

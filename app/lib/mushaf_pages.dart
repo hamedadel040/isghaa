@@ -452,6 +452,12 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
   FocusReadingSettings _focus = FocusReadingSettings();
   DoNotDisturbSettings _dnd = DoNotDisturbSettings();
 
+  /// لمس المستخدم خط التركيز قبل وصول الإعداد المحفوظ؛ وصوله
+  /// المتأخر لا يدهس اختياره الأحدث في الذاكرة، وحفظات التركيز
+  /// متسلسلة فلا تنتهي بترتيب معكوس على القرص.
+  bool _focusTouched = false;
+  Future<void> _focusSaveChain = Future.value();
+
   LocalStateController get _bookmarks =>
       widget.bookmarkController ?? LocalStateController.instance;
 
@@ -498,7 +504,7 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
       if (!mounted) return;
       setState(() {
         _text = settings.mushafText;
-        _focus = settings.focusReading;
+        if (!_focusTouched) _focus = settings.focusReading;
         _dnd = notif.doNotDisturb;
       });
     } catch (_) {
@@ -536,15 +542,19 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
     );
   }
 
-  Future<void> _saveFocusSettings(FocusReadingSettings focus) async {
+  Future<void> _saveFocusSettings(FocusReadingSettings focus) {
     _focus = focus;
-    try {
-      const store = SharedPrefsSettingsStore();
-      final current = await store.load();
-      await store.save(current.copyWith(focusReading: focus));
-    } catch (_) {
-      // فشل الحفظ لا يقطع جلسة القراءة؛ يبقى الاختيار لهذه الجلسة.
-    }
+    _focusTouched = true;
+    _focusSaveChain = _focusSaveChain.then((_) async {
+      try {
+        const store = SharedPrefsSettingsStore();
+        final current = await store.load();
+        await store.save(current.copyWith(focusReading: focus));
+      } catch (_) {
+        // فشل الحفظ لا يقطع جلسة القراءة؛ يبقى الاختيار لهذه الجلسة.
+      }
+    });
+    return _focusSaveChain;
   }
 
   void _openFocus(BuildContext context) {
@@ -715,10 +725,14 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
                             child: MergeSemantics(
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(12),
-                                onTap: () => widget.onPosition?.call(
-                                  ayahs[i].surah.number,
-                                  ayahs[i].ayah,
-                                ),
+                                // بلا مضيف يحفظ الموضع لا زر ميت
+                                // قابل للتركيز لا يفعل شيئًا.
+                                onTap: widget.onPosition == null
+                                    ? null
+                                    : () => widget.onPosition!(
+                                        ayahs[i].surah.number,
+                                        ayahs[i].ayah,
+                                      ),
                                 child: Padding(
                                   padding: EdgeInsets.symmetric(
                                     horizontal: 6,
