@@ -11,6 +11,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import 'unified_search.dart';
@@ -201,6 +202,8 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
       child: TextField(
         controller: _controller,
         onChanged: _onQueryChanged,
+        // لصق نص ضخم لا يدخل الحقل أصلًا؛ البحث يأخذ كلمات قليلة.
+        inputFormatters: [LengthLimitingTextInputFormatter(200)],
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
           labelText: 'ابحث في كل المصادر'.tr(context.language),
@@ -505,16 +508,22 @@ class _HitCard extends StatelessWidget {
                   children: [
                     Icon(_sourceIcon(hit.source), size: 18),
                     const SizedBox(width: 6),
-                    Text(
-                      hit.source.labelFor(context.language),
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: theme.colorScheme.primary,
+                    // خط كبير/عرض ضيق: الاسمان يلفّان بدل فيض الصف.
+                    Expanded(
+                      child: Text(
+                        hit.source.labelFor(context.language),
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.primary,
+                        ),
                       ),
                     ),
-                    const Spacer(),
-                    Text(
-                      hit.kind.labelFor(context.language),
-                      style: theme.textTheme.labelSmall,
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        hit.kind.labelFor(context.language),
+                        style: theme.textTheme.labelSmall,
+                        textAlign: TextAlign.end,
+                      ),
                     ),
                   ],
                 ),

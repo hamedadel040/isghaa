@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart' show ByteData, FontLoader, rootBundle;
@@ -178,6 +179,52 @@ void main() {
     expect(portuguese.attribution, contains('Helmi Nasr'));
     expect(portuguese.attribution, contains('QuranEnc.com'));
     expect(portuguese.attribution, contains('1.4.1'));
+  });
+
+  test('corrupt source/attribution/structure is refused, not cast', () {
+    // إسناد ناقص الإصدار أو ناشر فارغ أو اتجاه شاذ أو بنية
+    // بأنواع خاطئة: كلها FormatException حتى يرجع تحميل الحزمة
+    // للمضمّن، لا ترجمة معروضة بلا إسناد مكتمل ولا TypeError.
+    Map<String, dynamic> fresh() =>
+        jsonDecode(File(translationAssetPath).readAsStringSync())
+            as Map<String, dynamic>;
+
+    final noVersion = fresh();
+    (noVersion['source'] as Map<String, dynamic>)['attribution'] =
+        'English Translation - Rowwad Translation Center — '
+        'Source: QuranEnc.com';
+    expect(
+      () => TranslationData.parse(jsonEncode(noVersion)),
+      throwsFormatException,
+    );
+
+    final emptyPublisher = fresh();
+    (emptyPublisher['source'] as Map<String, dynamic>)['publisher'] = '  ';
+    expect(
+      () => TranslationData.parse(jsonEncode(emptyPublisher)),
+      throwsFormatException,
+    );
+
+    final badDirection = fresh();
+    (badDirection['source'] as Map<String, dynamic>)['direction'] = 'sideways';
+    expect(
+      () => TranslationData.parse(jsonEncode(badDirection)),
+      throwsFormatException,
+    );
+
+    final badVerses = fresh();
+    ((badVerses['surahs'] as List).first as Map<String, dynamic>)['verses'] =
+        'نص';
+    expect(
+      () => TranslationData.parse(jsonEncode(badVerses)),
+      throwsFormatException,
+    );
+
+    expect(() => TranslationData.parse('[1,2]'), throwsFormatException);
+    expect(
+      () => TranslationData.parse('{"source": 42, "surahs": []}'),
+      throwsFormatException,
+    );
   });
 
   test('parsing one edition as another is refused', () {

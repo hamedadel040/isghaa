@@ -944,9 +944,14 @@ class QuizSession {
   double get percent => total == 0 ? 0 : correctCount / total;
 
   /// يجيب عن السؤال الحالي. يعيد null إن انتهت الجلسة أو سبقت
-  /// الإجابة عن هذا السؤال (لا تُحتسب إجابة ثانية).
+  /// الإجابة عن هذا السؤال (لا تُحتسب إجابة ثانية) أو كان
+  /// الاختيار خارج خيارات السؤال (لا يُحتسب خطأً ويقفل السؤال،
+  /// كما في جلسة تمارين التجويد).
   QuizAnswerOutcome? answer(int optionIndex) {
     if (isFinished || currentAnswered) return null;
+    if (optionIndex < 0 || optionIndex >= current.options.length) {
+      return null;
+    }
     final question = current;
     final correct = question.isCorrect(optionIndex);
     final earned = correct ? question.points : 0;
@@ -1042,6 +1047,11 @@ class QuizResultRecord {
     final score = json['score'];
     final maxScore = json['maxScore'];
     if (finishedAt == null ||
+        // تاريخ مستحيل/مستقبلي بعيد (سنة 9999 مثلًا) يسمّم
+        // ترتيب «الأحدث» وأفضل نتيجة للأبد؛ سجل جلسة حقيقية
+        // داخل هذا النطاق حتمًا.
+        finishedAt.year < 2000 ||
+        finishedAt.year > 2100 ||
         difficulty == null ||
         questionCount is! int ||
         correctCount is! int ||

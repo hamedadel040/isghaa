@@ -371,31 +371,87 @@ class SettingsController extends ChangeNotifier {
   AppSettings _settings = AppSettings();
   bool _loaded = false;
 
+  /// تحميل جارٍ يُشارَك بين النداءات المتزامنة، وعدّاد جيل يمنع
+  /// تحميلًا/إعادة قراءة بدأت قبل تحديث من دهس قيمة التحديث
+  /// الأحدث عند اكتمالها متأخرة.
+  Future<AppSettings>? _loading;
+  int _generation = 0;
+
+  /// حفظات متسلسلة بترتيب النداء: تحديثان سريعان (سلايدر ثم
+  /// سقف كاش) لا تنتهي حفظتهما بترتيب معكوس فيبقى القرص على
+  /// قيمة أقدم من الذاكرة.
+  Future<void> _saveQueue = Future<void>.value();
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _notify() {
+    // عملية غير متزامنة تكمل بعد إغلاق الصفحة المالكة لا ترمي.
+    if (!_disposed) notifyListeners();
+  }
+
   AppSettings get settings => _settings;
   bool get loaded => _loaded;
 
-  Future<AppSettings> load() async {
-    if (!_loaded) {
-      _settings = await _store.load();
+  Future<AppSettings> load() {
+    if (_loaded) return Future.value(_settings);
+    final loading = _loading;
+    if (loading != null) return loading;
+    final future = _readFromStore();
+    _loading = future;
+    future.then(
+      (_) => _forgetLoad(future),
+      onError: (_) => _forgetLoad(future),
+    );
+    return future;
+  }
+
+  void _forgetLoad(Future<AppSettings> future) {
+    if (identical(_loading, future)) _loading = null;
+  }
+
+  Future<AppSettings> _readFromStore([int? generationAtStart]) async {
+    final generation = generationAtStart ?? _generation;
+    final read = await _store.load();
+    // تحديث حدث أثناء القراءة أحدث منها؛ لا يدهسه اكتمالها.
+    if (generation == _generation) {
+      _settings = read;
       _loaded = true;
-      notifyListeners();
+      _notify();
     }
     return _settings;
   }
 
   /// إعادة قراءة قسرية من المخزن (بعد استعادة نسخة أو حذف شامل).
+  /// تنتظر الحفظات المدرجة أولًا حتى لا تقرأ قيمة قبل آخر تحديث،
+  /// وتحديث يحدث أثناء قراءتها لا يُدهس باكتمالها.
   Future<AppSettings> reload() async {
-    _settings = await _store.load();
-    _loaded = true;
-    notifyListeners();
-    return _settings;
+    final generation = _generation;
+    await _saveQueue;
+    return _readFromStore(generation);
   }
 
-  Future<void> update(AppSettings settings) async {
+  Future<void> update(AppSettings settings) {
+    final previous = _settings;
+    _generation++;
     _settings = settings;
     _loaded = true;
-    notifyListeners();
-    await _store.save(settings);
+    _notify();
+    final result = _saveQueue.then((_) => _store.save(settings));
+    _saveQueue = result.then<void>((_) {}, onError: (_) {});
+    return result.catchError((Object error) {
+      // فشل الحفظ لا يترك الذاكرة تدّعي قيمة ليست على القرص؛
+      // التراجع فقط إن لم يحدث تحديث أحدث بعد هذا.
+      if (identical(_settings, settings)) {
+        _settings = previous;
+        _notify();
+      }
+      throw error;
+    });
   }
 
   Future<void> updateMushafText(MushafTextSettings mushafText) =>
@@ -1549,6 +1605,10 @@ class LocalBackupService {
   /// فقط للواجهة (لتطلب كلمة المرور قبل المحاولة)؛ التحقق الكامل في
   /// [parseAsync]، وأي نص تالف يعيد false هنا ثم يُرفض هناك.
   static bool isEncryptedBackup(String raw) {
+    // فحص الترويسة لا يفكّ JSON ضخمًا قبل حد الحجم الذي يفرضه
+    // parseAsync؛ نص فوق الحد ليس نسخة صالحة أصلًا وسيُرفض هناك
+    // برسالة الحجم الصريحة.
+    if (raw.length > maxBackupChars) return false;
     try {
       final decoded = jsonDecode(raw.trim());
       return decoded is Map<String, dynamic> &&

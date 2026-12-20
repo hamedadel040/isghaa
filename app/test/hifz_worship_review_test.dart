@@ -115,7 +115,6 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -125,6 +124,9 @@ void main() {
     );
     expect(find.bySemanticsLabel(RegExp('أيام السبقي.*إنقاص')), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('دورة المنزل.*زيادة')), findsOneWidget);
+    // التخلص داخل جسم الاختبار: addTearDown يعمل بعد تحقق
+    // الإطار من المقابض فيفشل الاختبار رغم سلامة الواجهة.
+    semantics.dispose();
   });
 
   testWidgets('الذكر الحالي مختار دلاليًا في قائمة الأذكار', (tester) async {

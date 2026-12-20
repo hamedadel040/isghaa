@@ -268,18 +268,66 @@ class TranslationSource {
   /// سطر الإسناد الجاهز للعرض مع كل ترجمة.
   final String attribution;
 
-  factory TranslationSource.fromJson(Map<String, dynamic> json) =>
-      TranslationSource(
-        title: json['title'] as String,
-        publisher: json['publisher'] as String,
-        source: json['source'] as String,
-        key: json['key'] as String,
-        version: json['version'] as String,
-        url: json['url'] as String,
-        attribution: json['attribution'] as String,
-        languageCode: json['languageCode'] as String?,
-        direction: json['direction'] as String?,
+  /// شروط QuranEnc لإعادة النشر تفرض إسناد الناشر والمصدر ورقم
+  /// الإصدار؛ نقص أي حقل أو غياب العنوان/المصدر/الإصدار عن سطر
+  /// الإسناد الظاهر يوقف التحليل بدل عرض ترجمة بلا إسناد مكتمل
+  /// (نفس قاعدة التفسير). الأنواع الشاذة [FormatException] لا
+  /// TypeError من cast، حتى يلتقطها رجوع الحزمة للمضمّن بوصفها
+  /// بيانات تالفة لا خطأ برمجيًا.
+  factory TranslationSource.fromJson(Map<String, dynamic> json) {
+    String req(String key) {
+      final value = json[key];
+      if (value is! String || value.trim().isEmpty) {
+        throw FormatException('translation source missing "$key"');
+      }
+      return value;
+    }
+
+    String? opt(String key) {
+      final value = json[key];
+      if (value == null) return null;
+      if (value is! String || value.trim().isEmpty) {
+        throw FormatException('translation source bad "$key"');
+      }
+      return value;
+    }
+
+    final source = TranslationSource(
+      title: req('title'),
+      publisher: req('publisher'),
+      source: req('source'),
+      key: req('key'),
+      version: req('version'),
+      url: req('url'),
+      attribution: req('attribution'),
+      languageCode: opt('languageCode'),
+      direction: opt('direction'),
+    );
+    if (!source.url.startsWith('https://') ||
+        !source.url.contains(source.key)) {
+      throw FormatException(
+        'translation source url/key mismatch: ${source.url}',
       );
+    }
+    // اتجاه غير rtl/ltr (تلف بيانات) لا يمر بوصفه ltr ضمنيًا
+    // لمجرد أنه ليس rtl.
+    if (source.direction != null &&
+        source.direction != 'rtl' &&
+        source.direction != 'ltr') {
+      throw FormatException(
+        'translation source bad direction: ${source.direction}',
+      );
+    }
+    for (final marker in [source.title, source.source, source.version]) {
+      if (!source.attribution.contains(marker)) {
+        throw FormatException(
+          'translation attribution missing "$marker" (publisher/source/'
+          'version attribution is a republication term)',
+        );
+      }
+    }
+    return source;
+  }
 }
 
 /// ترجمة آية واحدة وحواشيها كما في المصدر حرفيًا.
@@ -441,10 +489,16 @@ class TranslationData {
     TranslationEdition edition = TranslationEdition.english,
     ContentOrigin origin = ContentOrigin.bundled,
   }) {
-    final json = jsonDecode(raw) as Map<String, dynamic>;
-    final source = TranslationSource.fromJson(
-      json['source'] as Map<String, dynamic>,
-    );
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('translation data is not an object');
+    }
+    final json = decoded;
+    final rawSource = json['source'];
+    if (rawSource is! Map<String, dynamic>) {
+      throw const FormatException('translation data missing source block');
+    }
+    final source = TranslationSource.fromJson(rawSource);
     if (source.key != edition.key) {
       throw FormatException(
         'translation data key ${source.key} does not match ${edition.key}',
@@ -464,31 +518,38 @@ class TranslationData {
         'edition ${edition.key}',
       );
     }
-    final entries = json['surahs'] as List<dynamic>;
-    if (entries.length != 114) {
+    final entries = json['surahs'];
+    if (entries is! List || entries.length != 114) {
       throw FormatException(
-        'translation data must hold 114 surahs, found ${entries.length}',
+        'translation data must hold 114 surahs, found '
+        '${entries is List ? entries.length : entries.runtimeType}',
       );
     }
     final surahs = <List<AyahTranslation>>[];
     var total = 0;
     for (var i = 0; i < entries.length; i++) {
-      final entry = entries[i] as Map<String, dynamic>;
-      if (entry['n'] != i + 1) {
+      final entry = entries[i];
+      if (entry is! Map<String, dynamic> || entry['n'] != i + 1) {
         throw FormatException(
-          'translation surah out of order at index $i: n=${entry['n']}',
+          'translation surah out of order at index $i: '
+          'n=${entry is Map ? entry['n'] : entry.runtimeType}',
         );
       }
+      final rawVerses = entry['verses'];
+      if (rawVerses is! List) {
+        throw FormatException('translation surah ${i + 1} has no verses');
+      }
       final verses = <AyahTranslation>[];
-      for (final v in entry['verses'] as List<dynamic>) {
-        final verse = v as Map<String, dynamic>;
-        final text = verse['t'] as String;
-        if (text.trim().isEmpty) {
+      for (final v in rawVerses) {
+        if (v is! Map<String, dynamic>) {
+          throw FormatException('translation surah ${i + 1} bad entry');
+        }
+        final text = v['t'];
+        final footnotes = v['f'];
+        if (text is! String || text.trim().isEmpty || footnotes is! String) {
           throw FormatException('translation surah ${i + 1} has empty entry');
         }
-        verses.add(
-          AyahTranslation(text: text, footnotes: verse['f'] as String),
-        );
+        verses.add(AyahTranslation(text: text, footnotes: footnotes));
       }
       if (verses.isEmpty) {
         throw FormatException('translation surah ${i + 1} is empty');

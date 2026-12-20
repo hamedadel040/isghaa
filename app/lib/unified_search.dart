@@ -638,6 +638,11 @@ class UnifiedSearchIndex {
     _snippetNormalizedCache.clear();
     _snippetStemCache.clear();
     _snippetFoldedCache.clear();
+    // النصوص المطوية صوتيًا لكل مدخل (أربع نسخ) كاش قابل
+    // لإعادة البناء كسولًا كالبقية؛ بقاؤه بعد إخلاء ضغط الذاكرة
+    // كان يبقي أثقل جزء من كاشات الاستعلام حيًا ما دامت شاشة
+    // البحث ممسكة بالفهرس.
+    _foldedEntries = null;
   }
 
   static Map<int, List<String>> _bigramsOf(Iterable<String> words) {
@@ -900,7 +905,10 @@ class UnifiedSearchIndex {
     int limit = 50,
   }) {
     final watch = Stopwatch()..start();
-    final phrase = normalizeSearchText(query);
+    // لصق نص ضخم في حقل البحث لا يُطبَّع ويُقسَّم كاملًا: البحث
+    // يأخذ [maxTerms] كلمات أصلًا، فما بعد حد سخي لا يغيّر نتيجة.
+    final boundedQuery = query.length > 1000 ? query.substring(0, 1000) : query;
+    final phrase = normalizeSearchText(boundedQuery);
     final terms = phrase
         .split(' ')
         .where((term) => term.isNotEmpty)

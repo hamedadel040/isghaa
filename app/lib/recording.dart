@@ -14,6 +14,7 @@
 // الحالة موجودة في الواجهة للوهمي ولأي تنفيذ مستقبلي أدق.
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show Random;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
@@ -39,6 +40,22 @@ class RecorderPermissionException implements Exception {
 
   @override
   String toString() => 'RecorderPermissionException($permission): $messageAr';
+}
+
+/// تطبيع معجمي لمسار مطلق: يحلّ «.» و«..» والمقاطع الفارغة بلا
+/// لمس القرص (لا روابط رمزية: حذف رابط داخل المجلد يحذف الرابط
+/// نفسه لا هدفه). «..» عند الجذر يبقى عند الجذر.
+String _normalizeAbsolutePath(String path) {
+  final segments = <String>[];
+  for (final segment in path.split('/')) {
+    if (segment.isEmpty || segment == '.') continue;
+    if (segment == '..') {
+      if (segments.isNotEmpty) segments.removeLast();
+    } else {
+      segments.add(segment);
+    }
+  }
+  return '/${segments.join('/')}';
 }
 
 /// مسجل حقيقي عبر حزمة record: WAV ‏16kHz mono.
@@ -79,6 +96,11 @@ class DeviceRecorder implements RecorderPort {
   RecorderPermission _permission = RecorderPermission.unknown;
   bool _recording = false;
   bool _paused = false;
+
+  /// بدء جارٍ لم يكتمل: بدء ثانٍ متزامن كان يمر من فحص
+  /// [_recording] (لا يُضبط إلا بعد بدء المنصة) فيفتح تسجيلين.
+  bool _starting = false;
+  int _startCounter = 0;
   String? _currentFilePath;
   String? _lastRecordingPath;
 
@@ -128,25 +150,34 @@ class DeviceRecorder implements RecorderPort {
 
   @override
   Future<void> start() async {
-    if (_recording) throw StateError('التسجيل جارٍ بالفعل');
+    if (_recording || _starting) throw StateError('التسجيل جارٍ بالفعل');
     if (_permission != RecorderPermission.granted) {
       throw RecorderPermissionException(_permission);
     }
-    // الإذن قد يُسحب من إعدادات الجهاز بعد منحه: إعادة فحص بلا
-    // طلب جديد، فلا يبدأ تسجيل صامت/فاشل بلا رسالة إذن واضحة.
-    if (!await _recorder.hasPermission(request: false)) {
-      _permission = RecorderPermission.denied;
-      throw const RecorderPermissionException(RecorderPermission.denied);
+    _starting = true;
+    try {
+      // الإذن قد يُسحب من إعدادات الجهاز بعد منحه: إعادة فحص بلا
+      // طلب جديد، فلا يبدأ تسجيل صامت/فاشل بلا رسالة إذن واضحة.
+      if (!await _recorder.hasPermission(request: false)) {
+        _permission = RecorderPermission.denied;
+        throw const RecorderPermissionException(RecorderPermission.denied);
+      }
+      final dir = await _recordingsDirectory();
+      await dir.create(recursive: true);
+      // اسم فريد حتى لو رجعت ساعة الجهاز أو بدأ تسجيلان في
+      // المللي ثانية نفسها: الطابع وحده كان يكتب فوق تسجيل سابق.
+      final stamp = _clock().millisecondsSinceEpoch;
+      final unique =
+          '${_startCounter++}_${Random.secure().nextInt(1 << 32).toRadixString(16)}';
+      final path = '${dir.path}/tasmee_${stamp}_$unique.wav';
+      _listenForPlatformStop();
+      await _recorder.start(recordConfig, path: path);
+      _recording = true;
+      _paused = false;
+      _currentFilePath = path;
+    } finally {
+      _starting = false;
     }
-    final dir = await _recordingsDirectory();
-    await dir.create(recursive: true);
-    final stamp = _clock().millisecondsSinceEpoch;
-    final path = '${dir.path}/tasmee_$stamp.wav';
-    _listenForPlatformStop();
-    await _recorder.start(recordConfig, path: path);
-    _recording = true;
-    _paused = false;
-    _currentFilePath = path;
   }
 
   @override
@@ -190,9 +221,15 @@ class DeviceRecorder implements RecorderPort {
       throw StateError('لا يمكن حذف تسجيل جارٍ؛ أوقفه أولًا');
     }
     // حذف مقيد بمجلد التسجيلات: مسار خارجي لا يحذف ملفات أخرى.
+    // File.absolute لا يطبّع «..» (مُتحقق منه)، فمسار مثل
+    // recordings/../secret كان يمر من فحص البادئة ويحذف خارجه؛
+    // التطبيع المعجمي للمقاطع هنا هو الحارس الفعلي.
     final dir = await _recordingsDirectory();
-    final normalizedDir = Directory(dir.path).absolute.path;
-    if (!File(path).absolute.path.startsWith('$normalizedDir/')) {
+    final normalizedDir = _normalizeAbsolutePath(
+      Directory(dir.path).absolute.path,
+    );
+    final normalizedPath = _normalizeAbsolutePath(File(path).absolute.path);
+    if (!normalizedPath.startsWith('$normalizedDir/')) {
       throw ArgumentError.value(path, 'path', 'خارج مجلد التسجيلات');
     }
     final file = File(path);
@@ -414,6 +451,11 @@ class RecordingController extends ChangeNotifier {
   Duration _lastDuration = Duration.zero;
   bool _busy = false;
 
+  /// بعد [dispose] لا إشعار ولا بدء جديد: عملية غير متزامنة كانت
+  /// جارية (طلب إذن مثلًا) قد تكمل بعد إغلاق الشاشة، و
+  /// notifyListeners بعد dispose يرمي، وبدء الميكروفون بعده تسريب.
+  bool _disposed = false;
+
   RecordingPhase get phase => _phase;
   RecorderPermission get permission => recorder.permission;
   bool get isRecording => _phase == RecordingPhase.recording;
@@ -449,7 +491,9 @@ class RecordingController extends ChangeNotifier {
   Duration get elapsed {
     final started = _startedAt;
     if (isRecording && started != null) {
-      return _accumulated + _clock().difference(started);
+      // ساعة جهاز ترجع للخلف (ضبط يدوي/NTP) لا تجعل المنقضي سالبًا.
+      final segment = _clock().difference(started);
+      return _accumulated + (segment.isNegative ? Duration.zero : segment);
     }
     if (isPaused) return _accumulated;
     return _lastDuration;
@@ -463,12 +507,12 @@ class RecordingController extends ChangeNotifier {
     _phase = phase;
     _messageTemplate = messageAr;
     _messageArgs = messageArgs;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   /// يبدأ التسجيل بعد طلب الإذن. يعيد true إن بدأ فعلًا.
   Future<bool> startRecording() async {
-    if (_busy || hasLiveRecording) return false;
+    if (_disposed || _busy || hasLiveRecording) return false;
     _busy = true;
     try {
       await playback?.stop();
@@ -483,6 +527,7 @@ class RecordingController extends ChangeNotifier {
           return false;
         }
       }
+      if (_disposed) return false;
       await recorder.start();
       _startedAt = _clock();
       _accumulated = Duration.zero;
@@ -493,7 +538,7 @@ class RecordingController extends ChangeNotifier {
       _uploadPreview = null;
       _ticker?.cancel();
       _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
-        if (isRecording) notifyListeners();
+        if (isRecording && !_disposed) notifyListeners();
       });
       _set(RecordingPhase.recording, messageAr: 'جارٍ التسجيل…');
       return true;
@@ -524,7 +569,7 @@ class RecordingController extends ChangeNotifier {
   /// جاريًا/فشل/كان الملف تالفًا أو قصيرًا (الحالة والرسالة
   /// توضحان، ولا يُعرض للتحليل).
   Future<String?> stopRecording() async {
-    if (_busy || !hasLiveRecording) return null;
+    if (_disposed || _busy || !hasLiveRecording) return null;
     _busy = true;
     try {
       final path = await recorder.stop();
@@ -545,12 +590,15 @@ class RecordingController extends ChangeNotifier {
 
   /// يوقف مؤقتًا بطلب المستخدم؛ الاستئناف في الملف نفسه.
   Future<bool> pauseRecording() async {
-    if (_busy || !isRecording) return false;
+    if (_disposed || _busy || !isRecording) return false;
     _busy = true;
     try {
       await recorder.pause();
       final started = _startedAt;
-      if (started != null) _accumulated += _clock().difference(started);
+      if (started != null) {
+        final segment = _clock().difference(started);
+        if (!segment.isNegative) _accumulated += segment;
+      }
       _startedAt = null;
       _set(
         RecordingPhase.paused,
@@ -572,7 +620,7 @@ class RecordingController extends ChangeNotifier {
   /// يستأنف تسجيلًا موقوفًا مؤقتًا. فشله (جهاز إدخال أخذته
   /// مقاطعة) يبقيه موقوفًا قابلًا للحفظ/الإلغاء، لا «يسجل» كذبًا.
   Future<bool> resumeRecording() async {
-    if (_busy || !isPaused) return false;
+    if (_disposed || _busy || !isPaused) return false;
     _busy = true;
     try {
       await recorder.resume();
@@ -595,7 +643,7 @@ class RecordingController extends ChangeNotifier {
 
   /// يلغي التسجيل الحي ويحذف ما كُتب منه؛ لا ملف ولا تحليل بعده.
   Future<bool> cancelRecording() async {
-    if (_busy || !hasLiveRecording) return false;
+    if (_disposed || _busy || !hasLiveRecording) return false;
     _busy = true;
     try {
       final livePath = recorder.currentFilePath;
@@ -784,7 +832,9 @@ class RecordingController extends ChangeNotifier {
   Future<bool> playRecording() async {
     final path = _recordingPath;
     final player = playback;
-    if (path == null || player == null || hasLiveRecording) return false;
+    if (_disposed || path == null || player == null || hasLiveRecording) {
+      return false;
+    }
     try {
       await player.play(path);
       _set(RecordingPhase.playing, messageAr: 'جارٍ تشغيل تسجيلك…');
@@ -809,7 +859,7 @@ class RecordingController extends ChangeNotifier {
   /// يحذف آخر تسجيل من الجهاز (يوقف التشغيل أولًا؛ وإن كان التسجيل
   /// جاريًا يوقفه ثم يحذف). يعيد true إن حُذف فعلًا.
   Future<bool> deleteRecording() async {
-    if (_busy) return false;
+    if (_disposed || _busy) return false;
     if (hasLiveRecording) await stopRecording();
     final path = _recordingPath ?? _invalidPath;
     if (path == null) return false;
@@ -860,6 +910,7 @@ class RecordingController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _ticker?.cancel();
     _completeSub?.cancel();
     _stoppedSub?.cancel();

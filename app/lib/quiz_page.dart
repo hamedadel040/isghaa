@@ -723,7 +723,10 @@ class _QuizPageState extends State<QuizPage> {
                 ],
                 const SizedBox(height: 12),
                 Text(
-                  QuizHistory.encouragementFor(session.percent),
+                  // الرسالة عربية المصدر ولها ترجمتان في القاموس؛
+                  // بلا .tr ظهرت عربية في واجهتَي en/id.
+                  QuizHistory.encouragementFor(session.percent)
+                      .tr(context.language),
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyLarge,
                 ),

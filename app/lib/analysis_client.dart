@@ -2087,9 +2087,18 @@ class AnalysisClient {
     _ensureConfigured();
     try {
       final streamed = await _http.send(request).timeout(requestTimeout);
-      // سقف قراءة الرد: رد شاذ/ضخم لا يملأ ذاكرة الجهاز.
+      // سقف قراءة الرد: رد شاذ/ضخم لا يملأ ذاكرة الجهاز. ومهلة
+      // كلية للقراءة كلها: مهلة الخمول وحدها لا تقطع خادمًا يقطّر
+      // بايتًا قبل كل مهلة فيعلّق المتابعة بلا نهاية عملية.
       final chunks = <int>[];
+      final readWatch = Stopwatch()..start();
       await for (final chunk in streamed.stream.timeout(requestTimeout)) {
+        if (readWatch.elapsed > requestTimeout) {
+          throw TimeoutException(
+            'analysis response read exceeded total timeout',
+            requestTimeout,
+          );
+        }
         chunks.addAll(chunk);
         if (chunks.length > kMaxAnalysisResponseBytes) {
           throw _unreadableResponse(

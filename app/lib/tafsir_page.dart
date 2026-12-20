@@ -192,7 +192,10 @@ class TafsirPage extends StatefulWidget {
 }
 
 class _TafsirPageState extends State<TafsirPage> {
-  late int _surah = widget.surah;
+  // سورة ابتدائية خارج 1..114 (رابط قديم/مرجع شاذ) تُحصر من
+  // البداية: بلا حصر يعرض المنتقي أقرب سورة بينما المحتوى
+  // لسورة غير موجودة فلا تفسير ولا تنقّل.
+  late int _surah = widget.surah.clamp(1, 114);
   late int _ayah = widget.ayah;
   late final Future<TafsirData> _future = widget.data != null
       ? Future.value(widget.data)

@@ -880,9 +880,21 @@ class InMemoryPackStore implements PackStore {
 /// كل حزمة في مجلدها، والأجزاء بلاحقة `.part`، والمانيفست ملف
 /// واحد بجانبها. التثبيت إعادة تسمية داخل المجلد نفسه.
 class FilePackStore implements PackStore {
-  FilePackStore(this.root);
+  FilePackStore(
+    this.root, {
+    this.maxFileBytes = 64 * 1024 * 1024,
+    this.maxManifestBytes = 256 * 1024,
+  });
 
   final Directory root;
+
+  /// سقف قراءة ملف واحد (مثبت/جزء): أكبر ملف كتالوج حالي نحو
+  /// 5.9MB، فملف أضخم من السقف على القرص تالف/معبث به حتمًا
+  /// ولا يُقرأ كاملًا في الذاكرة قبل فحص حجمه وبصمته.
+  final int maxFileBytes;
+
+  /// سقف قراءة المانيفست قبل تحليله (يطابق حد المدير).
+  final int maxManifestBytes;
 
   Directory _packDir(String packId) {
     _checkSegment(packId, 'packId');
@@ -919,7 +931,12 @@ class FilePackStore implements PackStore {
   @override
   Future<List<int>> readPartial(String packId, String fileName) async {
     final file = _partialFile(packId, fileName);
-    return await file.exists() ? file.readAsBytes() : const [];
+    if (!await file.exists() || await file.length() > maxFileBytes) {
+      // جزء فوق السقف تالف: فارغ هنا يعني فشل حجم/بصمة عند
+      // التحقق فيُرمى، بدل تحميله كاملًا في الذاكرة.
+      return const [];
+    }
+    return file.readAsBytes();
   }
 
   @override
@@ -939,7 +956,12 @@ class FilePackStore implements PackStore {
   @override
   Future<List<int>?> readInstalled(String packId, String fileName) async {
     final file = _installedFile(packId, fileName);
-    return await file.exists() ? file.readAsBytes() : null;
+    if (!await file.exists() || await file.length() > maxFileBytes) {
+      // مثبت فوق السقف تالف/معبث به: null هنا يعني فشل تحقق
+      // فيُحذف ويُعرض المضمّن، بدل قراءته كاملًا في الذاكرة.
+      return null;
+    }
+    return file.readAsBytes();
   }
 
   @override
@@ -951,8 +973,15 @@ class FilePackStore implements PackStore {
   File get _manifestFile => File('${root.path}/manifest.json');
 
   @override
-  Future<String?> readManifest() async =>
-      await _manifestFile.exists() ? _manifestFile.readAsString() : null;
+  Future<String?> readManifest() async {
+    final file = _manifestFile;
+    if (!await file.exists() || await file.length() > maxManifestBytes) {
+      // مانيفست متضخم لا يُقرأ كاملًا قبل حد الحجم؛ المدير
+      // يعامل غيابه «لا شيء مثبت» بأمان.
+      return null;
+    }
+    return file.readAsString();
+  }
 
   static int _manifestTmpCounter = 0;
 
@@ -1063,6 +1092,11 @@ class ContentPackManager extends ChangeNotifier {
   /// حذفها أو إعادة تحميل الحالات أثناء التحقق يسبق حكم البصمة
   /// أو يبعث حالة محذوفة، فيُرفضان حتى ينتهي.
   final Set<String> _verifying = {};
+
+  /// تحقق بصمة جارٍ لكل حزمة يُشارَك بين القراءات المتزامنة:
+  /// فتحان لنفس الترجمة/الرواية معًا لا يرفض ثانيهما فيرجع
+  /// للمضمّن أو «نزّلها أولًا» رغم سلامة الحزمة.
+  final Map<String, Future<bool>> _verifyFutures = {};
 
   /// إصدار الكتالوج الذي تنتمي إليه أجزاء `.part` المحفوظة لكل
   /// حزمة، مسجل في المانيفست قبل أول بايت: جزء من إصدار أقدم لا
@@ -1667,22 +1701,33 @@ class ContentPackManager extends ChangeNotifier {
 
   /// يعيد التحقق من بصمات المثبت (تلف تخزين/عبث). عند الفشل تعود
   /// الحزمة «غير منزلة» ويُحذف التالف حتى لا يُعرض نص مشكوك فيه.
-  Future<bool> verifyInstalled(String packId) async {
+  Future<bool> verifyInstalled(String packId) {
     final pack = packById(packId);
     final state = _states[packId]!;
-    if (_activeDownloads.contains(packId) || _verifying.contains(packId)) {
+    if (_activeDownloads.contains(packId)) {
       throw const PackException(PackErrorCode.alreadyDownloading);
     }
-    if (!state.isInstalled) return false;
+    final inFlight = _verifyFutures[packId];
+    if (inFlight != null) return inFlight;
+    if (!state.isInstalled) return Future.value(false);
     if (comparePackVersions(state.installedVersion!, pack.version) != 0) {
       // إصدار أقدم من الكتالوج: بصماته ليست بصمات الكتالوج الحالي،
       // فلا حكم هنا؛ التحديث هو الطريق.
-      return true;
+      return Future.value(true);
     }
     _verifying.add(packId);
-    try {
-      return await _verifyInstalledFiles(pack, state);
-    } finally {
+    final future = _verifyInstalledFiles(pack, state);
+    _verifyFutures[packId] = future;
+    future.then(
+      (_) => _forgetVerify(packId, future),
+      onError: (_) => _forgetVerify(packId, future),
+    );
+    return future;
+  }
+
+  void _forgetVerify(String packId, Future<bool> future) {
+    if (identical(_verifyFutures[packId], future)) {
+      _verifyFutures.remove(packId);
       _verifying.remove(packId);
     }
   }

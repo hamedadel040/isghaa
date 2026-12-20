@@ -110,10 +110,17 @@ class DeviceIdentity {
     if (raw is String && raw.length <= 64) {
       final parsed = DateTime.tryParse(raw);
       if (parsed != null &&
+          parsed.isAfter(now) &&
           parsed.isBefore(now.add(const Duration(days: 366)))) {
         return parsed;
       }
-      if (parsed != null) return null;
+      if (parsed != null &&
+          !parsed.isBefore(now.add(const Duration(days: 366)))) {
+        return null;
+      }
+      // انتهاء في الماضي (ساعة جهاز متقدمة أو رد مشوّه): لا يُحفظ
+      // توكن «منتهٍ» يُعاد التسجيل بسببه عند كل تحليل؛ جرّب
+      // expires_in_seconds أدناه، وإن غاب فالرد مرفوض.
     }
     final seconds = json['expires_in_seconds'];
     // سقف سنة: انتهاء أبعد من ذلك ردّ مشوّه/مصنع لا يُحفظ.

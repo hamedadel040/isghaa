@@ -145,4 +145,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(data.tafsirFor(112, 1)!), findsOneWidget);
   });
+
+  testWidgets('page clamps an out-of-range initial surah', (tester) async {
+    // مرجع شاذ (سورة 999): المنتقي والمحتوى والعدّاد على أقرب
+    // سورة حقيقية، لا منتقي يعرض 114 ومحتوى «لا تفسير».
+    final data = loadFromFile();
+    await tester.pumpWidget(
+      MaterialApp(home: TafsirPage(surah: 999, ayah: 1, data: data)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(data.tafsirFor(114, 1)!), findsOneWidget);
+    expect(find.text('١ / ٦'), findsOneWidget);
+    expect(find.text('لا يوجد تفسير متاح لهذه الآية'), findsNothing);
+  });
 }

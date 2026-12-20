@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/adhkar.dart';
+import 'package:muaalem_app/i18n.dart';
 import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/quiz.dart';
 import 'package:muaalem_app/quiz_page.dart';
@@ -285,6 +287,16 @@ void main() {
       expect(record.difficulty, QuizDifficulty.medium);
     });
 
+    test('out-of-range choice is refused, not counted wrong', () {
+      final session = QuizSession([manualQuestion()]);
+      expect(session.answer(-1), isNull);
+      expect(session.answer(4), isNull);
+      expect(session.currentAnswered, isFalse);
+      expect(session.score, 0);
+      // والسؤال ما زال قابلًا للإجابة بعدها.
+      expect(session.answer(1)!.correct, isTrue);
+    });
+
     test('points are for correctness only, never for speed', () {
       // مؤقت مفعّل أو لا: الصواب بنقاط السؤال كاملة دائمًا، فلا
       // يُظلم البطيء المتقن ولا تُكافأ العجلة. وبهذا لا تتجاوز
@@ -460,6 +472,18 @@ void main() {
       );
     });
 
+    test('far-future stored record is dropped, not poisoning order', () {
+      final poisoned = record(200, at: DateTime(9999, 1, 1)).toJson();
+      expect(QuizResultRecord.fromJson(poisoned), isNull);
+      final history = QuizHistory.decode(
+        jsonEncode({
+          'v': 1,
+          'records': [poisoned],
+        }),
+      );
+      expect(history.isEmpty, isTrue);
+    });
+
     test('memory store persists a copy', () async {
       final store = MemoryQuizScoreStore();
       expect((await store.load()).isEmpty, isTrue);
@@ -475,6 +499,16 @@ void main() {
     test('encouragement is positive at every level', () {
       for (final percent in [0.0, 0.3, 0.5, 0.7, 0.9, 1.0]) {
         expect(QuizHistory.encouragementFor(percent), isNotEmpty);
+      }
+    });
+
+    test('encouragement has en/id renderings for the result page', () {
+      // صفحة النتيجة تمرّر الرسالة على .tr؛ بلا ترجمة في القاموس
+      // تعود عربية في واجهتَي en/id.
+      for (final percent in [0.0, 0.5, 0.7, 0.9]) {
+        final arabic = QuizHistory.encouragementFor(percent);
+        expect(arabic.tr(AppLanguage.en), isNot(arabic), reason: arabic);
+        expect(arabic.tr(AppLanguage.id), isNot(arabic), reason: arabic);
       }
     });
   });

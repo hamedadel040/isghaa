@@ -218,6 +218,18 @@ class BackupRestoreService {
 
   LocalBackupService get backupService => _backup;
 
+  /// عمليات الاستبدال/التراجع/الحذف متسلسلة: نداءان متزامنان
+  /// (ضغطة مزدوجة، أو تراجع أثناء استرجاع) لا يتشابكان على
+  /// خانة الأمان نفسها فيدهس أحدهما لقطة الآخر أو يطبّق فوق
+  /// حالة نصف مكتوبة. المعاينة والحالة قراءتان لا تدخلان الطابور.
+  Future<void> _mutationQueue = Future<void>.value();
+
+  Future<T> _enqueue<T>(Future<T> Function() operation) {
+    final result = _mutationQueue.then((_) => operation());
+    _mutationQueue = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
+
   // --- الحالة والمعاينة ---------------------------------------------------
 
   Future<LocalDataStatus> status() async {
@@ -342,6 +354,11 @@ class BackupRestoreService {
   Future<SafeRestoreResult> applyWithSafety(
     ParsedBackup backup, {
     ReciterDownloadManager? manager,
+  }) => _enqueue(() => _applyWithSafety(backup, manager: manager));
+
+  Future<SafeRestoreResult> _applyWithSafety(
+    ParsedBackup backup, {
+    ReciterDownloadManager? manager,
   }) async {
     final prefs = await _prefsProvider();
     final safety = await _captureSafety(
@@ -368,6 +385,10 @@ class BackupRestoreService {
   /// الحالة الحالية تُحفظ لقطة أمان جديدة أولًا، فالتراجع نفسه
   /// قابل للتراجع. يرمي إن لا نسخة أمان صالحة.
   Future<SafeRestoreResult> undoLastRestore({
+    ReciterDownloadManager? manager,
+  }) => _enqueue(() => _undoLastRestore(manager: manager));
+
+  Future<SafeRestoreResult> _undoLastRestore({
     ReciterDownloadManager? manager,
   }) async {
     final prefs = await _prefsProvider();
@@ -404,6 +425,10 @@ class BackupRestoreService {
   /// مما يدعمه التطبيق. خانة النسخة تبقى بعد الاسترجاع (حذفها
   /// قرار مستقل في الواجهة)، وعلامة المخطط لا تُلمس.
   Future<SafeRestoreResult> restoreMigrationBackup({
+    ReciterDownloadManager? manager,
+  }) => _enqueue(() => _restoreMigrationBackup(manager: manager));
+
+  Future<SafeRestoreResult> _restoreMigrationBackup({
     ReciterDownloadManager? manager,
   }) async {
     final prefs = await _prefsProvider();
@@ -471,14 +496,18 @@ class BackupRestoreService {
   }
 
   /// حذف نسخة الأمان المحفوظة بطلب صريح من المستخدم.
-  Future<bool> deleteSafetyCopy() async {
+  Future<bool> deleteSafetyCopy() => _enqueue(_deleteSafetyCopy);
+
+  Future<bool> _deleteSafetyCopy() async {
     final prefs = await _prefsProvider();
     if (!prefs.containsKey(kPreRestoreSafetyKey)) return true;
     return prefs.remove(kPreRestoreSafetyKey);
   }
 
   /// حذف نسخة ما قبل الترقية بطلب صريح من المستخدم.
-  Future<bool> deleteMigrationBackup() async {
+  Future<bool> deleteMigrationBackup() => _enqueue(_deleteMigrationBackup);
+
+  Future<bool> _deleteMigrationBackup() async {
     final prefs = await _prefsProvider();
     if (!prefs.containsKey(kMigrationBackupKey)) return true;
     return prefs.remove(kMigrationBackupKey);
@@ -510,16 +539,28 @@ class BackupRestoreService {
     }
     final downloads = manager?.toJson() ?? const <Map<String, Object?>>[];
     final createdAt = _clock().toUtc();
-    final json = jsonEncode({
-      'format': 'isghaa-pre-restore-safety',
-      'version': 1,
-      'reason': reason.name,
-      'createdAt': createdAt.toIso8601String(),
-      'entries': {
-        for (final e in entries.entries) e.key: _encodeEntry(e.value),
-      },
-      'downloads': downloads,
-    });
+    final String json;
+    try {
+      json = jsonEncode({
+        'format': 'isghaa-pre-restore-safety',
+        'version': 1,
+        'reason': reason.name,
+        'createdAt': createdAt.toIso8601String(),
+        'entries': {
+          for (final e in entries.entries) e.key: _encodeEntry(e.value),
+        },
+        'downloads': downloads,
+      });
+    } catch (_) {
+      // بيانات وصفية/قيم لا يقبلها JSON: إلغاء مهيكل قبل اللمس،
+      // لا استثناء خام يصل الواجهة بلا معنى.
+      throw const BackupException(
+        'تعذّر حفظ نسخة أمان من بياناتك الحالية، فأُلغي الاسترجاع قبل لمس أي شيء.',
+        'A safety copy of your current data could not be saved, so '
+            'the restore was canceled before touching anything.',
+        BackupErrorKind.safetyCopyFailed,
+      );
+    }
     if (json.length > kSafetySnapshotMaxChars) {
       throw const BackupException(
         'بياناتك الحالية أكبر من أن تُحفظ نسخة أمان منها على الجهاز، فأُلغي الاسترجاع قبل لمس أي شيء.',
@@ -781,7 +822,10 @@ bool _isSupportedValue(Object? value) =>
     value is String ||
     value is int ||
     value is bool ||
-    value is double ||
+    // double غير منتهٍ (NaN/Infinity من بيانات تالفة/مستقبلية)
+    // لا يقبله JSON: عدّه مدعومًا كان يجعل jsonEncode يرمي
+    // استثناء خامًا بدل رفض مهيكل قبل لمس أي بيانات.
+    (value is double && value.isFinite) ||
     value is List<String>;
 
 bool _valuesEqual(Object? a, Object? b) {
@@ -811,7 +855,8 @@ Object? _decodeEntry(Object? raw) {
     'string' => value is String ? value : _invalidEntry,
     'int' => value is int ? value : _invalidEntry,
     'bool' => value is bool ? value : _invalidEntry,
-    'double' => value is num ? value.toDouble() : _invalidEntry,
+    'double' =>
+      value is num && value.isFinite ? value.toDouble() : _invalidEntry,
     'stringList' =>
       value is List<dynamic> && value.every((e) => e is String)
           ? [for (final e in value) e as String]

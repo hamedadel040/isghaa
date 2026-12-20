@@ -36,11 +36,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show compute, debugPrint;
 import 'package:flutter/services.dart' show ByteData, FontLoader;
 import 'package:path_provider/path_provider.dart';
 
 import 'content_packs.dart';
+import 'kids.dart' show sha256Hex;
 
 /// من أين قُرئ محتوى معروض فعلًا: مضمّنًا أم من حزمة منزلة.
 /// يُحمل مع البيانات المحللة حتى تكون الإجابة قابلة للاختبار
@@ -150,12 +151,24 @@ class PackContentSource {
           packId,
           fontFile.name,
         );
-        if (fontBytes == null) return null;
+        // البايتات التي ستُحمَّل خطًا هي نفسها المتحقق منها:
+        // تبديل الملف بين verifyInstalled والقراءة لا يمر.
+        if (fontBytes == null ||
+            fontBytes.length != fontFile.sizeBytes ||
+            await _sha256(fontBytes) != fontFile.sha256) {
+          return null;
+        }
         await _fontLoader(family, fontBytes);
         _loadedFonts.add(key);
       }
       final bytes = await manager.store.readInstalled(packId, fileName);
-      if (bytes == null) return null;
+      // إعادة بصمة على البايتات المقروءة فعلًا، لا على قراءة
+      // التحقق السابقة: عبث/تلف بين القراءتين لا يُعرض.
+      if (bytes == null ||
+          bytes.length != file.sizeBytes ||
+          await _sha256(bytes) != file.sha256) {
+        return null;
+      }
       // فك صارم: بايتات ليست UTF-8 سليمًا لا تُعرض مشوّهة.
       final text = utf8.decode(bytes);
       await _markInUseQuietly(manager, pack);
@@ -198,6 +211,12 @@ class PackContentSource {
       // تثبيت/استخدام تعذّر حفظه: العرض يمضي، والفتح التالي يعيد.
     }
   }
+
+  /// بصمة في isolate للكبير حتى لا تتجمد الواجهة عند كل فتح،
+  /// كتحقق المدير نفسه.
+  static Future<String> _sha256(List<int> bytes) => bytes.length > 512 * 1024
+      ? compute(sha256Hex, bytes)
+      : Future.value(sha256Hex(bytes));
 
   Future<void> _unpinQuietly(ContentPackManager manager, String packId) async {
     try {
