@@ -545,6 +545,20 @@ void main() {
       c.dispose();
     });
 
+    test('دخول بلا استعادة سابقة ينتظرها ولا يُرفض صامتًا', () async {
+      // انحدار CI: حارس restoring في _beginOperation كان يرفض
+      // أي دخول/تسجيل لم يسبقه restore() صريح (رحلات المزامنة
+      // تنشئ المتحكم وتدخل مباشرة)، فيفشل بصمت بلا خطأ مصنّف.
+      final auth = FakeAuthPort()..signInSession = makeSession();
+      final store = MemoryAccountSessionStore();
+      final c = controller(auth, store);
+      expect(c.status, AccountStatus.restoring);
+      expect(await c.signIn(email: 'a@b.co', password: 'password123'), isTrue);
+      expect(c.isSignedIn, isTrue);
+      expect(store.loadCount, 1, reason: 'الاستعادة حدثت مرة قبل الدخول');
+      c.dispose();
+    });
+
     test('استعادة بلا جلسة = ضيف كامل', () async {
       final c = controller(FakeAuthPort(), MemoryAccountSessionStore());
       await c.restore();

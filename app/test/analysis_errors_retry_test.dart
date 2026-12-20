@@ -679,8 +679,6 @@ void main() {
           recorder: FakeRecorder(filePath: file.path),
           playback: FakePlayback(),
         );
-        await recording.startRecording();
-        await recording.stopRecording();
       });
       addTearDown(() async {
         recording.dispose();
@@ -715,6 +713,25 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('tasmeeStartSession')));
       await tester.pump();
+      // التسجيل داخل الجلسة نفسها كما يفعل المستخدم: تسجيل سابق
+      // لبدئها لا يُنسب إليها ولا يُحلَّل على نطاقها.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tasmeeRecordButton')),
+      );
+      await tester.tap(find.byKey(const ValueKey('tasmeeRecordButton')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('tasmeeRecordButton')));
+      for (
+        var i = 0;
+        i < 30 &&
+            find.byKey(const ValueKey('tasmeeAnalyze')).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
       await tester.ensureVisible(find.byKey(const ValueKey('tasmeeAnalyze')));
       await tester.tap(find.byKey(const ValueKey('tasmeeAnalyze')));
       // قراءة ملف التسجيل IO حقيقية داخل منطقة اختبار وهمية الزمن:

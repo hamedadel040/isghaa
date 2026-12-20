@@ -140,16 +140,26 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       await tester.pumpWidget(const MuaalemApp());
       await tester.pump(const Duration(milliseconds: 600));
-      final excluded = find
-          .byType(ExcludeFocus)
+      // الأقسام المخفية offstage داخل IndexedStack، والباحث
+      // الافتراضي يتخطاها أصلًا؛ بلا skipOffstage: false يعدّ
+      // صفرًا مهما كان الاستبعاد صحيحًا. والعدّ داخل
+      // IndexedStack وحده لأن الإطار يضيف ExcludeFocus خاصة
+      // به خارج الأقسام (درج/تنقّل) لا علاقة لها بالعقد هنا.
+      Finder inStack(Type type) => find.descendant(
+        of: find.byType(IndexedStack),
+        matching: find.byType(type, skipOffstage: false),
+        skipOffstage: false,
+      );
+      final excluded = inStack(ExcludeFocus)
           .evaluate()
           .map((e) => e.widget as ExcludeFocus)
           .where((w) => w.excluding)
           .length;
-      // أربعة أقسام مخفية من خمسة عند الفتح على الرئيسية.
-      expect(excluded, 4);
-      final semanticsExcluded = find
-          .byType(ExcludeSemantics)
+      // أربعة أقسام مخفية من خمسة عند الفتح على الرئيسية،
+      // وIndexedStack يضيف استبعاده الخاص فوق استبعادنا
+      // الصريح، فالعقد «أربعة على الأقل» لا عدد ويدجت دقيق.
+      expect(excluded, greaterThanOrEqualTo(4));
+      final semanticsExcluded = inStack(ExcludeSemantics)
           .evaluate()
           .map((e) => e.widget as ExcludeSemantics)
           .where((w) => w.excluding)

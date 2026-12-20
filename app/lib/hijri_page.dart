@@ -16,6 +16,8 @@
 ///   `Icons.nightlight_round` يفتح `const HijriPage()`.
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -97,6 +99,31 @@ Future<int> _loadSavedOffset() async {
   }
 }
 
+/// مؤقّت عبور منتصف الليل المحلي لبطاقة/صفحة تبقى حية عبره
+/// (IndexedStack أو صفحة مفتوحة): بلا تجديد يبقى تاريخ الأمس
+/// الهجري وعدّاته معروضة حتى إعادة بناء من سبب آخر. يُسلَّح فقط
+/// حين لا تاريخ مثبّتًا للاختبار.
+mixin _MidnightRefresh<T extends StatefulWidget> on State<T> {
+  Timer? _midnightTimer;
+
+  void armMidnightRefresh({required bool enabled}) {
+    _midnightTimer?.cancel();
+    if (!enabled) return;
+    final now = DateTime.now();
+    final next = DateTime(now.year, now.month, now.day + 1);
+    _midnightTimer = Timer(
+      next.difference(now) + const Duration(seconds: 2),
+      () {
+        if (!mounted) return;
+        setState(() {});
+        armMidnightRefresh(enabled: true);
+      },
+    );
+  }
+
+  void cancelMidnightRefresh() => _midnightTimer?.cancel();
+}
+
 /// بطاقة مختصرة: تاريخ اليوم الهجري، المناسبة القادمة وعدّها،
 /// والعدّ التنازلي لرمضان. صالحة للعبادة أو الرئيسية؛ و[onTap]
 /// يفتح الصفحة الكاملة عند الربط.
@@ -113,19 +140,42 @@ class HijriCard extends StatefulWidget {
   State<HijriCard> createState() => _HijriCardState();
 }
 
-class _HijriCardState extends State<HijriCard> {
+class _HijriCardState extends State<HijriCard> with _MidnightRefresh {
   /// نفس تصحيح الرؤية المحفوظ الذي تطبّقه الصفحة الكاملة، حتى لا
   /// تعرض البطاقة تاريخًا والصفحة تاريخًا آخر.
   int _offsetDays = 0;
+  bool _wasVisible = false;
 
-  @override
-  void initState() {
-    super.initState();
+  void _reloadOffset() {
     _loadSavedOffset().then((value) {
       if (mounted && value != _offsetDays) {
         setState(() => _offsetDays = value);
       }
     });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _reloadOffset();
+    armMidnightRefresh(enabled: widget.today == null);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // البطاقة حية في IndexedStack: تغيير التصحيح في الصفحة
+    // الكاملة ثم الرجوع يجب أن ينعكس هنا، لا عند إعادة فتح
+    // التطبيق فقط. إعادة القراءة عند عودة الظهور تحقق ذلك.
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible && !_wasVisible) _reloadOffset();
+    _wasVisible = visible;
+  }
+
+  @override
+  void dispose() {
+    cancelMidnightRefresh();
+    super.dispose();
   }
 
   @override
@@ -257,7 +307,7 @@ class HijriPage extends StatefulWidget {
   State<HijriPage> createState() => _HijriPageState();
 }
 
-class _HijriPageState extends State<HijriPage> {
+class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
   /// تصحيح الرؤية المحلية: -1 إن بدأ الشهر عندك بعد الحساب بيوم،
   /// و+1 إن بدأ قبله بيوم. يُحفظ على الجهاز فقط.
   int _offsetDays = 0;
@@ -270,6 +320,13 @@ class _HijriPageState extends State<HijriPage> {
         setState(() => _offsetDays = value);
       }
     });
+    armMidnightRefresh(enabled: widget.today == null);
+  }
+
+  @override
+  void dispose() {
+    cancelMidnightRefresh();
+    super.dispose();
   }
 
   Future<void> _setOffset(int value) async {

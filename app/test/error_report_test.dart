@@ -42,6 +42,7 @@ RecitationErrorReport rawError({
   bool isFake = false,
   int? surah,
   int? wordIndexInRange,
+  List<String> tajweedCodes = const [],
 }) => RecitationErrorReport(
   ayah: ayah,
   type: type,
@@ -52,6 +53,7 @@ RecitationErrorReport rawError({
   isFake: isFake,
   surah: surah,
   wordIndexInRange: wordIndexInRange,
+  tajweedCodes: tajweedCodes,
 );
 
 TasmeeErrorReport buildReport(
@@ -219,6 +221,26 @@ void main() {
       expect(located.wordIndexInRange, 7);
       expect(located.locationAr, contains('السورة ١'));
       expect(located.locationAr, contains('كلمة «ثالثة»'));
+    });
+
+    test('فئة tajweed العامة مع tajweed_codes تربط الدرس والحكم', () {
+      // شكل الباك إند الحقيقي: type فئة مكتبة عامة، واسم الحكم في
+      // الرسالة، وكود الدرس في tajweed_codes. بلا الكود كان التقرير
+      // يعرض «ملحوظة في التلاوة» بلا درس أبدًا.
+      final error = RecitationErrorReport.fromJson({
+        ...errorJson(withPosition: false),
+        'type': 'tajweed',
+        'tajweed_codes': ['nun_ikhfa', 'nun_ikhfa', 'BAD CODE!', 7],
+      });
+      expect(error.tajweedCodes, ['nun_ikhfa']);
+      expect(error.effectiveCode, 'nun_ikhfa');
+
+      final report = buildReport([error]);
+      final located = report.errors.single;
+      expect(located.type, TajweedErrorType.nunIkhfa);
+      expect(located.typeLabelAr, TajweedErrorType.nunIkhfa.labelAr);
+      expect(located.lessonId, TajweedErrorType.nunIkhfa.lessonId);
+      expect(report.groupsByType.single.code, 'nun_ikhfa');
     });
 
     test('غياب الموضع (باك إند v1) يعمل بالحقول المسطحة كما قبل', () {

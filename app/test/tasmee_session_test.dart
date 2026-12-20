@@ -1,10 +1,15 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:muaalem_app/analysis_client.dart';
+import 'package:muaalem_app/dev_endpoint.dart';
 import 'package:muaalem_app/quran_data.dart';
+import 'package:muaalem_app/recording.dart';
 import 'package:muaalem_app/riwayat.dart';
 import 'package:muaalem_app/tasmee_session.dart';
+import 'package:muaalem_app/wav_audio.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -386,5 +391,106 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets(
+      'الملخص يبقي تحليل تسجيل الجلسة، وجلسة جديدة بنفس النطاق لا ترثه',
+      (tester) async {
+        late Directory dir;
+        late File file;
+        await tester.runAsync(() async {
+          dir = await Directory.systemTemp.createTemp('isghaa_summary_');
+          file = File('${dir.path}/tasmee.wav');
+          await file.writeAsBytes(encodeWavPcm16(Int16List(32000)));
+        });
+        final recording = RecordingController(
+          recorder: FakeRecorder(filePath: file.path),
+          playback: FakePlayback(),
+        );
+        final analysis = AnalysisController(
+          AnalysisClient(baseUrl: Uri.parse('https://example.invalid')),
+        );
+        addTearDown(() async {
+          recording.dispose();
+          analysis.dispose();
+          await dir.delete(recursive: true);
+        });
+        tester.view.physicalSize = const Size(1200, 2600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: TasmeeSessionView(
+                data: data,
+                recordingController: recording,
+                analysisController: analysis,
+                devEndpointStore: MemoryDevEndpointStore(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('tasmeeStartSession')));
+        await tester.pump();
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('tasmeeRecordButton')),
+        );
+        await tester.tap(find.byKey(const ValueKey('tasmeeRecordButton')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('tasmeeRecordButton')));
+        // إيقاف التسجيل يفحص ملف WAV بقراءة حقيقية.
+        for (
+          var i = 0;
+          i < 30 &&
+              find.byKey(const ValueKey('tasmeeAnalyze')).evaluate().isEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+        expect(find.byKey(const ValueKey('tasmeeAnalyze')), findsOneWidget);
+
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('tasmeeFinishSession')),
+        );
+        await tester.tap(find.byKey(const ValueKey('tasmeeFinishSession')));
+        await tester.pump();
+        expect(find.text('ملخص الجلسة'), findsOneWidget);
+        // لا تسجيل جديد في الملخص، لكن تحليل تسجيل الجلسة نفسه
+        // وتشغيله باقيان بدل أن يختفيا بالإنهاء.
+        expect(find.byKey(const ValueKey('tasmeeRecordButton')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('tasmeePlayRecording')),
+          findsOneWidget,
+        );
+        final summaryAnalyze = tester.widget<FilledButton>(
+          find.byKey(const ValueKey('tasmeeAnalyze')),
+        );
+        expect(summaryAnalyze.onPressed, isNotNull);
+
+        // جلسة جديدة بنفس النطاق تمامًا: التسجيل السابق لا يُحلَّل
+        // منسوبًا إليها، والسبب ظاهر لا زر معطّل صامت.
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('tasmeeNewSession')),
+        );
+        await tester.tap(find.byKey(const ValueKey('tasmeeNewSession')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('tasmeeStartSession')));
+        await tester.pump();
+        await tester.ensureVisible(find.byKey(const ValueKey('tasmeeAnalyze')));
+        final staleAnalyze = tester.widget<FilledButton>(
+          find.byKey(const ValueKey('tasmeeAnalyze')),
+        );
+        expect(staleAnalyze.onPressed, isNull);
+        expect(
+          find.textContaining('هذا التسجيل من جلسة سابقة'),
+          findsOneWidget,
+        );
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   });
 }

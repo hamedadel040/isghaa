@@ -42,6 +42,7 @@ void main() {
     double? coverage = 0.98,
     bool withSummary = true,
     bool uncertainFlagMissing = false,
+    DateTime? finishedAt,
   }) {
     RecitationErrorReport error({required bool certainError}) =>
         RecitationErrorReport(
@@ -92,7 +93,7 @@ void main() {
       audioDeleted: true,
       createdAt: null,
       startedAt: null,
-      finishedAt: null,
+      finishedAt: finishedAt,
     );
   }
 
@@ -396,6 +397,39 @@ void main() {
       final (none, notRecorded) = applyAiJobToPlan(null, job(), date: day0);
       expect(none, isNull);
       expect(notRecorded, AiPlanFeedback.notRecorded);
+    });
+
+    test('اكتمال مستقبلي يُثبَّت على يوم الوصول وبائت لا يؤثر', () {
+      // ساعة خادم متقدمة سنة: الإشارة بتاريخ الوصول، ولا تُقصّ
+      // إشارة سابقة بتنظيف التسعين يومًا من تاريخ مستقبلي.
+      var plan = fresh().recordAiSignal(
+        HifzAiSignal(
+          date: day(-1),
+          outcome: ReviewOutcome.passed,
+          jobId: 'earlier',
+        ),
+      );
+      final (updated, recorded) = applyAiJobToPlan(
+        plan,
+        job(jobId: 'future-clock', finishedAt: day(365)),
+        date: day0,
+      );
+      expect(recorded, AiPlanFeedback.recorded);
+      expect(updated!.aiSignals, hasLength(2));
+      expect(updated.aiSignals.last.date, DateTime.utc(2026, 1, 1));
+
+      // نتيجة اكتملت قبل نافذة التكييف كلها واستؤنفت اليوم:
+      // لا تعديل رجعي التاريخ ولا أثر على حمل اليوم.
+      plan = fresh();
+      final (same, stale) = applyAiJobToPlan(
+        plan,
+        job(jobId: 'stale', certain: 9, finishedAt: day(-30)),
+        date: day0,
+      );
+      expect(stale, AiPlanFeedback.notRecorded);
+      expect(identical(same, plan), isTrue);
+      expect(same!.aiSignals, isEmpty);
+      expect(same.adaptive.level, 0);
     });
   });
 

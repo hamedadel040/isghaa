@@ -1560,9 +1560,9 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     // قفل غير حفص هنا أيضًا لا في الزر وحده: جلسة رواية يدوية
     // لا تُحلَّل أبدًا حتى لا تُخطَّأ قراءة صحيحة باختلاف الرواية.
     if (!session.riwaya.aiCorrectionAvailable) return;
-    // تسجيل بدأ في جلسة أخرى لا يُحلَّل على نطاق هذه الجلسة.
-    if (_recordingRangeKey != null &&
-        _recordingRangeKey != _rangeKey(session)) {
+    // تسجيل بدأ في جلسة أخرى (أو مجهول المصدر) لا يُحلَّل على
+    // نطاق هذه الجلسة.
+    if (_recordingRangeKey != _rangeKey(session)) {
       return;
     }
     if (_analyzeInFlight) return;
@@ -1714,9 +1714,12 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     if (mounted) setState(() {});
   }
 
+  // هوية الجلسة نفسها جزء من المفتاح: جلسة جديدة بنفس النطاق
+  // تمامًا لا ترث تسجيل الجلسة السابقة ولا تحلّله منسوبًا إليها،
+  // بينما ملخص الجلسة نفسها (الكائن نفسه) يبقي تحليله متاحًا.
   String _rangeKey(TasmeeSession session) =>
-      '${session.riwaya.name}:${session.surahNumber}:'
-      '${session.fromAyah}-${session.toAyah}';
+      '${identityHashCode(session)}:${session.riwaya.name}:'
+      '${session.surahNumber}:${session.fromAyah}-${session.toAyah}';
 
   @override
   /// مكالمة/خروج من التطبيق أثناء تسجيل أو تشغيل: حفظ آمن لما
@@ -2796,8 +2799,9 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
 
   Widget _buildControllerControls(
     BuildContext context,
-    RecordingController controller,
-  ) {
+    RecordingController controller, {
+    bool summaryMode = false,
+  }) {
     final theme = Theme.of(context);
     final s = context.strings;
     final analysis = widget.analysisController;
@@ -2814,48 +2818,53 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FilledButton.icon(
-          key: const ValueKey('tasmeeRecordButton'),
-          // لا تسجيل جديد أثناء تحليل جارٍ: بدؤه كان يصفّر حالة
-          // التحليل (reset) ثم تصل نتيجة التسجيل القديم فوق
-          // الجديد فتُنسب إليه، ويفتح باب تحليلين متوازيين.
-          onPressed:
-              controller.isBusy ||
-                  _analyzeInFlight ||
-                  _devBusy ||
-                  (analysis?.isBusy ?? false)
-              ? null
-              : () async {
-                  if (controller.hasLiveRecording) {
-                    _lastRecordingPath = await controller.stopRecording();
-                  } else {
-                    // التسجيل يُنسب لنطاق الجلسة التي بدأ فيها.
-                    if (session != null) {
-                      _recordingRangeKey = _rangeKey(session);
+        // في الملخص لا تسجيل جديد (الجلسة انتهت)، لكن تسجيلها
+        // وتقرير تحليلها يبقيان متاحين بدل أن يختفيا بإنهائها.
+        if (!summaryMode)
+          FilledButton.icon(
+            key: const ValueKey('tasmeeRecordButton'),
+            // لا تسجيل جديد أثناء تحليل جارٍ: بدؤه كان يصفّر حالة
+            // التحليل (reset) ثم تصل نتيجة التسجيل القديم فوق
+            // الجديد فتُنسب إليه، ويفتح باب تحليلين متوازيين.
+            onPressed:
+                controller.isBusy ||
+                    _analyzeInFlight ||
+                    _devBusy ||
+                    (analysis?.isBusy ?? false)
+                ? null
+                : () async {
+                    if (controller.hasLiveRecording) {
+                      _lastRecordingPath = await controller.stopRecording();
+                    } else {
+                      // التسجيل يُنسب لنطاق الجلسة التي بدأ فيها.
+                      if (session != null) {
+                        _recordingRangeKey = _rangeKey(session);
+                      }
+                      await controller.startRecording();
                     }
-                    await controller.startRecording();
-                  }
-                  // نتيجة تحليل سابقة لا تصف تسجيلًا جديدًا.
-                  _clearDevOutcome(clearAmbiguous: true);
-                  widget.analysisController?.reset();
-                  if (mounted) setState(() {});
-                },
-          style: controller.hasLiveRecording
-              ? FilledButton.styleFrom(backgroundColor: theme.colorScheme.error)
-              : null,
-          icon: Icon(controller.hasLiveRecording ? Icons.stop : Icons.mic),
-          label: Text(
-            controller.hasLiveRecording
-                ? s.fmt(s.tasmeeStopRecordingTemplate, {
-                    'duration': formatSessionDuration(
-                      controller.elapsed,
-                      language: context.language,
-                    ),
-                  })
-                : s.tasmeeStartRecording,
+                    // نتيجة تحليل سابقة لا تصف تسجيلًا جديدًا.
+                    _clearDevOutcome(clearAmbiguous: true);
+                    widget.analysisController?.reset();
+                    if (mounted) setState(() {});
+                  },
+            style: controller.hasLiveRecording
+                ? FilledButton.styleFrom(
+                    backgroundColor: theme.colorScheme.error,
+                  )
+                : null,
+            icon: Icon(controller.hasLiveRecording ? Icons.stop : Icons.mic),
+            label: Text(
+              controller.hasLiveRecording
+                  ? s.fmt(s.tasmeeStopRecordingTemplate, {
+                      'duration': formatSessionDuration(
+                        controller.elapsed,
+                        language: context.language,
+                      ),
+                    })
+                  : s.tasmeeStartRecording,
+            ),
           ),
-        ),
-        if (controller.hasLiveRecording) ...[
+        if (!summaryMode && controller.hasLiveRecording) ...[
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -2960,8 +2969,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                           _analyzeInFlight ||
                           _devBusy ||
                           ambiguousSubmission ||
-                          (_recordingRangeKey != null &&
-                              _recordingRangeKey != _rangeKey(session)) ||
+                          _recordingRangeKey != _rangeKey(session) ||
                           !session.riwaya.aiCorrectionAvailable
                       ? null
                       : () => _analyze(controller, session),
@@ -2987,6 +2995,20 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
               s.tasmeeAiHafsOnlyNote,
               textAlign: TextAlign.center,
               style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ] else if (session != null &&
+              _recordingRangeKey != _rangeKey(session)) ...[
+            // زر تحليل معطّل بلا سبب ظاهر كان لغزًا: التسجيل
+            // لجلسة سابقة ولا يُنسب لهذه ولو تطابق النطاق.
+            const SizedBox(height: 8),
+            Text(
+              'هذا التسجيل من جلسة سابقة، فلا يُحلَّل على نطاق هذه الجلسة. يمكنك تشغيله أو حذفه، وسجّل من جديد لهذه الجلسة.'
+                  .tr(context.language),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: theme.colorScheme.onSurfaceVariant,
+                height: 1.6,
+              ),
             ),
           ],
         ],
@@ -3338,6 +3360,24 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           Text(
             s.fmt(s.tasmeeRecordingFileTemplate, {'path': _lastRecordingPath!}),
             style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ],
+        // تسجيل هذه الجلسة وتقرير تحليلها لا يختفيان بإنهائها:
+        // من أنهى قبل التحليل يحلّل هنا على نطاق الجلسة نفسه،
+        // ومن حلّل يبقى تقريره ودرس كل ملحوظة في متناوله.
+        if (widget.recordingController != null &&
+            (widget.recordingController!.hasRecording ||
+                (widget.analysisController?.phase ?? AnalysisPhase.idle) !=
+                    AnalysisPhase.idle ||
+                _devBusy ||
+                _devResult != null ||
+                _devError != null ||
+                _devException != null)) ...[
+          const SizedBox(height: 16),
+          _buildControllerControls(
+            context,
+            widget.recordingController!,
+            summaryMode: true,
           ),
         ],
         const SizedBox(height: 24),

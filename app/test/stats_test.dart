@@ -137,6 +137,18 @@ void main() {
       expect(statsStreakDays(events, today), 2);
     });
 
+    test('far-future activity makes no streak today', () {
+      // ساعة مستعادة شاذة بسنة: لا نشاط اليوم يُختلق منها.
+      final events = [
+        StatsEvent(
+          date: today.add(const Duration(days: 365)),
+          kind: StatsKind.wird,
+          ayahs: 5,
+        ),
+      ];
+      expect(statsStreakDays(events, today), 0);
+    });
+
     test('negative event values are rejected', () {
       expect(
         () => StatsEvent(date: today, kind: StatsKind.wird, ayahs: -1),
@@ -210,6 +222,33 @@ void main() {
       expect(review.ayahs, 10); // chunk 0..9
       final session = events.singleWhere((e) => e.kind == StatsKind.session);
       expect(session.ayahs, 0); // sabaq ayahs not double-counted
+    });
+
+    test('duplicate hifz event does not double session or review', () {
+      Map<String, dynamic> event(String kind) => {
+        'date': '2026-12-19',
+        'chunk': 0,
+        'kind': kind,
+        'outcome': 'passed',
+      };
+      final raw = jsonEncode({
+        'v': 1,
+        'chunks': [
+          {
+            's': 0,
+            'e': 9,
+            'learned': '2026-12-18',
+            'interval': 1,
+            'ease': 2.5,
+            'reps': 0,
+            'lapses': 0,
+            'due': '2026-12-19',
+          },
+        ],
+        'events': [event('sabqi'), event('sabqi')],
+      });
+      final events = statsEventsFromHifzJson(raw);
+      expect(events.where((e) => e.kind == StatsKind.review), hasLength(1));
     });
 
     test('duplicate hifz chunk does not double memorized ayahs', () {

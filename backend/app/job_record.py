@@ -30,6 +30,7 @@ from .model_port import (
     AnalysisResult,
     RecitationError,
     WordPosition,
+    clean_tajweed_codes,
 )
 
 # Sentinel for record views: never a real file, never unlinked by the
@@ -164,6 +165,8 @@ def _error_from_record(raw: object) -> RecitationError:
             and len(raw["alignment_method"]) <= 128
             else None
         ),
+        # Additive: old records lack it (empty), corrupt entries drop.
+        tajweed_codes=clean_tajweed_codes(raw.get("tajweed_codes")),
     )
 
 

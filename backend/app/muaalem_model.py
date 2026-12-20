@@ -117,10 +117,38 @@ class RawMuaalemOutput:
 Runner = Callable[[Path, AnalysisRequest], RawMuaalemOutput]
 
 
-def _rule_names(error: dict[str, Any]) -> tuple[str, str]:
-    """Arabic/English tajweed rule names attached to an error, if any."""
+# Library rule Arabic names (quran-transcript tajweed_rulses) that map
+# unambiguously onto the app's tajweed lesson codes
+# (TajweedErrorType in app/lib/tajweed.dart). Ambiguous library rules
+# (e.g. "إدغام كامل", hamzat-wasl variants) are deliberately absent:
+# no code is better than a lesson link that may teach the wrong rule.
+_TAJWEED_CODE_BY_RULE_AR = {
+    "المد الطبيعي": "madd_tabii",
+    "المد اللازم": "madd_lazim",
+    "مد العوض": "madd_iwad",
+    "المد المنفصل": "madd_munfasil",
+    "المد المتصل": "madd_muttasil",
+    "المد العارض للسكون": "madd_arid",
+    "مد اللين": "madd_leen",
+    "الإظهار الحلقي": "nun_izhar",
+    "إدغام بغنة": "nun_idgham_ghunnah",
+    "إقلاب": "nun_iqlab",
+    "إخفاء حقيقي": "nun_ikhfa",
+    "الإظهار الشفوي": "meem_izhar_shafawi",
+    "إدغام الميم الساكنة": "meem_idgham_shafawi",
+    "إخفاء شفوي": "meem_ikhfa_shafawi",
+    "نون مشددة": "ghunnah",
+    "ميم مشددة": "ghunnah",
+    "قلقلة": "sifat",
+}
+
+
+def _rule_names(error: dict[str, Any]) -> tuple[str, str, tuple[str, ...]]:
+    """Arabic/English tajweed rule names attached to an error, if any,
+    plus the app lesson codes those names map onto unambiguously."""
     ar_names: list[str] = []
     en_names: list[str] = []
+    codes: list[str] = []
     for key in (
         "ref_tajweed_rules",
         "missing_tajweed_rules",
@@ -131,10 +159,18 @@ def _rule_names(error: dict[str, Any]) -> tuple[str, str]:
             name = rule.get("name") or {}
             if isinstance(name, dict):
                 if name.get("ar"):
-                    ar_names.append(str(name["ar"]))
+                    ar_name = str(name["ar"])
+                    ar_names.append(ar_name)
+                    code = _TAJWEED_CODE_BY_RULE_AR.get(ar_name.strip())
+                    if code is not None and code not in codes:
+                        codes.append(code)
                 if name.get("en"):
                     en_names.append(str(name["en"]))
-    return "، ".join(dict.fromkeys(ar_names)), ", ".join(dict.fromkeys(en_names))
+    return (
+        "، ".join(dict.fromkeys(ar_names)),
+        ", ".join(dict.fromkeys(en_names)),
+        tuple(codes),
+    )
 
 
 def _reported_position(
@@ -208,7 +244,7 @@ def map_raw_output(raw: RawMuaalemOutput, request: AnalysisRequest) -> AnalysisR
         speech_type = str(item.get("speech_error_type") or "")
         expected = str(item.get("expected_ph") or "")
         predicted = str(item.get("preditected_ph") or item.get("predicted_ph") or "")
-        rules_ar, rules_en = _rule_names(item)
+        rules_ar, rules_en, rule_codes = _rule_names(item)
 
         # Severity heuristic (documented, not a model confidence):
         # a deleted/replaced letter or tashkeel change is more serious
@@ -278,6 +314,10 @@ def map_raw_output(raw: RawMuaalemOutput, request: AnalysisRequest) -> AnalysisR
                 alignment_confidence=confidence,
                 alignment_uncertain=uncertain,
                 alignment_method=method,
+                # Lesson codes only for a tajweed deviation: a plain
+                # letter/tashkeel error at a rule-bearing phoneme is
+                # not evidence the rule itself was violated.
+                tajweed_codes=rule_codes if error_type == "tajweed" else (),
             )
         )
 

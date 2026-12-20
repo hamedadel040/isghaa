@@ -30,42 +30,41 @@ void main() {
     TafsirData.clearCacheForTesting();
   });
 
-  test('riwayat: lazy per-riwaya load, bounded cache of one', () async {
-    final bundle = CountingFileBundle();
+  test(
+    'riwayat: lazy per-riwaya load, injected bundle bypasses cache',
+    () async {
+      final bundle = CountingFileBundle();
 
-    // لا شيء يُقرأ قبل الطلب، وطلب ورش يقرأ ورش فقط.
-    expect(bundle.reads, isEmpty);
-    final warsh = await RiwayaData.load(Riwaya.warsh, bundle: bundle);
-    expect(warsh.surahs.length, 114);
-    expect(bundle.reads, {Riwaya.warsh.assetPath: 1});
-    expect(RiwayaData.cachedCountForTesting, 1);
+      // لا شيء يُقرأ قبل الطلب، وطلب ورش يقرأ ورش فقط.
+      expect(bundle.reads, isEmpty);
+      final warsh = await RiwayaData.load(Riwaya.warsh, bundle: bundle);
+      expect(warsh.surahs.length, 114);
+      expect(bundle.reads, {Riwaya.warsh.assetPath: 1});
 
-    // إعادة الطلب نفسه من الكاش المحلَّل: بلا قراءة جديدة.
-    final again = await RiwayaData.load(Riwaya.warsh, bundle: bundle);
-    expect(identical(again, warsh), isTrue);
-    expect(bundle.reads[Riwaya.warsh.assetPath], 1);
+      // حقن الاختبار/المعاينة يتجاوز كاش الإنتاج قراءة وكتابة
+      // (riwayat.dart): بيانات محقونة لا تلوثه ولا يخفيها،
+      // فإعادة الطلب تعيد القراءة والتحليل ولا تُحتجز نسخة.
+      expect(RiwayaData.cachedCountForTesting, 0);
+      final again = await RiwayaData.load(Riwaya.warsh, bundle: bundle);
+      expect(identical(again, warsh), isFalse);
+      expect(bundle.reads[Riwaya.warsh.assetPath], 2);
+      expect(RiwayaData.cachedCountForTesting, 0);
 
-    // النص الخام أُخلي من كاش الـbundle بعد التحليل: loadString
-    // مباشرة يعيد القراءة من الملف بدل إرجاع نسخة محفوظة.
-    await bundle.loadString(Riwaya.warsh.assetPath);
-    expect(bundle.reads[Riwaya.warsh.assetPath], 2);
-    bundle.evict(Riwaya.warsh.assetPath);
+      // النص الخام أُخلي من كاش الـbundle بعد التحليل: loadString
+      // مباشرة يعيد القراءة من الملف بدل إرجاع نسخة محفوظة.
+      await bundle.loadString(Riwaya.warsh.assetPath);
+      expect(bundle.reads[Riwaya.warsh.assetPath], 3);
+      bundle.evict(Riwaya.warsh.assetPath);
 
-    // فتح رواية أخرى يُخلي السابقة من كاش المحلَّل (حدّ واحد)،
-    // فلا تتراكم الروايات الثلاث (~4.49MB خامًا) في الذاكرة.
-    final qaloon = await RiwayaData.load(Riwaya.qaloon, bundle: bundle);
-    expect(qaloon.surahs.length, 114);
-    expect(RiwayaData.cachedCountForTesting, 1);
-    expect(bundle.reads[Riwaya.qaloon.assetPath], 1);
-    // مرجع الصفحة المفتوحة لورش يبقى صالحًا رغم الإخلاء.
-    expect(warsh.surahs.first.verses, isNotEmpty);
-
-    // إعادة فتح ورش بعد إخلائه تعيد قراءته وتحليله بنجاح.
-    final reloaded = await RiwayaData.load(Riwaya.warsh, bundle: bundle);
-    expect(reloaded.surahs.length, 114);
-    expect(bundle.reads[Riwaya.warsh.assetPath], 3);
-    expect(RiwayaData.cachedCountForTesting, 1);
-  });
+      // رواية أخرى تُقرأ وحدها عند طلبها، ومرجع الصفحة المفتوحة
+      // لورش يبقى صالحًا.
+      final qaloon = await RiwayaData.load(Riwaya.qaloon, bundle: bundle);
+      expect(qaloon.surahs.length, 114);
+      expect(bundle.reads[Riwaya.qaloon.assetPath], 1);
+      expect(RiwayaData.cachedCountForTesting, 0);
+      expect(warsh.surahs.first.verses, isNotEmpty);
+    },
+  );
 
   test('translations: lazy per-edition load, bounded cache of one', () async {
     final bundle = CountingFileBundle();

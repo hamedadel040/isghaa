@@ -88,6 +88,21 @@ import 'wird.dart';
 /// نوع الإشعار المجدول.
 enum NotificationKind { prayer, wird, review, wirdBehind }
 
+/// وجهة ضغط الإشعار في هيكل التطبيق: الصلاة والورد (بما فيه
+/// تذكير تأخره) إلى قسم العبادة، وتذكير المراجعة إلى قسم التقدم
+/// حيث خطة الحفظ. الهيكل يترجم الوجهة لتبويبه.
+enum NotificationDestination { worship, progress }
+
+/// وجهة حمولة إشعار مضغوط، أو null لحمولة مجهولة لا تنقّل.
+NotificationDestination? notificationDestinationForPayload(String? payload) =>
+    switch (payload) {
+      'wird' => NotificationDestination.worship,
+      'review' => NotificationDestination.progress,
+      _ when payload != null && payload.startsWith('prayer:') =>
+        NotificationDestination.worship,
+      _ => null,
+    };
+
 /// إشعار واحد مخطط: معرف ثابت ووقت ونص، قبل تسليمه للمنفذ.
 class ScheduledNotification {
   const ScheduledNotification({
@@ -517,7 +532,12 @@ List<ScheduledNotification> planNotifications({
   final lang = language ?? (english ? AppLanguage.en : AppLanguage.ar);
   final planned = <ScheduledNotification>[];
   final today = DateTime(now.year, now.month, now.day);
-  for (var offset = 0; offset < settings.daysAhead; offset++) {
+  // يبدأ من أمس: في خطوط العرض العالية صيفًا يقع مغرب/عشاء الأمس
+  // بعد منتصف الليل، فإعادة جدولة بعد منتصف الليل (فتح التطبيق أو
+  // مؤقّت العبور) كانت تُسقطهما من الخطة رغم أنهما لم يقعا بعد،
+  // بينما nextPrayer يعرضهما قادمين. ما فات من أمس يُستبعد بفحص
+  // الوقت كالعادة، فلا يبقى منه إلا المتجاوز منتصف الليل فعلًا.
+  for (var offset = -1; offset < settings.daysAhead; offset++) {
     // تاريخ حائطي لا إضافة مدة (يوم ٢٥ ساعة كان يكرر اليوم نفسه
     // بمعرفات مكررة ويحذف آخر يوم من الأفق).
     final date = DateTime(today.year, today.month, today.day + offset);
@@ -642,12 +662,13 @@ List<ScheduledNotification> planNotifications({
   );
 
   planned.sort((a, b) => a.scheduledAt.compareTo(b.scheduledAt));
-  // حد iOS: أبعد التذكيرات الذكية تُحذف أولًا؛ الأذان والورد اليومي
-  // لا يُمسان أبدًا لهذا السبب.
+  // حد iOS: أبعد التذكيرات الذكية تُحذف أولًا. وإن بقي الفائض
+  // (مغرب/عشاء أمس بعد منتصف الليل فوق أفق ٩ أيام كامل الخانات)
+  // يُحذف الأبعد زمنيًا لا الأقرب: إشعار الليلة أهم من آخر يوم في
+  // الأفق، وسيعود عند إعادة الجدولة التالية.
   while (planned.length > maxPendingNotifications) {
     final index = planned.lastIndexWhere((n) => n.reasonKey != null);
-    if (index < 0) break;
-    planned.removeAt(index);
+    planned.removeAt(index >= 0 ? index : planned.length - 1);
   }
   return planned;
 }
@@ -689,8 +710,10 @@ class FlutterLocalNotificationsPort implements NotificationPort {
   final FlutterLocalNotificationsPlugin _plugin;
 
   /// يُستدعى عند ضغط إشعار بحمولته (`prayer:fajr` أو `wird`)
-  /// لينقّل المنسّق للقسم المناسب. اختياري.
-  final void Function(String? payload)? onTap;
+  /// لينقّل المنسّق للقسم المناسب. اختياري، وقابل للتعيين بعد
+  /// الإنشاء لأن المنفذ المشترك يولد قبل هيكل التنقل؛ ردّ النداء
+  /// المسجل في [initialize] يقرأ الحقل لحظة الضغط لا لحظة التهيئة.
+  void Function(String? payload)? onTap;
 
   bool _initialized = false;
 
@@ -760,6 +783,21 @@ class FlutterLocalNotificationsPort implements NotificationPort {
     _initialized = true;
   }
 
+  /// حمولة الإشعار الذي أطلق التطبيق من الإغلاق الكامل بضغطه،
+  /// أو null إن لم يُطلق بإشعار. [onTap] لا يصل في هذه الحالة
+  /// (لا عملية حية وقت الضغط)، فعلى المنسّق فحص هذا مرة عند
+  /// بدء الهيكل والتنقل بها كأي ضغطة.
+  Future<String?> launchPayload() async {
+    if (!_supported) return null;
+    try {
+      final details = await _plugin.getNotificationAppLaunchDetails();
+      if (details?.didNotificationLaunchApp != true) return null;
+      return details?.notificationResponse?.payload;
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Future<bool?> requestPermissions({
     bool exactAlarm = false,
@@ -777,7 +815,9 @@ class FlutterLocalNotificationsPort implements NotificationPort {
       // لا نفتح شاشة إعدادات المنبه الدقيق إن رُفض إذن العرض أصلًا،
       // ولا إن كان ممنوحًا، ولا أكثر من مرة في الجلسة (انظر
       // [_exactAlarmAsked]) حتى لا يخطف كل تغيير إعدادات المستخدم.
-      if (exactAlarm && granted == true && !_exactAlarmAsked) {
+      // إلا بطلب صريح ([force] من زر المستخدم): من رفض المنبه
+      // الدقيق أول مرة ثم عاد يطلبه بنفسه يجب أن تُفتح له الشاشة.
+      if (exactAlarm && granted == true && (!_exactAlarmAsked || force)) {
         _exactAlarmAsked = true;
         if (await android.canScheduleExactNotifications() != true) {
           await android.requestExactAlarmsPermission();

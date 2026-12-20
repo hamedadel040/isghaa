@@ -68,7 +68,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .alerts import AlertEvaluator
 from .audio import ALLOWED_SUFFIXES, matches_magic, wav_duration_seconds
-from .client_ip import parse_trusted_proxies, resolve_client_ip
+from .client_ip import (
+    parse_trusted_proxies,
+    resolve_client_ip,
+    resolve_client_ip_for_authorization,
+)
 from .config import Settings
 from .device_auth import (
     TOKEN_PREFIX,
@@ -95,6 +99,7 @@ from .jobs import (
     REFUSAL_IDENTITY_LIMIT,
     Job,
     QueueSubmission,
+    delete_audio_file,
 )
 from .metrics import MetricsRegistry, ReadinessState
 from .monitor import (
@@ -109,6 +114,7 @@ from .model_port import (
     ModelPort,
     RecitationError,
     WordPosition,
+    clean_tajweed_codes,
     validate_analysis_result,
 )
 from .muaalem_model import MuaalemModelPort
@@ -553,6 +559,13 @@ class _GuardMiddleware:
             spool = tempfile.SpooledTemporaryFile(
                 max_size=min(1024 * 1024, body_cap),
                 dir=str(tmp_dir) if tmp_dir is not None else None,
+                # The spooled body carries the recording: name it
+                # like the analysis temp file so, where the
+                # platform gives the spool a directory name (not
+                # O_TMPFILE), a crash mid-upload leaves an isghaa-*
+                # orphan the startup sweep deletes, not an
+                # anonymous tmp* file it skips.
+                prefix="isghaa-spool-",
             )
             seen = 0
             deadline = time.monotonic() + self._body_timeout
@@ -681,6 +694,7 @@ def _error_payload(error: RecitationError, request: AnalysisRequest) -> dict:
     payload["alignment_method"] = (
         method if isinstance(method, str) and 0 < len(method) <= 64 else None
     )
+    payload["tajweed_codes"] = list(clean_tajweed_codes(error.tajweed_codes))
     position = error.position
     valid = (
         isinstance(position, WordPosition)
@@ -944,8 +958,7 @@ def create_app(
                     else f"analysis_{outcome}"
                 )
             # Audio is deleted ALWAYS: success, model error, anything.
-            job.audio_path.unlink(missing_ok=True)
-            job.audio_deleted = not job.audio_path.exists()
+            job.audio_deleted = delete_audio_file(job.audio_path)
             job.finished_at = datetime.now(timezone.utc)
             try:
                 job_store.update(job)
@@ -1137,10 +1150,17 @@ def create_app(
                 if backend is not None:
                     backend.close()
 
-    def client_ip(request: Request) -> str:
+    def client_ip(
+        request: Request, *, for_authorization: bool = False
+    ) -> str | None:
         """Per-IP rate-limit key: direct peer, unless that peer is a
         configured trusted proxy, in which case the unspoofable
-        (rightmost-untrusted) X-Forwarded-For entry — client_ip.py."""
+        (rightmost-untrusted) X-Forwarded-For entry — client_ip.py.
+        ``for_authorization`` (the metrics loopback gate) fails
+        closed with None instead of falling back to a trusted
+        proxy peer, which is loopback for a same-host proxy and
+        would otherwise admit remote clients sending a malformed
+        or oversized forwarding header."""
         peer = request.client.host if request.client else None
         # Combine ALL X-Forwarded-For header lines in wire order
         # (RFC 9110 list-header semantics). headers.get() returns
@@ -1155,6 +1175,9 @@ def create_app(
             for name, value in request.scope.get("headers", [])
             if name.lower() == b"x-forwarded-for"
         ) or None
+        if for_authorization:
+            return resolve_client_ip_for_authorization(
+                peer, forwarded, trusted_proxies)
         return resolve_client_ip(peer, forwarded, trusted_proxies)
 
     def _legacy_identity(x_client_id: str | None) -> str:
@@ -1596,7 +1619,7 @@ def create_app(
             configured_token=settings.metrics_token,
             authorization=request.headers.get("authorization"),
             x_metrics_token=request.headers.get("x-metrics-token"),
-            peer=client_ip(request),
+            peer=client_ip(request, for_authorization=True),
         ):
             return
         challenge = (
@@ -1867,7 +1890,7 @@ def create_app(
                     "into shorter segments.",
                 )
         except BaseException:
-            audio_path.unlink(missing_ok=True)
+            delete_audio_file(audio_path)
             raise
 
         # Idempotency claim, after the upload is fully validated (an
@@ -1960,7 +1983,7 @@ def create_app(
                         supersede_job_id=supersede_job_id,
                     )
                 except Exception:
-                    audio_path.unlink(missing_ok=True)
+                    delete_audio_file(audio_path)
                     log.exception("idempotency claim failed")
                     raise _error(
                         503, "SERVICE_UNAVAILABLE",
@@ -1968,7 +1991,7 @@ def create_app(
                         "Service temporarily unavailable; retry shortly.",
                     ) from None
                 if claim.outcome == CONFLICT:
-                    audio_path.unlink(missing_ok=True)
+                    delete_audio_file(audio_path)
                     raise _error(
                         409, "IDEMPOTENCY_KEY_CONFLICT",
                         "مفتاح عدم التكرار هذا استُعمل من قبل لتسجيل "
@@ -1985,7 +2008,7 @@ def create_app(
                 try:
                     existing_job = job_store.get(record.job_id)
                 except Exception:
-                    audio_path.unlink(missing_ok=True)
+                    delete_audio_file(audio_path)
                     log.exception("idempotency job lookup failed")
                     raise _error(
                         503, "SERVICE_UNAVAILABLE",
@@ -1999,7 +2022,7 @@ def create_app(
                     # Records are identity-scoped, so this means
                     # store corruption: fail closed, never replay
                     # another identity's job.
-                    audio_path.unlink(missing_ok=True)
+                    delete_audio_file(audio_path)
                     log.error(
                         "idempotency record job identity mismatch")
                     raise _error(
@@ -2009,7 +2032,7 @@ def create_app(
                     )
                 if record.is_pending:
                     if not record.pending_is_stale():
-                        audio_path.unlink(missing_ok=True)
+                        delete_audio_file(audio_path)
                         return in_progress_response()
                     if existing_job is None:
                         # Claiming process died before submitting:
@@ -2031,7 +2054,7 @@ def create_app(
                     except Exception:
                         log.exception(
                             "idempotency adopt-complete failed")
-                    audio_path.unlink(missing_ok=True)
+                    delete_audio_file(audio_path)
                     return replay_response(record, existing_job)
                 if existing_job is None or existing_job.status == "failed":
                     # Pruned result, or a failed job whose quota was
@@ -2039,12 +2062,12 @@ def create_app(
                     # as a new job instead of replaying the failure.
                     supersede_job_id = record.job_id
                     continue
-                audio_path.unlink(missing_ok=True)
+                delete_audio_file(audio_path)
                 return replay_response(record, existing_job)
             else:
                 # Repeatedly raced a changing record; asking the
                 # client to retry with the same key is safe.
-                audio_path.unlink(missing_ok=True)
+                delete_audio_file(audio_path)
                 return in_progress_response()
 
         # Quota: deduct up front; over quota -> low priority, not rejection.
@@ -2055,7 +2078,7 @@ def create_app(
             # answer 503 — never queue a job whose quota state is
             # unknown, and never keep the recording.
             release_claim()
-            audio_path.unlink(missing_ok=True)
+            delete_audio_file(audio_path)
             log.exception("quota reserve failed")
             raise _error(
                 503, "SERVICE_UNAVAILABLE",
@@ -2087,7 +2110,7 @@ def create_app(
         except Exception:
             refund_quota(identity, duration, snapshot.quota_day)
             release_claim()
-            audio_path.unlink(missing_ok=True)
+            delete_audio_file(audio_path)
             log.exception("queue submit failed for job %s", job.id)
             raise _error(
                 503, "SERVICE_UNAVAILABLE",
@@ -2112,7 +2135,7 @@ def create_app(
             # the client message and the operator metrics are clear.
             refund_quota(identity, duration, snapshot.quota_day)
             release_claim()
-            audio_path.unlink(missing_ok=True)
+            delete_audio_file(audio_path)
             if refusal == REFUSAL_IDENTITY_LIMIT:
                 metrics.record_request("identity_queue_limit")
                 metrics.record_error("identity_queue_limit")

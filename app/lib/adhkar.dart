@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show TimeoutException, unawaited;
 import 'dart:convert';
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -500,9 +500,12 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
     if (!mounted || generation != _generation) return;
     AdhkarProgress? saved;
     try {
+      // المهلة ليست «لا حالة محفوظة»: إرجاع null عندها كان يصفّر
+      // عدّادات الذاكرة كأن حذفًا خارجيًا حدث، وأول ضغطة بعدها
+      // تدهس المحفوظ الفعلي. المهلة فشل قراءة كبقية الفشل.
       saved = await _store.load().timeout(
         const Duration(seconds: 2),
-        onTimeout: () => null,
+        onTimeout: () => throw TimeoutException('adhkar reload'),
       );
     } catch (_) {
       return; // قراءة فاشلة: نبقي حالة الذاكرة كما هي.

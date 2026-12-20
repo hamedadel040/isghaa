@@ -280,7 +280,7 @@ SUMMARY_KEYS = {
 ERROR_KEYS = {
     "ayah", "type", "severity", "message_ar", "message_en",
     "word_index", "is_fake", "position", "alignment_confidence",
-    "alignment_uncertain", "alignment_method",
+    "alignment_uncertain", "alignment_method", "tajweed_codes",
 }
 
 

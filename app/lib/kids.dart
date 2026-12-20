@@ -411,15 +411,57 @@ String _toHex(List<int> bytes) =>
 
 /// Whole kids-mode state: one local profile + the parent lock.
 class KidsState {
-  KidsState({this.profile, ParentLock? lock}) : lock = lock ?? ParentLock();
+  KidsState({
+    this.profile,
+    ParentLock? lock,
+    this.pinFailures = 0,
+    this.pinLockedUntilMs,
+  }) : lock = lock ?? ParentLock();
 
   KidsProfile? profile;
   final ParentLock lock;
 
+  /// محاولات PIN خاطئة متتالية محفوظة على الجهاز: إغلاق التطبيق
+  /// أو مغادرة الصفحة والعودة لا يصفّر تأخير التخمين المتصاعد،
+  /// فلا تُجرَّب أرقام جديدة بلا انتظار بمجرد إعادة الفتح.
+  /// نجاح التحقق أو حذف الملف يصفّرها. سقفها في الإنقاذ/التحقق
+  /// يمنع قيمة مصنوعة متضخمة.
+  int pinFailures;
+
+  /// نهاية انتظار المحاولة التالية (ms منذ epoch) أو null.
+  /// ساعة الجهاز قد تتغير، لذا [pinLockRemaining] يقصّ الباقي
+  /// عند سقف التأخير نفسه (٣٠ ثانية): قيمة مصنوعة بعيدة لا
+  /// تحبس ولي الأمر، وتقديم الساعة لا يلغي عدد المحاولات
+  /// المحفوظ فالمحاولة الخاطئة التالية تعيد التأخير كاملًا.
+  int? pinLockedUntilMs;
+
+  static const int maxPinFailures = 1000;
+  static const Duration maxPinLockDelay = Duration(seconds: 30);
+
+  /// الانتظار الباقي قبل قبول محاولة PIN جديدة عند [now].
+  Duration pinLockRemaining(DateTime now) {
+    final until = pinLockedUntilMs;
+    if (pinFailures < 3 || until == null) return Duration.zero;
+    final remainingMs = until - now.millisecondsSinceEpoch;
+    if (remainingMs <= 0) return Duration.zero;
+    return remainingMs > maxPinLockDelay.inMilliseconds
+        ? maxPinLockDelay
+        : Duration(milliseconds: remainingMs);
+  }
+
   bool get isSetUp => profile != null && lock.hasPin;
 
-  String encode() =>
-      jsonEncode({'v': 1, 'profile': profile?.toJson(), 'lock': lock.toJson()});
+  String encode() => jsonEncode({
+    'v': 1,
+    'profile': profile?.toJson(),
+    'lock': lock.toJson(),
+    // غائب ما دامت لا محاولات: شكل ما قبل الحارس حرفيًا.
+    if (pinFailures > 0)
+      'pinGuard': {
+        'failures': pinFailures.clamp(0, maxPinFailures),
+        'lockedUntilMs': pinLockedUntilMs,
+      },
+  });
 
   static KidsState decode(String? raw) {
     if (raw == null || raw.isEmpty) return KidsState();
@@ -427,9 +469,20 @@ class KidsState {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return KidsState();
       // الملف والقفل يُنقَذان مستقلين: تلف أحدهما لا يُسقط الآخر.
+      final guard = decoded['pinGuard'];
+      var failures = 0;
+      int? lockedUntilMs;
+      if (guard is Map<String, dynamic>) {
+        final f = guard['failures'];
+        if (f is int) failures = f.clamp(0, maxPinFailures);
+        final until = guard['lockedUntilMs'];
+        if (until is int && until >= 0) lockedUntilMs = until;
+      }
       return KidsState(
         profile: KidsProfile.fromJson(decoded['profile']),
         lock: ParentLock.fromJson(decoded['lock']),
+        pinFailures: failures,
+        pinLockedUntilMs: failures >= 3 ? lockedUntilMs : null,
       );
     } catch (_) {
       // Corrupt local data must never trap anyone in kids mode.
@@ -466,8 +519,23 @@ class KidsState {
       final bothPresent = isHexOfLength(salt, 32) && isHexOfLength(hash, 64);
       if (!bothAbsent && !bothPresent) return false;
       final iterations = lock['iterations'];
-      return iterations == null ||
-          (iterations is int && iterations >= 1 && iterations <= 250000);
+      if (iterations != null &&
+          (iterations is! int || iterations < 1 || iterations > 250000)) {
+        return false;
+      }
+      // حارس المحاولات: غائب في ملفات ما قبل الحارس؛ حاضرًا يجب
+      // أن يكون كما يكتبه encode (عدد ضمن السقف ونهاية انتظار
+      // غير سالبة أو غائبة)، فنسخة مصنوعة لا تحبس ولي الأمر
+      // بقيمة شاذة ولا تُقبل صامتة.
+      final guard = decoded['pinGuard'];
+      if (guard == null) return true;
+      if (guard is! Map<String, dynamic>) return false;
+      final failures = guard['failures'];
+      final until = guard['lockedUntilMs'];
+      return failures is int &&
+          failures >= 1 &&
+          failures <= maxPinFailures &&
+          (until == null || (until is int && until >= 0));
     } catch (_) {
       return false;
     }

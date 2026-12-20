@@ -5840,6 +5840,7 @@ const Map<String, String> kEnglishUi = {
   'أذكار بعد الصلاة': 'Adhkar after prayer',
   'الأربعون النووية': 'The Forty Nawawi',
   'الأربعون القدسية': 'The Forty Qudsi',
+  'هذا التسجيل من جلسة سابقة، فلا يُحلَّل على نطاق هذه الجلسة. يمكنك تشغيله أو حذفه، وسجّل من جديد لهذه الجلسة.': 'This recording is from a previous session, so it will not be analyzed against this session’s range. You can play or delete it, and record again for this session.',
 };
 
 /// Indonesian renderings keyed by the same exact Arabic source text
@@ -7651,6 +7652,7 @@ const Map<String, String> kIndonesianUi = {
   'أذكار بعد الصلاة': 'Zikir setelah salat',
   'الأربعون النووية': 'Arbain Nawawi',
   'الأربعون القدسية': 'Arbain Qudsi',
+  'هذا التسجيل من جلسة سابقة، فلا يُحلَّل على نطاق هذه الجلسة. يمكنك تشغيله أو حذفه، وسجّل من جديد لهذه الجلسة.': 'Rekaman ini dari sesi sebelumnya, jadi tidak akan dianalisis terhadap rentang sesi ini. Anda dapat memutar atau menghapusnya, dan merekam lagi untuk sesi ini.',
 };
 
 extension LocalizedSourceText on String {

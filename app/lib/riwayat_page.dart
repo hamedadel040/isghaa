@@ -5,6 +5,8 @@ import 'content_packs_page.dart';
 import 'onboarding.dart';
 import 'pack_content.dart';
 import 'riwayat.dart';
+import 'settings.dart'
+    show MushafTextSettings, SettingsStore, SharedPrefsSettingsStore;
 import 'i18n.dart';
 
 /// صفحة قراءة يدوية برواية ورش أو قالون أو الدوري: اختيار الرواية
@@ -22,6 +24,7 @@ class RiwayatPage extends StatefulWidget {
     this.initialSurah = 1,
     this.dataLoader,
     this.packManager,
+    this.settingsStore,
   });
 
   /// رواية البداية الصريحة؛ عند غيابها تُستخدم رواية الإعداد
@@ -35,6 +38,10 @@ class RiwayatPage extends StatefulWidget {
   /// المدير الإنتاجي المشترك.
   final ContentPackManager? packManager;
 
+  /// مخزن إعدادات نص المصحف (حجم الخط وتباعده) كما في قارئ
+  /// حفص؛ قابل للحقن للاختبار.
+  final SettingsStore? settingsStore;
+
   @override
   State<RiwayatPage> createState() => _RiwayatPageState();
 }
@@ -45,9 +52,19 @@ class _RiwayatPageState extends State<RiwayatPage> {
   late Future<RiwayaData> _future = _load();
   bool _riwayaTouched = false;
 
+  /// حجم خط المصحف وتباعده من إعدادات المستخدم كما في قارئ
+  /// حفص (الخط نفسه خط الرواية دائمًا)؛ الافتراضي يعمل فورًا.
+  MushafTextSettings _text = MushafTextSettings();
+
   @override
   void initState() {
     super.initState();
+    (widget.settingsStore ?? const SharedPrefsSettingsStore())
+        .load()
+        .then((settings) {
+          if (mounted) setState(() => _text = settings.mushafText);
+        })
+        .catchError((Object _) {});
     if (widget.initialRiwaya == null) {
       const SharedPrefsOnboardingStore()
           .loadProfile()
@@ -223,14 +240,14 @@ class _RiwayatPageState extends State<RiwayatPage> {
                         padding: const EdgeInsets.all(16),
                         itemCount: surah.ayahCount,
                         itemBuilder: (context, index) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
+                          padding: EdgeInsets.only(bottom: _text.ayahSpacing),
                           child: Text(
                             surah.verses[index],
                             textDirection: TextDirection.rtl,
                             style: TextStyle(
                               fontFamily: _riwaya.fontFamily,
-                              fontSize: 24,
-                              height: 1.9,
+                              fontSize: _text.fontSize,
+                              height: _text.lineHeight,
                             ),
                           ),
                         ),

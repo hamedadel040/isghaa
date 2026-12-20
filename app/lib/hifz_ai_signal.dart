@@ -124,7 +124,25 @@ HifzAiSignal? aiSignalFromJob(AnalysisJob job, {required DateTime date}) {
   if (job.isExperimental) return (plan, AiPlanFeedback.experimentalIgnored);
   // تاريخ الإشارة يوم اكتمال التحليل خادميًا إن عُرف، لا يوم
   // استئناف المتابعة لاحقًا، فلا تُحتسب نتيجة قديمة كأنها اليوم.
-  final signal = aiSignalFromJob(job, date: job.finishedAt ?? date);
+  // لكن ساعة الخادم الشاذة لا تُبنى عليها جدولة: اكتمال مستقبلي
+  // (بعد يوم الوصول) يُثبَّت على يوم الوصول، فلا يُؤرَّخ تعديل
+  // في المستقبل يجمّد فترة التهدئة ولا يقصّ إشارات سابقة عند
+  // تنظيف التسعين يومًا. واكتمال أقدم من نافذة التكييف كلها
+  // (١٤ يومًا) نتيجة بائتة: لا تحرّك حمل اليوم بأدلة مضت
+  // نافذتها ولا بتعديل مؤرخ رجعيًا يلغي التهدئة.
+  final arrivalDay = DateTime.utc(date.year, date.month, date.day);
+  final finished = job.finishedAt;
+  final finishedDay = finished == null
+      ? null
+      : DateTime.utc(finished.year, finished.month, finished.day);
+  if (finishedDay != null &&
+      finishedDay.isBefore(arrivalDay.subtract(const Duration(days: 13)))) {
+    return (plan, AiPlanFeedback.notRecorded);
+  }
+  final signalDate = finishedDay == null || finishedDay.isAfter(arrivalDay)
+      ? date
+      : finished!;
+  final signal = aiSignalFromJob(job, date: signalDate);
   if (signal == null) return (plan, AiPlanFeedback.uncertainIgnored);
   if (plan == null) return (null, AiPlanFeedback.notRecorded);
   final updated = plan.recordAiSignal(signal);

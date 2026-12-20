@@ -52,6 +52,7 @@ from .jobs import (
     REFUSAL_QUEUE_FULL,
     Job,
     QueueSubmission,
+    delete_audio_file,
 )
 from .quota import QuotaSnapshot
 
@@ -465,6 +466,13 @@ class PostgresJobQueue(_Base):
                 await task
             except asyncio.CancelledError:
                 pass
+            except Exception:
+                # A worker whose handler raised something other
+                # than CancelledError during shutdown (e.g. the
+                # quota-refund store failing) must not abort
+                # stop(): the remaining workers, the queued-job
+                # drain, and the caller's refunds still have to run.
+                log.exception("worker raised during shutdown")
         self._workers = []
         with self._lock:
             rows = self._fetchall(
@@ -480,8 +488,7 @@ class PostgresJobQueue(_Base):
             job = self._registry.pop(job_id, None)
             if job is None:
                 continue
-            job.audio_path.unlink(missing_ok=True)
-            job.audio_deleted = not job.audio_path.exists()
+            job.audio_deleted = delete_audio_file(job.audio_path)
             job.status = "failed"
             job.error = "SERVICE_SHUTDOWN"
             job.finished_at = _now()
@@ -639,8 +646,7 @@ class PostgresJobQueue(_Base):
             if row is None:
                 continue  # claimed first
             self._registry.pop(job.id, None)
-            job.audio_path.unlink(missing_ok=True)
-            job.audio_deleted = not job.audio_path.exists()
+            job.audio_deleted = delete_audio_file(job.audio_path)
             job.status = "failed"
             job.error = "QUEUE_WAIT_TIMEOUT"
             job.finished_at = _now()
@@ -691,13 +697,27 @@ class PostgresJobQueue(_Base):
                     won.append(job_id)
         recovered: list[Job] = []
         for job_id in won:
-            job = self.store.get(job_id)
+            # The status flip above is the point of no return: a
+            # store failure below must neither abort recovery of
+            # the remaining orphans nor skip this job's quota
+            # refund (on_dropped) — the row is already 'failed',
+            # so nothing would ever retry it.
+            try:
+                job = self.store.get(job_id)
+            except Exception:
+                log.exception(
+                    "orphan job %s unreadable during recovery", job_id)
+                continue
             if job is None:
                 continue
             job.status = "failed"
             job.error = "SERVICE_SHUTDOWN"
             job.finished_at = _now()
-            self.store.update(job)
+            try:
+                self.store.update(job)
+            except Exception:
+                log.exception(
+                    "job store update failed for job %s", job.id)
             recovered.append(job)
             if self._on_dropped is not None:
                 try:
@@ -755,16 +775,28 @@ class PostgresJobQueue(_Base):
                 continue
             job = self._registry.get(job_id)
             if job is None:
+                # Isolated: a store failure here must not kill the
+                # worker and silently shrink concurrency.
                 log.error("claimed job %s missing from registry", job_id)
-                record = self.store.get(job_id)
-                if record is not None and record.status not in (
-                        "succeeded", "failed"):
-                    record.status = "failed"
-                    record.error = "SERVICE_SHUTDOWN"
-                    record.finished_at = _now()
-                    self.store.update(record)
-                    if self._on_dropped is not None:
-                        self._on_dropped(record)
+                try:
+                    record = self.store.get(job_id)
+                    if record is not None and record.status not in (
+                            "succeeded", "failed"):
+                        record.status = "failed"
+                        record.error = "SERVICE_SHUTDOWN"
+                        record.finished_at = _now()
+                        try:
+                            self.store.update(record)
+                        except Exception:
+                            log.exception(
+                                "job store update failed for job %s",
+                                record.id)
+                        if self._on_dropped is not None:
+                            self._on_dropped(record)
+                except Exception:
+                    log.exception(
+                        "missing-registry cleanup failed for job %s",
+                        job_id)
                 continue
             self._running += 1
             try:

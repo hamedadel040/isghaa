@@ -159,11 +159,16 @@ class _TajweedPageState extends State<TajweedPage> {
           children: [
             Expanded(
               child: Semantics(
+                // عقدة واحدة مسماة بقيمتها: بلا container يندمج
+                // مؤشر التقدم بدلالاته الخاصة فيضيع الاسم/القيمة.
+                container: true,
                 label: 'تقدم دروس التجويد'.tr(context.language),
                 value:
                     '${context.digits((progress.completedFraction(data) * 100).round())}٪',
-                child: LinearProgressIndicator(
-                  value: progress.completedFraction(data),
+                child: ExcludeSemantics(
+                  child: LinearProgressIndicator(
+                    value: progress.completedFraction(data),
+                  ),
                 ),
               ),
             ),
@@ -400,11 +405,14 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
           children: [
             Expanded(
               child: Semantics(
+                container: true,
                 label: 'تقدم التمارين'.tr(context.language),
                 value:
                     '${context.digits((_quiz.results.length / _quiz.total * 100).round())}٪',
-                child: LinearProgressIndicator(
-                  value: _quiz.results.length / _quiz.total,
+                child: ExcludeSemantics(
+                  child: LinearProgressIndicator(
+                    value: _quiz.results.length / _quiz.total,
+                  ),
                 ),
               ),
             ),
@@ -438,6 +446,9 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
             child: Semantics(
               // بعد الإجابة: الصواب واختيار المستخدم كانا أيقونة
               // ولونًا فقط؛ التسمية تقولهما صراحة لقارئ الشاشة.
+              // container + استبعاد دلالات البلاطة تحتها حتى لا
+              // تندمج التسمية مع نص الخيار فتتكرر/تضيع.
+              container: result != null,
               label: result == null
                   ? null
                   : i == exercise.correctIndex && i == result.choiceIndex
@@ -447,18 +458,25 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
                   : i == result.choiceIndex
                   ? '${exercise.choices[i]} — ${'إجابتك'.tr(context.language)}'
                   : null,
-              child: ListTile(
-                leading: Icon(
-                  result == null
-                      ? Icons.radio_button_unchecked
-                      : i == exercise.correctIndex
-                      ? Icons.check_circle
-                      : i == result.choiceIndex
-                      ? Icons.cancel
-                      : Icons.radio_button_unchecked,
+              child: ExcludeSemantics(
+                // الخيار المسمى أعلاه لا يكرر نصه من البلاطة؛
+                // غير المسمى يبقى مقروءًا كما هو.
+                excluding:
+                    result != null &&
+                    (i == exercise.correctIndex || i == result.choiceIndex),
+                child: ListTile(
+                  leading: Icon(
+                    result == null
+                        ? Icons.radio_button_unchecked
+                        : i == exercise.correctIndex
+                        ? Icons.check_circle
+                        : i == result.choiceIndex
+                        ? Icons.cancel
+                        : Icons.radio_button_unchecked,
+                  ),
+                  title: Text(exercise.choices[i]),
+                  onTap: result == null ? () => _answer(i) : null,
                 ),
-                title: Text(exercise.choices[i]),
-                onTap: result == null ? () => _answer(i) : null,
               ),
             ),
           ),

@@ -138,21 +138,40 @@ class MemberProgress {
   }
 }
 
+/// اسم عضو كما يُخزَّن ويُعرض: محارف التحكم والاتجاه (U+202A–202E
+/// وU+2066–2069 والعلامات وBOM) تُسقط، وبقية محارف التحكم/الأسطر
+/// تنهار لمسافة واحدة. على نمط لقب الأطفال واسم عائلة الخادم:
+/// اسم مستورد من ملف عائلة أو ملصوق لا يعيد ترتيب الواجهة حوله
+/// ولا ينتحل نصًّا. يُطبق في المنشئ والمُسند فلا مسار كتابة يتجاوزه.
+String cleanFamilyMemberName(String raw) => raw
+    .replaceAll(
+      RegExp(
+        r'[\u0000-\u001F\u007F\u061C\u200E\u200F\u202A-\u202E'
+        r'\u2066-\u2069\uFEFF]',
+      ),
+      ' ',
+    )
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
 class FamilyMember {
   FamilyMember({
     required this.id,
-    required this.name,
+    required String name,
     required this.role,
     this.age,
     MemberProgress? progress,
     DateTime? createdAt,
-  }) : progress = progress ?? MemberProgress(),
+  }) : _name = cleanFamilyMemberName(name),
+       progress = progress ?? MemberProgress(),
        createdAt = createdAt ?? DateTime.now() {
     validate();
   }
 
   final String id;
-  String name;
+  String _name;
+  String get name => _name;
+  set name(String value) => _name = cleanFamilyMemberName(value);
   FamilyRole role;
 
   /// Optional age in years, 1..120.

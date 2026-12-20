@@ -71,8 +71,10 @@ class LocatedRecitationError {
 
   int get ayah => source.ayah;
 
-  /// كود نوع الخطأ كما أرسله الباك إند (حقل `type`).
-  String get code => source.type;
+  /// كود الحكم الفعّال: كود درس التجويد من `tajweed_codes` إن
+  /// أرسله الباك إند وكانت فئة `type` عامة (`tajweed` وحدها لا
+  /// تربط درسًا)، وإلا `type` كما هو.
+  String get code => source.effectiveCode;
 
   /// نوع الخطأ من أكواد التجويد القائمة، أو null لكود غير معروف بعد.
   TajweedErrorType? get type => TajweedErrorType.fromCode(code);

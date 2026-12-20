@@ -490,23 +490,36 @@ class SharedPrefsLocationChoiceStore implements LocationChoiceStore {
 
   static const String storageKey = 'isghaa.location_choice.v1';
 
+  /// سلسلة كتابات مشتركة بين كل النسخ (بطاقة العبادة وبطاقة
+  /// الإعدادات وإعادة الجدولة من التخزين): كتابتان متزامنتان لا
+  /// تصلان القرص خارج ترتيبهما، وقراءة بعد كتابة بدأت تنتظرها
+  /// فلا ترجع بالموقع القديم.
+  static Future<void> _tail = Future<void>.value();
+
+  Future<void> _enqueue(Future<void> Function() write) {
+    final run = _tail.then((_) => write());
+    _tail = run.catchError((_) {});
+    return run;
+  }
+
   @override
   Future<LocationChoice?> load() async {
+    await _tail;
     final prefs = await SharedPreferences.getInstance();
     return LocationChoice.decode(safePrefsString(prefs, storageKey));
   }
 
   @override
-  Future<void> save(LocationChoice choice) async {
+  Future<void> save(LocationChoice choice) => _enqueue(() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(storageKey, choice.encode());
-  }
+  });
 
   @override
-  Future<void> clear() async {
+  Future<void> clear() => _enqueue(() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(storageKey);
-  }
+  });
 }
 
 /// مخزن ذاكرة للاختبارات والمعاينة.
@@ -1304,13 +1317,18 @@ class _LocationPickerCardState extends State<LocationPickerCard> {
 
   Future<void> _choose(LocationChoice choice) async {
     _userChanged = true;
-    _changeGeneration++;
+    final generation = ++_changeGeneration;
+    // الحفظ قبل إشعار الوالد: منسّق الإعدادات يعيد جدولة
+    // الإشعارات بقراءة الموقع من التخزين، فإشعاره قبل اكتمال
+    // الحفظ كان يعيد الجدولة بالموقع القديم ويبقيها عليه.
+    await _persist(choice);
+    // اختيار أحدث بدأ أثناء الحفظ يكسب؛ لا نطبّق الأقدم فوقه.
+    if (!mounted || generation != _changeGeneration) return;
     setState(() {
       _failureReason = null;
       _manualError = null;
       _applyChoice(choice);
     });
-    await _persist(choice);
   }
 
   Future<void> _useDeviceLocation() async {

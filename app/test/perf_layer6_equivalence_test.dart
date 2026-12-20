@@ -32,19 +32,31 @@ String _oldHadithPreview(String text) {
 }
 
 String _oldQuranNormalize(String input) {
+  // مرجع محدّث: تطبيع المصحف صار يحذف المدّة/الهمزات العالية
+  // (U+0653..U+0655, U+0674) ويطوي صور ألف/ياء/هاء/واو إضافية
+  // قصدًا حتى يطابق الاستعلام العادي الرسم العثماني (انظر
+  // normalizeArabic في quran_data.dart).
   final buffer = StringBuffer();
   for (final rune in input.runes) {
-    if ((rune >= 0x064B && rune <= 0x0652) ||
+    if ((rune >= 0x064B && rune <= 0x0655) ||
         rune == 0x0670 ||
+        rune == 0x0674 ||
         rune == 0x0640 ||
         (rune >= 0x06D6 && rune <= 0x06ED)) {
       continue;
     }
     buffer.writeCharCode(switch (rune) {
-      0x0671 || 0x0622 || 0x0623 || 0x0625 => 0x0627,
-      0x0649 || 0x0626 => 0x064A,
-      0x0629 => 0x0647,
-      0x0624 => 0x0648,
+      0x0671 ||
+      0x0622 ||
+      0x0623 ||
+      0x0625 ||
+      0x0672 ||
+      0x0673 ||
+      0x0675 => 0x0627,
+      0x0649 || 0x0626 || 0x06CC || 0x06D2 || 0x0677 => 0x064A,
+      0x0629 || 0x06BE || 0x06C1 => 0x0647,
+      0x0624 || 0x0676 => 0x0648,
+      0x06A9 => 0x0643,
       _ => rune,
     });
   }

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/riwayat.dart';
 import 'package:muaalem_app/riwayat_page.dart';
+import 'package:muaalem_app/settings.dart';
 
 // تُقرأ البيانات هنا من الملفات مباشرة وتُحلَّل بنفس
 // RiwayaData.parse التي يستخدمها التحميل من الـasset.
@@ -129,5 +130,27 @@ void main() {
     expect(find.text(byRiwaya[Riwaya.warsh]!.ayahText(1, 1)!), findsNothing);
     expect(find.textContaining('الدوري عن أبي عمرو'), findsWidgets);
     expect(find.textContaining('0.09'), findsWidgets);
+  });
+
+  testWidgets('حجم خط المصحف المحفوظ ينطبق بخط الرواية نفسه', (tester) async {
+    final warsh = loadFromFile(Riwaya.warsh);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RiwayatPage(
+          dataLoader: (_) async => warsh,
+          settingsStore: MemorySettingsStore(
+            AppSettings(
+              mushafText: MushafTextSettings(fontSize: 34, lineHeight: 2.2),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final verse = tester.widget<Text>(find.text(warsh.ayahText(1, 1)!));
+    expect(verse.style?.fontSize, 34);
+    expect(verse.style?.height, 2.2);
+    // الحجم من إعدادات المصحف، والخط خط الرواية لا خط حفص.
+    expect(verse.style?.fontFamily, Riwaya.warsh.fontFamily);
   });
 }

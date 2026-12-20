@@ -77,6 +77,12 @@ def test_map_raw_output_contract():
     assert "Connected Madd" in tajweed.message_en
     assert (deleted.type, deleted.severity) == ("normal", "high")
     assert (tashkeel.type, tashkeel.severity) == ("tashkeel", "medium")
+    # The library category alone ("tajweed") cannot link a lesson in
+    # the app; the rule name maps onto the app's lesson code, while
+    # non-tajweed errors carry no lesson code.
+    assert tajweed.tajweed_codes == ("madd_muttasil",)
+    assert deleted.tajweed_codes == ()
+    assert tashkeel.tajweed_codes == ()
     assert all(e.is_fake is False and e.word_index is None for e in result.errors)
 
     joined = "\n".join(result.warnings)
@@ -92,6 +98,26 @@ def test_map_raw_output_multi_ayah_attribution_is_honest():
     result = map_raw_output(raw, request)
     assert result.errors[0].ayah == 1
     assert any("AYAH_ATTRIBUTION" in w for w in result.warnings)
+
+
+def test_map_raw_output_ambiguous_rule_gets_no_lesson_code():
+    # "إدغام كامل" spans several app lessons; guessing one would teach
+    # the wrong rule. Known rules alongside it still map, deduped.
+    raw = RawMuaalemOutput(errors=[{
+        "error_type": "tajweed",
+        "speech_error_type": "replace",
+        "expected_ph": "ن",
+        "preditected_ph": "م",
+        "ref_tajweed_rules": [
+            {"name": {"ar": "إدغام كامل", "en": "Full Merging"}},
+            {"name": {"ar": "إخفاء حقيقي", "en": "Ikhfaa Haqiqy"}},
+        ],
+        "missing_tajweed_rules": [
+            {"name": {"ar": "إخفاء حقيقي", "en": "Ikhfaa Haqiqy"}},
+        ],
+    }])
+    result = map_raw_output(raw, REQUEST)
+    assert result.errors[0].tajweed_codes == ("nun_ikhfa",)
 
 
 def test_map_raw_output_no_errors():
@@ -117,6 +143,8 @@ def test_port_with_stub_runner_end_to_end(tmp_audio_dir):
         assert job["result"]["is_fake"] is False
         assert len(job["result"]["errors"]) == 3
         assert all(e["is_fake"] is False for e in job["result"]["errors"])
+        assert job["result"]["errors"][0]["tajweed_codes"] == ["madd_muttasil"]
+        assert job["result"]["errors"][1]["tajweed_codes"] == []
 
 
 def test_port_requires_model_path_without_runner():

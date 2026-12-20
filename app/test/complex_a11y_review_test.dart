@@ -288,6 +288,8 @@ void main() {
     );
 
     testWidgets('إكمال الدرس نص ظاهر وشيفرون باتجاه القراءة', (tester) async {
+      // getSemantics/bySemanticsLabel يحتاجان شجرة دلالات مبنية.
+      final handle = tester.ensureSemantics();
       final progress = TajweedProgress()..recordAttempt('l1', 1, 1);
       await tester.pumpWidget(
         MaterialApp(
@@ -307,11 +309,13 @@ void main() {
         find.bySemanticsLabel('تقدم دروس التجويد'),
       );
       expect(bar.value, contains('٪'));
+      handle.dispose();
     });
 
     testWidgets('موضع الحكم مسمّى نصيًا واختيار التمرين معلن بعد الإجابة', (
       tester,
     ) async {
+      final handle = tester.ensureSemantics();
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -340,6 +344,7 @@ void main() {
         find.textContaining('إجابة غير صحيحة'),
       );
       expect(feedback.flagsCollection.isLiveRegion, isTrue);
+      handle.dispose();
     });
   });
 
@@ -397,6 +402,7 @@ void main() {
     testWidgets('عناوين إعداد دلالية وخيار معلن بعد الإجابة وتغذية حية', (
       tester,
     ) async {
+      final handle = tester.ensureSemantics();
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -464,6 +470,7 @@ void main() {
       // الصواب/الاختيار معلنان نصيًا لا أيقونة ولونًا فقط.
       expect(find.bySemanticsLabel(RegExp('الإجابة الصحيحة')), findsWidgets);
       expect(find.bySemanticsLabel(RegExp('إجابتك')), findsWidgets);
+      handle.dispose();
     });
   });
 }

@@ -165,17 +165,24 @@ def test_position_survives_durable_record_round_trip():
         status="succeeded",
         result=AnalysisResult(
             model_name="m", is_fake=True,
-            errors=[_error(position=WordPosition(
-                surah=1, ayah=2, word_index=1, word_index_in_range=5))],
+            errors=[_error(
+                position=WordPosition(
+                    surah=1, ayah=2, word_index=1, word_index_in_range=5),
+                tajweed_codes=("nun_ikhfa",),
+            )],
         ),
     )
     restored = record_to_job(job.to_record())
     assert restored.result.errors[0].position == WordPosition(
         surah=1, ayah=2, word_index=1, word_index_in_range=5)
-    # An old record without the position key still rebuilds.
+    assert restored.result.errors[0].tajweed_codes == ("nun_ikhfa",)
+    # An old record without the additive keys still rebuilds.
     record = job.to_record()
     del record["result"]["errors"][0]["position"]
-    assert record_to_job(record).result.errors[0].position is None
+    del record["result"]["errors"][0]["tajweed_codes"]
+    restored_old = record_to_job(record)
+    assert restored_old.result.errors[0].position is None
+    assert restored_old.result.errors[0].tajweed_codes == ()
 
 
 def test_muaalem_mapping_drops_invalid_raw_position():

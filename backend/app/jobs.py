@@ -80,6 +80,24 @@ DEFAULT_MAX_WAITING_PER_IDENTITY = 16
 DEFAULT_QUEUE_MAX_WAIT_SECONDS = 3600.0
 
 
+def delete_audio_file(path: Path) -> bool:
+    """Delete a temp audio file; True only when it is confirmed gone.
+
+    Never raises: a deletion failure (permissions, a directory
+    planted at the path, a dying filesystem) must not break the
+    caller's terminal-state transition, quota refund, or retention
+    pruning, nor mask the original request error — the job record
+    then honestly reports ``audio_deleted=False`` and the startup
+    orphan sweep retries the file. The path is never logged.
+    """
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        log.warning("could not delete a temp audio file")
+        return False
+    return not path.exists()
+
+
 @dataclass(frozen=True)
 class QueueSubmission:
     """Result of ``JobQueuePort.submit``.
@@ -307,8 +325,7 @@ class JobQueue:
             self._expire_loop(), name="isghaa-queue-expiry")
 
     def _fail_waiting(self, job: Job, error: str) -> None:
-        job.audio_path.unlink(missing_ok=True)
-        job.audio_deleted = not job.audio_path.exists()
+        job.audio_deleted = delete_audio_file(job.audio_path)
         job.status = "failed"
         job.error = error
         job.finished_at = datetime.now(timezone.utc)
@@ -369,6 +386,10 @@ class JobQueue:
             self._closed = True
             dropped = list(self._waiting)
             self._waiting.clear()
+            # Wake idle workers so they observe the closed, drained
+            # queue and exit on their own (cancellation below is
+            # for workers busy in a handler).
+            self._condition.notify_all()
         if self._reaper is not None:
             self._reaper.cancel()
             try:
@@ -385,6 +406,13 @@ class JobQueue:
                 await task
             except asyncio.CancelledError:
                 pass
+            except Exception:
+                # A worker whose handler raised something other
+                # than CancelledError during shutdown (e.g. the
+                # quota-refund store failing) must not abort
+                # stop(): the remaining workers, the queued-job
+                # drain, and the caller's refunds still have to run.
+                log.exception("worker raised during shutdown")
         self._workers = []
         return dropped
 
@@ -469,8 +497,16 @@ class JobQueue:
     async def _worker(self) -> None:
         while True:
             async with self._condition:
-                while not self._waiting:
+                while not self._waiting and not self._closed:
                     await self._condition.wait()
+                if not self._waiting:
+                    # Closed and drained. Cancellation is not the
+                    # only way out: a handler that converts the
+                    # shutdown CancelledError into another exception
+                    # (e.g. its quota-refund store failing) is caught
+                    # below and loops back here — without this exit
+                    # the worker waited forever and stop() hung.
+                    return
                 job = choose_next(
                     self._waiting, time.monotonic(), self._low_max_wait
                 )

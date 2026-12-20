@@ -107,7 +107,9 @@ void main() {
         ),
         isFalse,
       );
-      expect(RiwayaData.cachedCountForTesting, 1);
+      // حقن bundle يتجاوز كاش الروايات قراءة وكتابة، فلا
+      // نسخة محقونة تُحتجز أصلًا لتُخلى (انظر riwayat.dart).
+      expect(RiwayaData.cachedCountForTesting, 0);
       expect(
         identical(
           await TranslationData.load(

@@ -603,4 +603,52 @@ void main() {
       expect(find.text('Salinan pengaman & pembatalan'), findsOneWidget);
     });
   });
+
+  group('تنقية مفتاح من النسخ المحلية', () {
+    Map<String, Object?> entry(String value) => {
+      'type': 'string',
+      'value': value,
+    };
+
+    test('حذف الأطفال يزيل مدخلهم من النسختين ويبقي البقية', () async {
+      SharedPreferences.setMockInitialValues({
+        kPreRestoreSafetyKey: jsonEncode({
+          'format': 'isghaa-pre-restore-safety',
+          'version': 1,
+          'reason': 'manualRestore',
+          'createdAt': '2026-12-19T00:00:00.000Z',
+          'entries': {
+            'isghaa.kids.v1': entry('KIDS-SECRET-NICKNAME'),
+            'isghaa.language.v1': entry('ar'),
+          },
+          'downloads': <Object?>[],
+        }),
+        kMigrationBackupKey: _migrationSlot(
+          entries: {
+            'isghaa.kids.v1': entry('KIDS-SECRET-NICKNAME'),
+            'isghaa.family.v1': entry('FAMILY-DATA'),
+          },
+        ),
+      });
+      final prefs = await SharedPreferences.getInstance();
+      expect(await scrubKeyFromLocalCopies(prefs, 'isghaa.kids.v1'), isTrue);
+      final safety = prefs.getString(kPreRestoreSafetyKey)!;
+      final migration = prefs.getString(kMigrationBackupKey)!;
+      expect(safety, isNot(contains('KIDS-SECRET-NICKNAME')));
+      expect(migration, isNot(contains('KIDS-SECRET-NICKNAME')));
+      // بقية مدخلات النسختين لم تُمس.
+      expect(safety, contains('isghaa.language.v1'));
+      expect(migration, contains('FAMILY-DATA'));
+    });
+
+    test('نسخة تالفة تحمل المفتاح تُحذف كلها؛ وغياب النسخ نجاح', () async {
+      SharedPreferences.setMockInitialValues({
+        kPreRestoreSafetyKey: 'corrupt isghaa.family.v1 FAMILY-DATA',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      expect(await scrubKeyFromLocalCopies(prefs, 'isghaa.family.v1'), isTrue);
+      expect(prefs.containsKey(kPreRestoreSafetyKey), isFalse);
+      expect(await scrubKeyFromLocalCopies(prefs, 'isghaa.family.v1'), isTrue);
+    });
+  });
 }

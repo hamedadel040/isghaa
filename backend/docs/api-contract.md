@@ -183,13 +183,16 @@
    "position":{"surah":1,"ayah":1,"word_index":0,
                "word_index_in_range":null},
    "alignment_confidence":null,"alignment_uncertain":false,
-   "alignment_method":null}]}
+   "alignment_method":null,"tajweed_codes":["nun_ikhfa"]}]}
 ```
 - `position` قد يكون `null` (موضع غير معروف/غير متسق — لا يُخترع
   موضع ولا تُظلَّل كلمة)؛ `word_index` فهرس 0-based داخل الآية و
   `word_index_in_range` عبر النطاق كله، وأيٌّ منهما قد يكون `null`.
   `alignment_uncertain:true` يعني لا تظليل. `alignment_confidence`
   درجة إرشادية لطريقة الإسناد (`null` أو 0–1)، ليست دقة مقيسة.
+- `tajweed_codes` قائمة أكواد دروس تجويد التطبيق لأخطاء
+  `type:"tajweed"` فقط (فارغة لغيرها وللحكم الملتبس — لا يُخمَّن
+  حكم)، لربط الخطأ بدرسه في العميل.
 - `summary.coverage_ratio` نسبة فونيمات مسموعة/مرجعية بسقف 1 أو
   `null` (مجهول = غير مؤكد، لا مكتمل)؛ إشارة اكتمال لا درجة دقة.
 - الموديل الوهمي موسوم دائمًا: `is_fake:true` على النتيجة وكل خطأ

@@ -541,6 +541,41 @@ class _HomeShellState extends State<HomeShell> {
   });
 
   @override
+  void initState() {
+    super.initState();
+    // ضغط إشعار أذان/ورد/مراجعة ينقّل لقسمه؛ الحمولات مصممة في
+    // notifications.dart ولم تكن موصولة بأي تنقّل. وإطلاق التطبيق
+    // من الإغلاق بضغط إشعار لا يمر بـonTap، فيُفحص مرة هنا.
+    _sharedNotifPort.onTap = _handleNotificationPayload;
+    unawaited(
+      _sharedNotifPort.launchPayload().then((payload) {
+        if (mounted && payload != null) {
+          _handleNotificationPayload(payload);
+        }
+      }),
+    );
+  }
+
+  @override
+  void dispose() {
+    _sharedNotifPort.onTap = null;
+    super.dispose();
+  }
+
+  void _handleNotificationPayload(String? payload) {
+    final tab = switch (notificationDestinationForPayload(payload)) {
+      NotificationDestination.worship => 4,
+      NotificationDestination.progress => 3,
+      null => null,
+    };
+    if (tab == null || !mounted) return;
+    // صفحة مدفوعة فوق الهيكل (إعدادات/هجري...) تُغلق أولًا وإلا
+    // بدّل التبويب خلفها ولم يرَ المستخدم أثر ضغطته.
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _go(tab);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = widget.palette;
     final pages = <Widget>[

@@ -26,11 +26,13 @@
 ///   وحده ([SecureAccountSessionStore])، لا في SharedPreferences
 ///   ولا النسخ الاحتياطي ولا أي تصدير، و[toString] محجوب.
 ///   «حذف كل البيانات» يمسحهما (settings.dart).
-/// - هذه الطبقة هوية وجلسة فقط؛ مزامنة التقدم طبقة منفصلة
-///   (progress_sync.dart) بزر صريح فقط داخل قسم الحساب،
-///   والعائلة لا تُزامَن. مخطط Supabase/RLS (٨ جداول) مطبق على
-///   المشروع الحي، لكن هذا العميل والمزامنة لم يُختبرا ضد خادم
-///   حي بعد، واختبار RLS بمستخدمين حقيقيين جاهز ولم يُشغَّل
+/// - هذه الطبقة هوية وجلسة فقط؛ مزامنة التقدم (progress_sync.dart)
+///   وعائلة الخادم (family_sync.dart) طبقتان منفصلتان بأفعال
+///   صريحة فقط داخل قسم الحساب، والعائلة المحلية لا تُرفع أبدًا.
+///   مخطط Supabase/RLS مطبق على المشروع الحي جزئيًا (migration
+///   موافقة مشاركة تقدم الطفل غير مطبقة بعد فالمشاركة معطّلة
+///   مغلقة)، لكن هذا العميل والمزامنة لم يُختبرا ضد خادم حي بعد،
+///   واختبار RLS بمستخدمين حقيقيين جاهز ولم يُشغَّل
 ///   (supabase/RLS-REAL-USERS.md).
 /// - استعادة كلمة المرور وحذف الحساب خلف منفذ في
 ///   account_recovery.dart وتنفيذهما الإنتاجي في
@@ -885,6 +887,10 @@ class AccountController extends ChangeNotifier {
   bool _sessionExpiredNotice = false;
   bool _accountDeletedNotice = false;
   bool _restoreStarted = false;
+
+  /// استعادة جارية يشاركها كل منتظر (دخول/تسجيل أثناءها ينتظر
+  /// نتيجتها بدل أن يُرفض صامتًا أو يدهس جلستها).
+  Future<void>? _restoreFuture;
   int _seenEpoch = accountSessionEpoch;
 
   /// تحديث جلسة جارٍ يشاركه كل طالب جلسة صالحة (مزامنة تقدم
@@ -938,9 +944,21 @@ class AccountController extends ChangeNotifier {
   /// استعادة كسولة عند فتح قسم الحساب: قراءة المخزن الآمن،
   /// وتحديث توكن الوصول المنتهي مرة واحدة. بلا إعداد لا يحدث
   /// شيء أصلًا (لا مخزن ولا شبكة). آمنة عند التكرار.
-  Future<void> restore() async {
-    if (_restoreStarted || !_auth.isConfigured) return;
+  Future<void> restore() {
+    if (!_auth.isConfigured) return Future<void>.value();
+    final running = _restoreFuture;
+    if (running != null) return running;
+    if (_restoreStarted) return Future<void>.value();
     _restoreStarted = true;
+    late final Future<void> future;
+    future = _restore().whenComplete(() {
+      if (identical(_restoreFuture, future)) _restoreFuture = null;
+    });
+    _restoreFuture = future;
+    return future;
+  }
+
+  Future<void> _restore() async {
     _seenEpoch = accountSessionEpoch;
     final epochAtStart = accountSessionEpoch;
     final AccountSession? saved;
@@ -970,6 +988,11 @@ class AccountController extends ChangeNotifier {
       return;
     }
     // توكن وصول منتهٍ: تحديث واحد بتوكن التحديث الدوّار.
+    // الجلسة المحفوظة تُسند قبل التحديث حتى تبقى لوحة المسجّل
+    // ظاهرة أثناءه (busy يعطّل أزرارها) بدل نموذج دخول يظهر
+    // فجأة لمسجّل أصلًا؛ isSignedIn يبقى false حتى ينجح
+    // التحديث، وفشله يمسحها عبر مساراته تحت.
+    _session = saved;
     try {
       final refreshed = await _refreshAndPersist(saved.refreshToken);
       if (refreshed == null) {
@@ -992,9 +1015,23 @@ class AccountController extends ChangeNotifier {
     }
   }
 
+  /// دخول/تسجيل قبل أي استعادة أو أثناءها: انتظر الاستعادة
+  /// أولًا (تبدأ هنا إن لم تبدأ) بدل رفض صامت لمجرد أن قسم
+  /// الحساب لم يُفتح بعد، وبدل دهس جلسة تستعيدها. فشل
+  /// الاستعادة نفسه لا يحجب محاولة صريحة من المستخدم.
+  Future<void> _awaitRestore() async {
+    if (_status != AccountStatus.restoring) return;
+    try {
+      await restore();
+    } catch (_) {
+      // _beginOperation يرفض إن بقيت الحالة restoring.
+    }
+  }
+
   /// إنشاء حساب. نجاح بجلسة = دخول فوري؛ نجاح بتأكيد بريد =
   /// حالة انتظار صريحة بلا جلسة مدّعاة.
   Future<bool> signUp({required String email, required String password}) async {
+    await _awaitRestore();
     if (!_beginOperation()) return false;
     final epochAtStart = accountSessionEpoch;
     try {
@@ -1034,6 +1071,7 @@ class AccountController extends ChangeNotifier {
   }
 
   Future<bool> signIn({required String email, required String password}) async {
+    await _awaitRestore();
     if (!_beginOperation()) return false;
     final epochAtStart = accountSessionEpoch;
     try {

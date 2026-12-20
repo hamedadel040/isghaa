@@ -23,7 +23,10 @@ and ``GET /admin/monitor.json``):
   Operators fronting the app with a same-host reverse proxy must
   either set the token, configure ``ISGHAA_TRUSTED_PROXY_IPS`` (so
   the real client IP is resolved), or not forward ``/admin`` and
-  ``/metrics`` at the proxy.
+  ``/metrics`` at the proxy. Behind a trusted proxy the gate
+  fails closed when no valid forwarding chain resolves the real
+  client (absent/malformed/oversized header): the proxy peer
+  itself is loopback and must never stand in for the client.
 """
 from __future__ import annotations
 

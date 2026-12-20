@@ -299,20 +299,16 @@ class _TafsirPageState extends State<TafsirPage> {
                           horizontal: 16,
                           vertical: 8,
                         ),
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: TextButton.icon(
-                                onPressed: ayah > 1
-                                    ? () => setState(() => _ayah = ayah - 1)
-                                    : null,
-                                icon: Icon(context.language.backArrow),
-                                label: Text(
-                                  'الآية السابقة'.tr(context.language),
-                                ),
-                              ),
-                            ),
-                            Semantics(
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            // ضيق/خط كبير: نص الزر يلتف عشرات
+                            // الأسطر فينفجر ارتفاع الصف ويفيض
+                            // العمود؛ أيقونات بتسمية دلالية
+                            // (tooltip) وهدف لمس كامل بدلًا منه.
+                            final compact =
+                                constraints.maxWidth < 400 ||
+                                MediaQuery.textScalerOf(context).scale(1) > 1.3;
+                            final counter = Semantics(
                               container: true,
                               liveRegion: true,
                               label: 'الآية {0} من {1}'.trf(context.language, [
@@ -323,21 +319,71 @@ class _TafsirPageState extends State<TafsirPage> {
                                 child: Text(
                                   '${context.digits(ayah)} / '
                                   '${context.digits(count)}',
+                                  textAlign: TextAlign.center,
                                 ),
                               ),
-                            ),
-                            Flexible(
-                              child: TextButton.icon(
-                                onPressed: ayah < count
-                                    ? () => setState(() => _ayah = ayah + 1)
-                                    : null,
-                                icon: Icon(context.language.forwardArrow),
-                                label: Text(
-                                  'الآية التالية'.tr(context.language),
+                            );
+                            if (compact) {
+                              return Row(
+                                children: [
+                                  IconButton(
+                                    tooltip: 'الآية السابقة'.tr(
+                                      context.language,
+                                    ),
+                                    constraints: const BoxConstraints(
+                                      minWidth: A11y.minTouchTarget,
+                                      minHeight: A11y.minTouchTarget,
+                                    ),
+                                    onPressed: ayah > 1
+                                        ? () => setState(() => _ayah = ayah - 1)
+                                        : null,
+                                    icon: Icon(context.language.backArrow),
+                                  ),
+                                  Expanded(child: counter),
+                                  IconButton(
+                                    tooltip: 'الآية التالية'.tr(
+                                      context.language,
+                                    ),
+                                    constraints: const BoxConstraints(
+                                      minWidth: A11y.minTouchTarget,
+                                      minHeight: A11y.minTouchTarget,
+                                    ),
+                                    onPressed: ayah < count
+                                        ? () => setState(() => _ayah = ayah + 1)
+                                        : null,
+                                    icon: Icon(context.language.forwardArrow),
+                                  ),
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                Flexible(
+                                  child: TextButton.icon(
+                                    onPressed: ayah > 1
+                                        ? () => setState(() => _ayah = ayah - 1)
+                                        : null,
+                                    icon: Icon(context.language.backArrow),
+                                    label: Text(
+                                      'الآية السابقة'.tr(context.language),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ],
+                                counter,
+                                Flexible(
+                                  child: TextButton.icon(
+                                    onPressed: ayah < count
+                                        ? () => setState(() => _ayah = ayah + 1)
+                                        : null,
+                                    icon: Icon(context.language.forwardArrow),
+                                    label: Text(
+                                      'الآية التالية'.tr(context.language),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ),

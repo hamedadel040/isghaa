@@ -510,11 +510,22 @@ class WirdPlan {
     final value = json['value'];
     final completed = json['completedDays'];
     final startDate = _parseDate(json['startDate']);
+    // مقدار خارج حدود وضعه أو إنجاز خارج أيام الخطة بيانات
+    // تالفة لا تُقصّ بصمت: قصّ إنجاز متضخم كان يحوّل خطة
+    // مستعادة تالفة إلى ختمة مكتملة ١٠٠٪ لم تُقرأ.
+    final maxValue = mode.isEmpty
+        ? 0
+        : switch (mode.first) {
+            WirdMode.pagesPerDay => 604,
+            WirdMode.durationDays || WirdMode.ayahsPerDay => 6236,
+          };
     if (mode.isEmpty ||
         value is! int ||
         value < 1 ||
-        value > 100000 ||
+        value > maxValue ||
         completed is! int ||
+        completed < 0 ||
+        completed > days.length ||
         startDate == null) {
       return null;
     }
@@ -523,7 +534,7 @@ class WirdPlan {
       value: value,
       startDate: startDate,
       days: days,
-      completedDays: completed.clamp(0, days.length),
+      completedDays: completed,
     );
   }
 

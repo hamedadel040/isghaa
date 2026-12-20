@@ -263,9 +263,15 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
       }
       if (chunk.endGlobal > coveredEnd) coveredEnd = chunk.endGlobal;
     }
+    // حدث واحد لكل (يوم، نطاق) في خطة سليمة؛ مكرر في نسخة
+    // تالفة لا يضاعف جلسة أو مراجعة في الإحصاء.
+    final seenEvents = <(String, int)>{};
     for (final entry in rawEvents.take(20000)) {
       final event = HifzEvent.fromJson(entry);
       if (event == null) continue;
+      if (!seenEvents.add((_formatDate(event.date), event.chunkStartGlobal))) {
+        continue;
+      }
       switch (event.kind) {
         case HifzTaskKind.sabaq:
           events.add(
@@ -620,14 +626,17 @@ StatsReport buildStatsReport(
 }
 
 /// سلسلة أيام النشاط المتتالية المنتهية اليوم أو أمس.
-/// حدث صفري لا يصنع يومًا، وحدث مؤرخ في المستقبل (سفر عبر
-/// المناطق الزمنية أو انزياح ساعة الجهاز) يُحسب اليومَ لا كاسرًا
-/// للسلسلة: لا عقاب على اختلاف التوقيت.
+/// حدث صفري لا يصنع يومًا، وحدث مؤرخ غدًا (سفر عبر المناطق
+/// الزمنية أو انزياح ساعة الجهاز) يُحسب اليومَ لا كاسرًا
+/// للسلسلة: لا عقاب على اختلاف التوقيت. أما مستقبل بعيد
+/// (ساعة مستعادة شاذة) فلا يصنع نشاط اليوم من لا شيء.
 int statsStreakDays(List<StatsEvent> events, DateTime today) {
   final todayDate = statsDateOnly(today);
+  final tomorrow = todayDate.add(const Duration(days: 1));
   final days = {
     for (final e in events)
-      if (e.ayahs > 0 || e.count > 0 || e.minutes > 0)
+      if ((e.ayahs > 0 || e.count > 0 || e.minutes > 0) &&
+          !e.date.isAfter(tomorrow))
         e.date.isAfter(todayDate) ? todayDate : e.date,
   };
   var cursor = todayDate;

@@ -219,6 +219,7 @@ class RecitationErrorReport {
     this.wordIndexInRange,
     this.alignmentConfidence,
     this.alignmentUncertain,
+    this.tajweedCodes = const [],
   });
 
   factory RecitationErrorReport.fromJson(Map<String, dynamic> json) {
@@ -256,6 +257,7 @@ class RecitationErrorReport {
       alignmentUncertain: json['alignment_uncertain'] is bool
           ? json['alignment_uncertain'] as bool
           : null,
+      tajweedCodes: _parseTajweedCodes(json['tajweed_codes']),
     );
   }
 
@@ -290,6 +292,24 @@ class RecitationErrorReport {
   /// هل تعذّر إسناد الملحوظة لكلمة واحدة بالضبط؟ null = الباك إند
   /// لم يقل (قديم)، ويُعامل كغير مؤكد في أي قرار، لا كيقين.
   final bool? alignmentUncertain;
+
+  /// أكواد أحكام التجويد (مفاتيح دروس التطبيق مثل `nun_ikhfa`)
+  /// التي طابقها الباك إند من أسماء قواعد المكتبة بلا التباس.
+  /// [type] وحده فئة المكتبة العامة (`tajweed`/`normal`/`tashkeel`)
+  /// فلا يربط درسًا؛ غياب الحقل (باك إند أقدم) قائمة فارغة.
+  final List<String> tajweedCodes;
+
+  /// كود الحكم الفعّال للعرض/الدرس/الإحصاء: أول كود تجويد معروف
+  /// الشكل إن كانت الفئة عامة، وإلا [type] كما هو (نموذج يرسل
+  /// كود الدرس مباشرة في `type` يبقى كما كان).
+  String get effectiveCode =>
+      tajweedCodes.isNotEmpty &&
+          (type == 'tajweed' ||
+              type == 'normal' ||
+              type == 'tashkeel' ||
+              type.isEmpty)
+      ? tajweedCodes.first
+      : type;
 
   /// مؤكدة الإسناد بما يكفي لأي قرار: الباك إند قال صراحة إنها
   /// ليست غير مؤكدة. المجهول ليس مؤكدًا.
@@ -350,6 +370,24 @@ _WordPosition? _parsePosition(Object? raw) {
 /// تُسقط الثقة كلها فتُعامل النتيجة كغير مؤكدة، لا كيقين.
 double? _parseConfidence(Object? raw) =>
     raw is num && raw.isFinite && raw >= 0 && raw <= 1 ? raw.toDouble() : null;
+
+final _tajweedCodePattern = RegExp(r'^[a-z][a-z0-9_]{0,63}$');
+
+/// أكواد تجويد من العقد: قائمة محدودة بأكواد الشكل فقط، بلا تكرار؛
+/// أي عنصر شاذ يُسقط وحده ولا يكسر التقرير ولا يُعرض نصًا.
+List<String> _parseTajweedCodes(Object? raw) {
+  if (raw is! List) return const [];
+  final codes = <String>[];
+  for (final item in raw) {
+    if (item is String &&
+        _tajweedCodePattern.hasMatch(item) &&
+        !codes.contains(item)) {
+      codes.add(item);
+      if (codes.length >= 8) break;
+    }
+  }
+  return List.unmodifiable(codes);
+}
 
 /// ملخص النتيجة (عقد v3): عدّادات ثقة موسومة وتغطية التلاوة،
 /// محسوبة خادميًا من النتيجة نفسها لا درجة مخترعة من النموذج.

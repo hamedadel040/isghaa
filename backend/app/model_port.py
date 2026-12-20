@@ -63,6 +63,13 @@ class RecitationError:
     alignment_confidence: float | None = None
     alignment_uncertain: bool = False
     alignment_method: str | None = None
+    # Additive tajweed-rule codes (app lesson keys, e.g. "nun_ikhfa")
+    # for errors whose library rule names map unambiguously onto a
+    # known rule. The legacy ``type`` stays the library category
+    # ("tajweed"/"normal"/"tashkeel") for old clients and metrics;
+    # without these codes the app could only show a generic note and
+    # never link the matching tajweed lesson. Empty = unmapped.
+    tajweed_codes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -151,6 +158,32 @@ def _bounded_str(value: object, field_name: str, limit: int,
     ):
         raise ModelResultError(f"invalid model result: {field_name}")
     return value
+
+
+_TAJWEED_CODE_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
+
+
+def clean_tajweed_codes(value: object) -> tuple[str, ...]:
+    """Sanitise additive tajweed codes: bounded, code-shaped, deduped.
+
+    Malformed entries are dropped (unknown rule), never a failed job
+    and never passed through as display text.
+    """
+    if not isinstance(value, (list, tuple)):
+        return ()
+    codes: list[str] = []
+    for item in value:
+        if (
+            isinstance(item, str)
+            and 0 < len(item) <= 64
+            and item[0].islower()
+            and all(ch in _TAJWEED_CODE_CHARS for ch in item)
+            and item not in codes
+        ):
+            codes.append(item)
+        if len(codes) >= 8:
+            break
+    return tuple(codes)
 
 
 def _optional_count(value: object) -> int | None:
@@ -280,6 +313,7 @@ def validate_analysis_result(
                 and 0 < len(error.alignment_method) <= 64
                 else None
             ),
+            tajweed_codes=clean_tajweed_codes(error.tajweed_codes),
         ))
 
     if is_fake and not any("FAKE_RESULT" in w for w in warnings):

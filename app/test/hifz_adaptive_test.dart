@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:muaalem_app/hifz_plan.dart';
 import 'package:muaalem_app/hifz_today_page.dart';
 import 'package:muaalem_app/i18n.dart';
+import 'package:muaalem_app/local_store.dart';
 import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/smart_reminders.dart';
 import 'package:muaalem_app/wird.dart';
@@ -83,6 +84,51 @@ void main() {
           index.pageStartGlobal(sabaq.startPage + 1) -
           index.pageStartGlobal(sabaq.startPage);
       expect(sabaq.ayahCount, lessThan(pageAyahs));
+    });
+
+    test('تخفيف الصفحات لا يتقلص هندسيًا دون أرضية الحمل', () {
+      // مستوى -3 (٤٠٪) من JSON: سبق صفحة واحدة أيامًا متتالية
+      // يجب أن يبقى ~٤٠٪ من طول صفحة البدء، لا ٤٠٪ من بقية
+      // الصفحة المتقلصة حتى آية واحدة.
+      final base = fresh(
+        settings: HifzSettings(mode: HifzAmountMode.pages, amountPerDay: 1),
+      );
+      final json = base.toJson();
+      (json['adaptive'] as Map<String, dynamic>)['level'] = -3;
+      var plan = HifzPlan.fromJson(index, json)!;
+      expect(plan.sabaqLoadFactor, closeTo(0.4, 1e-9));
+      for (var d = 0; d < 6; d++) {
+        final sabaq = plan.tasksFor(day(d)).sabaq!;
+        final pageAyahs =
+            index.pageStartGlobal(sabaq.startPage + 1) -
+            index.pageStartGlobal(sabaq.startPage);
+        expect(
+          sabaq.ayahCount,
+          (pageAyahs * 0.4).round(),
+          reason: 'يوم $d: الحمل من طول الصفحة كاملة لا من بقيتها',
+        );
+        plan = plan.completeSabaq(day(d), ReviewOutcome.passed);
+      }
+      // والاتجاه الرجوعي بالمبدأ نفسه من آخر المصحف.
+      final backJson = fresh(
+        settings: HifzSettings(
+          mode: HifzAmountMode.pages,
+          amountPerDay: 1,
+          start: const AyahPosition(surah: 114, ayah: 6),
+          direction: HifzDirection.backward,
+        ),
+      ).toJson();
+      (backJson['adaptive'] as Map<String, dynamic>)['level'] = -3;
+      var back = HifzPlan.fromJson(index, backJson)!;
+      for (var d = 0; d < 4; d++) {
+        final sabaq = back.tasksFor(day(d)).sabaq!;
+        final pageEnd = sabaq.endPage < index.totalPages
+            ? index.pageStartGlobal(sabaq.endPage + 1)
+            : index.totalAyahs;
+        final pageAyahs = pageEnd - index.pageStartGlobal(sabaq.endPage);
+        expect(sabaq.ayahCount, (pageAyahs * 0.4).round());
+        back = back.completeSabaq(day(d), ReviewOutcome.passed);
+      }
     });
 
     test('أرضية التخفيف ٤٠٪ ولا ينزل دونها', () {

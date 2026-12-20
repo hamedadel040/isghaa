@@ -1246,9 +1246,17 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       final prefs =
           await (widget.prefsProvider ?? SharedPreferences.getInstance)();
-      await prefs.remove(item.key);
+      // الحذف النهائي يشمل نسخة البند داخل نسخة أمان ما قبل
+      // الاسترجاع ونسخة ما قبل الترقية على الجهاز، وإلا بقيت
+      // بيانات الطفل/العائلة قابلة للاسترجاع بعد إعلان حذفها.
+      final removed = await prefs.remove(item.key);
+      final scrubbed = await scrubKeyFromLocalCopies(prefs, item.key);
       await _refreshInventory();
-      _snack('حُذفت بيانات {0}.'.trf(_lang, [title]));
+      _snack(
+        removed && scrubbed
+            ? 'حُذفت بيانات {0}.'.trf(_lang, [title])
+            : 'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(_lang),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }

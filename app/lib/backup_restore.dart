@@ -840,3 +840,53 @@ Object? _normalizedForWrite(String key, Object? value) =>
       ('isghaa.family.v1', final String v) => stampLegacyFamilyValue(v),
       _ => value,
     };
+
+/// تنقية مفتاح بيانات واحد من النسختين المحليتين على الجهاز
+/// (نسخة أمان ما قبل الاسترجاع ونسخة ما قبل الترقية): حذف
+/// بيانات الأطفال/العائلة وحدها كان يزيل مفتاحها الحي ويبقي
+/// نسخة كاملة منها داخل النسختين قابلة للاسترجاع، رغم إعلان
+/// الحذف نهائيًا. هنا يُزال مدخل المفتاح من كل نسخة مع تحقق
+/// قراءة، وتبقى بقية مدخلات النسخة كما هي. نسخة تالفة الشكل
+/// تحمل المفتاح ولا تقبل التنقية تُحذف كلها (هي غير قابلة
+/// للاسترجاع أصلًا بتحقق القراءة الصارم) فلا تبقى بيانات
+/// الطفل على الجهاز بحجة تلف النسخة. يرجع false عند أي فشل
+/// كتابة/تحقق فلا يُدّعى حذف نهائي لم يكتمل.
+Future<bool> scrubKeyFromLocalCopies(
+  SharedPreferences prefs,
+  String key,
+) async {
+  var ok = true;
+  for (final copyKey in [kPreRestoreSafetyKey, kMigrationBackupKey]) {
+    final raw = prefs.get(copyKey);
+    if (raw == null) continue;
+    if (raw is! String) {
+      // نوع غريب في خانة نسخة: لا يُقرأ ولا يُسترجع، ويُزال
+      // حتى لا يبقى محتوى مجهول بعد حذف معلن نهائيًا.
+      ok = await prefs.remove(copyKey) && ok;
+      continue;
+    }
+    if (!raw.contains(key)) continue;
+    Map<String, dynamic>? decoded;
+    try {
+      final parsed = jsonDecode(raw);
+      if (parsed is Map<String, dynamic>) decoded = parsed;
+    } catch (_) {
+      decoded = null;
+    }
+    final entries = decoded?['entries'];
+    if (decoded == null || entries is! Map<String, dynamic>) {
+      ok = await prefs.remove(copyKey) && ok;
+      continue;
+    }
+    if (!entries.containsKey(key)) continue;
+    entries.remove(key);
+    final rewritten = jsonEncode(decoded);
+    try {
+      final written = await prefs.setString(copyKey, rewritten);
+      ok = written && prefs.get(copyKey) == rewritten && ok;
+    } catch (_) {
+      ok = false;
+    }
+  }
+  return ok;
+}

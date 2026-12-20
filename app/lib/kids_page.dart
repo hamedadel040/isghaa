@@ -11,9 +11,11 @@ library;
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'accessibility.dart';
 import 'adhkar.dart';
+import 'backup_restore.dart' show scrubKeyFromLocalCopies;
 import 'kids.dart';
 import 'kids_activities.dart';
 import 'quran_data.dart';
@@ -91,12 +93,14 @@ class _KidsPageState extends State<KidsPage> {
   final _setupPin = TextEditingController();
   final _setupPinAgain = TextEditingController();
 
-  // Failed parent-PIN attempts this session, for escalating delay.
+  // Failed parent-PIN attempts, for escalating delay. Persisted
+  // in KidsState (pinGuard): leaving the page or restarting the
+  // app must not reset the delay and hand out fresh guesses.
   int _pinFailures = 0;
 
-  // Escalating-delay lockout, kept in State (a Timer, not the
-  // device clock): cancelling and reopening the dialog must not
-  // reset it, and changing the clock must not shorten it.
+  // Escalating-delay lockout in State (a Timer): cancelling and
+  // reopening the dialog must not reset it. On load it is re-armed
+  // from the persisted guard, capped at the maximum delay.
   bool _pinLocked = false;
   Timer? _pinLockTimer;
 
@@ -154,6 +158,19 @@ class _KidsPageState extends State<KidsPage> {
         adhkar = null; // Optional activity; never blocks kids mode.
       }
       if (!mounted) return;
+      // حارس PIN محفوظ من جلسة سابقة: عدد المحاولات والانتظار
+      // الباقي (مقصوص عند سقف التأخير) يعودان كما كانا، فإعادة
+      // فتح التطبيق لا تمنح تخمينات جديدة بلا انتظار.
+      _pinFailures = state.pinFailures;
+      final remaining = state.pinLockRemaining(DateTime.now());
+      if (remaining > Duration.zero) {
+        _pinLocked = true;
+        _pinLockTimer?.cancel();
+        _pinLockTimer = Timer(remaining, () {
+          _pinLocked = false;
+          _pinLockTimer = null;
+        });
+      }
       setState(() {
         _state = state;
         _data = data;
@@ -180,6 +197,16 @@ class _KidsPageState extends State<KidsPage> {
     } catch (_) {
       return false;
     }
+  }
+
+  /// حفظ حارس محاولات PIN في الحالة نفسها: فشل الحفظ لا يلغي
+  /// تأخير هذه الجلسة (المؤقت قائم)، لكنه لا يُدّعى محفوظًا.
+  Future<void> _persistPinGuard({int? lockedUntilMs}) async {
+    final state = _state;
+    if (state == null) return;
+    state.pinFailures = _pinFailures;
+    state.pinLockedUntilMs = _pinFailures >= 3 ? lockedUntilMs : null;
+    await _save();
   }
 
   KidsPalette _palette(BuildContext context) {
@@ -497,6 +524,13 @@ class _KidsPageState extends State<KidsPage> {
               }
               pin.clear();
               pinAgain.clear();
+              // رقم جديد عيّنه ولي الأمر للتو: محاولات سابقة على
+              // قفل قديم لا تؤخره.
+              _pinFailures = 0;
+              _pinLocked = false;
+              _pinLockTimer?.cancel();
+              _pinLockTimer = null;
+              await _persistPinGuard();
               if (mounted) setState(() {});
             },
             child: Text('ابدأ وضع الأطفال'.tr(context.language)),
@@ -1645,7 +1679,10 @@ class _KidsPageState extends State<KidsPage> {
                           _pinLocked = false;
                           _pinLockTimer?.cancel();
                           _pinLockTimer = null;
-                          Navigator.of(dialogContext).pop(true);
+                          await _persistPinGuard();
+                          if (dialogContext.mounted) {
+                            Navigator.of(dialogContext).pop(true);
+                          }
                           return;
                         }
                         _pinFailures++;
@@ -1655,7 +1692,10 @@ class _KidsPageState extends State<KidsPage> {
                           ),
                         );
                         // Brute-force friction: from the 3rd failure,
-                        // wait 2s, 4s, 8s... capped at 30s.
+                        // wait 2s, 4s, 8s... capped at 30s. The
+                        // count and wait end are persisted before
+                        // the wait, so restarting the app inside
+                        // it does not reset either.
                         if (_pinFailures >= 3) {
                           final seconds = _pinFailures >= 7
                               ? 30
@@ -1666,6 +1706,11 @@ class _KidsPageState extends State<KidsPage> {
                             _pinLocked = false;
                             _pinLockTimer = null;
                           });
+                          await _persistPinGuard(
+                            lockedUntilMs: DateTime.now()
+                                .add(Duration(seconds: seconds))
+                                .millisecondsSinceEpoch,
+                          );
                           setLocal(() => busy = true);
                           await Future<void>.delayed(
                             Duration(seconds: seconds),
@@ -1673,6 +1718,11 @@ class _KidsPageState extends State<KidsPage> {
                           if (dialogContext.mounted) {
                             setLocal(() => busy = false);
                           }
+                        } else {
+                          // حتى قبل بدء التأخير: العدد محفوظ،
+                          // فإعادة الفتح لا تمنح محاولتين
+                          // مجانيتين جديدتين كل مرة.
+                          await _persistPinGuard();
                         }
                       },
                 child: Text(
@@ -1815,10 +1865,14 @@ class _KidsPageState extends State<KidsPage> {
                   final deletedSalt = state.lock.saltHex;
                   final deletedHash = state.lock.hashHex;
                   final deletedIterations = state.lock.iterations;
+                  final deletedFailures = state.pinFailures;
+                  final deletedLockedUntil = state.pinLockedUntilMs;
                   state.profile = null;
                   state.lock
                     ..saltHex = null
                     ..hashHex = null;
+                  state.pinFailures = 0;
+                  state.pinLockedUntilMs = null;
                   if (!await _save()) {
                     // حذف لم يصل القرص ليس حذفًا: يعود الملف
                     // والقفل كما كانا ويبقى الحوار مع الخطأ،
@@ -1828,11 +1882,36 @@ class _KidsPageState extends State<KidsPage> {
                       ..saltHex = deletedSalt
                       ..hashHex = deletedHash
                       ..iterations = deletedIterations;
+                    state.pinFailures = deletedFailures;
+                    state.pinLockedUntilMs = deletedLockedUntil;
                     setLocal(
                       () => error = 'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'
                           .tr(context.language),
                     );
                     return;
+                  }
+                  // الحذف النهائي يشمل نسخة بيانات الأطفال داخل
+                  // نسختي الأمان/الترقية على الجهاز (المخزن
+                  // الافتراضي فقط؛ مخزن محقون للاختبار لا نسخ
+                  // له في التفضيلات). فشل التنقية يُعلن ولا
+                  // يُغلق الحوار بادعاء حذف مكتمل.
+                  if (widget.store == null) {
+                    var scrubbed = false;
+                    try {
+                      scrubbed = await scrubKeyFromLocalCopies(
+                        await SharedPreferences.getInstance(),
+                        'isghaa.kids.v1',
+                      );
+                    } catch (_) {
+                      scrubbed = false;
+                    }
+                    if (!scrubbed) {
+                      setLocal(
+                        () => error = 'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'
+                            .tr(context.language),
+                      );
+                      return;
+                    }
                   }
                   if (dialogContext.mounted) {
                     Navigator.of(dialogContext).pop();

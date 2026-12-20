@@ -336,6 +336,14 @@ void main() {
       ),
       isNull,
     );
+    // إنجاز متضخم لا يُقصّ إلى ختمة مكتملة، وسالب لا يصير صفرًا.
+    expect(
+      WirdPlan.fromJson(tampered((j) => j['completedDays'] = 9999)),
+      isNull,
+    );
+    expect(WirdPlan.fromJson(tampered((j) => j['completedDays'] = -1)), isNull);
+    // مقدار خارج حدود وضعه (صفحات يومية فوق صفحات المصحف).
+    expect(WirdPlan.fromJson(tampered((j) => j['value'] = 100000)), isNull);
     // السليم يمر كما هو.
     expect(WirdPlan.fromJson(tampered((_) {})), plan);
   });

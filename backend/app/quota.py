@@ -36,13 +36,28 @@ class DailyQuota:
         self._lock = threading.Lock()
         self._last_cleanup_day: date | None = None
 
-    def _key(self, identity: str) -> tuple[str, date]:
-        return (identity, datetime.now(timezone.utc).date())
+    def _key(
+        self, identity: str, day: date | None = None
+    ) -> tuple[str, date]:
+        return (
+            identity,
+            day if day is not None
+            else datetime.now(timezone.utc).date(),
+        )
 
     def _snapshot_locked(
-        self, identity: str, over_quota: bool | None = None
+        self,
+        identity: str,
+        over_quota: bool | None = None,
+        day: date | None = None,
     ) -> QuotaSnapshot:
-        used = self._used.get(self._key(identity), 0.0)
+        # One day for the whole snapshot: re-reading the clock per
+        # field let a midnight crossing between the deduction and
+        # the snapshot report the NEW day's usage (0) and quota_day
+        # for a reservation charged to the old day, so the refund
+        # then targeted a day with no entry.
+        day = day if day is not None else datetime.now(timezone.utc).date()
+        used = self._used.get((identity, day), 0.0)
         return QuotaSnapshot(
             daily_limit_minutes=self._limit_seconds / 60.0,
             used_minutes=round(used / 60.0, 4),
@@ -50,7 +65,7 @@ class DailyQuota:
             over_quota=(used >= self._limit_seconds)
             if over_quota is None
             else over_quota,
-            quota_day=self._key(identity)[1].isoformat(),
+            quota_day=day.isoformat(),
         )
 
     def reserve(self, identity: str, duration_seconds: float) -> QuotaSnapshot:
@@ -70,11 +85,13 @@ class DailyQuota:
                 self._last_cleanup_day = today
                 for stale in [k for k in self._used if k[1] != today]:
                     del self._used[stale]
-            key = self._key(identity)
+            key = self._key(identity, today)
             used_before = self._used.get(key, 0.0)
             self._used[key] = used_before + duration_seconds
             return self._snapshot_locked(
-                identity, over_quota=used_before >= self._limit_seconds
+                identity,
+                over_quota=used_before >= self._limit_seconds,
+                day=today,
             )
 
     def refund(

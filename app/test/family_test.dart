@@ -81,6 +81,34 @@ void main() {
       expect(() => state.updateMember(child.id, name: ''), throwsArgumentError);
       expect(state.byId(child.id)!.name, 'نور'); // unchanged
     });
+
+    test('member name drops bidi/control chars on every write path', () {
+      final state = FamilyState();
+      final child = state.addMember(
+        name: '\u202Eنور\n\u2066الهدى',
+        role: FamilyRole.child,
+      );
+      expect(child.name, 'نور الهدى');
+      // التعديل والمُسند المباشر والاستيراد الصارم كلها منقّاة:
+      // اسم مستورد لا يعيد ترتيب الواجهة حوله.
+      expect(state.updateMember(child.id, name: 'عمر\u202A'), isTrue);
+      expect(child.name, 'عمر');
+      child.name = '\uFEFFسارة';
+      expect(child.name, 'سارة');
+      final imported = FamilyState.decodeStrict(
+        '{"v":1,"members":[{"id":"m1","name":"\\u202eليلى",'
+        '"role":"child","age":7,"progress":{"memorizedAyahs":0,'
+        '"wirdTargetAyahs":0,"wirdDoneAyahs":0,"points":0,'
+        '"updatedAt":"2026-12-20T00:00:00.000"},'
+        '"createdAt":"2026-12-20T00:00:00.000"}]}',
+      );
+      expect(imported.children.single.name, 'ليلى');
+      // اسم لا يبقى منه إلا محارف تحكم يُرفض كالفارغ.
+      expect(
+        () => state.addMember(name: '\u202E\u2066', role: FamilyRole.child),
+        throwsArgumentError,
+      );
+    });
   });
 
   group('progress and guardian dashboard', () {

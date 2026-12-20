@@ -281,6 +281,25 @@ void main() {
       expect(plan.tasksFor(day(1)).sabqi.single.done, isTrue);
     });
 
+    test('تقييم في يوم راحة أو قبل يوم الحفظ بلا أثر', () {
+      var plan = freshPlan().completeSabaq(day0, ReviewOutcome.passed);
+      // قبل يوم حفظ النطاق: لا حدث ولا تكييف مختلق.
+      expect(
+        identical(plan.gradeChunk(0, ReviewOutcome.struggled, day(-1)), plan),
+        isTrue,
+      );
+      plan = plan.withRestDay(day(1), rest: true);
+      final graded = plan.gradeChunk(0, ReviewOutcome.struggled, day(1));
+      expect(identical(graded, plan), isTrue);
+      expect(graded.events, hasLength(1));
+      expect(graded.chunks.single.lapses, 0);
+      // إلغاء الراحة يعيد التقييم كما كان.
+      final resumed = plan
+          .withRestDay(day(1), rest: false)
+          .gradeChunk(0, ReviewOutcome.struggled, day(1));
+      expect(resumed.chunks.single.lapses, 1);
+    });
+
     test('نجاح نطاق محفوظ سابق للخطة لا يقصّر فاصله', () {
       var plan = freshPlan(memorized: ayahs(0, 9));
       expect(plan.chunks.single.intervalDays, 7);
@@ -336,6 +355,31 @@ void main() {
       final json = plan.toJson();
       (json['chunks'] as List).add((json['chunks'] as List).first);
       expect(HifzPlan.fromJson(index, json), isNull);
+    });
+
+    test('استعادة بأحداث وإشارات AI مكررة لا تضاعف الصوت ولا تفقد الخطة', () {
+      var plan = freshPlan().completeSabaq(day0, ReviewOutcome.passed);
+      plan = plan.recordAiSignal(
+        HifzAiSignal(date: day0, outcome: ReviewOutcome.passed, jobId: 'job-a'),
+      );
+      final json = plan.toJson();
+      // حدث مكرر بنتيجة أشد، وإشارة بنفس المهمة، وأخرى بنفس اليوم.
+      (json['events'] as List).add({
+        'date': '2026-01-01',
+        'chunk': 0,
+        'kind': 'sabaq',
+        'outcome': 'struggled',
+      });
+      (json['aiSignals'] as List).addAll(<Map<String, dynamic>>[
+        {'date': '2026-01-02', 'outcome': 'struggled', 'job': 'job-a'},
+        {'date': '2026-01-01', 'outcome': 'struggled', 'job': 'job-b'},
+      ]);
+      final restored = HifzPlan.fromJson(index, json);
+      expect(restored, isNotNull);
+      expect(restored!.events, hasLength(1));
+      expect(restored.events.single.outcome, ReviewOutcome.struggled);
+      expect(restored.aiSignals, hasLength(1));
+      expect(restored.memorizedAyahs, plan.memorizedAyahs);
     });
 
     test('إعدادات غير صحيحة تُرفض', () {

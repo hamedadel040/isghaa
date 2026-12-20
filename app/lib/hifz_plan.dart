@@ -948,15 +948,19 @@ class HifzPlan {
   /// تقييم نطاق محفوظ (سبقي أو منزل) وتحديث فاصله المتباعد:
   /// النجاح/الإتقان يطيلان الفاصل من الفجوة الفعلية، والتعثر يقصّره لمراجعة قريبة.
   /// التقييم الثاني للنطاق نفسه في اليوم نفسه بلا أثر، حتى لا يتضخم
-  /// الفاصل بضغطات متكررة.
+  /// الفاصل بضغطات متكررة. يوم الراحة يبقى راحة بلا أثر (كما في
+  /// [completeSabaq] و[recordAiSignal])، ولا يُقيَّم نطاق قبل يوم
+  /// حفظه (انزياح ساعة/استعادة) فيُختلق له حدث سبق وتكييف.
   HifzPlan gradeChunk(
     int chunkStartGlobal,
     ReviewOutcome outcome,
     DateTime date,
   ) {
     final today = _dateOnly(date);
+    if (isRestDay(today)) return this;
     final i = chunks.indexWhere((c) => c.startGlobal == chunkStartGlobal);
     if (i < 0) return this;
+    if (today.isBefore(_dateOnly(chunks[i].learnedOn))) return this;
     if (events.any(
       (e) =>
           _dateOnly(e.date) == today && e.chunkStartGlobal == chunkStartGlobal,
@@ -1356,10 +1360,16 @@ class HifzPlan {
           ),
         ),
       });
-      final target = math.max(
-        1,
-        ((nominalEnd - cursor + 1) * sabaqLoadFactor).round(),
-      );
+      // في وضع الصفحات مع حمل تكيفي يُحسب المقدار الاسمي من طول
+      // الصفحات كاملة من بداية صفحة المؤشر، لا من بقية الصفحة:
+      // البقية كانت تتقلص كل يوم (٨٠٪ من ٨٠٪...) فيهبط الحمل
+      // دون أرضية ٤٠٪ المعلنة حتى آية واحدة، أو يذوب أثر الزيادة.
+      // بلا تكييف يبقى السبق مكملًا لصفحات كاملة كما هو.
+      final nominalLength =
+          settings.mode == HifzAmountMode.pages && sabaqLoadFactor != 1
+          ? nominalEnd - index.pageStartGlobal(index.pageAt(cursor)) + 1
+          : nominalEnd - cursor + 1;
+      final target = math.max(1, (nominalLength * sabaqLoadFactor).round());
       return (cursor, math.min(gapEnd, cursor + target - 1));
     } else {
       var gapStart = 0;
@@ -1375,10 +1385,13 @@ class HifzPlan {
           math.max(1, index.pageAt(cursor) - settings.amountPerDay + 1),
         ),
       });
-      final target = math.max(
-        1,
-        ((cursor - nominalStart + 1) * sabaqLoadFactor).round(),
-      );
+      // كما في الاتجاه الأمامي: طول الصفحات كاملة أساس الحمل
+      // التكيفي، لا بقية صفحة المؤشر المتقلصة يومًا بعد يوم.
+      final nominalLength =
+          settings.mode == HifzAmountMode.pages && sabaqLoadFactor != 1
+          ? _pageEndGlobal(index.pageAt(cursor)) - nominalStart + 1
+          : cursor - nominalStart + 1;
+      final target = math.max(1, (nominalLength * sabaqLoadFactor).round());
       return (math.max(gapStart, cursor - target + 1), cursor);
     }
   }
@@ -1524,10 +1537,28 @@ class HifzPlan {
       if (sorted[i].startGlobal <= sorted[i - 1].endGlobal) return null;
     }
     final events = <HifzEvent>[];
+    // حدث واحد لكل (يوم، نطاق) ثابت في كل عمليات الخطة؛ نسخة
+    // مستعادة مكررة الحدث (دمج/تلف) لا تُضاعف صوت التكييف ولا
+    // الإحصاء، ويبقى الأشد نتيجة كما في دمج المزامنة، بلا رفض
+    // الخطة كلها وفقدان تقدمها.
+    final eventIndexByKey = <(String, int), int>{};
+    int outcomeRank(ReviewOutcome outcome) => switch (outcome) {
+      ReviewOutcome.struggled => 3,
+      ReviewOutcome.passed => 2,
+      ReviewOutcome.mastered => 1,
+    };
     for (final entry in rawEvents) {
       final event = HifzEvent.fromJson(entry);
       if (event == null) return null;
-      events.add(event);
+      final key = (_formatDate(event.date), event.chunkStartGlobal);
+      final existingIndex = eventIndexByKey[key];
+      if (existingIndex == null) {
+        eventIndexByKey[key] = events.length;
+        events.add(event);
+      } else if (outcomeRank(event.outcome) >
+          outcomeRank(events[existingIndex].outcome)) {
+        events[existingIndex] = event;
+      }
     }
     // نسخ قديمة بلا حالة تكييف تُقرأ بالافتراضي؛ حالة موجودة تالفة
     // تُرفض كسائر البيانات حتى لا تُبنى خطة على حمل مجهول.
@@ -1545,10 +1576,18 @@ class HifzPlan {
       if (rawSignals is! List<dynamic> || rawSignals.length > 366) {
         return null;
       }
+      // إشارة واحدة لكل نتيجة ولكل يوم ثابتة في recordAiSignal؛
+      // المكرر في نسخة مستعادة يُسقط وحده حتى لا يتضاعف صوت AI
+      // فوق سقفه اليومي، وتبقى الخطة وتقدمها.
+      final seenJobs = <String>{};
+      final seenDays = <String>{};
       for (final entry in rawSignals) {
         final signal = HifzAiSignal.fromJson(entry);
         if (signal == null) return null;
-        aiSignals.add(signal);
+        if (seenJobs.add(signal.jobId) &&
+            seenDays.add(_formatDate(signal.date))) {
+          aiSignals.add(signal);
+        }
       }
     }
     return (

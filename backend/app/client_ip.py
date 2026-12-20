@@ -16,7 +16,14 @@ the trusted proxy must APPEND the peer it saw to X-Forwarded-For
 uvicorn must run with ``--no-proxy-headers`` so it does not rewrite
 ``request.client.host`` from the header before this code sees it.
 Any malformed/oversized chain is ignored whole (fall back to the
-direct peer) rather than guessed at.
+direct peer) rather than guessed at — for rate-limit bucketing.
+Authorization is different: falling back to a trusted loopback
+proxy peer would hand the metrics loopback gate to any remote
+client who sends a malformed/oversized chain (the proxy appends
+the real address, the whole header is then ignored, and the peer
+looks local). ``resolve_client_ip_for_authorization`` therefore
+fails closed (``None`` = origin unknown) when the peer is a
+trusted proxy but no valid chain resolves the real client.
 """
 from __future__ import annotations
 
@@ -119,6 +126,35 @@ def _is_trusted(address: Address, networks: tuple[Network, ...]) -> bool:
     )
 
 
+def _forwarded_chain(
+    x_forwarded_for: str | None,
+) -> list[Address] | None:
+    """Parsed X-Forwarded-For chain, or None when the header is
+    absent, empty, oversized, over-long, or has any malformed
+    entry (the whole chain is distrusted, never partially used)."""
+    if not x_forwarded_for or len(x_forwarded_for) > _MAX_FORWARDED_CHARS:
+        return None
+    parts = x_forwarded_for.split(",")
+    if len(parts) > _MAX_FORWARDED_ENTRIES:
+        return None
+    chain: list[Address] = []
+    for part in parts:
+        address = _parse_address(part)
+        if address is None:
+            return None
+        chain.append(address)
+    return chain
+
+
+def _client_from_chain(
+    chain: list[Address], trusted_proxies: tuple[Network, ...]
+) -> str:
+    for address in reversed(chain):
+        if not _is_trusted(address, trusted_proxies):
+            return str(address)
+    return str(chain[0])
+
+
 def resolve_client_ip(
     peer: str | None,
     x_forwarded_for: str | None,
@@ -130,25 +166,43 @@ def resolve_client_ip(
     the peer itself, header ignored entirely. Trusted peer: the
     rightmost untrusted X-Forwarded-For entry; if every entry is a
     trusted proxy, the leftmost entry; if the header is absent,
-    empty, oversized, or has any malformed entry, the peer itself.
+    empty, oversized, or has any malformed entry, the peer itself
+    (conservative bucketing: everyone behind that proxy shares one
+    bucket, which only ever tightens the limit).
     """
     peer_address = _parse_address(peer) if peer else None
     if peer_address is None:
         return peer or "unknown"
     if not trusted_proxies or not _is_trusted(peer_address, trusted_proxies):
         return str(peer_address)
-    if not x_forwarded_for or len(x_forwarded_for) > _MAX_FORWARDED_CHARS:
+    chain = _forwarded_chain(x_forwarded_for)
+    if chain is None:
         return str(peer_address)
-    parts = x_forwarded_for.split(",")
-    if len(parts) > _MAX_FORWARDED_ENTRIES:
+    return _client_from_chain(chain, trusted_proxies)
+
+
+def resolve_client_ip_for_authorization(
+    peer: str | None,
+    x_forwarded_for: str | None,
+    trusted_proxies: tuple[Network, ...],
+) -> str | None:
+    """Client IP for an authorization decision (the metrics
+    loopback gate), or None when the origin cannot be established.
+
+    Same chain walk as :func:`resolve_client_ip`, but the trusted-
+    peer fallback is NOT the peer: a same-host trusted proxy is
+    loopback, so falling back to it on an absent/malformed/
+    oversized header would treat every remote client behind that
+    proxy as local. Unknown origin must fail closed, so the
+    caller sees None and denies. A direct (untrusted) peer is
+    still itself, header ignored, exactly as for rate limits.
+    """
+    peer_address = _parse_address(peer) if peer else None
+    if peer_address is None:
+        return peer or None
+    if not trusted_proxies or not _is_trusted(peer_address, trusted_proxies):
         return str(peer_address)
-    chain: list[Address] = []
-    for part in parts:
-        address = _parse_address(part)
-        if address is None:
-            return str(peer_address)
-        chain.append(address)
-    for address in reversed(chain):
-        if not _is_trusted(address, trusted_proxies):
-            return str(address)
-    return str(chain[0])
+    chain = _forwarded_chain(x_forwarded_for)
+    if chain is None:
+        return None
+    return _client_from_chain(chain, trusted_proxies)

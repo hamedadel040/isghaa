@@ -17,8 +17,11 @@
 /// - المنطقة الزمنية تُمرَّر كإزاحة ساعات عن UTC (مثال: القاهرة شتاءً ‎+2‎
 ///   وصيفًا ‎+3‎ مع التوقيت الصيفي). الويدجت يأخذ إزاحة الجهاز تلقائيًا إن
 ///   لم تُمرَّر، فلا حاجة لمعرفة قواعد DST هنا.
-/// - أم القرى: العشاء بعد المغرب بـ90 دقيقة (120 في رمضان)؛ الزيادة الرمضانية
-///   لا تُطبَّق تلقائيًا لعدم وجود تقويم هجري في هذا الملف بعد.
+/// - أم القرى: العشاء بعد المغرب بـ90 دقيقة، و120 في رمضان. يُعرف
+///   رمضان من التقويم الهجري الحسابي المدني (`hijri.dart`) لتاريخ
+///   اليوم نفسه، فقد يبدأ/ينتهي التمديد قبل الرؤية المحلية أو بعدها
+///   بيوم عند حدّي الشهر؛ تصحيح الرؤية ±يوم في صفحة الهجري لا يصل
+///   هنا بعد.
 /// - خطوط العرض العالية: إن لم تبلغ الشمس زاوية الفجر/العشاء (شفق دائم)،
 ///   يُستخدم بديل «نسبة الزاوية من الليل» (angle-based) المعروف: الفجر قبل
 ///   الشروق بـ(الزاوية/60) من مدة الليل، والعشاء بعد المغرب بالمثل،
@@ -40,6 +43,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'hijri.dart';
 import 'i18n.dart';
 
 /// الصلوات الست المعروضة (الشروق نهاية وقت الفجر، ويُعرض معها).
@@ -73,13 +77,15 @@ enum CalculationMethod {
   /// الهيئة المصرية العامة للمساحة: فجر 19.5°، عشاء 17.5° (الافتراضية).
   egyptian('مصر', 'Egypt', 'Mesir', fajrAngle: 19.5, ishaAngle: 17.5),
 
-  /// أم القرى (مكة): فجر 18.5°، عشاء بعد المغرب بـ90 دقيقة.
+  /// أم القرى (مكة): فجر 18.5°، عشاء بعد المغرب بـ90 دقيقة
+  /// (120 في رمضان).
   ummAlQura(
     'أم القرى',
     'Umm al-Qura',
     'Ummul Qura',
     fajrAngle: 18.5,
     ishaMinutesAfterMaghrib: 90,
+    ramadanIshaMinutesAfterMaghrib: 120,
   ),
 
   /// رابطة العالم الإسلامي: فجر 18°، عشاء 17°.
@@ -152,6 +158,7 @@ enum CalculationMethod {
     required this.fajrAngle,
     this.ishaAngle,
     this.ishaMinutesAfterMaghrib,
+    this.ramadanIshaMinutesAfterMaghrib,
   });
 
   final String arabicName;
@@ -174,6 +181,10 @@ enum CalculationMethod {
 
   /// دقائق العشاء بعد المغرب (أم القرى)، أو null إن كانت بزاوية.
   final int? ishaMinutesAfterMaghrib;
+
+  /// دقائق العشاء بعد المغرب في رمضان إن اختلفت عن بقية السنة
+  /// (أم القرى: 120)، أو null فتبقى [ishaMinutesAfterMaghrib].
+  final int? ramadanIshaMinutesAfterMaghrib;
 }
 
 /// مذهب حساب العصر (معامل طول الظل).
@@ -475,7 +486,15 @@ class PrayerCalculator {
 
     var ishaEstimated = false;
     final double isha;
-    final ishaMinutes = method.ishaMinutesAfterMaghrib;
+    // تمديد رمضان (أم القرى 90 ← 120) بتاريخ اليوم الحسابي نفسه؛
+    // ما قبل مبدأ التقويم الهجري لا رمضان فيه فلا تمديد ولا استثناء.
+    final ramadanMinutes = method.ramadanIshaMinutesAfterMaghrib;
+    final ishaMinutes =
+        ramadanMinutes != null &&
+            gregorianToJdn(day.year, day.month, day.day) >= hijriEpochJdn &&
+            hijriFromGregorian(day).month == 9
+        ? ramadanMinutes
+        : method.ishaMinutesAfterMaghrib;
     if (ishaMinutes != null) {
       isha = maghrib + ishaMinutes / 60;
     } else {
@@ -1018,7 +1037,10 @@ class _PrayerTimesCardState extends State<PrayerTimesCard> {
             for (final entry in times.ordered)
               _PrayerRow(
                 entry: entry,
-                isNext: !next.isTomorrow && entry.prayer == next.prayer,
+                // الوقت نفسه لا الاسم وحده: بعد منتصف الليل في خطوط
+                // عالية قد يكون القادم مغرب/عشاء الأمس، فلا تُميَّز
+                // صلاة اليوم التي تحمل الاسم نفسه بعد ساعات.
+                isNext: entry.prayer == next.prayer && entry.time == next.time,
                 palette: palette,
               ),
           ],

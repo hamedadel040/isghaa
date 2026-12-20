@@ -134,12 +134,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(data.tafsirFor(112, 1)!), findsOneWidget);
-    expect(find.text('1 / 4'), findsOneWidget);
+    expect(find.text('١ / ٤'), findsOneWidget);
 
     await tester.tap(find.text('الآية التالية'));
     await tester.pumpAndSettle();
     expect(find.text(data.tafsirFor(112, 2)!), findsOneWidget);
-    expect(find.text('2 / 4'), findsOneWidget);
+    expect(find.text('٢ / ٤'), findsOneWidget);
 
     await tester.tap(find.text('الآية السابقة'));
     await tester.pumpAndSettle();

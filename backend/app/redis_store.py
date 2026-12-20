@@ -55,6 +55,7 @@ from .jobs import (
     REFUSAL_QUEUE_FULL,
     Job,
     QueueSubmission,
+    delete_audio_file,
 )
 from .quota import QuotaSnapshot
 
@@ -475,6 +476,13 @@ class RedisJobQueue:
                 await task
             except asyncio.CancelledError:
                 pass
+            except Exception:
+                # A worker whose handler raised something other
+                # than CancelledError during shutdown (e.g. the
+                # quota-refund store failing) must not abort
+                # stop(): the remaining workers, the queued-job
+                # drain, and the caller's refunds still have to run.
+                log.exception("worker raised during shutdown")
         self._workers = []
         dropped: list[Job] = []
         for key in (self._normal_key, self._low_key):
@@ -487,8 +495,7 @@ class RedisJobQueue:
                 job = self._registry.pop(job_id, None)
                 if job is None:
                     continue
-                job.audio_path.unlink(missing_ok=True)
-                job.audio_deleted = not job.audio_path.exists()
+                job.audio_deleted = delete_audio_file(job.audio_path)
                 job.status = "failed"
                 job.error = "SERVICE_SHUTDOWN"
                 job.finished_at = datetime.now(timezone.utc)
@@ -595,8 +602,7 @@ class RedisJobQueue:
                     continue  # claimed first
                 candidates.pop(job_id, None)
                 self._registry.pop(job_id, None)
-                job.audio_path.unlink(missing_ok=True)
-                job.audio_deleted = not job.audio_path.exists()
+                job.audio_deleted = delete_audio_file(job.audio_path)
                 job.status = "failed"
                 job.error = "QUEUE_WAIT_TIMEOUT"
                 job.finished_at = datetime.now(timezone.utc)
@@ -637,13 +643,28 @@ class RedisJobQueue:
                     continue
                 if not self._client.zrem(key, member):
                     continue  # another instance recovered it first
-                job = self.store.get(job_id)
+                # Winning the ZREM is the point of no return: a
+                # store failure below must neither abort recovery
+                # of the remaining orphans nor skip this job's
+                # quota refund (on_dropped) — the member is gone,
+                # so nothing would ever retry it.
+                try:
+                    job = self.store.get(job_id)
+                except Exception:
+                    log.exception(
+                        "orphan job %s unreadable during recovery",
+                        job_id)
+                    continue
                 if job is None or job.status in ("succeeded", "failed"):
                     continue
                 job.status = "failed"
                 job.error = "SERVICE_SHUTDOWN"
                 job.finished_at = datetime.now(timezone.utc)
-                self.store.update(job)
+                try:
+                    self.store.update(job)
+                except Exception:
+                    log.exception(
+                        "job store update failed for job %s", job.id)
                 recovered.append(job)
                 if self._on_dropped is not None:
                     try:
@@ -682,18 +703,30 @@ class RedisJobQueue:
             if job is None:
                 # Own member but no live job object (should not
                 # happen: registry is filled before submit). Fail
-                # the record rather than wedge the queue.
+                # the record rather than wedge the queue. Isolated:
+                # a store failure here must not kill the worker
+                # and silently shrink concurrency.
                 log.error("claimed job %s missing from registry", job_id)
-                self._client.zrem(self._running_key, member)
-                record = self.store.get(job_id)
-                if record is not None and record.status not in (
-                        "succeeded", "failed"):
-                    record.status = "failed"
-                    record.error = "SERVICE_SHUTDOWN"
-                    record.finished_at = datetime.now(timezone.utc)
-                    self.store.update(record)
-                    if self._on_dropped is not None:
-                        self._on_dropped(record)
+                try:
+                    self._client.zrem(self._running_key, member)
+                    record = self.store.get(job_id)
+                    if record is not None and record.status not in (
+                            "succeeded", "failed"):
+                        record.status = "failed"
+                        record.error = "SERVICE_SHUTDOWN"
+                        record.finished_at = datetime.now(timezone.utc)
+                        try:
+                            self.store.update(record)
+                        except Exception:
+                            log.exception(
+                                "job store update failed for job %s",
+                                record.id)
+                        if self._on_dropped is not None:
+                            self._on_dropped(record)
+                except Exception:
+                    log.exception(
+                        "missing-registry cleanup failed for job %s",
+                        job_id)
                 continue
             self._running += 1
             try:

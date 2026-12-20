@@ -171,4 +171,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(KidsPage), findsNothing);
   });
+
+  group('persisted PIN guard', () {
+    test('failures and lock end survive encode/decode', () {
+      final until = DateTime(2026, 12, 20, 12).millisecondsSinceEpoch;
+      final state = KidsState(pinFailures: 4, pinLockedUntilMs: until);
+      final restored = KidsState.decode(state.encode());
+      expect(restored.pinFailures, 4);
+      expect(restored.pinLockedUntilMs, until);
+      expect(KidsState.isValidEncoded(state.encode()), isTrue);
+      // No failures: the pre-guard shape, byte for byte in keys.
+      expect(KidsState().encode(), isNot(contains('pinGuard')));
+    });
+
+    test('remaining wait is capped and needs 3 failures', () {
+      final now = DateTime(2026, 12, 20, 12);
+      final far = KidsState(
+        pinFailures: 9,
+        pinLockedUntilMs: now
+            .add(const Duration(days: 365))
+            .millisecondsSinceEpoch,
+      );
+      expect(far.pinLockRemaining(now), KidsState.maxPinLockDelay);
+      final two = KidsState(
+        pinFailures: 2,
+        pinLockedUntilMs: now
+            .add(const Duration(seconds: 20))
+            .millisecondsSinceEpoch,
+      );
+      expect(two.pinLockRemaining(now), Duration.zero);
+      final expired = KidsState(
+        pinFailures: 5,
+        pinLockedUntilMs: now
+            .subtract(const Duration(seconds: 1))
+            .millisecondsSinceEpoch,
+      );
+      expect(expired.pinLockRemaining(now), Duration.zero);
+    });
+
+    test('salvage clamps a fabricated guard; strict backup rejects it', () {
+      const raw =
+          '{"v":1,"profile":null,"lock":{"salt":null,"hash":null},'
+          '"pinGuard":{"failures":999999,"lockedUntilMs":-5}}';
+      final salvaged = KidsState.decode(raw);
+      expect(salvaged.pinFailures, KidsState.maxPinFailures);
+      expect(salvaged.pinLockedUntilMs, isNull);
+      expect(KidsState.isValidEncoded(raw), isFalse);
+      const badType =
+          '{"v":1,"profile":null,"lock":{"salt":null,"hash":null},'
+          '"pinGuard":{"failures":"4","lockedUntilMs":null}}';
+      expect(KidsState.decode(badType).pinFailures, 0);
+      expect(KidsState.isValidEncoded(badType), isFalse);
+    });
+  });
 }

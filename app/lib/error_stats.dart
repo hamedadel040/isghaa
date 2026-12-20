@@ -334,14 +334,16 @@ class ErrorStatsLog {
       if (surah != request.surah ||
           error.ayah < request.ayahStart ||
           error.ayah > request.ayahEnd ||
-          !ErrorNoteRecord._codePattern.hasMatch(error.type)) {
+          !ErrorNoteRecord._codePattern.hasMatch(error.effectiveCode)) {
         skipped++;
         continue;
       }
       records.add(
         ErrorNoteRecord(
           id: '${job.jobId}#$i',
-          code: error.type,
+          // كود الحكم نفسه لا فئة المكتبة العامة، حتى تتجمع
+          // الإحصاءات على الحكم وتُربط بدرسه.
+          code: error.effectiveCode,
           surah: surah,
           ayah: error.ayah,
           wordIndex:
