@@ -98,11 +98,15 @@ enum NotificationKind { prayer, wird, review, wirdBehind }
 enum NotificationDestination { worship, progress }
 
 /// وجهة حمولة إشعار مضغوط، أو null لحمولة مجهولة لا تنقّل.
+/// اسم الصلاة بعد `prayer:` يجب أن يكون صلاة معروفة فعلًا:
+/// أي لاحقة مجهولة كانت تنقّل لقسم العبادة كأنها إشعارنا.
 NotificationDestination? notificationDestinationForPayload(String? payload) =>
     switch (payload) {
       'wird' => NotificationDestination.worship,
       'review' => NotificationDestination.progress,
-      _ when payload != null && payload.startsWith('prayer:') =>
+      _
+          when payload != null &&
+              Prayer.values.any((p) => payload == 'prayer:${p.name}') =>
         NotificationDestination.worship,
       _ => null,
     };
@@ -537,8 +541,10 @@ Duration durationUntilNextLocalMidnight(DateTime now) {
 /// بدءًا من يوم [now]، الصلوات المفعّلة فقط، وتذكير الورد بوقته المختار.
 /// ما فات وقته اليوم يُستبعد. الناتج مرتب زمنيًا ومعرفاته فريدة.
 ///
-/// [wirdBody] نص اختياري لتذكير الورد (مثلًا نطاق ورد اليوم من
-/// `WirdPlan.currentDay.rangeLabel`)؛ بدونه نص عام.
+/// [wirdBody] نص اختياري لتذكير ورد اليوم وحده (مثلًا نطاق ورد
+/// اليوم من `WirdPlan.currentDay.rangeLabel`)؛ أيام الأفق
+/// التالية تأخذ النص العام، فنطاق اليوم ليس نطاق الغد. بدونه
+/// نص عام للكل.
 ///
 /// التذكيرات الذكية تُضاف فقط إن فعّلها المستخدم ومرّر المنسّق
 /// [hifzPlan]/[wirdPlan] الحاليين؛ منطق الاستحقاق/التأخر والسقف
@@ -643,7 +649,7 @@ List<ScheduledNotification> planNotifications({
               AppLanguage.id => 'Pengingat wirid harian',
             },
             body:
-                wirdBody ??
+                (offset == 0 ? wirdBody : null) ??
                 switch (lang) {
                   AppLanguage.ar => 'حان وقت وردك اليومي من القرآن',
                   AppLanguage.en => 'Time for your daily Quran wird',

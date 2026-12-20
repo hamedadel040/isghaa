@@ -986,10 +986,17 @@ class _WirdPageState extends State<WirdPage> {
                   WirdMode.ayahsPerDay => s.wirdModeAyahs,
                 }),
                 selected: _mode == mode,
-                onSelected: (_) => setState(() {
-                  _mode = mode;
-                  _amount = _presets[_mode]![2];
-                }),
+                // ضغط الوضع المختار أصلًا ليس تبديلًا: كان يعيد
+                // المقدار المضبوط بالخطوات لافتراضي الوضع صامتًا
+                // فتُنشأ خطة بمقدار لم يختره المستخدم (كما أُصلح
+                // في مقدار الحفظ).
+                onSelected: (_) {
+                  if (_mode == mode) return;
+                  setState(() {
+                    _mode = mode;
+                    _amount = _presets[_mode]![2];
+                  });
+                },
               ),
           ],
         ),

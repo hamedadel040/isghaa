@@ -152,7 +152,17 @@ def _client_from_chain(
     for address in reversed(chain):
         if not _is_trusted(address, trusted_proxies):
             return str(address)
-    return str(chain[0])
+    # Every entry trusted: there is no untrusted boundary proving
+    # where client-supplied entries end. A client whose own
+    # address falls inside a trusted CIDR (VPC/CGNAT range) could
+    # prepend a spoofed loopback entry and the appending proxy
+    # would add the real address to its right, making the whole
+    # chain "trusted" with a forged leftmost origin. The
+    # rightmost entry is the one the direct peer appended (the
+    # previous hop, or the client itself when it is the only
+    # entry), so resolving to it can only tighten bucketing /
+    # authorization, never grant a spoofed identity.
+    return str(chain[-1])
 
 
 def resolve_client_ip(
@@ -164,8 +174,10 @@ def resolve_client_ip(
 
     Untrusted (or unparseable, e.g. TestClient's "testclient") peer:
     the peer itself, header ignored entirely. Trusted peer: the
-    rightmost untrusted X-Forwarded-For entry; if every entry is a
-    trusted proxy, the leftmost entry; if the header is absent,
+    rightmost untrusted X-Forwarded-For entry; if every entry is
+    trusted, the rightmost entry (the one the peer appended —
+    the leftmost may be a prepended spoof, see _client_from_chain);
+    if the header is absent,
     empty, oversized, or has any malformed entry, the peer itself
     (conservative bucketing: everyone behind that proxy shares one
     bucket, which only ever tightens the limit).

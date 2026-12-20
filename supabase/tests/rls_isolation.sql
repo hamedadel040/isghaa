@@ -10,8 +10,10 @@
 -- It impersonates Supabase API roles the way PostgREST does
 -- (SET LOCAL ROLE + request.jwt.claim.sub, which auth.uid() reads)
 -- and asserts: guardian/child/outsider/anon visibility, invite-only
--- linking, guardian-controlled points, owner-only ayah_marks,
--- last-guardian protection, and full account deletion.
+-- linking, consent-before-child-progress (migrations 5+9),
+-- guardian-controlled points, owner-only ayah_marks,
+-- last-guardian protection, invite immutability, and full
+-- account deletion.
 -- Any failed assertion raises 'ISOLATION FAIL: ...' and, with
 -- ON_ERROR_STOP, aborts before the ROLLBACK line — the transaction
 -- then rolls back on disconnect, leaving no residue either way.
@@ -96,6 +98,22 @@ begin
   values (v_family, null, 'child', 'طفل بلا حساب')
   returning id into v_child;
   insert into isghaa_test_ctx values ('child_id', v_child::text);
+  -- No summary without consent, even for a guardian-managed
+  -- child (migration 5 guard, restored by migration 9: the
+  -- definer-function current_user check never fired).
+  perform pg_temp.t_expect_error(
+    format('insert into public.member_progress '
+           '(member_id, memorized_ayahs) values (%L, 1)', v_child),
+    'child progress without consent rejected');
+  -- Linking is invite-only: a guardian cannot attach an
+  -- arbitrary account to a seat by direct UPDATE.
+  perform pg_temp.t_expect_error(
+    format('update public.family_members '
+           'set profile_id = '
+           '''c3333333-3333-4333-8333-333333333333'' '
+           'where id = %L', v_child),
+    'guardian cannot attach an account without an invite');
+  perform public.grant_progress_consent(v_child, 1);
   -- Guardian may set points/target for a managed child.
   insert into public.member_progress
     (member_id, memorized_ayahs, wird_target_ayahs, points)
@@ -201,7 +219,14 @@ begin
      where id = 'a1111111-1111-4111-8111-111111111111') = 0,
     'linked child cannot see guardian profile');
 
-  -- Own progress: self-report counts, never points/target.
+  -- Own progress only after own consent grant (migration 5):
+  -- joining by invite is not consent to share.
+  perform pg_temp.t_expect_error(
+    format('insert into public.member_progress '
+           '(member_id, memorized_ayahs) values (%L, 1)', v_b),
+    'linked child progress without consent rejected');
+  perform public.grant_progress_consent(v_b, 1);
+  -- Self-report counts, never points/target.
   insert into public.member_progress (member_id, memorized_ayahs)
   values (v_b, 5);
   update public.member_progress set memorized_ayahs = 6
@@ -270,6 +295,19 @@ begin
     'delete from public.family_members where profile_id = '
     '''a1111111-1111-4111-8111-111111111111''',
     'last guardian cannot remove own seat directly');
+  -- Invite rows are immutable through the API (migration 9):
+  -- the consumed invite cannot be resurrected by resetting
+  -- uses, and the family creator cannot be reattributed.
+  perform pg_temp.t_expect_error(
+    format('update public.family_invites set uses = 0 '
+           'where family_id = %L', v_family),
+    'consumed invite cannot be reset by direct update');
+  perform pg_temp.t_expect_error(
+    format('update public.families '
+           'set created_by = '
+           '''b2222222-2222-4222-8222-222222222222'' '
+           'where id = %L', v_family),
+    'family creator cannot change by direct update');
 end $$;
 
 -- ===== anon: no table access at all =================================

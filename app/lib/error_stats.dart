@@ -886,8 +886,12 @@ List<ErrorWeekStat> _weeks(ErrorStatsLog log, DateTime now) {
   return [
     for (var i = 7; i >= 0; i--)
       () {
-        final start = today.subtract(Duration(days: 7 * i + 6));
-        final endExclusive = start.add(const Duration(days: 7));
+        // أيام تقويمية لا مدد ٢٤ ساعة: طرح Duration من منتصف
+        // ليل محلي عبر انتقال التوقيت الصيفي يزيح البداية إلى
+        // ٢٣:٠٠ من اليوم السابق، فيُحسب مساؤه داخل الأسبوع
+        // ويُعرض تاريخ نهاية قبل يومه (نفس درس wird.dart).
+        final start = DateTime(today.year, today.month, today.day - 7 * i - 6);
+        final endExclusive = DateTime(start.year, start.month, start.day + 7);
         // الأسبوع الأخير سقفه سماح اختلاف الساعة فقط: مستقبل
         // قريب يُحسب ضمن الأحدث، وبعيد لا يلوث الأسبوع الحالي.
         final futureLimit = now.add(kErrorStatsFutureTolerance);
@@ -896,7 +900,7 @@ List<ErrorWeekStat> _weeks(ErrorStatsLog log, DateTime now) {
             (i == 0 ? !at.isAfter(futureLimit) : at.isBefore(endExclusive));
         return ErrorWeekStat(
           start: start,
-          end: endExclusive.subtract(const Duration(days: 1)),
+          end: DateTime(start.year, start.month, start.day + 6),
           analysisNotes: log.records
               .where(
                 (r) => r.source == ErrorNoteSource.analysis && inWeek(r.at),

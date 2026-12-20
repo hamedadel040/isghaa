@@ -131,7 +131,10 @@ HifzAiSignal? aiSignalFromJob(AnalysisJob job, {required DateTime date}) {
   // (١٤ يومًا) نتيجة بائتة: لا تحرّك حمل اليوم بأدلة مضت
   // نافذتها ولا بتعديل مؤرخ رجعيًا يلغي التهدئة.
   final arrivalDay = DateTime.utc(date.year, date.month, date.day);
-  final finished = job.finishedAt;
+  // طابع الاكتمال خادمي بـUTC عادة: يومه هو يومه المحلي عند
+  // المستخدم لا يوم UTC، وإلا أُرّخت تلاوة بعد منتصف الليل
+  // محليًا بيوم أمس فاصطدمت بصوت أمس أو أفلتت من صوت اليوم.
+  final finished = job.finishedAt?.toLocal();
   final finishedDay = finished == null
       ? null
       : DateTime.utc(finished.year, finished.month, finished.day);

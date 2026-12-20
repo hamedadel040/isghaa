@@ -58,22 +58,26 @@ void main() {
       await tester.pumpAndSettle();
 
       // أول صفحة: «السابق» معطّل دلاليًا وفعليًا، لا زر حيّ لا يفعل شيئًا.
+      expect(find.bySemanticsLabel('السابق'), findsOneWidget);
+      expect(find.bySemanticsLabel('التالي'), findsOneWidget);
       final previous = tester.widget<IconButton>(
-        find.ancestor(
-          of: find.bySemanticsLabel('السابق'),
+        find.descendant(
+          of: find.byKey(const ValueKey('focus-previous')),
           matching: find.byType(IconButton),
         ),
       );
       expect(previous.onPressed, isNull);
       final next = tester.widget<IconButton>(
-        find.ancestor(
-          of: find.bySemanticsLabel('التالي'),
+        find.descendant(
+          of: find.byKey(const ValueKey('focus-next')),
           matching: find.byType(IconButton),
         ),
       );
       expect(next.onPressed, isNotNull);
 
       // رقم الآية بأرقام لغة الواجهة (عربية مشرقية) كبقية القارئ.
+      // الآية الأخيرة خارج منفذ القائمة الكسول، فمرّر إليها أولًا.
+      await tester.scrollUntilVisible(find.textContaining('۝١٢'), 300);
       expect(find.textContaining('۝١٢'), findsOneWidget);
       expect(find.textContaining('۝12'), findsNothing);
     },

@@ -183,6 +183,67 @@ String _cleanId(String raw) => raw
     )
     .trim();
 
+/// حدّ المعرّف نفسه في [_isValidId] عند إعادة التحميل، مفروضًا في
+/// المنشئ: معرّف أطول من ١٢٨ كان يُنشأ ويُحفظ ثم يرفضه decode
+/// الصارم فيمسح حالة المتطوعين كلها عند أول فتح تالٍ.
+void _requireValidId(String cleanedId) {
+  if (cleanedId.isEmpty || cleanedId.length > 128) {
+    _fail(VolunteersError.invalidInput);
+  }
+}
+
+/// معرّف اختياري: غيابه null، وحضوره فارغًا/طويلًا مرفوض كغيره —
+/// جلسة بلاغ فارغة أو شيخ حظر فارغ كانا يُحفظان ثم يرفضهما
+/// decode فيضيع الكل.
+void _requireValidOptionalId(String? cleanedId) {
+  if (cleanedId != null) _requireValidId(cleanedId);
+}
+
+/// طابع زمني بصيغة الحفظ وحدها: `tryParse` كان يطبّع تاريخًا
+/// مستحيلًا (٢٠٢٦-٠٢-٣١ ← ٣ مارس) وإزاحة مستحيلة (+99:99)
+/// فينزاح موعد جلسة مستعادة صامتًا، ويقبل أنواعًا غير نصية بعد
+/// تحويلها نصًا. المستحيل يُرفض فيرفض decode الحالة كلها كأي
+/// مخالفة ثوابت، لا يُعاد تأريخه.
+DateTime? _parseTimestamp(Object? raw) {
+  if (raw is! String || raw.length > 64) return null;
+  final match = RegExp(
+    r'^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?$',
+  ).firstMatch(raw);
+  if (match == null) return null;
+  final parts = [for (var i = 1; i <= 5; i++) int.parse(match.group(i)!)];
+  final second = int.parse(match.group(6) ?? '0');
+  final probe = DateTime.utc(
+    parts[0],
+    parts[1],
+    parts[2],
+    parts[3],
+    parts[4],
+    second,
+  );
+  if (probe.year != parts[0] ||
+      probe.month != parts[1] ||
+      probe.day != parts[2] ||
+      probe.hour != parts[3] ||
+      probe.minute != parts[4] ||
+      probe.second != second ||
+      !_isRealUtcOffset(match.group(7))) {
+    return null;
+  }
+  return DateTime.tryParse(raw);
+}
+
+bool _isRealUtcOffset(String? offset) {
+  if (offset == null || offset == 'Z') return true;
+  final sign = offset.startsWith('-') ? -1 : 1;
+  final digits = offset.substring(1).replaceAll(':', '');
+  final minutes =
+      sign *
+      (int.parse(digits.substring(0, 2)) * 60 + int.parse(digits.substring(2)));
+  return int.parse(digits.substring(2)) <= 59 &&
+      minutes >= -12 * 60 &&
+      minutes <= 14 * 60;
+}
+
 // ---------------------------------------------------------------------------
 // اعتماد الشيخ وشارات صادقة
 // ---------------------------------------------------------------------------
@@ -224,7 +285,7 @@ class SheikhProfile {
        _revocationReason = revocationReason == null
            ? null
            : _cleanName(revocationReason, max: 200) {
-    if (this.id.isEmpty) _fail(VolunteersError.invalidInput);
+    _requireValidId(this.id);
   }
 
   final String id;
@@ -398,9 +459,8 @@ class LiveSession {
   }) : id = _cleanId(id),
        sheikhId = _cleanId(sheikhId),
        title = _cleanName(title, max: 80) {
-    if (this.id.isEmpty || this.sheikhId.isEmpty) {
-      _fail(VolunteersError.invalidInput);
-    }
+    _requireValidId(this.id);
+    _requireValidId(this.sheikhId);
     if (capacity < 1 || capacity > maxCapacity) {
       _fail(VolunteersError.invalidInput);
     }
@@ -484,9 +544,9 @@ class LiveSession {
     final id = json['id'];
     final sheikhId = json['sheikhId'];
     final title = json['title'];
-    final startsAt = DateTime.tryParse('${json['startsAt']}');
-    final endsAt = DateTime.tryParse('${json['endsAt']}');
-    final createdAt = DateTime.tryParse('${json['createdAt']}');
+    final startsAt = _parseTimestamp(json['startsAt']);
+    final endsAt = _parseTimestamp(json['endsAt']);
+    final createdAt = _parseTimestamp(json['createdAt']);
     final capacity = json['capacity'];
     final audience = SessionAudience.values
         .where((a) => a.name == json['audience'])
@@ -563,11 +623,9 @@ class Booking {
        guardianName = (guardianName == null || guardianName.trim().isEmpty)
            ? null
            : _cleanName(guardianName) {
-    if (this.id.isEmpty ||
-        this.sessionId.isEmpty ||
-        this.participantId.isEmpty) {
-      _fail(VolunteersError.invalidInput);
-    }
+    _requireValidId(this.id);
+    _requireValidId(this.sessionId);
+    _requireValidId(this.participantId);
     // seq يبدأ من ١ دائمًا (nextSeq الافتراضي)؛ صفر/سالب من JSON
     // معدَّل كان يقفز بصاحبه أول قائمة الانتظار عند الاستعادة.
     if (seq < 1) _fail(VolunteersError.invalidInput);
@@ -629,7 +687,7 @@ class Booking {
     final guardianPresent = json['guardianPresent'];
     final consent = json['recordingConsent'];
     final muted = json['muted'];
-    final bookedAt = DateTime.tryParse('${json['bookedAt']}');
+    final bookedAt = _parseTimestamp(json['bookedAt']);
     final seq = json['seq'];
     final status = BookingStatus.values
         .where((s) => s.name == json['status'])
@@ -697,7 +755,8 @@ class LocalBan {
   }) : participantId = _cleanId(participantId),
        sheikhId = sheikhId == null ? null : _cleanId(sheikhId),
        reason = _cleanName(reason, max: 200) {
-    if (this.participantId.isEmpty) _fail(VolunteersError.invalidInput);
+    _requireValidId(this.participantId);
+    _requireValidOptionalId(this.sheikhId);
   }
 
   final String participantId;
@@ -725,7 +784,7 @@ class LocalBan {
     final participantId = json['participantId'];
     final sheikhId = json['sheikhId'];
     final reason = json['reason'];
-    final createdAt = DateTime.tryParse('${json['createdAt']}');
+    final createdAt = _parseTimestamp(json['createdAt']);
     final active = json['active'];
     if (!_isValidId(participantId) || reason is! String) return null;
     if (sheikhId != null && !_isValidId(sheikhId)) return null;
@@ -756,9 +815,8 @@ class ModerationEvent {
   }) : sessionId = _cleanId(sessionId),
        participantId = _cleanId(participantId),
        reason = _cleanName(reason, max: 200) {
-    if (this.sessionId.isEmpty || this.participantId.isEmpty) {
-      _fail(VolunteersError.invalidInput);
-    }
+    _requireValidId(this.sessionId);
+    _requireValidId(this.participantId);
   }
 
   final String sessionId;
@@ -782,7 +840,7 @@ class ModerationEvent {
     final sessionId = json['sessionId'];
     final participantId = json['participantId'];
     final reason = json['reason'];
-    final at = DateTime.tryParse('${json['at']}');
+    final at = _parseTimestamp(json['at']);
     final action = ModerationAction.values
         .where((a) => a.name == json['action'])
         .firstOrNull;
@@ -870,9 +928,10 @@ class AbuseReport {
        _reviewerNote = (reviewerNote == null || reviewerNote.trim().isEmpty)
            ? null
            : _cleanName(reviewerNote, max: 1000) {
-    if (this.id.isEmpty || this.reporterId.isEmpty || this.reportedId.isEmpty) {
-      _fail(VolunteersError.invalidInput);
-    }
+    _requireValidId(this.id);
+    _requireValidOptionalId(this.sessionId);
+    _requireValidId(this.reporterId);
+    _requireValidId(this.reportedId);
     // الحد على النص المنظّف المحفوظ لا الخام: محارف اتجاه خفية
     // كانت تملأ العشرة أحرف وتترك تفاصيل من حرف واحد.
     if (this.details.length < 10) _fail(VolunteersError.invalidInput);
@@ -921,12 +980,12 @@ class AbuseReport {
     final reporterId = json['reporterId'];
     final reportedId = json['reportedId'];
     final details = json['details'];
-    final createdAt = DateTime.tryParse('${json['createdAt']}');
+    final createdAt = _parseTimestamp(json['createdAt']);
     final note = json['reviewerNote'];
     final reviewedRaw = json['reviewedAt'];
     final reviewedAt = reviewedRaw == null
         ? null
-        : DateTime.tryParse('$reviewedRaw');
+        : _parseTimestamp(reviewedRaw);
     final category = ReportCategory.values
         .where((c) => c.name == json['category'])
         .firstOrNull;

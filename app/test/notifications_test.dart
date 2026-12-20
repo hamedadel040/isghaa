@@ -178,7 +178,7 @@ void main() {
   });
 
   group('تذكير الورد', () {
-    test('يومي بالوقت المختار وبالنص الممرر', () {
+    test('يومي بالوقت المختار ونص اليوم لليوم وحده', () {
       final planned = planNotifications(
         calculator: cairo(),
         settings: NotificationSettings(
@@ -196,7 +196,13 @@ void main() {
         expect(planned[i].kind, NotificationKind.wird);
         expect(planned[i].prayer, isNull);
         expect(planned[i].payload, 'wird');
-        expect(planned[i].body, 'من الفاتحة 1 إلى البقرة 141');
+        // نطاق ورد اليوم لا يُلصق بتذكير الغد وبعده.
+        expect(
+          planned[i].body,
+          i == 0
+              ? 'من الفاتحة 1 إلى البقرة 141'
+              : 'حان وقت وردك اليومي من القرآن',
+        );
         expect(planned[i].scheduledAt, DateTime(2026, 12, 19 + i, 20, 30));
         expect(
           planned[i].id,

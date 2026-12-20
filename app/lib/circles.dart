@@ -71,6 +71,53 @@ DateTime? _parseDate(Object? raw) {
   return date;
 }
 
+/// طابع زمني بصيغة الحفظ وحدها: `tryParse` كان يطبّع تاريخًا
+/// مستحيلًا (٢٠٢٦-٠٢-٣١ ← ٣ مارس) وإزاحة مستحيلة (+99:99)
+/// فيُعاد تأريخ انضمام/إنشاء مستعاد صامتًا، ويقبل أنواعًا غير
+/// نصية بعد تحويلها نصًا. المستحيل يرجع null فيأخذ البناء وقت
+/// الآن كغياب الحقل، لا يومًا مختلقًا.
+DateTime? _parseTimestamp(Object? raw) {
+  if (raw is! String || raw.length > 64) return null;
+  final match = RegExp(
+    r'^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?$',
+  ).firstMatch(raw);
+  if (match == null) return null;
+  final parts = [for (var i = 1; i <= 5; i++) int.parse(match.group(i)!)];
+  final second = int.parse(match.group(6) ?? '0');
+  final probe = DateTime.utc(
+    parts[0],
+    parts[1],
+    parts[2],
+    parts[3],
+    parts[4],
+    second,
+  );
+  final offset = match.group(7);
+  var offsetOk = offset == null || offset == 'Z';
+  if (!offsetOk) {
+    final sign = offset.startsWith('-') ? -1 : 1;
+    final digits = offset.substring(1).replaceAll(':', '');
+    final minutes =
+        sign *
+        (int.parse(digits.substring(0, 2)) * 60 +
+            int.parse(digits.substring(2)));
+    offsetOk =
+        int.parse(digits.substring(2)) <= 59 &&
+        minutes >= -12 * 60 &&
+        minutes <= 14 * 60;
+  }
+  if (probe.year != parts[0] ||
+      probe.month != parts[1] ||
+      probe.day != parts[2] ||
+      probe.hour != parts[3] ||
+      probe.minute != parts[4] ||
+      probe.second != second ||
+      !offsetOk) {
+    return null;
+  }
+  return DateTime.tryParse(raw);
+}
+
 /// عدد صحيح من JSON متسامحًا مع double صحيح القيمة (10.0 من كاتب
 /// آخر)؛ الكسور والقيم غير المنتهية تُرفض.
 int? _asInt(Object? raw) {
@@ -279,7 +326,7 @@ class CircleMember {
         // اسم متجاوز للحد يُقصّ إنقاذًا للعضو وتسجيلاته.
         name: _truncate(name, 40),
         role: role,
-        joinedAt: DateTime.tryParse('${json['joinedAt']}'),
+        joinedAt: _parseTimestamp(json['joinedAt']),
       );
     } on ArgumentError {
       return null;
@@ -774,7 +821,7 @@ class Circle {
         schedule: schedule,
         members: members,
         checkIns: checkIns,
-        createdAt: DateTime.tryParse('${json['createdAt']}'),
+        createdAt: _parseTimestamp(json['createdAt']),
       );
     } on ArgumentError {
       return null;

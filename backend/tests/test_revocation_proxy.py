@@ -266,10 +266,15 @@ def test_xff_from_trusted_proxy_rightmost_untrusted():
     assert resolve(
         "127.0.0.1", "198.51.100.7, 10.0.0.5", trusted2
     ) == "198.51.100.7"
-    # Every hop trusted: leftmost is the origin the first proxy saw.
+    # Every hop trusted: no untrusted boundary proves the
+    # leftmost entry was not prepended by a client inside the
+    # trusted range, so resolution falls to the rightmost entry
+    # (the one the direct peer appended) — tighter bucketing,
+    # never a spoofed origin. See
+    # test_client_ip_all_trusted_review_ah.py.
     assert resolve(
         "127.0.0.1", "10.0.0.9, 10.0.0.5", trusted2
-    ) == "10.0.0.9"
+    ) == "10.0.0.5"
     # No header from a trusted proxy: bucket by the proxy itself.
     assert resolve("127.0.0.1", None, trusted) == "127.0.0.1"
     assert resolve("127.0.0.1", "", trusted) == "127.0.0.1"

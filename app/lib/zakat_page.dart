@@ -66,6 +66,23 @@ class _ZakatPageState extends State<ZakatPage> {
   String Function(AppLanguage)? _error;
   ZakatResult? _result;
 
+  /// لغة آخر عرض: قواعد قراءة الأرقام تختلف بها (الإندونيسية
+  /// «100.000» مئة ألف والعربية مئة)، فنتيجة محسوبة قبل تبديل
+  /// اللغة لا تصف ما تقرأه الحقول بعده والصفحة حية في الدرج.
+  AppLanguage? _language;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final language = context.language;
+    if (_language != null && _language != language) {
+      // الخطأ يتبع اللغة عمدًا (دالة ترجمة) فيبقى؛ النتيجة وحدها
+      // تُسقط حتى يعيد المستخدم الحساب بقواعد اللغة الجديدة.
+      _result = null;
+    }
+    _language = language;
+  }
+
   @override
   void dispose() {
     _wealthController.dispose();

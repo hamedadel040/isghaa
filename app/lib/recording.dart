@@ -451,6 +451,17 @@ class RecordingController extends ChangeNotifier {
   Duration _lastDuration = Duration.zero;
   bool _busy = false;
 
+  /// جيل نية التشغيل: بدء التشغيل عملية غير متزامنة لا يحميها
+  /// [_busy] (التسجيل/الحذف يجب أن يبقيا متاحين أثناءها)، فأي
+  /// إيقاف/حذف/مقاطعة/بدء تسجيل أثناء تعليق `play` على المنصة
+  /// يرفع الجيل، واكتمال البدء المتأخر يجد نيته ملغاة فيوقف
+  /// المشغل ولا يعلن «يُشغَّل» فوق حالة أحدث (تسجيل حي، ملف
+  /// محذوف، أو خروج من التطبيق).
+  int _playbackGeneration = 0;
+
+  /// بدء تشغيل معلّق الآن: ضغطة ثانية لا تبدأ تشغيلًا موازيًا.
+  bool _playStarting = false;
+
   /// بعد [dispose] لا إشعار ولا بدء جديد: عملية غير متزامنة كانت
   /// جارية (طلب إذن مثلًا) قد تكمل بعد إغلاق الشاشة، و
   /// notifyListeners بعد dispose يرمي، وبدء الميكروفون بعده تسريب.
@@ -569,6 +580,7 @@ class RecordingController extends ChangeNotifier {
   /// يبدأ التسجيل بعد طلب الإذن. يعيد true إن بدأ فعلًا.
   Future<bool> startRecording() async {
     if (_disposed || _busy || hasLiveRecording) return false;
+    _playbackGeneration++;
     _busy = true;
     try {
       await playback?.stop();
@@ -697,6 +709,7 @@ class RecordingController extends ChangeNotifier {
   /// يلغي التسجيل الحي ويحذف ما كُتب منه؛ لا ملف ولا تحليل بعده.
   Future<bool> cancelRecording() async {
     if (_disposed || _busy || !hasLiveRecording) return false;
+    _playbackGeneration++;
     _busy = true;
     try {
       final livePath = recorder.currentFilePath;
@@ -736,9 +749,14 @@ class RecordingController extends ChangeNotifier {
   /// فالعودة قد تكون وسط مكالمة أو بلا نية تسجيل. التشغيل
   /// يتوقف ويبقى التسجيل محفوظًا.
   Future<void> handleInterruption() async {
-    if (isPlaying) {
+    if (isPlaying || _playStarting) {
+      // بدء تشغيل معلّق أيضًا: إسقاط المقاطعة لأن المرحلة لم
+      // تصبح «يُشغَّل» بعد كان يترك الصوت يبدأ في الخلفية بعد
+      // خروج التطبيق. رفع الجيل يلغي نية البدء المعلّقة.
+      _playbackGeneration++;
       await playback?.stop();
-      if (_phase == RecordingPhase.playing) {
+      if (_phase == RecordingPhase.playing ||
+          _phase == RecordingPhase.recorded) {
         _set(
           RecordingPhase.recorded,
           messageAr:
@@ -912,26 +930,50 @@ class RecordingController extends ChangeNotifier {
     final player = playback;
     if (_disposed ||
         _busy ||
+        _playStarting ||
         path == null ||
         player == null ||
         hasLiveRecording) {
       return false;
     }
+    final generation = _playbackGeneration;
+    _playStarting = true;
     try {
       await player.play(path);
+      if (_disposed || generation != _playbackGeneration) {
+        // أُلغيت نية التشغيل أثناء بدئه (إيقاف/حذف/مقاطعة/تسجيل
+        // جديد): المنصة قد تكون بدأت فعلًا بعد إيقافها، فيُوقف
+        // المشغل الآن ولا تُدهس الحالة الأحدث بمرحلة تشغيل.
+        try {
+          await player.stop();
+        } catch (_) {}
+        return false;
+      }
+      if (!player.isPlaying) {
+        // انتهى طبيعيًا قبل أن يعود بدء التشغيل (ملف قصير):
+        // حدث الاكتمال مرّ والمرحلة لم تكن «يُشغَّل» بعد فلم
+        // يلتقطه المستمع، وإعلان تشغيل الآن يعلّق الواجهة عليه.
+        _set(RecordingPhase.recorded);
+        return true;
+      }
       _set(RecordingPhase.playing, messageAr: 'جارٍ تشغيل تسجيلك…');
       return true;
     } catch (e) {
+      // فشل بدء أُلغيت نيته أصلًا لا يدهس حالة أحدث بمرحلة خطأ.
+      if (_disposed || generation != _playbackGeneration) return false;
       _set(
         RecordingPhase.error,
         messageAr: 'تعذّر تشغيل التسجيل: {0}',
         messageArgs: [e],
       );
       return false;
+    } finally {
+      _playStarting = false;
     }
   }
 
   Future<void> stopPlayback() async {
+    _playbackGeneration++;
     await playback?.stop();
     if (_phase == RecordingPhase.playing) {
       _set(RecordingPhase.recorded);
@@ -942,6 +984,7 @@ class RecordingController extends ChangeNotifier {
   /// جاريًا يوقفه ثم يحذف). يعيد true إن حُذف فعلًا.
   Future<bool> deleteRecording() async {
     if (_disposed || _busy) return false;
+    _playbackGeneration++;
     if (hasLiveRecording) await stopRecording();
     final path = _recordingPath ?? _invalidPath;
     if (path == null) return false;
@@ -993,6 +1036,7 @@ class RecordingController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _playbackGeneration++;
     _pendingInterruption = null;
     _ticker?.cancel();
     _completeSub?.cancel();

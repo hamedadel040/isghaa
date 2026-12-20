@@ -929,8 +929,12 @@ class QuizSession {
     // البناء كان يبدّل الأسئلة تحت النتائج المسجلة أو يفرّغها
     // فينهار current/maxScore وسط الجلسة.
     : questions = List.unmodifiable(questions) {
-    if (questions.isEmpty) {
-      throw ArgumentError.value(questions, 'questions', 'must not be empty');
+    if (questions.isEmpty || questions.length > 1000) {
+      throw ArgumentError.value(
+        questions,
+        'questions',
+        'must be 1..1000 questions',
+      );
     }
     // سؤال مبني يدويًا بخيارات فارغة أو مؤشر صواب خارجها أو
     // نقاط سالبة كان ينهار عند العرض/الإجابة أو يسمّم النتيجة؛
@@ -939,25 +943,35 @@ class QuizSession {
     // فيضيع من التاريخ صامتًا بعد الحفظ. وخيار مكرر/فارغ يجعل
     // الصواب ملتبسًا (نصان متماثلان أحدهما «خطأ») كما في
     // تمارين التجويد.
+    // وبنفس حدّ إعادة التحميل: السجلّ يحمل مستوى واحدًا (الأول)
+    // ونقاط كل سؤال مولّد هي نقاط مستواه أو نصفها، فجلسة
+    // مختلطة المستويات أو بنقاط أخرى (٧ أو ضخمة تفيض المجموع)
+    // كان سجلّها يُرفض عند فكّ التاريخ فيضيع صامتًا؛ تُرفض هنا
+    // قبل أن يلعبها المستخدم أصلًا. وعدد الأسئلة فوق ١٠٠٠
+    // كذلك حدّ fromJson نفسه.
+    final difficulty = questions.first.difficulty;
     for (final question in questions) {
       if (question.options.length < 2 ||
           question.options.any((option) => option.trim().isEmpty) ||
           question.options.toSet().length != question.options.length ||
           question.correctIndex < 0 ||
           question.correctIndex >= question.options.length ||
-          question.points <= 0) {
+          question.difficulty != difficulty ||
+          (question.points != difficulty.points &&
+              question.points != difficulty.points ~/ 2)) {
         throw ArgumentError.value(
           question.id,
           'questions',
-          'invalid options/correctIndex/points',
+          'invalid options/correctIndex/points/difficulty',
         );
       }
     }
-    if (secondsPerQuestion != null && secondsPerQuestion! <= 0) {
+    if (secondsPerQuestion != null &&
+        (secondsPerQuestion! <= 0 || secondsPerQuestion! > 86400)) {
       throw ArgumentError.value(
         secondsPerQuestion,
         'secondsPerQuestion',
-        'must be positive when set',
+        'must be 1..86400 when set',
       );
     }
   }

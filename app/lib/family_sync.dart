@@ -856,6 +856,21 @@ class FamilySyncEngine {
     }
   }
 
+  /// بيانات الاعتماد يجب أن تكون لصاحب العرض نفسه: تبدّل حساب
+  /// أثناء الفعل (قبل جلب البيانات) كان ينفّذ منح/دفع/حذف
+  /// مبنيًا على لقطة حساب ببيانات حساب آخر، والخادم وحده كان
+  /// يرفض أغلبها — وولي ثانٍ في العائلة نفسها كان يمرّر بعضها
+  /// باسمه. فشل مغلق قبل الشبكة.
+  void _requireViewOwner(
+    ServerFamilyView view,
+    ProgressSyncCredentials credentials,
+    FamilySyncErrorKind kind,
+  ) {
+    if (credentials.userId != view.mySeat.profileId) {
+      throw FamilySyncException(kind);
+    }
+  }
+
   Future<void> grantConsent({
     required ServerFamilyView view,
     required ServerFamilyMember member,
@@ -872,6 +887,7 @@ class FamilySyncEngine {
       throw const FamilySyncException(FamilySyncErrorKind.consentNotAllowed);
     }
     final credentials = await _credentials();
+    _requireViewOwner(view, credentials, FamilySyncErrorKind.consentNotAllowed);
     await _remote.grantConsent(credentials, memberId: member.id);
   }
 
@@ -892,6 +908,7 @@ class FamilySyncEngine {
       throw const FamilySyncException(FamilySyncErrorKind.consentNotAllowed);
     }
     final credentials = await _credentials();
+    _requireViewOwner(view, credentials, FamilySyncErrorKind.consentNotAllowed);
     await _remote.confirmConsent(credentials, memberId: member.id);
   }
 
@@ -912,6 +929,7 @@ class FamilySyncEngine {
       throw const FamilySyncException(FamilySyncErrorKind.consentNotAllowed);
     }
     final credentials = await _credentials();
+    _requireViewOwner(view, credentials, FamilySyncErrorKind.consentNotAllowed);
     return _remote.revokeConsent(credentials, memberId: member.id);
   }
 
@@ -946,6 +964,7 @@ class FamilySyncEngine {
       throw const FamilySyncException(FamilySyncErrorKind.forbidden);
     }
     final credentials = await _credentials();
+    _requireViewOwner(view, credentials, FamilySyncErrorKind.forbidden);
     await _remote.pushProgress(
       credentials,
       memberId: member.id,
@@ -962,6 +981,7 @@ class FamilySyncEngine {
       throw const FamilySyncException(FamilySyncErrorKind.forbidden);
     }
     final credentials = await _credentials();
+    _requireViewOwner(view, credentials, FamilySyncErrorKind.forbidden);
     await _remote.deleteProgress(credentials, memberId: member.id);
   }
 

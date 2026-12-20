@@ -62,6 +62,7 @@ drop function if exists private.guard_member_seat_change();
 drop function if exists private.guard_member_progress_consent();
 drop function if exists private.purge_progress_on_consent_delete();
 drop function if exists private.has_active_progress_consent(uuid);
+drop function if exists private.guard_invite_insert();
 drop function if exists private.guard_invite_update();
 drop function if exists private.guard_family_update();
 drop function if exists private.guard_member_progress();

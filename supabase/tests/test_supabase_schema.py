@@ -682,11 +682,11 @@ class ConsentRegrantPurgeTest(unittest.TestCase):
         self.assertTrue(matches)
         return matches[-1].group(1).lower()
 
-    def test_migration_8_is_last_and_function_only(self):
-        last = MIGRATIONS[-1]
-        self.assertEqual(
-            last.name,
-            "20261220220000_family_consent_regrant_purge.sql",
+    def test_migration_8_is_function_only(self):
+        last = next(
+            p for p in MIGRATIONS
+            if p.name
+            == "20261220220000_family_consent_regrant_purge.sql"
         )
         body = strip_comments(
             last.read_text(encoding="utf-8")).lower()
@@ -716,6 +716,87 @@ class ConsentRegrantPurgeTest(unittest.TestCase):
         self.assertIn("v_member.profile_id <> v_uid", body)
         self.assertIn("v_member.age_years >= 18", body)
         self.assertIn("private.is_family_guardian", body)
+
+
+class DefinerGuardApiDetectionTest(unittest.TestCase):
+    """Migration 9: API-write detection inside SECURITY DEFINER
+    trigger functions must not use current_user.
+
+    Inside a definer function current_user is the function OWNER
+    (postgres when migrations are applied the documented way), so
+    the migrations 3/5/6 guards keyed on
+    current_user = 'authenticated' never fired for direct API
+    writes: invite-only linking, guardian-controlled points,
+    family-creator and invite immutability, and the child-consent
+    progress guard were all dead server-side. The final body of
+    every such guard must key on auth.uid() (the JWT subject,
+    unaffected by definer execution; null for service_role/admin
+    paths, which stay exempt) and must not mention current_user.
+    """
+
+    GUARDS = (
+        "guard_family_member_update",
+        "guard_member_progress",
+        "guard_family_update",
+        "guard_invite_update",
+        "guard_member_progress_consent",
+    )
+
+    def final_body(self, name):
+        matches = list(re.finditer(
+            r"create\s+or\s+replace\s+function\s+"
+            rf"private\.{name}\(\)"
+            r".*?as\s+\$\$(.*?)\$\$;",
+            SQL, re.IGNORECASE | re.DOTALL,
+        ))
+        self.assertTrue(matches, name)
+        return matches[-1].group(1).lower()
+
+    def test_no_guard_keys_on_current_user(self):
+        for name in self.GUARDS:
+            body = self.final_body(name)
+            self.assertNotIn("current_user", body, name)
+            self.assertIn("auth.uid() is not null", body, name)
+
+    def test_guard_protections_survive(self):
+        self.assertIn(
+            "linking an account requires an invite",
+            self.final_body("guard_family_member_update"))
+        self.assertIn(
+            "points and wird target are set by a guardian",
+            self.final_body("guard_member_progress"))
+        self.assertIn(
+            "family creator cannot change",
+            self.final_body("guard_family_update"))
+        self.assertIn(
+            "progress sharing requires active guardian consent",
+            self.final_body("guard_member_progress_consent"))
+
+    def test_invite_rows_immutable_except_redemption_increment(self):
+        # A guardian could otherwise reset uses, extend expiry, or
+        # swap role/code_hash on a leaked invite; the only API-era
+        # mutation left is the accept RPC's uses = uses + 1.
+        body = self.final_body("guard_invite_update")
+        for field in ("code_hash", "role", "max_uses", "expires_at",
+                      "created_at"):
+            self.assertIn(f"new.{field} is distinct from old.{field}",
+                          body)
+        self.assertIn("new.uses <> old.uses + 1", body)
+
+    def test_invite_insert_guard_forces_server_clock(self):
+        # Direct insert could future-date created_at so the
+        # 7-day expiry CHECK measured from a forged start.
+        body = self.final_body("guard_invite_insert")
+        self.assertIn("new.created_at := now()", body)
+        self.assertIn("new.uses := 0", body)
+        self.assertIn(
+            "create trigger family_invites_guard_insert", SQL_LOWER)
+
+    def test_migration_9_is_last(self):
+        self.assertEqual(
+            MIGRATIONS[-1].name,
+            "20261220230000_definer_guard_api_detection.sql",
+        )
 
 
 class DocsTest(unittest.TestCase):
