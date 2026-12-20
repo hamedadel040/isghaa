@@ -487,6 +487,14 @@ class HifzChunk {
         due == null) {
       return null;
     }
+    // تواريخ مستحيلة في كل عملية شرعية (سبق/تقييم/ضمّ/دمج
+    // متداخل): مراجعة قبل الحفظ، أو استحقاق لا يتجاوز يوم
+    // الحفظ. قبولها كان يبني استحقاقًا فائتًا منذ الحفظ أو
+    // فجوة مراجعة سالبة تُثبّت على يوم فيقصّر الفاصل صمتًا.
+    if (!due.isAfter(learned) ||
+        (reviewed != null && reviewed.isBefore(learned))) {
+      return null;
+    }
     return HifzChunk(
       startGlobal: s,
       endGlobal: e,
@@ -1635,6 +1643,17 @@ class HifzPlan {
     for (var i = 1; i < sorted.length; i++) {
       if (sorted[i].startGlobal <= sorted[i - 1].endGlobal) return null;
     }
+    // حدث يبدأ خارج كل نطاق محفوظ لا تنتجه عملية شرعية: كان
+    // يصوّت في تكييف الحمل ويبني سلسلة أيام لعمل لم يحدث.
+    // يُسقط وحده وتبقى الخطة وتقدمها، كما في المكرر أدناه.
+    // حدث بداية نطاق اندمج متداخلًا في المزامنة يبقى: بدايته
+    // داخل نطاق الاتحاد وإن لم تعد بداية نطاق قائم.
+    final covered = List<bool>.filled(totalAyahs, false);
+    for (final chunk in chunks) {
+      for (var g = chunk.startGlobal; g <= chunk.endGlobal; g++) {
+        covered[g] = true;
+      }
+    }
     final events = <HifzEvent>[];
     // حدث واحد لكل (يوم، نطاق) ثابت في كل عمليات الخطة؛ نسخة
     // مستعادة مكررة الحدث (دمج/تلف) لا تُضاعف صوت التكييف ولا
@@ -1649,6 +1668,10 @@ class HifzPlan {
     for (final entry in rawEvents) {
       final event = HifzEvent.fromJson(entry);
       if (event == null) return null;
+      if (event.chunkStartGlobal >= totalAyahs ||
+          !covered[event.chunkStartGlobal]) {
+        continue;
+      }
       final key = (_formatDate(event.date), event.chunkStartGlobal);
       final existingIndex = eventIndexByKey[key];
       if (existingIndex == null) {

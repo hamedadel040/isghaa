@@ -1217,12 +1217,19 @@ class NotificationScheduler {
     }
 
     var ledger = SmartReminderLedger.empty;
-    if (settings.smart.anyKindEnabled) {
-      try {
-        ledger = (await ledgerStore.load()).prune(_clock());
-      } catch (error, trace) {
-        // سجلّ تعذّرت قراءته لا يوقف الأذان؛ أسوأ أثره تكرار محتمل
-        // مرة، ويُبلَّغ كأي خطأ آخر بعد إتمام الجدولة.
+    var ledgerLoaded = false;
+    // يُقرأ السجلّ حتى والذكي مطفأ: قيود مستقبلية لتذكيرات
+    // ستُلغى في هذه الجدولة يجب أن تسقط منه، وإلا حُسبت
+    // «مُطلَقة» بعد وقتها فمنعت سبب يومها وأكلت حدّ اليوم.
+    try {
+      ledger = (await ledgerStore.load()).prune(_clock());
+      ledgerLoaded = true;
+    } catch (error, trace) {
+      // سجلّ تعذّرت قراءته لا يوقف الأذان؛ أسوأ أثره تكرار محتمل
+      // مرة، ويُبلَّغ كأي خطأ آخر بعد إتمام الجدولة إن كان الذكي
+      // مفعّلًا. والذكي مطفأ: قراءة السجلّ تنظيف اختياري فلا
+      // يُبلَّغ فشلها ولا يُكتب فوقه بسجلّ فارغ فيضيع تاريخه.
+      if (settings.smart.anyKindEnabled) {
         firstError ??= error;
         firstTrace ??= trace;
       }
@@ -1280,10 +1287,31 @@ class NotificationScheduler {
         );
       }
     }
-    if (settings.smart.anyKindEnabled) {
-      await attempt(
-        () => ledgerStore.save(ledger.withScheduled(scheduledSmart).prune(now)),
-      );
+    if (ledgerLoaded) {
+      // يبقى من السجلّ ما أُطلق فعلًا (وقته مضى) وما أعيدت
+      // جدولته الآن؛ قيد مستقبلي لم يُجدول (إطفاء/كتم/سقف/فشل
+      // جدولة) أُلغي معلّقه أعلاه فلا يبقى شاهدًا كاذبًا.
+      final scheduledKeys = {
+        for (final candidate in scheduledSmart) candidate.reasonKey,
+      };
+      final retained = SmartReminderLedger({
+        for (final entry in ledger.entries.entries)
+          if (!entry.value.isAfter(now) || scheduledKeys.contains(entry.key))
+            entry.key: entry.value,
+      });
+      if (settings.smart.anyKindEnabled) {
+        await attempt(
+          () => ledgerStore.save(
+            retained.withScheduled(scheduledSmart).prune(now),
+          ),
+        );
+      } else if (retained.entries.length != ledger.entries.length) {
+        // تنظيف قيود ملغاة والذكي مطفأ: فشله لا يُبلَّغ كفشل
+        // جدولة صلاة؛ المحاولة التالية تعيد التنظيف.
+        try {
+          await ledgerStore.save(retained.prune(now));
+        } catch (_) {}
+      }
     }
     if (firstError != null) {
       // بصمة غير محدّثة: العودة التالية تعيد المحاولة كاملة بدل

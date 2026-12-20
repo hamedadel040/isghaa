@@ -207,6 +207,9 @@ class _QuizPageState extends State<QuizPage> {
   }
 
   void _next() {
+    // بلا نتيجة معروضة لا «تالي»: نقرة مزدوجة على الزر كانت
+    // تعيد ضبط مؤقّت السؤال الجديد إلى كامله.
+    if (_outcome == null) return;
     final session = _session!;
     final hasMore = session.next();
     if (hasMore) {
@@ -233,7 +236,18 @@ class _QuizPageState extends State<QuizPage> {
       try {
         await _store.save(_history);
       } catch (_) {
-        // فشل الحفظ المحلي لا يجب أن يحجب عرض النتيجة.
+        // فشل الحفظ لا يحجب النتيجة، لكنه يُعلن: النتيجة ظاهرة
+        // في سجل الجلسة وقد لا تبقى بعد إغلاق التطبيق.
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'تعذّر الحفظ على هذا الجهاز؛ التغيير ظاهر الآن لكنه قد لا يبقى بعد إغلاق التطبيق.'
+                    .tr(context.language),
+              ),
+            ),
+          );
+        }
       }
     }
     if (!mounted) return;

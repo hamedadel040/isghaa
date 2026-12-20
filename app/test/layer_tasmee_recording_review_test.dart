@@ -22,10 +22,16 @@ import 'package:muaalem_app/wav_audio.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  // تحميل الأصول (rootBundle/IO حقيقي) خارج جسم testWidgets:
+  // انتظاره داخل منطقة FakeAsync يعلّق الاختبار للأبد (CI chunk 6).
+  late QuranData data;
+  setUpAll(() async {
+    data = await QuranData.load();
+  });
+
   testWidgets(
     'فشل بدء تسجيل بعد سحب الإذن لا ينسب تسجيل جلسة سابقة للجلسة الجديدة',
     (tester) async {
-      final data = await QuranData.load();
       late Directory dir;
       late File file;
       await tester.runAsync(() async {

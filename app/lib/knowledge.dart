@@ -147,12 +147,10 @@ class KnowledgeData {
       if (matches.isEmpty || !matches.first.isAvailable) return const [];
       scope = matches.first.items;
     }
-    // سقف كلمات الاستعلام: بحث AND بعشرات الكلمات لا معنى له
-    // ويكلّف مسح كل النصوص لكل كلمة.
     final terms = normalizeKnowledgeText(query)
         .split(' ')
         .where((term) => term.isNotEmpty)
-        .take(20)
+        .toSet()
         .toList();
     if (terms.isEmpty) {
       // استعلام فارغ فعلًا يعيد النطاق، أما تشكيل/تطويل وحده
@@ -160,9 +158,16 @@ class KnowledgeData {
       // لم يطلب شيئًا يضلّل عدّاد النتائج وقائمة البحث.
       return query.trim().isEmpty ? List.of(scope) : const [];
     }
+    // أول عشرين كلمة تمسح النطاق كله، وما بعدها يُتحقق منه على
+    // المرشحين فقط: إهمال ما بعد العشرين كان يعيد نتائج لا
+    // تحقق AND كاملًا، ومسح الكل بكل الكلمات مكلف بلا داعٍ.
+    final head = terms.take(20).toList();
+    final tail = terms.skip(20).toList();
     return [
       for (final item in scope)
-        if (terms.every(item.haystack.contains)) item,
+        if (head.every(item.haystack.contains) &&
+            tail.every(item.haystack.contains))
+          item,
     ];
   }
 

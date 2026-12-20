@@ -291,6 +291,13 @@ class DhikrCounter {
         ? -1
         : items.indexWhere((d) => d.id == saved.dhikrId);
     counter.index = byId >= 0 ? byId : saved.index.clamp(0, items.length - 1);
+    // متبقٍّ صفر عند آخر ذكر هو الإتمام نفسه ولو غاب علمه في
+    // بيانات أقدم/تالفة؛ إحياؤه بنقرة واحدة كان يناقض المحفوظ.
+    if (saved.remaining == 0 && counter.index == items.length - 1) {
+      counter.remaining = 0;
+      counter.finished = true;
+      return counter;
+    }
     counter.remaining = saved.remaining.clamp(1, counter.currentRepeat);
     return counter;
   }
@@ -440,7 +447,17 @@ class AdhkarProgress {
       if (json is! Map<String, dynamic>) return null;
       if (json['v'] != 1) return null;
       final date = json['date'];
-      if (date is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
+      final dateMatch = date is String
+          ? RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(date)
+          : null;
+      if (dateMatch == null) return null;
+      // تاريخ مستحيل (٣٠ فبراير) لا يطابق أي يوم فيبقى معلّقًا
+      // ولا يُستأنف أبدًا؛ يُرفض كتالف بدل قبوله شكلًا.
+      final year = int.parse(dateMatch.group(1)!);
+      final month = int.parse(dateMatch.group(2)!);
+      final day = int.parse(dateMatch.group(3)!);
+      final probe = DateTime.utc(year, month, day);
+      if (probe.year != year || probe.month != month || probe.day != day) {
         return null;
       }
       final selected = json['selected'];

@@ -854,6 +854,24 @@ class QuranData {
       number ??= _digitTokenValue(latinWords.first);
       latinWords.removeAt(0);
     }
+    // رقم آخر مختلف بقي في الاستعلام («2 3»/«surah 2 3»): رقمان
+    // متناقضان لا نتيجة، لا تجاهل صامت لأولهما فيُفتح ما لم
+    // يُطلب. تكرار الرقم نفسه («2 2»/«البقرة 2 cow» حيث يبقى
+    // الرقم في التوكنات العربية ويُستخرج من اللاتينية) ليس تناقضًا،
+    // ويُحذف من كلمات اللاتيني حتى لا يبقى إبرة اسم رقمية.
+    bool hasContradictoryNumber(Iterable<String> tokens) => tokens.any(
+      (token) => _isDigitToken(token) && _digitTokenValue(token) != number,
+    );
+    if (number != null &&
+        (hasContradictoryNumber(needleTokens) ||
+            hasContradictoryNumber(latinWords))) {
+      return const [];
+    }
+    if (number != null) {
+      latinWords.removeWhere(
+        (token) => _isDigitToken(token) && _digitTokenValue(token) == number,
+      );
+    }
     final latin = _foldLatinName(latinWords.join(' '));
     if (needle.isEmpty && latin.isEmpty && number == null) return const [];
     final names = _normalizedSurahNames ??= [

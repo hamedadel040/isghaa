@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// مراجعة مصحف/تسميع/حفظ: بحث سور متناقض الاسمين، إصدار حالة
-// محلية مستقبلي، ساعة خادم شاذة في إحصاء الأخطاء، سباق حفظ
-// إعدادات الإخفاء، ودلالات أزرار التقييم/الملحوظات وإدخال آية
-// بأرقام عربية. كل البيانات هنا وهمية للاختبار فقط.
+// مراجعة مصحف/تسميع/حفظ: بحث سور متناقض الاسمين أو الرقمين،
+// إصدار حالة محلية مستقبلي، ساعة خادم شاذة في إحصاء الأخطاء،
+// سباق حفظ إعدادات الإخفاء، دلالات أزرار التقييم/الملحوظات
+// وإدخال آية بأرقام عربية، متشابهات آية قصيرة بلا ثنائية
+// مشتركة، صفحات ورد مزاحة، وحدث/تواريخ حفظ تالفة.
+// كل البيانات هنا وهمية للاختبار فقط.
 
 import 'dart:async';
 import 'dart:convert';
@@ -15,6 +17,7 @@ import 'package:muaalem_app/error_stats_page.dart';
 import 'package:muaalem_app/hifz_plan.dart';
 import 'package:muaalem_app/hifz_today_page.dart';
 import 'package:muaalem_app/local_store.dart';
+import 'package:muaalem_app/mutashabihat.dart';
 import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/tajweed.dart';
 import 'package:muaalem_app/tasmee_hiding.dart';
@@ -270,5 +273,125 @@ void main() {
     expect(restored.records, hasLength(2));
     expect(restored.records.last.ayah, 5);
     handle.dispose();
+  });
+
+  test('بحث السور: رقمان متناقضان لا يُتجاهل أحدهما صامتًا', () {
+    expect(data.searchSurahs('2 3'), isEmpty);
+    expect(data.searchSurahs('٣ ٢'), isEmpty);
+    expect(data.searchSurahs('surah 2 3'), isEmpty);
+    // تكرار الرقم نفسه أو رقمه مع اسميه ليس تناقضًا.
+    expect(data.searchSurahs('2 2').map((s) => s.number), [2]);
+    expect(data.searchSurahs('البقرة 2 cow').map((s) => s.number), [2]);
+  });
+
+  test('المتشابهات: آية قصيرة بلا ثنائية مشتركة لا تضيع', () {
+    // نصوص وهمية: القصيرة كلماتها كلها في الطويلة بترتيبها،
+    // لكن بلا ثنائية متجاورة مشتركة؛ الدرجة فوق العتبة
+    // الافتراضية في الاتجاهين، فلا يجوز أن يخفيها توليد المرشحين.
+    final mini = QuranData.parse(
+      jsonEncode({
+        'surahs': [
+          {
+            'n': 1,
+            'name': 'اختبار',
+            'tname': 'Test',
+            'ename': 'Test',
+            'type': 'Meccan',
+            'order': 1,
+            'verses': ['نور هدى سلام', 'نور كتاب هدى دفتر سلام'],
+          },
+        ],
+        'juzStarts': [
+          [1, 1],
+        ],
+        'pageStarts': [
+          [1, 1],
+        ],
+      }),
+    );
+    final miniIndex = MutashabihatIndex.build(mini);
+    expect(miniIndex.similarTo(1, 1).map((m) => m.ayah), [2]);
+    expect(miniIndex.similarTo(1, 2).map((m) => m.ayah), [1]);
+  });
+
+  test('الورد: صفحات يوم تالفة لا تكسر اتصال إعادة التوزيع', () {
+    final plan = WirdPlan.byPagesPerDay(
+      index: index,
+      pagesPerDay: 20,
+      startDate: DateTime(2026, 12, 1),
+    ).completeCurrentDay();
+    final json = jsonDecode(jsonEncode(plan.toJson())) as Map<String, dynamic>;
+    final days = json['days'] as List<dynamic>;
+    // إزاحة صفحات الأيام المتبقية صفحة للخلف: تجتاز فحوص الشكل
+    // الحالية (رتيبة وعدد صفحات لا يتجاوز الآيات وآخرها ٦٠٤)
+    // لكنها لا تصف مواضع الأيام في المصحف.
+    for (var i = 1; i < days.length; i++) {
+      final day = days[i] as Map<String, dynamic>;
+      day['startPage'] = (day['startPage'] as int) - 1;
+      if (i < days.length - 1) day['endPage'] = (day['endPage'] as int) - 1;
+    }
+    final restored = WirdPlan.fromJson(json)!;
+    final rescheduled = restored.reschedule(
+      index: index,
+      strategy: WirdRescheduleStrategy.redistribute,
+      today: DateTime(2026, 12, 10),
+    );
+    for (var i = 1; i < rescheduled.days.length; i++) {
+      expect(
+        rescheduled.days[i].startGlobal,
+        rescheduled.days[i - 1].endGlobal + 1,
+        reason: 'لا فجوة ولا تداخل بعد إعادة التوزيع',
+      );
+    }
+    expect(rescheduled.days.last.endGlobal, 6235);
+    // الفك بفهرس المصحف يصلح الصفحات المزاحة ويحفظ التقدم.
+    final repaired = WirdPlan.decode(jsonEncode(json), index: index)!;
+    expect(repaired.completedDays, 1);
+    expect(repaired.days[1].startPage, 21);
+    expect(repaired.days[1].endPage, 40);
+  });
+
+  test('الحفظ: حدث خارج أي نطاق محفوظ لا يصوّت ولا يبني سلسلة', () {
+    final plan = HifzPlan.create(
+      index: index,
+      settings: HifzSettings(amountPerDay: 5),
+      startDate: _now,
+    ).completeSabaq(_now, ReviewOutcome.passed);
+    final json = jsonDecode(jsonEncode(plan.toJson())) as Map<String, dynamic>;
+    (json['events'] as List<dynamic>).add({
+      'date': '2026-12-20',
+      'chunk': 6000,
+      'kind': 'manzil',
+      'outcome': 'struggled',
+    });
+    final restored = HifzPlan.fromJson(index, json)!;
+    expect(restored.events, hasLength(1));
+    expect(restored.events.single.outcome, ReviewOutcome.passed);
+  });
+
+  test('الحفظ: تواريخ نطاق مستحيلة ترفض الخطة لا تُبنى عليها', () {
+    final plan = HifzPlan.create(
+      index: index,
+      settings: HifzSettings(amountPerDay: 5),
+      startDate: _now,
+    ).completeSabaq(_now, ReviewOutcome.passed);
+    Map<String, dynamic> tampered(void Function(Map<String, dynamic>) edit) {
+      final json =
+          jsonDecode(jsonEncode(plan.toJson())) as Map<String, dynamic>;
+      edit((json['chunks'] as List<dynamic>).single as Map<String, dynamic>);
+      return json;
+    }
+
+    // مراجعة قبل الحفظ، واستحقاق لا يتجاوز يوم الحفظ: لا عملية
+    // شرعية (سبق/تقييم/ضمّ/دمج) تنتجهما.
+    expect(
+      HifzPlan.fromJson(index, tampered((c) => c['reviewed'] = '2026-12-19')),
+      isNull,
+    );
+    expect(
+      HifzPlan.fromJson(index, tampered((c) => c['due'] = '2026-12-20')),
+      isNull,
+    );
+    expect(HifzPlan.fromJson(index, tampered((_) {})), isNotNull);
   });
 }

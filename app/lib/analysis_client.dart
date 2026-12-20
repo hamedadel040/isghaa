@@ -2052,12 +2052,21 @@ class AnalysisClient {
       } catch (_) {
         // فشل المسح لا يمنع التسجيل الجديد؛ الحفظ التالي يستبدل.
       }
-      // مسحنا نحن يرفع العدّاد؛ الأساس الجديد من هنا، وأي مسح
-      // خارجي لاحق أثناء التسجيل هو ما يجب أن يوقف الحفظ.
+      // مسحنا نحن يرفع العدّاد مرة واحدة؛ رفعٌ ثانٍ أثناءه مسح
+      // خارجي (حذف كل البيانات) فلا تُسجَّل هوية جديدة بعده.
+      if (deviceIdentityEpoch > epochAtStart + 1) return null;
+      // الأساس الجديد من هنا، وأي مسح خارجي لاحق أثناء
+      // التسجيل هو ما يجب أن يوقف الحفظ.
       epochAtStart = deviceIdentityEpoch;
     } else {
       try {
         final stored = await store.load();
+        if (deviceIdentityEpoch != epochAtStart) {
+          // مُسحت الهوية أثناء قراءتها: لقطة ما قبل المسح لا
+          // تُبعث في الذاكرة ولا تُستعمل للرفع، ولا تُسجَّل
+          // هوية جديدة بعد حذف شامل.
+          return null;
+        }
         if (stored != null && stored.isUsableAt(_now())) {
           _identity = stored;
           _identityEpoch = deviceIdentityEpoch;

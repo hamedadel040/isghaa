@@ -641,7 +641,13 @@ class Circle {
       if (c.date.isBefore(schedule.startDate)) continue;
       done += c.ayahsDone;
       recorded++;
-      if (c.ayahsDone >= schedule.ayahsPerDay) completed++;
+      // إتمام يوم غير مجدول زيادة آياتها محسوبة أعلاه، لكنه ليس
+      // من «التسجيلات المتوقعة» فلا يتجاوز completed متوقعَه
+      // (كان يظهر «أتمّ الورد ١ من ٠ تسجيلًا متوقعًا»).
+      if (c.ayahsDone >= schedule.ayahsPerDay &&
+          schedule.isScheduledOn(c.date)) {
+        completed++;
+      }
     }
     return CircleGroupProgress(
       doneAyahs: done,

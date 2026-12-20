@@ -1120,6 +1120,22 @@ class QuizResultRecord {
         maxScore > 1000000) {
       return null;
     }
+    // نقاط كل سؤال مولّد هي نقاط المستوى أو نصفها (نوع بنصف
+    // النقاط)، فالنتيجة والحد الأقصى مقيدان بعدد الأسئلة
+    // والصحيح منها ومضاعفات النصف؛ سجل فاسد بنقاط مستحيلة
+    // كان يتصدّر «أفضل نتيجة» رغم إجابة صحيحة واحدة.
+    final half = difficulty.points ~/ 2;
+    final wrongCount = questionCount - correctCount;
+    if (score % half != 0 ||
+        maxScore % half != 0 ||
+        score < correctCount * half ||
+        score > correctCount * difficulty.points ||
+        maxScore < questionCount * half ||
+        maxScore > questionCount * difficulty.points ||
+        maxScore - score < wrongCount * half ||
+        maxScore - score > wrongCount * difficulty.points) {
+      return null;
+    }
     final duration = json['durationSeconds'];
     return QuizResultRecord(
       finishedAt: finishedAt,

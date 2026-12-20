@@ -485,6 +485,7 @@ void main() {
       QuizDifficulty difficulty = QuizDifficulty.medium,
       int correct = 5,
       int total = 10,
+      int? maxScore,
       DateTime? at,
     }) => QuizResultRecord(
       finishedAt: at ?? DateTime(2026, 12, 18),
@@ -492,7 +493,8 @@ void main() {
       questionCount: total,
       correctCount: correct,
       score: score,
-      maxScore: 200,
+      // حد أقصى واقعي لنقاط المستوى (السؤال بنقاطه أو نصفها).
+      maxScore: maxScore ?? total * difficulty.points,
     );
 
     test('best overall and per difficulty, recent order', () {
@@ -500,26 +502,32 @@ void main() {
         ..add(record(100, at: DateTime(2026, 12, 16)))
         ..add(
           record(
-            160,
+            150,
             difficulty: QuizDifficulty.hard,
+            correct: 6,
+            maxScore: 210,
             at: DateTime(2026, 12, 17),
           ),
         )
-        ..add(record(120, at: DateTime(2026, 12, 18)));
+        ..add(
+          record(120, correct: 7, maxScore: 160, at: DateTime(2026, 12, 18)),
+        );
       expect(history.totalSessions, 3);
-      expect(history.best()!.score, 160);
+      expect(history.best()!.score, 150);
       expect(history.best(difficulty: QuizDifficulty.medium)!.score, 120);
       expect(history.best(difficulty: QuizDifficulty.easy), isNull);
-      expect(history.recent(2).map((r) => r.score), [120, 160]);
+      expect(history.recent(2).map((r) => r.score), [120, 150]);
     });
 
     test('caps stored sessions and round-trips through JSON', () {
       final history = QuizHistory();
       for (var i = 0; i < 105; i++) {
-        history.add(record(i, at: DateTime(2026, 1, 1).add(Duration(days: i))));
+        history.add(
+          record(100, at: DateTime(2026, 1, 1).add(Duration(days: i))),
+        );
       }
       expect(history.totalSessions, QuizHistory.maxRecords);
-      expect(history.recent(1).single.score, 104); // الأحدث يبقى
+      expect(history.recent(1).single.score, 100); // الأحدث يبقى
 
       final restored = QuizHistory.decode(history.encode());
       expect(restored.totalSessions, history.totalSessions);
@@ -555,12 +563,12 @@ void main() {
     test('memory store persists a copy', () async {
       final store = MemoryQuizScoreStore();
       expect((await store.load()).isEmpty, isTrue);
-      final history = QuizHistory()..add(record(90));
+      final history = QuizHistory()..add(record(100));
       await store.save(history);
       history.add(record(10)); // تعديل لاحق لا يمس المخزن
       final loaded = await store.load();
       expect(loaded.totalSessions, 1);
-      expect(loaded.best()!.score, 90);
+      expect(loaded.best()!.score, 100);
       expect(store.saveCount, 1);
     });
 

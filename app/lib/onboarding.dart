@@ -275,7 +275,10 @@ Future<OnboardingApplyResult> applyOnboardingProfile(
     index,
     safePrefsString(prefs, kHifzPlanKey),
   );
-  final existingWird = WirdPlan.decode(safePrefsString(prefs, kWirdPlanKey));
+  final existingWird = WirdPlan.decode(
+    safePrefsString(prefs, kWirdPlanKey),
+    index: index,
+  );
   final memorized = (await LocalStateController.instance.load()).memorized;
 
   final hifz = onboardingHifzPlan(

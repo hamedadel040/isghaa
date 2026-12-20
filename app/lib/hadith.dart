@@ -173,21 +173,25 @@ class HadithData {
       if (matches.isEmpty) return const [];
       scope = matches.first.items;
     }
-    // سقف كلمات الاستعلام كما في بحث المعرفة: بحث AND بعشرات
-    // الكلمات لا معنى له ويكلّف مسح كل النصوص لكل كلمة.
     final terms = normalizeArabic(query)
         .split(' ')
         .where((term) => term.isNotEmpty)
-        .take(20)
+        .toSet()
         .toList();
     if (terms.isEmpty) {
       // كبحث المعرفة: فراغ فعلي يعيد النطاق، وتشكيل/تطويل وحده
       // لا يجعل كل الأحاديث «نتائج» لبحث بلا كلمة.
       return query.trim().isEmpty ? List.of(scope) : const [];
     }
+    // أول عشرين كلمة تمسح النطاق كله، وما بعدها يُتحقق منه على
+    // المرشحين فقط: إهمال ما بعد العشرين كان يعيد نتائج لا
+    // تحقق AND كاملًا، ومسح الكل بكل الكلمات مكلف بلا داعٍ.
+    final head = terms.take(20).toList();
+    final tail = terms.skip(20).toList();
     return [
       for (final hadith in scope)
-        if (_matches(hadith, terms)) hadith,
+        if (_matches(hadith, head) && (tail.isEmpty || _matches(hadith, tail)))
+          hadith,
     ];
   }
 

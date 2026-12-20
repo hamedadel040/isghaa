@@ -2998,14 +2998,22 @@ class _WirdSectionState extends State<_WirdSection> {
       return;
     }
     _planRaw = raw;
-    setState(() => _plan = WirdPlan.decode(raw));
+    // بفهرس المصحف تُصلح صفحات أيام مزاحة في نسخة مستعادة
+    // بدل عرضها كما هي؛ بلا بيانات بعدُ يبقى الفك الشكلي.
+    final data = _data;
+    setState(
+      () => _plan = WirdPlan.decode(
+        raw,
+        index: data == null ? null : WirdMushafIndex.fromData(data),
+      ),
+    );
   }
 
   Future<void> _load() async {
     final data = await QuranData.load();
     final prefs = await SharedPreferences.getInstance();
     _planRaw = safePrefsString(prefs, _key);
-    var plan = WirdPlan.decode(_planRaw);
+    var plan = WirdPlan.decode(_planRaw, index: WirdMushafIndex.fromData(data));
     if (plan == null) {
       // اختيارات إعداد محفوظة بلا خطة ورد (مثلًا بعد استعادة
       // نسخة): تُنشأ الخطة منها هنا، ولا تُستبدل خطة موجودة.

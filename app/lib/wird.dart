@@ -430,8 +430,14 @@ class WirdPlan {
     final pageAligned =
         mode != WirdMode.ayahsPerDay &&
         days.every((d) => index.isPageStart(d.startGlobal));
+    // صفحة اليوم الحالي تُشتق من موضعه العام بالفهرس، لا من
+    // حقلها المحفوظ: صفحات محفوظة مزاحة (تلف/استعادة) تجتاز
+    // فحوص الشكل في fromJson، والاعتماد عليها هنا كان يبدأ
+    // النطاقات الجديدة من صفحة داخل يوم منجز فيتداخل المتبقي
+    // مع المنجز أو يترك فجوة.
+    final currentStartPage = index.pageAt(current.startGlobal);
     final remainingUnits = pageAligned
-        ? index.totalPages - current.startPage + 1
+        ? index.totalPages - currentStartPage + 1
         : remainingAyahs;
     var count = _calendarDaysBetween(todayDate, endDate) + 1;
     if (count < 1) count = remainingDays;
@@ -443,7 +449,7 @@ class WirdPlan {
 
     final sizes = _evenSizes(remainingUnits, count);
     final ranges = pageAligned
-        ? _pageRanges(index, current.startPage, index.totalPages, sizes)
+        ? _pageRanges(index, currentStartPage, index.totalPages, sizes)
         : _ayahRanges(index, current.startGlobal, index.totalAyahs - 1, sizes);
     final newDays = [
       ...pastDays,
@@ -476,7 +482,12 @@ class WirdPlan {
   };
 
   /// يرجع null عند أي بيانات تالفة أو غير متصلة، فلا تعيق فتح المصحف.
-  static WirdPlan? fromJson(Object? json) {
+  ///
+  /// إن مُرّر [index] لمصحف كامل (٦٢٣٦ آية/٦٠٤ صفحات) أُصلحت
+  /// صفحات كل يوم من مواضعه العامة بدل رفض الخطة أو عرض صفحات
+  /// مزاحة: فحوص الشكل وحدها لا تميز صفحات مزاحة رتيبة من
+  /// الصحيحة، والتقدم بالآيات سليم فلا يُفقد بإصلاح العرض.
+  static WirdPlan? fromJson(Object? json, {WirdMushafIndex? index}) {
     if (json is! Map<String, dynamic>) return null;
     // إصدار مستقبلي معلن لا يُقرأ كأنه الحالي، كبقية المخازن
     // الصارمة؛ غياب الحقل وحده يُتسامح معه لبيانات أقدم.
@@ -486,11 +497,25 @@ class WirdPlan {
     if (rawDays is! List<dynamic> || rawDays.isEmpty || rawDays.length > 6236) {
       return null;
     }
-    final days = <WirdDay>[];
+    var days = <WirdDay>[];
     for (final entry in rawDays) {
       final day = WirdDay.fromJson(entry);
       if (day == null) return null;
       days.add(day);
+    }
+    if (index != null && index.totalAyahs == 6236 && index.totalPages == 604) {
+      days = [
+        for (final day in days)
+          WirdDay(
+            dayIndex: day.dayIndex,
+            start: day.start,
+            end: day.end,
+            startPage: index.pageAt(day.startGlobal),
+            endPage: index.pageAt(day.endGlobal),
+            startGlobal: day.startGlobal,
+            endGlobal: day.endGlobal,
+          ),
+      ];
     }
     // تحقق من التغطية المتصلة الكاملة للمصحف دون فجوات أو تكرار:
     // خطة مقطوعة/مصنوعة لا تُبنى عليها حسابات تقدم مضللة.
@@ -550,10 +575,10 @@ class WirdPlan {
   /// ترميز نصي جاهز للحفظ المحلي كما في LocalState.encode.
   String encode() => jsonEncode(toJson());
 
-  static WirdPlan? decode(String? raw) {
+  static WirdPlan? decode(String? raw, {WirdMushafIndex? index}) {
     if (raw == null || raw.isEmpty) return null;
     try {
-      return fromJson(jsonDecode(raw));
+      return fromJson(jsonDecode(raw), index: index);
     } catch (_) {
       return null;
     }

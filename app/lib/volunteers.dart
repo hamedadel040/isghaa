@@ -873,7 +873,9 @@ class AbuseReport {
     if (this.id.isEmpty || this.reporterId.isEmpty || this.reportedId.isEmpty) {
       _fail(VolunteersError.invalidInput);
     }
-    if (details.trim().length < 10) _fail(VolunteersError.invalidInput);
+    // الحد على النص المنظّف المحفوظ لا الخام: محارف اتجاه خفية
+    // كانت تملأ العشرة أحرف وتترك تفاصيل من حرف واحد.
+    if (this.details.length < 10) _fail(VolunteersError.invalidInput);
     if (this.reporterId == this.reportedId) {
       _fail(VolunteersError.cannotReportSelf);
     }
@@ -1068,7 +1070,9 @@ class VolunteersState {
       booking.sessionId,
       status: BookingStatus.waitlisted,
     );
-    final index = queue.indexWhere((b) => b.id == bookingId);
+    // booking.id منظّف أصلًا؛ مقارنة المدخل الخام كانت تُرجع null
+    // لمعرّف حوله مسافات رغم أن bookingById وجده بالتنظيف.
+    final index = queue.indexWhere((b) => b.id == booking.id);
     return index < 0 ? null : index + 1;
   }
 
@@ -1165,7 +1169,8 @@ class VolunteersState {
     final session = sessionById(sessionId);
     if (session == null) _fail(VolunteersError.sessionNotFound);
     final isHost =
-        actorRole == ActorRole.hostSheikh && actorId == session.sheikhId;
+        actorRole == ActorRole.hostSheikh &&
+        _cleanId(actorId) == session.sheikhId;
     if (!isHost && actorRole != ActorRole.moderator) {
       _fail(VolunteersError.notModerator);
     }
@@ -1428,7 +1433,8 @@ class VolunteersState {
     final session = sessionById(sessionId);
     if (session == null) _fail(VolunteersError.sessionNotFound);
     final isHost =
-        actorRole == ActorRole.hostSheikh && actorId == session.sheikhId;
+        actorRole == ActorRole.hostSheikh &&
+        _cleanId(actorId) == session.sheikhId;
     if (!isHost && actorRole != ActorRole.moderator) {
       _fail(VolunteersError.notModerator);
     }
@@ -1462,18 +1468,36 @@ class VolunteersState {
         booking._status = BookingStatus.kicked;
         if (wasConfirmed) promoted = _promoteNext(sessionId, now: now);
       case ModerationAction.ban:
-        final wasConfirmed = booking.status == BookingStatus.confirmed;
-        booking._status = BookingStatus.kicked;
+        // حظر الشيخ المضيف نطاقه جلساته؛ حظر المشرف عام محليًا.
+        final banSheikhId = isHost ? session.sheikhId : null;
         _bans.add(
           LocalBan(
             participantId: participantId,
-            // حظر الشيخ المضيف نطاقه جلساته؛ حظر المشرف عام محليًا.
-            sheikhId: isHost ? session.sheikhId : null,
+            sheikhId: banSheikhId,
             reason: cleanReason,
             createdAt: now,
           ),
         );
-        if (wasConfirmed) promoted = _promoteNext(sessionId, now: now);
+        // الحظر يخرج المحظور من كل حجوزاته النشطة داخل نطاقه لا
+        // جلسة الإجراء وحدها: بقاء حجز نشط لمحظور في جلسة أخرى
+        // لنفس الشيخ كانت ترفضه إعادة التحميل الصارمة فتمسح
+        // حالة المتطوعين كلها. كل مقعد مؤكد يتحرر يُرقّى منتظره.
+        for (final other in [..._bookings]) {
+          if (other.participantId != participantId || !other.status.isActive) {
+            continue;
+          }
+          final otherSession = sessionById(other.sessionId);
+          if (otherSession == null ||
+              (banSheikhId != null && otherSession.sheikhId != banSheikhId)) {
+            continue;
+          }
+          final wasConfirmed = other.status == BookingStatus.confirmed;
+          other._status = BookingStatus.kicked;
+          if (wasConfirmed) {
+            final next = _promoteNext(other.sessionId, now: now);
+            if (other.sessionId == sessionId) promoted = next;
+          }
+        }
     }
     // سجل الإشراف يدور عند السقف (الأحدث يبقى) حتى لا يمنع
     // امتلاؤه إجراء سلامة ولا يرفض decode الحالة كلها.

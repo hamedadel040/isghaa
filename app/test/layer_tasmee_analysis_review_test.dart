@@ -76,6 +76,13 @@ class _GatedRecorder extends FakeRecorder {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  // تحميل الأصول خارج testWidgets: انتظاره داخل FakeAsync قبل
+  // تسخين الكاش يعلّق الاختبار (نفس علة CI chunk 6).
+  late QuranData data;
+  setUpAll(() async {
+    data = await QuranData.load();
+  });
+
   group('فشل عملية والميكروفون حي لا يحبسه بلا زر إيقاف', () {
     for (final op in ['pause', 'stop', 'cancel']) {
       test('فشل $op يبقي الحالة حية ثم الإيقاف ينجح', () async {
@@ -441,7 +448,6 @@ void main() {
   testWidgets('تقرير تحليل جلسة لا يظهر منسوبًا لجلسة جديدة بدأت أثناءه', (
     tester,
   ) async {
-    final data = await QuranData.load();
     late Directory dir;
     late File file;
     await tester.runAsync(() async {

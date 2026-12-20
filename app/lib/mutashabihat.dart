@@ -16,7 +16,10 @@ import 'quran_data.dart';
 // ٢) فهرس مقلوب (inverted index) على ثنائيات الكلمات المتجاورة
 //    (word bigrams) لتوليد المرشحين فقط، بدل مقارنة الآية بكل
 //    الآيات الـ٦٢٣٦. الآيات القصيرة (≤٤ كلمات) تُفهرس أيضًا
-//    بكلمات مفردة حتى لا تضيع متشابهاتها.
+//    بكلمات مفردة ويبحث الاستعلام الطويل عن مفرداتها، والاستعلام
+//    القصير يبحث في فهرس مفردات كل الآيات: آية قصيرة كلماتها
+//    كلها في طويلة بلا ثنائية مشتركة درجتها فوق العتبة، وكانت
+//    تضيع في الاتجاهين لأن المفردات لم تُبحث إلا من طرف واحد.
 // ٣) درجة التشابه = ٠٫٧٥ × تشابه التسلسل + ٠٫٢٥ × تشابه البداية،
 //    حيث تشابه التسلسل = 2·LCS/(n+m) على الكلمات المطبعة (يحترم
 //    الترتيب)، وتشابه البداية = الكلمات المشتركة في أول الآيتين
@@ -27,12 +30,15 @@ import 'quran_data.dart';
 //
 // الحجم والأداء (مقاس على البيانات المدمجة، انظر الاختبار):
 // الفهرس يُبنى مرة واحدة في الذاكرة من quran.json نفسه، فلا asset
-// إضافي ولا أداة توليد. ~٤٤ ألف ثنائية و~٧١ ألف إحالة، والاستعلام
-// الواحد يفحص مئات المرشحين على الأكثر (لا ٦٢٣٦ آية).
+// إضافي ولا أداة توليد. ~٤٦ ألف غرام و~٧٥ ألف إحالة، وفهرس
+// مفردات كل الآيات ~٧٣ ألف إحالة إضافية لا يُبحث إلا لاستعلام
+// قصير (≤٤ كلمات)، والاستعلام الواحد يفحص مئات المرشحين عادة
+// (لا ٦٢٣٦ آية؛ كلمة شائعة في استعلام قصير قد تجلب آلافًا
+// يُصفّيها حدّ الطول قبل أي LCS).
 //
-// حدّ معروف: مرشح لا يشارك الآية أي ثنائية متجاورة (كلمات مشتركة
-// بترتيب مختلف تمامًا) لن يظهر، إلا بين الآيات القصيرة المفهرسة
-// بكلمات مفردة؛ عمليًا لا يصل لعتبة معقولة أصلًا.
+// حدّ معروف: مرشح طويل لا يشارك آية طويلة أي ثنائية متجاورة
+// (كلمات مشتركة بترتيب مختلف تمامًا) لن يظهر؛ عمليًا لا يصل
+// لعتبة معقولة أصلًا. القصير من الطرفين مغطى بالمفردات أعلاه.
 
 /// One ayah similar to the queried ayah.
 class MutashabihMatch {
@@ -117,7 +123,13 @@ MutashabihatIndex _buildIndex(QuranData data) => MutashabihatIndex.build(data);
 /// Build once (lazily, e.g. first time the tasmee/progress screen
 /// needs it) and reuse: [MutashabihatIndex.load] caches the instance.
 class MutashabihatIndex {
-  MutashabihatIndex._(this._data, this._ayahs, this._offsets, this._grams);
+  MutashabihatIndex._(
+    this._data,
+    this._ayahs,
+    this._offsets,
+    this._grams,
+    this._wordPostings,
+  );
 
   final QuranData _data;
   final List<_AyahWords> _ayahs;
@@ -127,6 +139,13 @@ class MutashabihatIndex {
 
   /// Bigram (or short-ayah unigram) -> global ayah indexes.
   final Map<String, List<int>> _grams;
+
+  /// Every normalized word -> global ayah indexes, searched only
+  /// for short queries (<=4 words): a long match sharing no bigram
+  /// with a short query is otherwise invisible however high its
+  /// score, and a short match is found from a long query through
+  /// the short-ayah unigrams in [_grams].
+  final Map<String, List<int>> _wordPostings;
 
   static MutashabihatIndex? _cached;
 
@@ -185,6 +204,7 @@ class MutashabihatIndex {
     final ayahs = <_AyahWords>[];
     final offsets = <int>[];
     final grams = <String, List<int>>{};
+    final wordPostings = <String, List<int>>{};
     // Intern normalized words: the same word occurs thousands of
     // times, so share one String instance per distinct word.
     final interned = <String, String>{};
@@ -201,9 +221,12 @@ class MutashabihatIndex {
         for (final gram in _gramsOf(normalized)) {
           (grams[gram] ??= []).add(global);
         }
+        for (final word in normalized.toSet()) {
+          (wordPostings[word] ??= []).add(global);
+        }
       }
     }
-    return MutashabihatIndex._(data, ayahs, offsets, grams);
+    return MutashabihatIndex._(data, ayahs, offsets, grams, wordPostings);
   }
 
   static Set<String> _gramsOf(List<String> words) {
@@ -225,6 +248,11 @@ class MutashabihatIndex {
   /// Index size: total ayah references across all grams.
   int get postingCount =>
       _grams.values.fold(0, (sum, list) => sum + list.length);
+
+  /// Index size: ayah references across the all-ayah word index
+  /// searched for short queries only.
+  int get wordPostingCount =>
+      _wordPostings.values.fold(0, (sum, list) => sum + list.length);
 
   int get ayahCount => _ayahs.length;
 
@@ -264,12 +292,23 @@ class MutashabihatIndex {
     final a = source.normalized;
     if (a.isEmpty) return const [];
 
-    // Candidate generation from shared grams only.
+    // Candidate generation from shared grams, plus word-level
+    // candidates whenever either side is short: short ayahs are
+    // unigram-indexed in _grams (found from a long query by its
+    // own words), and a short query searches every ayah's words.
     final candidates = <int>{};
     for (final gram in _gramsOf(a)) {
       final postings = _grams[gram];
       if (postings == null) continue;
       candidates.addAll(postings);
+    }
+    for (final word in a.toSet()) {
+      final shortPostings = _grams['\u0002$word'];
+      if (shortPostings != null) candidates.addAll(shortPostings);
+      if (a.length <= 4) {
+        final wordPostings = _wordPostings[word];
+        if (wordPostings != null) candidates.addAll(wordPostings);
+      }
     }
     candidates.remove(_offsets[surahNumber - 1] + ayah - 1);
 
