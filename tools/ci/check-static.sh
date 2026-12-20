@@ -11,6 +11,8 @@
 #     its mutation tests): SHA-pinned actions, read-only permissions,
 #     secrets only in the manual integration job, referenced paths
 #     exist, pinned runner/tool versions match the repo
+#   * app/tools unit tests (size/pack accounting) actually run
+#   * relative Markdown links in repo docs resolve (no dead doc links)
 #
 # The secrets scan prints file:line only, never the matched value.
 # Exit: 0 pass, 1 a check failed, 2 python missing.
@@ -43,10 +45,14 @@ secrets_scan() {
   local hits
   hits="$(grep -RInE --exclude-dir=reports --exclude-dir=.venv \
       --exclude-dir=build --exclude-dir=.dart_tool --exclude-dir=__pycache__ \
-      "$pattern" app/lib app/test app/docs backend/app backend/tests \
-      tools site supabase .github 2>/dev/null \
+      "$pattern" app/lib app/test app/docs app/tools backend/app \
+      backend/tests backend/docs backend/scripts tools site supabase \
+      .github docs eval kaggle README.md CONTRIBUTING.md SECURITY.md \
+      CODE_OF_CONDUCT.md 2>/dev/null \
+    | grep -v '^kaggle/tests/test_muaalem_api_tunnel\.py:.*example\.trycloudflare\.com' \
     | cut -d: -f1,2 || true)"
-  # The scanner's own pattern line is not a secret.
+  # The scanner's own pattern line is not a secret; the one Kaggle
+  # test fixture above uses the reserved example.* host, not a tunnel.
   hits="$(printf '%s\n' "$hits" | grep -v '^tools/ci/check-static\.sh:' || true)"
   if [ -n "$(printf '%s' "$hits" | tr -d '[:space:]')" ]; then
     echo "Possible secret / dev-tunnel URL at (values not shown):"
@@ -62,10 +68,18 @@ ci_step static-secrets "secrets/tunnel scan (locations only)" \
 env_scan() {
   cd "$CI_ROOT" || return 2
   local found
-  found="$(find app backend tools eval kaggle .github -type f \
+  found="$(find app backend tools eval kaggle supabase docs .github \
+      -type f \
       \( -name '.env' -o -name '.env.*' \) ! -name '.env.example' \
       -not -path '*/.venv/*' -not -path '*/build/*' \
       -not -path '*/.dart_tool/*' 2>/dev/null)"
+  # Repo root itself: a real .env beside README.md is just as leaked.
+  local root_env
+  root_env="$(find . -maxdepth 1 -type f \
+      \( -name '.env' -o -name '.env.*' \) ! -name '.env.example' \
+      2>/dev/null)"
+  [ -n "$root_env" ] && found="${found:+$found
+}$root_env"
   if [ -n "$found" ]; then
     echo "Real env files must not live in the repo tree:"
     printf '%s\n' "$found"
@@ -198,5 +212,50 @@ site_check() {
 }
 ci_step static-site "site pages, honesty phrases, SEO metadata" \
   site_check || note_fail
+
+# --- app/tools unit tests (size/pack accounting) ---------------------------
+# test_audit_size.py existed but no CI step ran it, so the accounting
+# that install-size decisions rest on could regress green. Stdlib only,
+# synthetic roots, milliseconds.
+app_tools_tests() {
+  cd "$CI_ROOT" && "$PYTHON" -m unittest discover -s app/tools -p 'test_*.py'
+}
+ci_step static-app-tools "app/tools unit tests (audit_size accounting)" \
+  app_tools_tests || note_fail
+
+# --- relative Markdown links in repo docs resolve --------------------------
+# Docs are the launch/review record; a renamed file silently breaking
+# every pointer to it is a quality regression. Inline links/images
+# only, external URLs and pure anchors skipped, generated trees and
+# site/ excluded (site has its own checker above).
+docs_links_check() {
+  "$PYTHON" - "$CI_ROOT" <<'PYEOF'
+import pathlib, re, sys, urllib.parse
+root = pathlib.Path(sys.argv[1])
+skip_parts = {".git", "reports", "build", "build-tmp", ".tmp",
+              ".tmp-ci", ".dart_tool", ".venv", "__pycache__",
+              "site", "node_modules", "hidden_files", "crons",
+              "models"}
+link_re = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+problems, checked = [], 0
+for md in sorted(root.rglob("*.md")):
+    if skip_parts & set(md.relative_to(root).parts):
+        continue
+    checked += 1
+    for m in link_re.finditer(md.read_text(encoding="utf-8", errors="ignore")):
+        url = m.group(1).strip("<>")
+        if url.startswith(("http://", "https://", "mailto:", "#", "data:")):
+            continue
+        target = urllib.parse.unquote(url.split("#")[0])
+        if target and not (md.parent / target).exists():
+            problems.append(f"{md.relative_to(root)}: dead link {url}")
+for p in problems:
+    print("PROBLEM:", p)
+print(f"markdown files checked: {checked}")
+sys.exit(1 if problems else 0)
+PYEOF
+}
+ci_step static-docs-links "relative Markdown links resolve" \
+  docs_links_check || note_fail
 
 finish

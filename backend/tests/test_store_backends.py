@@ -131,6 +131,14 @@ class FakeRedis:
         self._purge(key)
         return list(self.sets[key])
 
+    def sismember(self, key, member):
+        self._purge(key)
+        return 1 if member in self.sets.get(key, ()) else 0
+
+    def scard(self, key):
+        self._purge(key)
+        return len(self.sets.get(key, ()))
+
     def expire(self, key, seconds):
         if not self.exists(key):
             return 0
@@ -290,7 +298,16 @@ class FakeRedis:
             record_key, key_key, bindings_key = keys
             (fingerprint, job_id, now, expires, ttl, supersede,
              stale_before, record_prefix, identity_hash,
-             key_hash) = argv
+             key_hash, max_bound_keys) = argv
+
+            def bind(bind_ttl):
+                # Mirror the Lua binding cap.
+                if (self.sismember(bindings_key, key_hash)
+                        or self.scard(bindings_key)
+                        < int(max_bound_keys)):
+                    self.set(key_key, fingerprint, ex=int(bind_ttl))
+                    self.sadd(bindings_key, key_hash)
+                    self.expire(bindings_key, int(bind_ttl))
 
             def new_record():
                 record = {
@@ -305,9 +322,7 @@ class FakeRedis:
                 }
                 encoded = json.dumps(record)
                 self.set(record_key, encoded, ex=int(ttl))
-                self.set(key_key, fingerprint, ex=int(ttl))
-                self.sadd(bindings_key, key_hash)
-                self.expire(bindings_key, int(ttl))
+                bind(ttl)
                 return ["claimed", encoded]
 
             bound = self.get(key_key)
@@ -328,9 +343,7 @@ class FakeRedis:
                 remaining = self.ttl(record_key)
                 if remaining < 1:
                     remaining = int(ttl)
-                self.set(key_key, fingerprint, ex=remaining)
-                self.sadd(bindings_key, key_hash)
-                self.expire(bindings_key, remaining)
+                bind(remaining)
             return ["existing", raw]
         if marker == "-- isghaa:idem_complete":
             record_key = keys[0]
@@ -492,6 +505,13 @@ class FakePostgresConnection:
         self.instances.pop(params[0], None)
         return []
 
+    def _sql_instance_prune(self, params):
+        cutoff, own = params
+        for iid in [i for i, hb in self.instances.items()
+                    if hb <= cutoff and i != own]:
+            del self.instances[iid]
+        return []
+
     def _sql_tx_begin(self, params):
         return []
 
@@ -534,6 +554,14 @@ class FakePostgresConnection:
     def _sql_idem_bind_key(self, params):
         self.idem_keys[(params[0], params[1])] = params[2]
         return []
+
+    def _sql_idem_count_keys(self, params):
+        identity_hash, fingerprint, key_hash = params
+        return [(sum(
+            1 for (ih, kh), fp in self.idem_keys.items()
+            if ih == identity_hash and fp == fingerprint
+            and kh != key_hash
+        ),)]
 
     def _sql_idem_delete_record(self, params):
         self.idem_records.pop((params[0], params[1]), None)

@@ -360,6 +360,13 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
         ? countdown.daysRemainingIncludingToday!
         : _monthDays;
     final wird = RamadanWirdPlan.suggest(days: wirdDays, khatmas: _khatmas);
+    // نطاق صفحات الصلاة الواحدة عبر الخطة كلها: أول صلاة في أول
+    // يوم هي الأكبر دائمًا (الباقي يُوزع على الأيام والصلوات
+    // الأولى)، فعرضها وحدها «نحو كذا بعد كل صلاة» يضخّم المجموع
+    // (٢٩ يومًا: ٥×٥=٢٥ بينما ورد اليوم ٢١ صفحة).
+    final perPrayer = [for (final day in wird.entries) ...day.pagesPerPrayer];
+    final minPerPrayer = perPrayer.reduce((a, b) => a < b ? a : b);
+    final maxPerPrayer = perPrayer.reduce((a, b) => a > b ? a : b);
 
     return Directionality(
       textDirection: context.language.textDirection,
@@ -598,7 +605,9 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                                 ? '${wird.maxPagesPerDay}'
                                 : '${wird.minPagesPerDay}–${wird.maxPagesPerDay}',
                             wird.averageJuzPerDay.toStringAsFixed(1),
-                            wird.entries.first.pagesPerPrayer.first,
+                            minPerPrayer == maxPerPrayer
+                                ? '$maxPerPrayer'
+                                : '$minPerPrayer–$maxPerPrayer',
                           ]),
                       style: TextStyle(color: p.text, height: 1.6),
                     ),

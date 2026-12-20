@@ -43,6 +43,7 @@ from typing import Awaitable, Callable
 
 from .idempotency import (
     CONFLICT,
+    MAX_BOUND_KEYS_PER_FINGERPRINT,
     PENDING_STALE_SECONDS,
     ClaimResult,
     IdempotencyRecord,
@@ -417,6 +418,11 @@ class RedisJobQueue:
 
     # -- lifecycle -----------------------------------------------------
     async def start(self) -> None:
+        if self._workers or self._heartbeat_task is not None:
+            # Already running (re-entered lifespan): a second
+            # start would leak a duplicate worker pool +
+            # heartbeat task that stop() no longer tracks.
+            return
         self._stopping = False
         self._heartbeat()
         # Dedicated heartbeat/recovery task: if every worker is busy
@@ -757,7 +763,10 @@ class RedisJobQueue:
 # hash-tagged by identity hash -> one cluster slot).
 # ARGV: fingerprint, job_id, now, expires_at, retention_ttl,
 # supersede_job_id ("" for none), pending_stale_before,
-# record_key_prefix, identity_hash, key_hash.
+# record_key_prefix, identity_hash, key_hash, max_bound_keys.
+# Bindings per fingerprint are capped (app/idempotency.py): past
+# the cap a rotating key is not bound, so replay-by-fingerprint
+# still works but storage cannot grow without bound.
 _IDEM_CLAIM_LUA = """-- isghaa:idem_claim
 local fingerprint = ARGV[1]
 local bound = redis.call('GET', KEYS[2])
@@ -769,6 +778,14 @@ if bound and bound ~= fingerprint then
   bound = false
 end
 local raw = redis.call('GET', KEYS[1])
+local function bind(ttl)
+  if redis.call('SISMEMBER', KEYS[3], ARGV[10]) == 1
+      or redis.call('SCARD', KEYS[3]) < tonumber(ARGV[11]) then
+    redis.call('SET', KEYS[2], fingerprint, 'EX', ttl)
+    redis.call('SADD', KEYS[3], ARGV[10])
+    redis.call('EXPIRE', KEYS[3], ttl)
+  end
+end
 local function new_record()
   local rec = {
     identity_hash = ARGV[9], fingerprint = fingerprint,
@@ -778,9 +795,7 @@ local function new_record()
   }
   local encoded = cjson.encode(rec)
   redis.call('SET', KEYS[1], encoded, 'EX', tonumber(ARGV[5]))
-  redis.call('SET', KEYS[2], fingerprint, 'EX', tonumber(ARGV[5]))
-  redis.call('SADD', KEYS[3], ARGV[10])
-  redis.call('EXPIRE', KEYS[3], tonumber(ARGV[5]))
+  bind(tonumber(ARGV[5]))
   return {'claimed', encoded}
 end
 if not raw then
@@ -795,9 +810,7 @@ end
 if rec.state ~= 'pending' then
   local ttl = redis.call('TTL', KEYS[1])
   if ttl < 1 then ttl = tonumber(ARGV[5]) end
-  redis.call('SET', KEYS[2], fingerprint, 'EX', ttl)
-  redis.call('SADD', KEYS[3], ARGV[10])
-  redis.call('EXPIRE', KEYS[3], ttl)
+  bind(ttl)
 end
 return {'existing', raw}
 """
@@ -875,6 +888,7 @@ class RedisIdempotencyStore:
             max(1, int(self._retention)), supersede_job_id or "",
             now - PENDING_STALE_SECONDS,
             self._record_prefix(identity_hash), identity_hash, key_hash,
+            MAX_BOUND_KEYS_PER_FINGERPRINT,
         )
         try:
             record = (

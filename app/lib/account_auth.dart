@@ -1291,12 +1291,25 @@ class AccountController extends ChangeNotifier {
   }
 
   /// مسح خارجي (حذف شامل) أثناء حياة المتحكم: إسقاط نسخة
-  /// الذاكرة فورًا عند أول استعمال تالٍ.
+  /// الذاكرة فورًا عند أول استعمال تالٍ. لا الجلسة وحدها:
+  /// بريد انتظار التأكيد وإشعارا الانتهاء/الحذف بقايا حساب
+  /// سابق أيضًا، وبقاؤها بعد مسح شامل يعرض بريدًا لم يعد
+  /// على الجهاز أي أثر له.
   void _syncWithExternalClear() {
     if (_seenEpoch == accountSessionEpoch) return;
     _seenEpoch = accountSessionEpoch;
-    if (_session != null) {
-      _session = null;
+    final hadState =
+        _session != null ||
+        _pendingConfirmationEmail != null ||
+        _sessionExpiredNotice ||
+        _accountDeletedNotice;
+    _session = null;
+    _pendingConfirmationEmail = null;
+    _sessionExpiredNotice = false;
+    _accountDeletedNotice = false;
+    if (hadState &&
+        _status != AccountStatus.busy &&
+        _status != AccountStatus.restoring) {
       _status = _auth.isConfigured
           ? AccountStatus.guest
           : AccountStatus.notConfigured;

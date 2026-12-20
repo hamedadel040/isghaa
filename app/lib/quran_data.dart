@@ -597,8 +597,10 @@ class QuranData {
   ///
   /// استعلام فارغ يعيد الفهرس كله؛ استعلام رموز/تشكيل فقط لا
   /// يطابق شيئًا (كان يعيد السور كلها فيبدو البحث معطّلًا).
-  /// «سورة البقرة» تُفهم، واللاتيني يُطوى (fatiha تطابق
-  /// Al-Faatiha وbaqarah تطابق Al-Baqara وcow تطابق The Cow).
+  /// «سورة البقرة» و«سورة ٢» و«surah 2» و«Surah Al-Baqara» تُفهم،
+  /// واللاتيني يُطوى (fatiha تطابق Al-Faatiha وbaqarah تطابق
+  /// Al-Baqara وcow تطابق The Cow). اسم ورقم معًا («البقرة ٢»)
+  /// يجب أن يطابقا معًا، فلا يُتجاهل أحدهما صامتًا.
   ///
   /// [alsoMatchNames] أسماء عرض إضافية موازية لترتيب السور يمررها
   /// المستدعي من طبقة الواجهة (الأسماء الإندونيسية المعروضة مثل
@@ -613,17 +615,48 @@ class QuranData {
     var needle = normalizeArabic(query);
     if (needle == 'سوره') return surahs;
     if (needle.startsWith('سوره ')) needle = needle.substring(5);
+    // رقم أخير بعد الاسم أو وحده («سورة ٢»/«البقرة ٢»/«٢»):
+    // يُفصل عن الاسم بدل أن يفسد مطابقته. رقم متضخم لا يطابق
+    // شيئًا (-1) بدل فيض تحليل.
+    int? number;
+    var needleTokens = needle.split(' ');
+    if (needleTokens.isNotEmpty && _isDigitToken(needleTokens.last)) {
+      number = _digitTokenValue(needleTokens.last);
+      needleTokens = needleTokens.sublist(0, needleTokens.length - 1);
+    } else if (needleTokens.length > 1 && _isDigitToken(needleTokens.first)) {
+      // «٢ البقرة» كما في فهرس مرقّم.
+      number = _digitTokenValue(needleTokens.first);
+      needleTokens = needleTokens.sublist(1);
+    }
+    needle = needleTokens.join(' ');
     // لا حرف عربيًا في الاستعلام: لا مطابقة أسماء عربية (رموز
     // مثل «---» كانت تبقى إبرة غير فارغة لا تطابق ولا تُرفض).
     if (!needle.codeUnits.any((u) => u >= 0x0621 && u <= 0x064A)) {
       needle = '';
     }
-    final latin = _foldLatinName(query);
-    if (latin == 'surah' || latin == 'sura') return surahs;
-    final digits = _westernDigits(query.trim());
-    final number = int.tryParse(digits);
-    final isNumber = digits.isNotEmpty && number != null;
-    if (needle.isEmpty && latin.isEmpty && !isNumber) return const [];
+    // اللاتيني كلمات: بادئة surah/sura/surat تُحذف كما تُحذف
+    // «سورة»، ورقم أخير يُفصل كما في العربي («surah 2»).
+    final latinWords = query
+        .toLowerCase()
+        .split(RegExp(r'[^a-z0-9]+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (latinWords.isNotEmpty &&
+        const {'surah', 'sura', 'surat'}.contains(latinWords.first)) {
+      if (latinWords.length == 1 && number == null && needle.isEmpty) {
+        return surahs;
+      }
+      latinWords.removeAt(0);
+    }
+    if (latinWords.isNotEmpty && _isDigitToken(latinWords.last)) {
+      number ??= _digitTokenValue(latinWords.last);
+      latinWords.removeLast();
+    } else if (latinWords.length > 1 && _isDigitToken(latinWords.first)) {
+      number ??= _digitTokenValue(latinWords.first);
+      latinWords.removeAt(0);
+    }
+    final latin = _foldLatinName(latinWords.join(' '));
+    if (needle.isEmpty && latin.isEmpty && number == null) return const [];
     final names = _normalizedSurahNames ??= [
       for (final s in surahs) normalizeArabic(s.name),
     ];
@@ -636,14 +669,23 @@ class QuranData {
     final alsoFolded = alsoMatchNames.isEmpty
         ? const <String>[]
         : [for (final name in alsoMatchNames) _foldLatinName(name)];
+    final hasName = needle.isNotEmpty || latin.isNotEmpty;
     return [
       for (var i = 0; i < surahs.length; i++)
-        if ((needle.isNotEmpty && names[i].contains(needle)) ||
-            (latin.isNotEmpty && folded[i].contains(latin)) ||
-            (latin.isNotEmpty &&
-                i < alsoFolded.length &&
-                alsoFolded[i].contains(latin)) ||
-            (isNumber && surahs[i].number == number))
+        if ((() {
+          final nameMatch =
+              (needle.isNotEmpty && names[i].contains(needle)) ||
+              (latin.isNotEmpty && folded[i].contains(latin)) ||
+              (latin.isNotEmpty &&
+                  i < alsoFolded.length &&
+                  alsoFolded[i].contains(latin));
+          // اسم ورقم معًا: كلاهما. رقم وحده أو اسم وحده: أيهما.
+          return number == null
+              ? nameMatch
+              : hasName
+              ? nameMatch && surahs[i].number == number
+              : surahs[i].number == number;
+        })())
           surahs[i],
     ];
   }
@@ -727,6 +769,18 @@ String _foldLatinName(String input) {
   return folded;
 }
 
+/// هل التوكن أرقام فقط (غربية أو عربية مشرقية/فارسية)؟
+bool _isDigitToken(String token) =>
+    token.isNotEmpty &&
+    _westernDigits(token).codeUnits.every((u) => u >= 0x30 && u <= 0x39);
+
+/// قيمة توكن رقمي، أو -1 إن تضخم حتى لا يطابق سورة ولا يفيض.
+int _digitTokenValue(String token) {
+  final western = _westernDigits(token);
+  if (western.length > 9) return -1;
+  return int.parse(western);
+}
+
 /// أرقام عربية مشرقية/فارسية إلى غربية؛ غير الأرقام يبقى كما
 /// هو فيفشل تحليله رقمًا عند المستدعي.
 String _westernDigits(String input) => String.fromCharCodes([
@@ -779,21 +833,33 @@ String foldArabicForDictation(String input) =>
 /// مطبّعة جاهزة).
 String foldNormalizedArabicForDictation(String normalized) {
   final buffer = StringBuffer();
+  final units = normalized.codeUnits;
   var previous = 0;
-  for (final rune in normalized.codeUnits) {
+  for (var i = 0; i < units.length; i++) {
+    final rune = units[i];
     // ألف طويلة وسطى (قبلها حرف عربي): خنجرية في العثماني وكاملة
     // في الإملائي، فتُحذف من الطرفين. ألف أول الكلمة تبقى، وألف
-    // «ال» بعد حرف ملتصق (و ف ب ك ل: والحكيم/بالحكيم) تبقى وإلا
-    // انكسرت الكلمة (ولحكيم) ولم تعد تحوي «الحكيم».
+    // «ال» التعريف بعد حرف ملتصق (و ف ب ك ل: والحكيم/بالحكيم)
+    // تبقى وإلا انكسرت الكلمة (ولحكيم) ولم تعد تحوي «الحكيم».
+    // الاستثناء لسياق «ال» وحده (ألف تليها لام ثم حرفان على
+    // الأقل من الكلمة): ألف كتاب/باب/فاز/والد طويلة وسطى تُحذف
+    // كغيرها، وإبقاؤها لمجرد الحرف السابق كان يمنع التقاء
+    // الإملاء (كتب) بالنص (كتاب).
+    final isDefiniteAlef =
+        (previous == 0x0648 || // و
+            previous == 0x0641 || // ف
+            previous == 0x0628 || // ب
+            previous == 0x0643 || // ك
+            previous == 0x0644) && // ل
+        i + 3 < units.length &&
+        units[i + 1] == 0x0644 && // لام «ال»
+        units[i + 2] != 0x20 &&
+        units[i + 3] != 0x20;
     final medialAlef =
         rune == 0x0627 &&
         previous >= 0x0621 &&
         previous <= 0x064A &&
-        previous != 0x0648 && // و
-        previous != 0x0641 && // ف
-        previous != 0x0628 && // ب
-        previous != 0x0643 && // ك
-        previous != 0x0644; // ل
+        !isDefiniteAlef;
     previous = rune;
     if (medialAlef) continue;
     switch (rune) {

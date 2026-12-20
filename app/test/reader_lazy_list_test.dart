@@ -55,8 +55,8 @@ void main() {
       'texts=${find.byType(Text).evaluate().length}',
     );
     // أول آية ظاهرة، وآخر آية غير مبنية أصلًا.
-    expect(find.textContaining('۝1'), findsWidgets);
-    expect(find.textContaining('۝286'), findsNothing);
+    expect(find.textContaining('۝١'), findsWidgets);
+    expect(find.textContaining('۝٢٨٦'), findsNothing);
     // حد واسع: المرئي ومحيطه فقط، لا 286 صفًا كاملة.
     expect(elements, lessThan(6000));
   });
@@ -68,8 +68,8 @@ void main() {
     // قفزات التصحيح إطارًا بعد إطار ثم تمرير التمييز المتحرك.
     for (var i = 0; i < 30; i++) {
       await tester.pump(const Duration(milliseconds: 100));
-      if (find.textContaining('۝255').evaluate().isNotEmpty) break;
+      if (find.textContaining('۝٢٥٥').evaluate().isNotEmpty) break;
     }
-    expect(find.textContaining('۝255'), findsWidgets);
+    expect(find.textContaining('۝٢٥٥'), findsWidgets);
   });
 }

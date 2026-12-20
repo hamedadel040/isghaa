@@ -370,21 +370,6 @@ bool isManagedNotificationId(int id) {
   return epochDay >= 18262 && epochDay <= 47846;
 }
 
-/// إعادة بناء وقت صلاة محسوب كتوقيت حائط صريح ليوم [date].
-///
-/// الحاسبة تبني أوقاتها بإضافة مدة إلى منتصف الليل؛ في يوم انتقال
-/// التوقيت الصيفي (٢٣/٢٥ ساعة) تنزاح النتيجة ساعة عن توقيت الحائط
-/// المقصود. المدة من منتصف الليل هي الدقائق المقصودة أصلًا،
-/// فإعادة بنائها بمكونات حائطية تسترجعها في كل الأيام، بما فيها
-/// فجر قبل منتصف الليل أو عشاء بعده في خطوط العرض العالية
-/// (ساعة خارج ٠..٢٣ تُطبَّع لليوم المجاور).
-DateTime prayerWallTime(DateTime date, DateTime computed) {
-  final midnight = DateTime(date.year, date.month, date.day);
-  final minutes = computed.difference(midnight).inMinutes;
-  final hour = (minutes / 60).floor();
-  return DateTime(date.year, date.month, date.day, hour, minutes - hour * 60);
-}
-
 /// حاسبة مواقيت ليوم بعينه؛ تتيح إزاحة منطقة زمنية لكل يوم داخل
 /// الأفق بدل إزاحة اليوم لكل الأيام.
 typedef PrayerCalculatorForDate = PrayerCalculator Function(DateTime date);
@@ -544,9 +529,13 @@ List<ScheduledNotification> planNotifications({
     final times = (calculatorForDate?.call(date) ?? calculator).calculate(date);
     for (final entry in times.ordered) {
       if (!settings.isEnabled(entry.prayer)) continue;
-      // توقيت حائط صريح: إضافة المدة في الحاسبة تنزاح ساعة في
-      // يوم انتقال التوقيت الصيفي (انظر [prayerWallTime]).
-      final at = prayerWallTime(date, entry.time);
+      // وقت الحاسبة نفسه كما تعرضه البطاقة: هي تبنيه بتوقيت
+      // الحائط أصلًا (مُنشئ DateTime بدقائق اليوم)، فأي إعادة بناء
+      // من مدة منذ منتصف الليل تنزاح ساعة كاملة في يوم انتقال
+      // التوقيت الصيفي (القاهرة ٢٤ أبريل: فجر ٥:٣٠ يصير إشعاره
+      // ٤:٣٠). عشاء بعد منتصف الليل وفجر قبله يصلان هنا بتاريخهما
+      // المجاور الصحيح أصلًا.
+      final at = entry.time;
       if (!at.isAfter(now)) continue;
       final isSunrise = entry.prayer == Prayer.sunrise;
       planned.add(

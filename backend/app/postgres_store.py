@@ -40,6 +40,7 @@ from .idempotency import (
     CLAIMED,
     CONFLICT,
     EXISTING,
+    MAX_BOUND_KEYS_PER_FINGERPRINT,
     STATE_PENDING,
     ClaimResult,
     IdempotencyRecord,
@@ -131,6 +132,20 @@ SCHEMA_DDL = (
         PRIMARY KEY (identity_hash, key_hash)
     )
     """,
+    # Retention/binding-cap lookups must not seq-scan tables that
+    # grow with rotating identities: prune_expired deletes records
+    # by expires_at and orphan keys by (identity_hash, fingerprint);
+    # the binding cap counts keys per fingerprint; quota prune
+    # deletes by day; orphan recovery filters instances by
+    # heartbeat age.
+    "CREATE INDEX IF NOT EXISTS isghaa_idempotency_records_expires_idx "
+    "ON isghaa_idempotency_records (expires_at)",
+    "CREATE INDEX IF NOT EXISTS isghaa_idempotency_keys_fingerprint_idx "
+    "ON isghaa_idempotency_keys (identity_hash, fingerprint)",
+    "CREATE INDEX IF NOT EXISTS isghaa_quota_daily_day_idx "
+    "ON isghaa_quota_daily (quota_day)",
+    "CREATE INDEX IF NOT EXISTS isghaa_instances_heartbeat_idx "
+    "ON isghaa_instances (heartbeat_at)",
 )
 
 
@@ -413,6 +428,11 @@ class PostgresJobQueue(_Base):
 
     # -- lifecycle -----------------------------------------------------
     async def start(self) -> None:
+        if self._workers or self._heartbeat_task is not None:
+            # Already running (re-entered lifespan): a second
+            # start would leak a duplicate worker pool +
+            # heartbeat task that stop() no longer tracks.
+            return
         self._stopping = False
         self._heartbeat()
         # Dedicated heartbeat/recovery task (see redis_store): busy
@@ -682,6 +702,17 @@ class PostgresJobQueue(_Base):
                 """,
                 (self.instance_id, cutoff),
             )
+            # Dead instances' heartbeat rows otherwise accumulate
+            # one per process restart forever (each start mints a
+            # fresh instance id); prune them with the recovery
+            # that just proved them dead.
+            self._execute(
+                """/* isghaa:instance_prune */
+                DELETE FROM isghaa_instances
+                WHERE heartbeat_at <= %s AND instance_id <> %s
+                """,
+                (cutoff, self.instance_id),
+            )
             won: list[str] = []
             for (job_id,) in rows:
                 # Only the recoverer that flips the status refunds.
@@ -916,6 +947,22 @@ class PostgresIdempotencyStore(_Base):
 
     def _bind_key(self, identity_hash: str, key_hash: str,
                   fingerprint: str) -> None:
+        # Per-record binding cap (app/idempotency.py), checked
+        # inside claim's advisory-lock transaction so concurrent
+        # instances cannot race past it. A key already bound to
+        # this fingerprint always stays bound.
+        row = self._fetchone(
+            """/* isghaa:idem_count_keys */
+            SELECT count(*) FROM isghaa_idempotency_keys
+            WHERE identity_hash = %s AND fingerprint = %s
+              AND key_hash <> %s
+            """,
+            (identity_hash, fingerprint, key_hash),
+        )
+        if row is not None and int(row[0]) >= (
+            MAX_BOUND_KEYS_PER_FINGERPRINT
+        ):
+            return
         self._execute(
             """/* isghaa:idem_bind_key */
             INSERT INTO isghaa_idempotency_keys

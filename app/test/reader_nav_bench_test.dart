@@ -81,7 +81,7 @@ void main() {
       '${tabWatch.elapsedMilliseconds}ms '
       'elements=${_countElements(tester)}',
     );
-    expect(find.text('1'), findsWidgets);
+    expect(find.text('١'), findsWidgets);
     expect(_countElements(tester), lessThan(4000));
     await tester.tap(find.text('السور'));
     await tester.pump();
@@ -111,7 +111,7 @@ void main() {
       'elements=${_countElements(tester)} '
       'texts=${find.byType(Text).evaluate().length}',
     );
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('١'), findsOneWidget);
   });
 
   testWidgets('page reader next/prev: time, elements, scroll offset', (
@@ -307,9 +307,9 @@ void main() {
     await tester.pump();
     // قبل الكسل: 604 بلاطة و26917 عنصرًا دفعة واحدة.
     expect(_countElements(tester), lessThan(4000));
-    expect(find.text('604'), findsNothing);
+    expect(find.text('٦٠٤'), findsNothing);
     await tester.scrollUntilVisible(
-      find.text('604'),
+      find.text('٦٠٤'),
       800,
       scrollable: find
           .descendant(
@@ -319,7 +319,7 @@ void main() {
           .first,
       maxScrolls: 60,
     );
-    expect(find.text('604'), findsOneWidget);
+    expect(find.text('٦٠٤'), findsOneWidget);
     debugPrint(
       'BENCH pages tab scrolled to end: elements=${_countElements(tester)}',
     );

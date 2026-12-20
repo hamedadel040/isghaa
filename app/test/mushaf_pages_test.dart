@@ -204,9 +204,25 @@ void main() {
     ) async {
       final positions = <(int, int)>[];
       final data = await pumpReader(tester, page: 1, positions: positions);
-      await tester.tap(find.text('${data.surah(1).verses[2]}  ۝3'));
+      // رقم الآية بأرقام لغة الواجهة (عربية مشرقية افتراضيًا)،
+      // لا أرقام غربية تتسرب إلى نص الآية.
+      await tester.tap(find.text('${data.surah(1).verses[2]}  ۝٣'));
       await tester.pump();
       expect(positions.last, (1, 3));
+    });
+
+    testWidgets('bookmark labels name the surah, not just the ayah', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      // الصفحة الأخيرة تضم ثلاث سور، ورقم الآية وحده يتكرر بينها
+      // فلا يميّز قارئ الشاشة أي علامة سيضغط.
+      await pumpReader(tester, page: 604);
+      expect(
+        find.bySemanticsLabel(RegExp('سورة الإخلاص، الآية ١')),
+        findsOneWidget,
+      );
+      semantics.dispose();
     });
   });
 
@@ -225,7 +241,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('١'), findsOneWidget);
     expect(find.textContaining('٦٠٤ صفحة'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '100');

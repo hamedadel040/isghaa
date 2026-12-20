@@ -31,7 +31,10 @@
 --   consent row purges the shared summary in the same transaction
 --   (trigger), whichever path deletes it (revoke RPC, seat/family/
 --   account cascade). There is no state where a summary outlives
---   its consent.
+--   its consent — including summaries written before this
+--   migration existed, which the final statement below purges
+--   at apply time (no consent row can exist yet, so every child
+--   summary at that point is unconsented by definition).
 -- * Seat changes that change the consent basis fail closed:
 --   demoting a guardian seat to child, unlinking a linked child,
 --   or stating an adult age on a guardian-managed child deletes
@@ -464,3 +467,15 @@ revoke all on function public.revoke_progress_consent(uuid)
   from anon;
 grant execute on function public.revoke_progress_consent(uuid)
   to authenticated;
+
+-- Pre-existing summaries: rows written for child seats under
+-- migrations 1-3, before any consent existed, must not outlive
+-- this migration. No consent row can exist yet at apply time, so
+-- every child summary is by definition unconsented; purge them
+-- all in the same transaction. Guardians re-share only after an
+-- explicit grant (+ confirmation where required) and re-push.
+-- Guardian seats' own summaries are untouched.
+delete from public.member_progress p
+using public.family_members m
+where m.id = p.member_id
+  and m.role = 'child';

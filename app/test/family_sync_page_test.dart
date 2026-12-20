@@ -440,6 +440,28 @@ void main() {
     );
   });
 
+  testWidgets('ملخص طفل بلا موافقة نشطة محجوب عن ولي الأمر', (tester) async {
+    // صف ملخص سابق لتفعيل الموافقة: وصل في اللقطة لكن بلا منح.
+    final remote = FakeFamilyRemote()..pushed = true;
+    await pumpSection(tester, remote: remote);
+    await tester.tap(find.byKey(const ValueKey('family-sync-load')));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('محجوب حتى تفعيل موافقة مشاركة نشطة'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('محفوظ:'), findsNothing);
+    // وبموافقة نشطة يظهر الملخص نفسه.
+    remote.granted = true;
+    await tester.tap(find.byKey(const ValueKey('family-sync-load')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('محفوظ:'), findsOneWidget);
+    expect(
+      find.textContaining('محجوب حتى تفعيل موافقة مشاركة نشطة'),
+      findsNothing,
+    );
+  });
+
   testWidgets('إنجليزي: القسم مترجم بلا عربي متسرب في العناوين', (
     tester,
   ) async {

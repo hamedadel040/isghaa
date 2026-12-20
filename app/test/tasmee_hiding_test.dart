@@ -476,6 +476,52 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('دلالات: زر التقييم يُعلن حالته المختارة لقارئ الشاشة', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpView(tester, surahNumber: 1, fromAyah: 1, toAyah: 1);
+      await tester.tap(find.byKey(const ValueKey('tasmeeStartSession')));
+      await tester.pump();
+
+      // التقييم تبديلي (ضغطة ثانية تلغيه)؛ الأيقونة وحدها لا
+      // تخبر قارئ الشاشة أن «أتممتها» هي الحالة الحالية.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tasmeeMarkCompleted')),
+      );
+      await tester.tap(find.byKey(const ValueKey('tasmeeMarkCompleted')));
+      await tester.pump();
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('أتممتها')),
+        matchesSemantics(
+          label: 'أتممتها',
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: true,
+          hasSelectedState: true,
+          isSelected: true,
+          hasTapAction: true,
+        ),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('tasmeeMarkCompleted')));
+      await tester.pump();
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('أتممتها')),
+        matchesSemantics(
+          label: 'أتممتها',
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: true,
+          hasSelectedState: true,
+          isSelected: false,
+          hasTapAction: true,
+        ),
+      );
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('أول كلمة: آية من كلمة واحدة بلا عدّاد مضلّل', (tester) async {
       // الرحمن ٦٤ آية من كلمة واحدة في البيانات المحلية؛ وضع أول
       // كلمة يظهرها كاملة أصلًا فلا معنى لـ«٠ من ١».

@@ -299,6 +299,92 @@ void main() {
       expect(memorized.fold(0, (sum, e) => sum + e.ayahs), 15);
     });
 
+    test('absorbed memorization appears on plan creation day', () {
+      // نطاق مضوم بلا حدث سبق: learnedOn رجعي (قبل إنشاء الخطة)
+      // لتوجيه المنزل، فلا يصنع نشاطًا قبل وجود الخطة؛ يظهر في
+      // يوم إنشائها كما تنبّه الواجهة. ونطاق السبق بيوم حدثه.
+      final raw = jsonEncode({
+        'v': 1,
+        'startDate': '2026-12-10',
+        'chunks': [
+          {
+            's': 0,
+            'e': 69,
+            'learned': '2026-12-02',
+            'interval': 7,
+            'ease': 2.5,
+            'reps': 1,
+            'lapses': 0,
+            'due': '2026-12-17',
+          },
+          {
+            's': 70,
+            'e': 79,
+            'learned': '2026-12-12',
+            'interval': 1,
+            'ease': 2.5,
+            'reps': 0,
+            'lapses': 0,
+            'due': '2026-12-13',
+          },
+        ],
+        'events': [
+          {
+            'date': '2026-12-12',
+            'chunk': 70,
+            'kind': 'sabaq',
+            'outcome': 'passed',
+          },
+        ],
+      });
+      final memorized = statsEventsFromHifzJson(raw)
+          .where((e) => e.kind == StatsKind.memorized)
+          .toList();
+      expect(memorized, hasLength(2));
+      expect(memorized[0].ayahs, 70);
+      expect(memorized[0].date, DateTime.utc(2026, 12, 10));
+      expect(memorized[1].ayahs, 10);
+      expect(memorized[1].date, DateTime.utc(2026, 12, 12));
+    });
+
+    test('hifz events over the cap keep the newest, not the oldest', () {
+      String fmt(DateTime d) =>
+          '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+          '${d.day.toString().padLeft(2, '0')}';
+      final first = DateTime.utc(2020, 1, 1);
+      final raw = jsonEncode({
+        'v': 1,
+        'startDate': '2020-01-01',
+        'chunks': [
+          {
+            's': 0,
+            'e': 9,
+            'learned': '2019-12-24',
+            'interval': 7,
+            'ease': 2.5,
+            'reps': 1,
+            'lapses': 0,
+            'due': '2020-01-07',
+          },
+        ],
+        'events': [
+          for (var i = 0; i < 50001; i++)
+            {
+              'date': fmt(first.add(Duration(days: i))),
+              'chunk': 0,
+              'kind': 'manzil',
+              'outcome': 'passed',
+            },
+        ],
+      });
+      final reviews = statsEventsFromHifzJson(raw)
+          .where((e) => e.kind == StatsKind.review)
+          .toList();
+      expect(reviews, hasLength(50000));
+      expect(reviews.first.date, first.add(const Duration(days: 1)));
+      expect(reviews.last.date, first.add(const Duration(days: 50000)));
+    });
+
     test('zero-only events are not dated history', () {
       final data = StatsData(
         events: [StatsEvent(date: today, kind: StatsKind.wird, count: 0)],

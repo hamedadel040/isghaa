@@ -115,6 +115,9 @@ class _RiwayatPageState extends State<RiwayatPage> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Wrap(
               spacing: 8,
+              // عند خط كبير تلتف الرقائق لسطر ثانٍ؛ بلا تباعد
+              // رأسي تلتصق أهداف اللمس ببعضها.
+              runSpacing: 8,
               children: [
                 for (final riwaya in Riwaya.values)
                   ChoiceChip(

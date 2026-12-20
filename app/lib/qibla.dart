@@ -152,6 +152,19 @@ String cardinalDirectionArabic(double bearingDegrees) {
   return _cardinalsArabic[index];
 }
 
+/// الدرجة المعروضة مقربة لعدد صحيح داخل [0, 360): اتجاه 359.7°
+/// يُعرض 0° لا 360° (الشمال)، فلا درجة خارج المجال في الواجهة.
+int roundedBearingDegrees(double bearingDegrees) {
+  if (!bearingDegrees.isFinite) {
+    throw ArgumentError.value(
+      bearingDegrees,
+      'bearingDegrees',
+      'يجب أن يكون رقمًا منتهيًا',
+    );
+  }
+  return _normalizeDegrees(bearingDegrees).round() % 360;
+}
+
 /// الفرق الموقّع من [headingDegrees] إلى [bearingDegrees] في المجال
 /// (-180, 180]: موجب يعني القبلة يمين اتجاه الجهاز الحالي، وسالب يساره.
 double signedTurnToQibla({
@@ -346,7 +359,7 @@ class _QiblaPageState extends State<QiblaPage> {
                         ? 'أنت عند الكعبة أو نقطة مقابلتها أو أحد القطبين، فلا اتجاه واحدًا ذا معنى هنا.'
                               .tr(context.language)
                         : 'اتجاه القبلة: {0}° ({1})'.trf(context.language, [
-                            result.bearingDegrees.round(),
+                            roundedBearingDegrees(result.bearingDegrees),
                             result.cardinalArabic.tr(context.language),
                           ]),
                     textAlign: TextAlign.center,
@@ -373,6 +386,7 @@ class _QiblaPageState extends State<QiblaPage> {
                       child: CustomPaint(
                         painter: _CompassPainter(
                           bearingDegrees: result.bearingDegrees,
+                          showBearing: !result.isBearingUndefined,
                           headingDegrees: heading,
                           palette: palette,
                           language: context.language,
@@ -435,7 +449,7 @@ class _QiblaPageState extends State<QiblaPage> {
       icon = Icons.explore_off_outlined;
       message = 'لا يتوفر حساس بوصلة حاليًا، فالبوصلة ثابتة وشمالها لأعلى. وجّه أعلى الهاتف نحو الشمال ثم أدره {0}° باتجاه عقارب الساعة ({1})، أو أدخل اتجاه الهاتف يدويًا بالأسفل.'
           .trf(context.language, [
-            result.bearingDegrees.round(),
+            roundedBearingDegrees(result.bearingDegrees),
             result.cardinalArabic.tr(context.language),
           ]);
     } else {
@@ -493,12 +507,17 @@ class _QiblaPageState extends State<QiblaPage> {
 class _CompassPainter extends CustomPainter {
   const _CompassPainter({
     required this.bearingDegrees,
+    required this.showBearing,
     required this.headingDegrees,
     required this.palette,
     required this.language,
   });
 
   final double bearingDegrees;
+
+  /// false عند الكعبة/مقابلتها/القطبين: لا سهم لاتجاه شكلي
+  /// يناقض نص «لا اتجاه ذا معنى» فوق البوصلة.
+  final bool showBearing;
   final double? headingDegrees;
   final QiblaPalette palette;
   final AppLanguage language;
@@ -545,45 +564,47 @@ class _CompassPainter extends CustomPainter {
       _drawLabel(canvas, label.tr(language), pos, palette.text, bold: deg == 0);
     });
 
-    // سهم القبلة ومكعب الكعبة عند طرفه.
-    final qiblaAngle = _rad(bearingDegrees - heading - 90);
-    final direction = Offset(math.cos(qiblaAngle), math.sin(qiblaAngle));
-    final tip = center + direction * (radius - 44);
-    canvas.drawLine(
-      center,
-      tip,
-      Paint()
-        ..color = palette.primary
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round,
-    );
-    final perpendicular = Offset(-direction.dy, direction.dx);
-    final arrowBase = tip - direction * 16;
-    final arrowPath = Path()
-      ..moveTo(tip.dx, tip.dy)
-      ..lineTo(
-        (arrowBase + perpendicular * 8).dx,
-        (arrowBase + perpendicular * 8).dy,
-      )
-      ..lineTo(
-        (arrowBase - perpendicular * 8).dx,
-        (arrowBase - perpendicular * 8).dy,
-      )
-      ..close();
-    canvas.drawPath(arrowPath, Paint()..color = palette.primary);
-    final cubeCenter = center + direction * (radius - 62);
-    canvas.drawRect(
-      Rect.fromCenter(center: cubeCenter, width: 18, height: 18),
-      Paint()..color = palette.text,
-    );
-    canvas.drawRect(
-      Rect.fromCenter(
-        center: cubeCenter + const Offset(0, -3),
-        width: 18,
-        height: 4,
-      ),
-      Paint()..color = palette.accent,
-    );
+    // سهم القبلة ومكعب الكعبة عند طرفه (يُخفى إن لا اتجاه ذا معنى).
+    if (showBearing) {
+      final qiblaAngle = _rad(bearingDegrees - heading - 90);
+      final direction = Offset(math.cos(qiblaAngle), math.sin(qiblaAngle));
+      final tip = center + direction * (radius - 44);
+      canvas.drawLine(
+        center,
+        tip,
+        Paint()
+          ..color = palette.primary
+          ..strokeWidth = 4
+          ..strokeCap = StrokeCap.round,
+      );
+      final perpendicular = Offset(-direction.dy, direction.dx);
+      final arrowBase = tip - direction * 16;
+      final arrowPath = Path()
+        ..moveTo(tip.dx, tip.dy)
+        ..lineTo(
+          (arrowBase + perpendicular * 8).dx,
+          (arrowBase + perpendicular * 8).dy,
+        )
+        ..lineTo(
+          (arrowBase - perpendicular * 8).dx,
+          (arrowBase - perpendicular * 8).dy,
+        )
+        ..close();
+      canvas.drawPath(arrowPath, Paint()..color = palette.primary);
+      final cubeCenter = center + direction * (radius - 62);
+      canvas.drawRect(
+        Rect.fromCenter(center: cubeCenter, width: 18, height: 18),
+        Paint()..color = palette.text,
+      );
+      canvas.drawRect(
+        Rect.fromCenter(
+          center: cubeCenter + const Offset(0, -3),
+          width: 18,
+          height: 4,
+        ),
+        Paint()..color = palette.accent,
+      );
+    }
 
     // مؤشر أعلى الجهاز (ثابت أعلى الشاشة) ونقطة المركز.
     final markerPath = Path()
@@ -622,6 +643,7 @@ class _CompassPainter extends CustomPainter {
   @override
   bool shouldRepaint(_CompassPainter oldDelegate) =>
       oldDelegate.bearingDegrees != bearingDegrees ||
+      oldDelegate.showBearing != showBearing ||
       oldDelegate.headingDegrees != headingDegrees ||
       oldDelegate.palette != palette ||
       oldDelegate.language != language;

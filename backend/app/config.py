@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -247,6 +248,35 @@ class Settings:
             )
         if self.device_token_ttl_seconds > 366 * 24 * 3600:
             raise ValueError("device_token_ttl_seconds must be at most 366 days")
+        # Ceilings on the remaining bounds, same philosophy as
+        # above: a value that effectively disables the bound is a
+        # startup error, not a silent policy change. Retention is
+        # user data (results) / replay state — a week is already
+        # far past the 1h/24h defaults; queue/concurrency sizes
+        # bound queued-audio disk and the O(waiting) fairness
+        # scans; rate limits bound limiter memory; a daily quota
+        # past the minutes in a day is "never over quota".
+        for name, ceiling in (
+            ("job_retention_seconds", 7 * 24 * 3600.0),
+            ("idempotency_retention_seconds", 7 * 24 * 3600.0),
+            ("low_priority_max_wait_seconds", 24 * 3600.0),
+            ("daily_quota_minutes", 1440.0),
+        ):
+            if getattr(self, name) > ceiling:
+                raise ValueError(
+                    f"{name} must be at most {ceiling:g}; a larger "
+                    "value effectively disables the bound")
+        for name, ceiling in (
+            ("queue_max_size", 10_000),
+            ("queue_max_waiting_per_identity", 10_000),
+            ("max_concurrency", 128),
+            ("rate_limit_per_minute", 10_000),
+            ("device_register_rate_limit_per_minute", 10_000),
+        ):
+            if getattr(self, name) > ceiling:
+                raise ValueError(
+                    f"{name} must be at most {ceiling}; a larger "
+                    "value effectively disables the bound")
         if self.model_threads is not None and self.model_threads <= 0:
             # torch.set_num_threads(<=0) raises at model load, which
             # would surface only as a failed warmup; fail at startup.
@@ -271,9 +301,29 @@ class Settings:
                 "device_token_secret must be at least 32 characters "
                 "(generate: secrets.token_hex(32))"
             )
+        # Exact origins only: scheme + host[:port], nothing else.
+        # "https://*", "https://*.example.com", userinfo, paths,
+        # queries, and spaces all passed the old prefix check;
+        # Starlette would treat them as literal origins that never
+        # match (silent CORS breakage) or, for a wildcard-shaped
+        # value, invite an operator to believe subdomains are
+        # allowed when they are not. Fail at startup instead.
+        _origin_re = re.compile(
+            r"^https?://"
+            r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+            r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*"
+            r"|\[[0-9A-Fa-f:]+\])"
+            r"(?::[0-9]{1,5})?$"
+        )
         for origin in self.cors_origins:
-            if origin == "*" or not origin.startswith(("https://", "http://")):
-                raise ValueError(f"invalid CORS origin: {origin!r}")
+            if not _origin_re.match(origin):
+                raise ValueError(
+                    f"invalid CORS origin: {origin!r} (expected an "
+                    "exact origin like https://app.example.com, "
+                    "no wildcard/path/query)")
+            port = origin.rpartition(":")[2]
+            if port.isdigit() and not 1 <= int(port) <= 65535:
+                raise ValueError(f"invalid CORS origin port: {origin!r}")
         # Normalise + validate compute selection at startup so a
         # typo'd env var fails immediately, not at first inference.
         object.__setattr__(

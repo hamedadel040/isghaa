@@ -74,7 +74,9 @@ class TasmeeHidingSettings {
   /// فك متسامح: أي تلف أو قيمة مجهولة يعود للافتراضي الآمن
   /// (إخفاء الآيات) ولا يعطّل فتح التسميع أبدًا.
   static TasmeeHidingSettings decode(String? raw) {
-    if (raw == null || raw.isEmpty) return const TasmeeHidingSettings();
+    if (raw == null || raw.isEmpty || raw.length > 1024) {
+      return const TasmeeHidingSettings();
+    }
     try {
       final json = jsonDecode(raw);
       if (json is! Map<String, dynamic>) {
@@ -84,9 +86,11 @@ class TasmeeHidingSettings {
         (m) => m.name == json['mode'],
         orElse: () => TasmeeHideMode.ayahs,
       );
-      // نسخة مستقبلية بشكل مختلف لا تُفسَّر بتخمين: الافتراضي الآمن.
+      // نسخة مستقبلية بشكل مختلف لا تُفسَّر بتخمين: الافتراضي
+      // الآمن. إصدار حاضر بنوع خاطئ («2» نصًا) كذلك، وغيابه
+      // وحده يُتسامح معه.
       final version = json['v'];
-      if (version is num && version > 1) {
+      if (version != null && version != 1) {
         return const TasmeeHidingSettings();
       }
       final level = json['level'];

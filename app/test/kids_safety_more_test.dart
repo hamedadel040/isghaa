@@ -3,6 +3,8 @@
 // lock hex, dhikr dedupe order, and the PIN delay surviving
 // cancel/reopen. All content fixtures come from the app's own
 // bundled data; nothing here is invented religious content.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/adhkar.dart';
@@ -222,6 +224,92 @@ void main() {
           '"pinGuard":{"failures":"4","lockedUntilMs":null}}';
       expect(KidsState.decode(badType).pinFailures, 0);
       expect(KidsState.isValidEncoded(badType), isFalse);
+    });
+  });
+
+  group('lock while loading / on data failure', () {
+    MemoryKidsStore setUpStore() => MemoryKidsStore(
+      KidsState(
+        profile: createKidsProfile(nickname: 'نور'),
+        lock: ParentLock()..setPin('2468'),
+      ),
+    );
+
+    bool canPopKids(WidgetTester tester) =>
+        tester.widget<PopScope>(find.byType(PopScope)).canPop;
+
+    testWidgets('back is blocked before the saved state is read', (
+      tester,
+    ) async {
+      final gate = Completer<QuranData>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: KidsPage(
+            store: setUpStore(),
+            dataLoader: () => gate.future,
+            adhkarLoader: () async => adhkar,
+          ),
+        ),
+      );
+      // First frame: lock unknown yet — never default to unlocked.
+      expect(canPopKids(tester), isFalse);
+      await tester.pump();
+      // State read, mushaf data still loading: still locked, and
+      // the PIN exit is already in the app bar.
+      expect(canPopKids(tester), isFalse);
+      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+      gate.complete(quran);
+      await tester.pumpAndSettle();
+      expect(canPopKids(tester), isFalse);
+      expect(find.textContaining('نور'), findsWidgets);
+    });
+
+    testWidgets('mushaf data failure keeps the PIN lock and retry', (
+      tester,
+    ) async {
+      var attempts = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: KidsPage(
+            store: setUpStore(),
+            dataLoader: () async {
+              attempts++;
+              if (attempts == 1) throw StateError('asset');
+              return quran;
+            },
+            adhkarLoader: () async => adhkar,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Error + retry, but exit still needs the parent PIN: the
+      // state (and its lock) loaded fine before the data failed.
+      expect(
+        find.textContaining('تعذّر تحميل البيانات المحلية'),
+        findsOneWidget,
+      );
+      expect(canPopKids(tester), isFalse);
+      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+      await tester.tap(find.text('حاول مجددًا'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('نور'), findsWidgets);
+      expect(canPopKids(tester), isFalse);
+    });
+
+    testWidgets('not set up: back opens once the state is known', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: KidsPage(
+            store: MemoryKidsStore(),
+            dataLoader: () async => quran,
+            adhkarLoader: () async => adhkar,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(canPopKids(tester), isTrue);
     });
   });
 }

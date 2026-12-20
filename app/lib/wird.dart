@@ -422,8 +422,14 @@ class WirdPlan {
 
     // redistribute: الإبقاء على تاريخ النهاية الأصلي إن أمكن.
     final current = currentDay!;
+    // خطة صفحات فعلًا: كل أيامها تبدأ عند بداية صفحة. خطة مدة
+    // أطول من عدد الصفحات موزعة بالآيات، وبداية يومها الحالي قد
+    // تصادف بداية صفحة؛ تحويلها عندئذ إلى صفحات كان يقصّ أيامها
+    // المتبقية إلى عدد الصفحات المتبقية فيقدّم النهاية شهورًا
+    // ويضاعف المقدار اليومي بدل الحفاظ على تاريخ النهاية.
     final pageAligned =
-        mode != WirdMode.ayahsPerDay && index.isPageStart(current.startGlobal);
+        mode != WirdMode.ayahsPerDay &&
+        days.every((d) => index.isPageStart(d.startGlobal));
     final remainingUnits = pageAligned
         ? index.totalPages - current.startPage + 1
         : remainingAyahs;

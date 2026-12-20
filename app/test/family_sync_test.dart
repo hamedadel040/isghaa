@@ -1458,6 +1458,50 @@ void main() {
       expect(snapshot.families.single.consentByMemberId, isEmpty);
     });
 
+    test('حالة الموافقة تُفحص ولو لا أطفال مرئيون بعد', () async {
+      // عائلة أولياء فقط وجدول موافقة غائب: التعذّر معلن قبل
+      // إضافة أول طفل، لا مفترض متاحًا.
+      final guardianOnly = fetchClient(
+        members: [memberRow()],
+        consentStatus: 404,
+        consentBody: jsonEncode({
+          'code': 'PGRST205',
+          'message': "Could not find the table 'public.family_progress_consents' in the schema cache",
+        }),
+      );
+      final snapshot = await remoteWith(guardianOnly).fetch(creds(guardianId));
+      expect(snapshot.consentAvailable, isFalse);
+      expect(snapshot.families.single.members.length, 1);
+    });
+
+    test('حالة الموافقة تُفحص ولو لا عائلات بعد', () async {
+      FakeHttpClient noSeats({required bool consentTable}) {
+        return FakeHttpClient((request) async {
+          if (request.url.path.endsWith('family_progress_consents')) {
+            return consentTable
+                ? utf8Response('[]', 200)
+                : utf8Response(
+                    jsonEncode({
+                      'code': 'PGRST205',
+                      'message': "Could not find the table 'public.family_progress_consents' in the schema cache",
+                    }),
+                    404,
+                  );
+          }
+          return utf8Response('[]', 200);
+        });
+      }
+
+      final missing = await remoteWith(noSeats(consentTable: false))
+          .fetch(creds(guardianId));
+      expect(missing.families, isEmpty);
+      expect(missing.consentAvailable, isFalse);
+      final present = await remoteWith(noSeats(consentTable: true))
+          .fetch(creds(guardianId));
+      expect(present.families, isEmpty);
+      expect(present.consentAvailable, isTrue);
+    });
+
     test('بيانات خادم مشوّهة تُرفض كاملة', () async {
       final cases = <String, FakeHttpClient>{
         'دور مجهول': fetchClient(

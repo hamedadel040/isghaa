@@ -278,6 +278,25 @@ void main() {
     expect(WirdPlan.decode(rescheduled.encode()), rescheduled);
   });
 
+  test('redistribute of an ayah-distributed long plan stays in ayahs', () {
+    // مدة أطول من صفحات المصحف تُوزع بالآيات؛ بداية اليوم الثاني
+    // تصادف بداية الصفحة الثانية، والتحويل عندها إلى صفحات كان
+    // يقصّ الأيام المتبقية من ٩٩٩ إلى ٦٠٣ ويقدّم النهاية شهورًا.
+    var plan = WirdPlan.byDuration(index: index, days: 1000, startDate: start);
+    plan = plan.completeCurrentDay();
+    expect(index.isPageStart(plan.currentDay!.startGlobal), isTrue);
+    final rescheduled = plan.reschedule(
+      index: index,
+      strategy: WirdRescheduleStrategy.redistribute,
+      today: DateTime(2026, 1, 10), // متأخر عن الجدول
+    );
+    // حتى تاريخ النهاية الأصلي: ٩٩١ يومًا، لا ٦٠٣ صفحات متبقية.
+    expect(rescheduled.remainingDays, 991);
+    expect(rescheduled.endDate, plan.endDate);
+    expect(rescheduled.scheduledDateFor(2), DateTime(2026, 1, 10));
+    expectFullCoverage(rescheduled);
+  });
+
   test('redistribute while ahead never stretches remaining days', () {
     var plan = WirdPlan.byDuration(index: index, days: 30, startDate: start);
     for (var i = 0; i < 29; i++) {

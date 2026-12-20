@@ -583,7 +583,21 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
             ],
           ),
           const SizedBox(height: 6),
-          if (summary != null)
+          // ملخص طفل بلا موافقة نشطة (صف سابق لتفعيل الموافقة
+          // خادميًا مثلًا) لا يُعرض لغير صاحب المقعد ولو وصل في
+          // اللقطة: الموافقة شرط العرض كما هي شرط الدفع، وصاحب
+          // المقعد وحده يرى ملخصه هو. حذف الصف يبقى متاحًا من
+          // قائمة الإجراءات.
+          if (summary != null &&
+              member.isChild &&
+              !member.isMe &&
+              status != ConsentStatus.active)
+            Text(
+              'ملخص موجود على الخادم لكنه محجوب حتى تفعيل موافقة مشاركة نشطة.'
+                  .tr(lang),
+              style: TextStyle(color: p.muted),
+            )
+          else if (summary != null)
             Text(
               'محفوظ: {0} آية ({1}٪ من المصحف) • ورد اليوم: {2}/{3} آية • نقاط: {4}'
                   .trf(lang, [

@@ -697,6 +697,24 @@ void main() {
       c.dispose();
     });
 
+    test('مسح خارجي يمسح بريد انتظار التأكيد أيضًا', () async {
+      final auth = FakeAuthPort()
+        ..signUpOutcome = const SignUpNeedsEmailConfirmation('new@example.com');
+      final store = MemoryAccountSessionStore();
+      final c = controller(auth, store);
+      await c.restore();
+      expect(
+        await c.signUp(email: 'new@example.com', password: 'password123'),
+        isTrue,
+      );
+      expect(c.pendingConfirmationEmail, 'new@example.com');
+      await store.clear(); // حذف شامل من شاشة أخرى
+      expect(await c.validSession(), isNull);
+      expect(c.pendingConfirmationEmail, isNull);
+      expect(c.status, AccountStatus.guest);
+      c.dispose();
+    });
+
     test('validSession يحدّث المنتهية مرة ويعيد الجديدة', () async {
       final auth = FakeAuthPort()
         ..refreshSession = makeSession(

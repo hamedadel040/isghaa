@@ -77,6 +77,14 @@ class _KidsPageState extends State<KidsPage> {
   KidsActivityKind? _openActivity;
   bool _loadError = false;
 
+  // هل حُسمت حالة القفل؟ قبل قراءة الحالة المحفوظة لا يُعرف إن
+  // كان الوضع مُعدًّا أصلًا، فالخروج ممنوع مؤقتًا (زر الرجوع
+  // أثناء التحميل كان يخرج بلا PIN). يُحسم عند نجاح قراءة
+  // الحالة — ولو فشل تحميل بيانات المصحف بعدها يبقى القفل
+  // قائمًا — أو عند فشل قراءة الحالة نفسها، إذ لا PIN معروفًا
+  // للتحقق منه عندها فلا يُحبس ولي الأمر في صفحة خطأ.
+  bool _lockSettled = false;
+
   // Generated-activity session state (never persisted except stars).
   int _activitySeed = 1;
   String? _activityFeedback;
@@ -148,8 +156,41 @@ class _KidsPageState extends State<KidsPage> {
   }
 
   Future<void> _load() async {
+    // الحالة أولًا وحدها: قفل الوضع يُعرف منها، فلا يلغيه فشل
+    // تحميل بيانات المصحف بعدها ولا يفتح الخروج بلا PIN.
+    final KidsState state;
     try {
-      final state = await _store.load();
+      state = await _store.load();
+    } catch (_) {
+      // قراءة الحالة نفسها فشلت: لا PIN معروف للتحقق منه،
+      // فتُعرض إعادة المحاولة ولا يُحبس أحد في صفحة الخطأ.
+      if (mounted) {
+        setState(() {
+          _lockSettled = true;
+          _loadError = true;
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    // حارس PIN محفوظ من جلسة سابقة: عدد المحاولات والانتظار
+    // الباقي (مقصوص عند سقف التأخير) يعودان كما كانا، فإعادة
+    // فتح التطبيق لا تمنح تخمينات جديدة بلا انتظار.
+    _pinFailures = state.pinFailures;
+    final remaining = state.pinLockRemaining(DateTime.now());
+    if (remaining > Duration.zero) {
+      _pinLocked = true;
+      _pinLockTimer?.cancel();
+      _pinLockTimer = Timer(remaining, () {
+        _pinLocked = false;
+        _pinLockTimer = null;
+      });
+    }
+    setState(() {
+      _state = state;
+      _lockSettled = true;
+    });
+    try {
       final data = await (widget.dataLoader ?? QuranData.load)();
       AdhkarData? adhkar;
       try {
@@ -158,29 +199,14 @@ class _KidsPageState extends State<KidsPage> {
         adhkar = null; // Optional activity; never blocks kids mode.
       }
       if (!mounted) return;
-      // حارس PIN محفوظ من جلسة سابقة: عدد المحاولات والانتظار
-      // الباقي (مقصوص عند سقف التأخير) يعودان كما كانا، فإعادة
-      // فتح التطبيق لا تمنح تخمينات جديدة بلا انتظار.
-      _pinFailures = state.pinFailures;
-      final remaining = state.pinLockRemaining(DateTime.now());
-      if (remaining > Duration.zero) {
-        _pinLocked = true;
-        _pinLockTimer?.cancel();
-        _pinLockTimer = Timer(remaining, () {
-          _pinLocked = false;
-          _pinLockTimer = null;
-        });
-      }
       setState(() {
-        _state = state;
         _data = data;
         _adhkar = adhkar;
         _loadError = false;
       });
     } catch (_) {
-      // A load failure must not trap anyone on a spinner: show a
-      // retry, and the PIN exit in the app bar still applies once
-      // the state is known.
+      // فشل بيانات المصحف: إعادة محاولة مع بقاء القفل كما هو
+      // (الحالة معروفة وأزرار PIN في الشريط قائمة).
       if (mounted) setState(() => _loadError = true);
     }
   }
@@ -231,8 +257,10 @@ class _KidsPageState extends State<KidsPage> {
       textDirection: context.language.textDirection,
       child: PopScope(
         // Once set up, leaving kids mode always needs the parent PIN —
-        // including the system back button/gesture.
-        canPop: !_locked,
+        // including the system back button/gesture. Before the saved
+        // state is read the lock is unknown, so popping is blocked
+        // until it settles instead of defaulting to unlocked.
+        canPop: _lockSettled && !_locked,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) _askPinToExit(p);
         },
@@ -1603,7 +1631,9 @@ class _KidsPageState extends State<KidsPage> {
   // --- Parent PIN gates ---
 
   Future<bool> _askPin(KidsPalette p, String title) async {
-    if (_pinDialogOpen) return false;
+    // قبل حسم القفل (تحميل جارٍ) لا حوار PIN: لا حالة للتحقق
+    // منها بعد، والرجوع نفسه محجوب حتى يستقر التحميل.
+    if (_pinDialogOpen || !_locked) return false;
     _pinDialogOpen = true;
     try {
       return await _askPinDialog(p, title);

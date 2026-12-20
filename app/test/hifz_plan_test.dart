@@ -213,6 +213,36 @@ void main() {
       expect(tomorrow.manzil.where((r) => r.overdue), isNotEmpty);
       expect(tomorrow.deferredOverdueCount, lessThan(50));
     });
+
+    test('تقييم الإضافي اليوم لا يعيد ملء سقفه بمؤجل آخر', () {
+      var plan = freshPlan(memorized: ayahs(0, 699));
+      final tasks = plan.tasksFor(day(14));
+      final extras = tasks.manzil.where((r) => r.overdue).toList();
+      expect(extras, hasLength(10));
+      for (final range in extras) {
+        plan = plan.gradeChunk(
+          range.startGlobal,
+          ReviewOutcome.passed,
+          day(14),
+        );
+      }
+      // اليوم نفسه: الإضافي المقيّم ظاهر منجزًا، ولا مؤجل جديد
+      // حلّ محله، والمؤجل الباقي كما هو ينتظر غدًا.
+      final sameDay = plan.tasksFor(day(14));
+      final sameExtras = sameDay.manzil.where((r) => r.overdue).toList();
+      expect(sameExtras, hasLength(10));
+      expect(sameExtras.every((r) => r.done), isTrue);
+      expect(
+        sameExtras.map((r) => r.startGlobal).toSet(),
+        extras.map((r) => r.startGlobal).toSet(),
+      );
+      expect(sameDay.deferredOverdueCount, 50);
+      expect(sameDay.doneCount, 10);
+      expectNoOverlapOrDup(sameDay);
+      // وغدًا تظهر الدفعة التالية كالمعتاد.
+      final tomorrow = plan.tasksFor(day(15));
+      expect(tomorrow.manzil.where((r) => r.overdue && !r.done), isNotEmpty);
+    });
   });
 
   group('المراجعة المتباعدة', () {
@@ -321,8 +351,15 @@ void main() {
       plan = plan.absorbMemorized({
         ...ayahs(0, 29),
         const AyahPosition(surah: 2, ayah: 999),
+        // آية صفر/سالبة وسورة مستحيلة: كانت تبني نطاقًا قبل
+        // المصحف ترفضه القراءة لاحقًا، أو ترمي بدل التجاهل.
+        const AyahPosition(surah: 1, ayah: 0),
+        const AyahPosition(surah: 1, ayah: -3),
+        const AyahPosition(surah: 999, ayah: 1),
+        const AyahPosition(surah: 0, ayah: 1),
       }, on: day0);
       expect(plan.memorizedAyahs, 30);
+      expect(HifzPlan.decode(index, plan.encode()), isNotNull);
       final again = plan.absorbMemorized(ayahs(0, 29), on: day(1));
       expect(identical(again, plan), isTrue);
       expect(plan.tasksFor(day0).sabaq!.startGlobal, 30);
@@ -395,6 +432,20 @@ void main() {
         ),
         throwsArgumentError,
       );
+      // آية صفر كانت تمر (فحص حد أعلى فقط) فيبدأ السبق قبل المصحف.
+      expect(
+        () => freshPlan(
+          settings: HifzSettings(start: const AyahPosition(surah: 1, ayah: 0)),
+        ),
+        throwsArgumentError,
+      );
+      // وتغيير الإعدادات يرفضها كالإنشاء، لا يبني سبقًا خارج المصحف.
+      expect(
+        () => freshPlan().withSettings(
+          HifzSettings(start: const AyahPosition(surah: 1, ayah: 0)),
+        ),
+        throwsArgumentError,
+      );
     });
 
     test('سلسلة الأيام المتتالية', () {
@@ -405,6 +456,55 @@ void main() {
       expect(plan.streakDays(day(2)), 3);
       expect(plan.streakDays(day(3)), 3); // لم ينجز اليوم بعد
       expect(plan.streakDays(day(5)), 0);
+    });
+
+    test('بلوغ سقوف القراءة لا يجعل الخطة غير قابلة للقراءة', () {
+      String fmt(DateTime d) =>
+          '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+          '${d.day.toString().padLeft(2, '0')}';
+      Map<String, dynamic> saturatedJson() {
+        final json = freshPlan(memorized: ayahs(0, 9)).toJson();
+        final chunk = (json['chunks'] as List).single as Map<String, dynamic>;
+        chunk['reps'] = 100000;
+        chunk['lapses'] = 100000;
+        json['events'] = [
+          for (var i = 0; i < 50000; i++)
+            {
+              'date': fmt(day(i)),
+              'chunk': 0,
+              'kind': 'manzil',
+              'outcome': 'passed',
+            },
+        ];
+        (json['adaptive'] as Map<String, dynamic>)['restDays'] = [
+          for (var i = 0; i < 3660; i++) fmt(day(i)),
+        ];
+        return json;
+      }
+
+      // تقييم فوق السقوف: العدّادات تتشبع والأحداث تبقى ٥٠٠٠٠
+      // بالأحدث، فتبقى الخطة المحفوظة قابلة للقراءة بدل ضياعها.
+      var plan = HifzPlan.fromJson(index, saturatedJson())!;
+      plan = plan.gradeChunk(0, ReviewOutcome.passed, day(50000));
+      expect(plan.chunks.single.repetitions, 100000);
+      plan = plan.gradeChunk(0, ReviewOutcome.struggled, day(50001));
+      expect(plan.chunks.single.lapses, 100000);
+      expect(plan.events, hasLength(50000));
+      expect(plan.events.first.date, DateTime.utc(2026, 1, 3));
+      expect(HifzPlan.decode(index, plan.encode()), isNotNull);
+
+      // يوم راحة فوق السقف يسقط الأقدم وحده وتبقى قابلة للقراءة.
+      final rested = HifzPlan.fromJson(
+        index,
+        saturatedJson(),
+      )!.withRestDay(day(3660), rest: true);
+      expect(rested.adaptive.restDays, hasLength(3660));
+      expect(rested.adaptive.restDays.first, DateTime.utc(2026, 1, 2));
+      expect(
+        rested.adaptive.restDays.last,
+        DateTime.utc(2026, 1, 1).add(const Duration(days: 3660)),
+      );
+      expect(HifzPlan.decode(index, rested.encode()), isNotNull);
     });
   });
 

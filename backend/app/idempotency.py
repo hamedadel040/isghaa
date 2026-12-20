@@ -44,6 +44,13 @@ same recording. A ``pending`` record (claimed, job not yet accepted)
 older than ``PENDING_STALE_SECONDS`` is likewise superseded when no
 job exists for it — that is the crash-between-claim-and-submit
 recovery path.
+
+Key bindings per fingerprint are capped
+(``MAX_BOUND_KEYS_PER_FINGERPRINT``): replaying the same recording
+under endlessly rotating keys must not grow storage without bound
+inside the retention window. Past the cap a new key is simply not
+bound — replay by content fingerprint still returns the original
+job; only conflict detection for that unbound key is given up.
 """
 from __future__ import annotations
 
@@ -62,6 +69,11 @@ IDEMPOTENCY_KEY_RE = re.compile(r"^[A-Za-z0-9._-]{8,128}$")
 # normally completes in well under a second. Past this age the
 # claiming process is presumed dead and the claim may be superseded.
 PENDING_STALE_SECONDS = 120.0
+
+# Cap on Idempotency-Keys bound to one (identity, fingerprint)
+# record; see the module docstring. 64 is far above legitimate
+# retry behaviour (the app uses one stable key per submission).
+MAX_BOUND_KEYS_PER_FINGERPRINT = 64
 
 STATE_PENDING = "pending"
 STATE_COMPLETE = "complete"
@@ -242,6 +254,13 @@ class InMemoryIdempotencyStore:
         self._records: dict[tuple[str, str], IdempotencyRecord] = {}
         # (identity_hash, key_hash) -> fingerprint
         self._keys: dict[tuple[str, str], str] = {}
+        # Reverse index (identity_hash, fingerprint) -> {key_hash}.
+        # Without it, deleting one record scanned every bound key,
+        # so prune_expired over n stale records was O(n^2) — 3000
+        # expired records took ~0.4s of event-loop time, and a
+        # retention window's worth of rotating identities would
+        # stall the API for minutes in the prune loop.
+        self._keys_by_record: dict[tuple[str, str], set[str]] = {}
 
     # -- internals (lock held) -----------------------------------------
     def _live_record(
@@ -255,9 +274,24 @@ class InMemoryIdempotencyStore:
 
     def _delete_locked(self, identity_hash: str, fingerprint: str) -> None:
         self._records.pop((identity_hash, fingerprint), None)
-        for key in [k for k, fp in self._keys.items()
-                    if k[0] == identity_hash and fp == fingerprint]:
-            del self._keys[key]
+        for key_hash in self._keys_by_record.pop(
+                (identity_hash, fingerprint), ()):
+            self._keys.pop((identity_hash, key_hash), None)
+
+    def _bind_locked(
+        self, identity_hash: str, key_hash: str, fingerprint: str
+    ) -> bool:
+        """Bind key -> fingerprint unless the per-record cap is
+        already reached by other keys (module docstring)."""
+        bound_keys = self._keys_by_record.setdefault(
+            (identity_hash, fingerprint), set())
+        if key_hash not in bound_keys and (
+            len(bound_keys) >= MAX_BOUND_KEYS_PER_FINGERPRINT
+        ):
+            return False
+        bound_keys.add(key_hash)
+        self._keys[(identity_hash, key_hash)] = fingerprint
+        return True
 
     def _new_record_locked(
         self, identity_hash: str, key_hash: str, fingerprint: str,
@@ -272,7 +306,7 @@ class InMemoryIdempotencyStore:
             expires_at=now + self._retention,
         )
         self._records[(identity_hash, fingerprint)] = record
-        self._keys[(identity_hash, key_hash)] = fingerprint
+        self._bind_locked(identity_hash, key_hash, fingerprint)
         return record
 
     # -- port ------------------------------------------------------------
@@ -320,12 +354,13 @@ class InMemoryIdempotencyStore:
                     expires_at=now + self._retention,
                 )
                 self._records[(identity_hash, fingerprint)] = record
-                self._keys[(identity_hash, key_hash)] = fingerprint
+                self._bind_locked(identity_hash, key_hash, fingerprint)
                 return ClaimResult(CLAIMED, record)
             if not existing.is_pending:
                 # Bind this key to the completed record so reusing it
-                # for different content conflicts from now on.
-                self._keys[(identity_hash, key_hash)] = fingerprint
+                # for different content conflicts from now on
+                # (subject to the per-record binding cap).
+                self._bind_locked(identity_hash, key_hash, fingerprint)
             return ClaimResult(EXISTING, existing)
 
     def complete(

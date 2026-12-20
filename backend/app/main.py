@@ -854,6 +854,20 @@ def create_app(
         quota.refund(identity, duration_seconds, quota_day)
         metrics.record_quota_refund(duration_seconds)
 
+    def refund_quota_quietly(identity: str, duration_seconds: float,
+                             quota_day: str | None = None) -> None:
+        # Refund on a path that must still delete the audio and
+        # answer the client (queue refusal / submit failure): a
+        # durable quota store being down is exactly when those
+        # paths run, and letting the refund raise there leaked
+        # the temp recording on disk until the next startup sweep
+        # and turned an explicit 503/429 into a bare 500. The
+        # charge may stand (logged); the audio never does.
+        try:
+            refund_quota(identity, duration_seconds, quota_day)
+        except Exception:
+            log.exception("quota refund failed")
+
     async def handle_job(job: Job) -> None:
         job.status = "running"
         job.started_at = datetime.now(timezone.utc)
@@ -1140,12 +1154,19 @@ def create_app(
                 except asyncio.CancelledError:
                     pass
             # Queued jobs that never ran: audio already deleted by
-            # stop(); refund their quota reservations here.
+            # stop(); refund their quota reservations here. One
+            # refund failing (durable store down at shutdown) must
+            # not skip the remaining refunds.
             try:
                 for dropped in await queue.stop():
-                    refund_quota(dropped.identity,
-                                 dropped.request.duration_seconds,
-                                 dropped.quota_day)
+                    try:
+                        refund_quota(dropped.identity,
+                                     dropped.request.duration_seconds,
+                                     dropped.quota_day)
+                    except Exception:
+                        log.exception(
+                            "quota refund failed for dropped job %s",
+                            dropped.id)
             finally:
                 if backend is not None:
                     backend.close()
@@ -1919,6 +1940,20 @@ def create_app(
             record: IdempotencyRecord, existing_job: Job
         ) -> JSONResponse:
             metrics.record_request("idempotent_replay")
+            quota_payload = record.quota
+            if quota_payload is None:
+                # Adopted pending record (claiming process died
+                # after submitting, before completing): the
+                # original snapshot was never stored, but the
+                # contract's quota field is always an object —
+                # answer with the identity's current snapshot
+                # rather than null. A store failure here degrades
+                # to null instead of failing the replay.
+                try:
+                    quota_payload = asdict(quota.snapshot(identity))
+                except Exception:
+                    log.exception(
+                        "quota snapshot failed for idempotent replay")
             return JSONResponse(
                 status_code=202,
                 headers={"Idempotent-Replay": "true"},
@@ -1933,7 +1968,7 @@ def create_app(
                     ),
                     "queue_position": record.queue_position or 0,
                     "poll_url": f"/v1/jobs/{existing_job.id}",
-                    "quota": record.quota,
+                    "quota": quota_payload,
                     "idempotent_replay": True,
                     "message_ar": (
                         "هذا التسجيل أُرسل من قبل؛ أعدنا طلبك السابق "
@@ -2108,9 +2143,12 @@ def create_app(
         try:
             submission = await queue.submit(job)
         except Exception:
-            refund_quota(identity, duration, snapshot.quota_day)
-            release_claim()
+            # Delete first, refund quietly: if the refund store is
+            # the thing that just failed, the recording must not
+            # be the casualty (see refund_quota_quietly).
             delete_audio_file(audio_path)
+            refund_quota_quietly(identity, duration, snapshot.quota_day)
+            release_claim()
             log.exception("queue submit failed for job %s", job.id)
             raise _error(
                 503, "SERVICE_UNAVAILABLE",
@@ -2133,9 +2171,12 @@ def create_app(
             # full) from this identity's own waiting cap (429, only
             # this identity must wait for its own jobs to finish) so
             # the client message and the operator metrics are clear.
-            refund_quota(identity, duration, snapshot.quota_day)
-            release_claim()
+            # Audio deletion is unconditional and first; a failing
+            # refund must not leak the recording or mask the
+            # explicit refusal with a 500.
             delete_audio_file(audio_path)
+            refund_quota_quietly(identity, duration, snapshot.quota_day)
+            release_claim()
             if refusal == REFUSAL_IDENTITY_LIMIT:
                 metrics.record_request("identity_queue_limit")
                 metrics.record_error("identity_queue_limit")
@@ -2208,7 +2249,12 @@ def create_app(
             status_code=202,
             content={
                 "job_id": job.id,
-                "status": job.status,
+                # Contract: a fresh acceptance always reports
+                # "queued" (the live status is the poll's job).
+                # Reading job.status here raced the workers: a
+                # fast analysis could already be running/succeeded
+                # by the time this response was built.
+                "status": "queued",
                 "priority": priority,
                 "over_quota": snapshot.over_quota,
                 "queue_position": position,

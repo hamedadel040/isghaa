@@ -376,8 +376,32 @@ def map_raw_output(raw: RawMuaalemOutput, request: AnalysisRequest) -> AnalysisR
 # follows external references.
 _FFMPEG_FORMAT_WHITELIST = "wav,mp3,mov,ogg,matroska,aac,flac"
 # Container/recorder slop allowed beyond the duration the quota was
-# charged for (encoder priming, start/stop latency).
-_DECLARED_DURATION_GRACE_SECONDS = 1.0
+# charged for (encoder priming, start/stop latency): 10% of the
+# declared duration, at least 20ms (priming) and at most 1s. A flat
+# 1s grace let a 0.001s declaration buy ~1s of analysis — a 1000x
+# quota discount for anyone splitting recitation into 1s segments
+# and declaring ~0; proportional grace keeps charge and work equal
+# at every segment size while still absorbing honest slop.
+_DECLARED_DURATION_GRACE_FRACTION = 0.10
+_DECLARED_DURATION_GRACE_MIN_SECONDS = 0.02
+_DECLARED_DURATION_GRACE_MAX_SECONDS = 1.0
+
+
+def decode_limit_seconds(
+    max_seconds: float, declared_seconds: float | None
+) -> float:
+    """PCM decode cap: the paid duration plus proportional grace,
+    never above the global maximum. No declaration = global cap."""
+    if declared_seconds is None or declared_seconds <= 0:
+        return max_seconds
+    grace = min(
+        _DECLARED_DURATION_GRACE_MAX_SECONDS,
+        max(
+            _DECLARED_DURATION_GRACE_MIN_SECONDS,
+            declared_seconds * _DECLARED_DURATION_GRACE_FRACTION,
+        ),
+    )
+    return min(max_seconds, declared_seconds + grace)
 
 
 def decode_audio_ffmpeg(
@@ -406,12 +430,7 @@ def decode_audio_ffmpeg(
     """
     import numpy as np  # lazy: only needed with the real model
 
-    limit = max_seconds
-    if declared_seconds is not None and declared_seconds > 0:
-        limit = min(
-            max_seconds,
-            declared_seconds + _DECLARED_DURATION_GRACE_SECONDS,
-        )
+    limit = decode_limit_seconds(max_seconds, declared_seconds)
     # Bounded streaming read: capture_output would buffer however
     # much a crafted file makes ffmpeg emit (stdout PCM and stderr
     # alike) before any cap ran. stderr goes to DEVNULL (its text

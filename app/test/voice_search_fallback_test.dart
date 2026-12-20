@@ -30,6 +30,24 @@ void main() {
       );
     });
 
+    test('medial alef after و/ف/ب/ك/ل drops unless it starts «ال»', () {
+      // الألف الطويلة الوسطى بعد حرف عطف/جر ليست دائمًا ألف «ال»:
+      // إبقاؤها في كتاب/باب/فاز كان يمنع التقاء الإملاء بالنص.
+      expect(foldArabicForDictation('كتاب'), foldArabicForDictation('كتب'));
+      expect(foldArabicForDictation('باب'), foldArabicForDictation('بب'));
+      expect(foldArabicForDictation('فاز'), foldArabicForDictation('فز'));
+      // لكن ألف «ال» بعد الحرف الملتصق تبقى حتى تحوي الكلمة
+      // صورتها بلا حرف العطف (الحكيم داخل والحكيم/بالحكيم).
+      expect(
+        foldArabicForDictation('والحكيم'),
+        contains(foldArabicForDictation('الحكيم')),
+      );
+      expect(
+        foldArabicForDictation('بالحكيم'),
+        contains(foldArabicForDictation('الحكيم')),
+      );
+    });
+
     test('dictated spelling folds to the same form as the text', () {
       expect(
         foldArabicForDictation('والزكر الحكيم'),

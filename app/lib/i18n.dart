@@ -5671,6 +5671,8 @@ const Map<String, String> kEnglishUi = {
   '{0} (أنت)': '{0} (you)',
   '{0} سنة': '{0} years old',
   'لا ملخص تقدم مشارك على الخادم.': 'No shared progress summary on the server.',
+  'ملخص موجود على الخادم لكنه محجوب حتى تفعيل موافقة مشاركة نشطة.':
+      'A summary exists on the server but is withheld until active sharing consent is in place.',
   'موافقة مشاركة نشطة منذ {0}': 'Sharing consent active since {0}',
   'بانتظار تأكيد ولي الأمر بعد منح صاحب المقعد':
       'Waiting for guardian confirmation after the seat holder granted',
@@ -7487,6 +7489,8 @@ const Map<String, String> kIndonesianUi = {
   '{0} سنة': '{0} tahun',
   'لا ملخص تقدم مشارك على الخادم.':
       'Tidak ada ringkasan kemajuan bersama di server.',
+  'ملخص موجود على الخادم لكنه محجوب حتى تفعيل موافقة مشاركة نشطة.':
+      'Ringkasan ada di server tetapi ditahan sampai persetujuan berbagi aktif berlaku.',
   'موافقة مشاركة نشطة منذ {0}': 'Persetujuan berbagi aktif sejak {0}',
   'بانتظار تأكيد ولي الأمر بعد منح صاحب المقعد':
       'Menunggu konfirmasi wali setelah pemilik kursi memberikan persetujuan',

@@ -27,7 +27,7 @@ tools/ci/check.sh --help
 
 | Suite | Steps |
 |---|---|
-| `check-static.sh` | مسح أسرار/روابط أنفاق تطوير (المواقع فقط، القيم لا تُطبع)، لا ملفات `.env` حقيقية، كل asset/font في `app/pubspec.yaml` موجود، `SOURCE.md` في كل `app/assets/*/`، JSON الأصول سليم، `bash -n` لسكربتات CI، YAML الـ workflow سليم، وبنية الـ workflow نفسها (`check_workflow.py` + اختباراته: actions مثبّتة بـSHA، صلاحيات قراءة فقط، أسرار في integration اليدوية فقط، المسارات المشار إليها موجودة، إصدارات runner/Flutter/Python مثبّتة ومتسقة مع المستودع) |
+| `check-static.sh` | مسح أسرار/روابط أنفاق تطوير (المواقع فقط، القيم لا تُطبع)، لا ملفات `.env` حقيقية، كل asset/font في `app/pubspec.yaml` موجود، `SOURCE.md` في كل `app/assets/*/`، JSON الأصول سليم، `bash -n` لسكربتات CI، YAML الـ workflow سليم، وبنية الـ workflow نفسها (`check_workflow.py` + اختباراته: actions مثبّتة بـSHA، صلاحيات قراءة فقط، أسرار في integration اليدوية فقط، المسارات المشار إليها موجودة، إصدارات runner/Flutter/Python مثبّتة ومتسقة مع المستودع)، اختبارات `app/tools` (محاسبة الحجم/الحزم)، وروابط Markdown النسبية في وثائق المستودع تحلّ لملفات موجودة |
 | `check-backend.sh` | إصدارات python/pytest، `compileall`، استيراد `fastapi/httpx/app.main`، `pytest backend/tests`، و`pytest eval/tests kaggle/tests` |
 | `check-app.sh` | إصدارات flutter/dart، `flutter pub get --offline`، `dart format` check، `flutter analyze`، `flutter test` |
 | `integration.sh` | **لا يعمل افتراضيًا أبدًا** — انظر تحت |

@@ -4,6 +4,7 @@
 // واستئنافه، إنهاء لا يترك ميكروفونًا حيًا ولا يتكرر، قائمة
 // النطاق لا تسرّب الآيات التالية، وتصحيح تقييم خاطئ.
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -90,6 +91,33 @@ void main() {
         TasmeeSessionSnapshot.decode(good.replaceFirst('"v":1', '"v":99')),
         isNull,
       );
+      // إصدار بنوع خاطئ لا يتجاوز حارس الإصدار المستقبلي.
+      expect(
+        TasmeeSessionSnapshot.decode(good.replaceFirst('"v":1', '"v":"2"')),
+        isNull,
+      );
+      // نطاق متضخم مستحيل لسورة واحدة لا يُستأنف ولا يُبنى في الذاكرة.
+      final bloated = jsonEncode({
+        'v': 1,
+        'riwaya': 'hafs',
+        'surah': 2,
+        'from': 1,
+        'to': 5000,
+        'index': 0,
+        'marks': List.filled(5000, 'pending'),
+        'revealed': List.filled(5000, false),
+        'extra': <String, int>{},
+        'hiding': const TasmeeHidingSettings().encode(),
+        'elapsed': 0,
+        'running': true,
+      });
+      expect(TasmeeSessionSnapshot.decode(bloated), isNull);
+      // عدد كلمات مكشوفة متضخم يُحصر، فلا يبقى في اللقطة للأبد.
+      final hugeExtra = TasmeeSessionSnapshot.decode(
+        good.replaceFirst('"extra":{"0":1}', '"extra":{"0":999999999}'),
+      );
+      expect(hugeExtra, isNotNull);
+      expect(hugeExtra!.extraRevealedWords[0], lessThanOrEqualTo(1000));
     });
 
     test(

@@ -6,8 +6,9 @@
 // - خطة الحفظ (hifz_plan.dart، مفتاح main.dart: ‏isghaa_hifz_plan):
 //   نطاقات محفوظة بيوم حفظها (learnedOn) وأحداث سبق/سبقي/منزل
 //   مؤرخة. هذه هي السلسلة الزمنية الحقيقية الوحيدة حاليًا.
-//   ملحوظة صدق: المحفوظ السابق لإنشاء الخطة يُبذر بيوم إنشاء
-//   الخطة، فيظهر كله في ذلك اليوم؛ الواجهة تنبّه لذلك.
+//   ملحوظة صدق: المحفوظ السابق لإنشاء الخطة لا تاريخ حفظ معروف
+//   له (learnedOn عنده رجعي لتوجيه المنزل)، فيظهر كله في يوم
+//   إنشاء الخطة؛ الواجهة تنبّه لذلك.
 // - خطة الورد (wird.dart، مفتاح main.dart: ‏isghaa_wird_plan):
 //   عدد أيام منجزة إجمالًا بلا تواريخ إنجاز لكل يوم؛ لكن إنجاز
 //   كل يوم يُسجَّل مؤرخًا في [StatsLog] من قسم الورد في main.dart
@@ -214,9 +215,13 @@ class StatsData {
 /// لفهرس المصحف (HifzPlan.decode يتطلبه؛ هنا نقرأ النطاقات والأحداث
 /// فقط عبر fromJson العامة في hifz_plan.dart).
 ///
-/// - كل نطاق محفوظ = حدث حفظ جديد بيوم learnedOn وعدد آياته.
+/// - نطاق سبق له حدث سبق = حدث حفظ جديد بيوم حدثه وعدد آياته.
+/// - نطاق بلا حدث سبق هو محفوظ سابق ضُمّ للخطة: يوم learnedOn
+///   عنده مؤرخ رجعيًا عمدًا ليدخل المنزل لا السبقي، فليس تاريخ
+///   حفظ حقيقيًا؛ يظهر في يوم إنشاء الخطة كما تنبّه الواجهة،
+///   لا قبل وجود الخطة فيصنع نشاطًا وسلسلة في الماضي.
 /// - أحداث السبقي/المنزل = مراجعات بعدد آيات نطاقها.
-/// - حدث السبق لا يضيف آيات (نطاقه محسوب أصلًا في learnedOn)
+/// - حدث السبق لا يضيف آيات (نطاقه محسوب أصلًا أعلاه)
 ///   ويُحسب جلسة إنجاز فقط حتى لا يتضاعف الحفظ.
 List<StatsEvent> statsEventsFromHifzJson(String? raw) {
   if (raw == null || raw.isEmpty) return const [];
@@ -229,8 +234,35 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
 
     final events = <StatsEvent>[];
     final chunkAyahsByStart = <int, int>{};
-    // حدود ضد خطة مصنوعة متضخمة: نطاقات لا تتجاوز آيات المصحف،
-    // وأحداث بسقف واسع لسنوات من الاستخدام اليومي.
+    final planStart = _parseDate(json['startDate']);
+    // أحداث الخطة أولًا لتمييز نطاق السبق الحقيقي (له حدث سبق)
+    // من المحفوظ السابق المضوم. السقف بسقف الخطة نفسها (٥٠٠٠٠)
+    // ومن الأحدث: أخذ الأقدم كان يُسقط مراجعات وجلسات الفترة
+    // الحالية من التقرير بعد نحو مئتي يوم من التقييم اليومي
+    // المكثف، فتبدو الفترة خالية وهي ليست كذلك.
+    final tailEvents = rawEvents.length > 50000
+        ? rawEvents.sublist(rawEvents.length - 50000)
+        : rawEvents;
+    // حدث واحد لكل (يوم، نطاق) في خطة سليمة؛ مكرر في نسخة
+    // تالفة لا يضاعف جلسة أو مراجعة في الإحصاء.
+    final seenEvents = <(String, int)>{};
+    final planEvents = <HifzEvent>[];
+    final sabaqDateByChunk = <int, DateTime>{};
+    for (final entry in tailEvents) {
+      final event = HifzEvent.fromJson(entry);
+      if (event == null) continue;
+      if (!seenEvents.add((_formatDate(event.date), event.chunkStartGlobal))) {
+        continue;
+      }
+      planEvents.add(event);
+      if (event.kind == HifzTaskKind.sabaq) {
+        final known = sabaqDateByChunk[event.chunkStartGlobal];
+        if (known == null || event.date.isBefore(known)) {
+          sabaqDateByChunk[event.chunkStartGlobal] = event.date;
+        }
+      }
+    }
+    // حدود ضد خطة مصنوعة متضخمة: نطاقات لا تتجاوز آيات المصحف.
     final chunks = <HifzChunk>[];
     for (final entry in rawChunks.take(6236)) {
       final chunk = HifzChunk.fromJson(entry);
@@ -254,7 +286,13 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
       if (chunk.endGlobal >= freshStart) {
         events.add(
           StatsEvent(
-            date: chunk.learnedOn,
+            // سبق حقيقي بيوم حدثه؛ محفوظ سابق مضوم بيوم إنشاء
+            // الخطة (لا learnedOn الرجعي المصنوع لتوجيه المنزل).
+            // بلا startDate صالح يبقى learnedOn كما كان.
+            date:
+                sabaqDateByChunk[chunk.startGlobal] ??
+                planStart ??
+                chunk.learnedOn,
             kind: StatsKind.memorized,
             ayahs: chunk.endGlobal - freshStart + 1,
             count: 0,
@@ -263,15 +301,7 @@ List<StatsEvent> statsEventsFromHifzJson(String? raw) {
       }
       if (chunk.endGlobal > coveredEnd) coveredEnd = chunk.endGlobal;
     }
-    // حدث واحد لكل (يوم، نطاق) في خطة سليمة؛ مكرر في نسخة
-    // تالفة لا يضاعف جلسة أو مراجعة في الإحصاء.
-    final seenEvents = <(String, int)>{};
-    for (final entry in rawEvents.take(20000)) {
-      final event = HifzEvent.fromJson(entry);
-      if (event == null) continue;
-      if (!seenEvents.add((_formatDate(event.date), event.chunkStartGlobal))) {
-        continue;
-      }
+    for (final event in planEvents) {
       switch (event.kind) {
         case HifzTaskKind.sabaq:
           events.add(

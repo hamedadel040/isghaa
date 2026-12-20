@@ -558,12 +558,15 @@ class TasmeeSessionSnapshot {
   /// المستخدم جلسة جديدة، ولا يُستأنف نصفُ جلسة مشوهة. حدود
   /// السورة بعدّ الرواية تُفحص عند الاستئناف بعد تحميل نصها.
   static TasmeeSessionSnapshot? decode(String? raw) {
-    if (raw == null || raw.isEmpty) return null;
+    // سقف حجم قبل الفك: لقطة شرعية (سورة كاملة كحد أقصى) بضعة
+    // كيلوبايتات؛ المتضخم تلف لا يُبنى في الذاكرة عند كل فتح.
+    if (raw == null || raw.isEmpty || raw.length > 65536) return null;
     try {
       final json = jsonDecode(raw);
       if (json is! Map<String, dynamic>) return null;
-      final version = json['v'];
-      if (version is num && version > 1) return null;
+      // الإصدار كما يكتبه [encode] تمامًا: نوع آخر («2» نصًا
+      // مثلًا) لا يتجاوز حارس الإصدار المستقبلي.
+      if (json['v'] != 1) return null;
       final riwaya = TasmeeRiwaya.values
           .where((r) => r.name == json['riwaya'])
           .firstOrNull;
@@ -586,6 +589,9 @@ class TasmeeSessionSnapshot {
         return null;
       }
       final total = to - from + 1;
+      // نطاق جلسة داخل سورة واحدة؛ ما تجاوز ألف آية مستحيل
+      // شرعيًا في أي رواية، فهو تلف لا جلسة تُستأنف.
+      if (total > 1000) return null;
       final rawMarks = json['marks'];
       final rawRevealed = json['revealed'];
       if (rawMarks is! List ||
@@ -612,7 +618,9 @@ class TasmeeSessionSnapshot {
               ayahIndex < total &&
               count is int &&
               count > 0) {
-            extra[ayahIndex] = count;
+            // حصر سخي: الزائد عن كلمات الآية يُحصر عند التقنيع،
+            // لكن قيمة متضخمة لا تبقى تُعاد كتابتها في كل لقطة.
+            extra[ayahIndex] = count.clamp(1, 1000);
           }
         }
       }
@@ -2565,31 +2573,56 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
         const SizedBox(height: 16),
         _buildHidingControls(context),
         const SizedBox(height: 16),
+        // التقييم تبديلي (ضغطة ثانية تلغيه): حالته المختارة
+        // دلالية لقارئ الشاشة، لا أيقونة ممتلئة وحدها. عقدة
+        // حاوية واحدة (زر + تسمية + اختيار) والزر المرئي
+        // مستبعد دلاليًا حتى لا تتكرر العقدة؛ اللمس ولوحة
+        // المفاتيح على الزر نفسه كما كانا.
         Row(
           children: [
             Expanded(
-              child: FilledButton.icon(
-                key: const ValueKey('tasmeeMarkCompleted'),
-                onPressed: () => _markCurrent(session, AyahMark.completed),
-                icon: Icon(
-                  session.currentMark == AyahMark.completed
-                      ? Icons.check_circle
-                      : Icons.check,
+              child: Semantics(
+                container: true,
+                button: true,
+                enabled: true,
+                selected: session.currentMark == AyahMark.completed,
+                label: s.tasmeeMarkCompleted,
+                onTap: () => _markCurrent(session, AyahMark.completed),
+                child: ExcludeSemantics(
+                  child: FilledButton.icon(
+                    key: const ValueKey('tasmeeMarkCompleted'),
+                    onPressed: () => _markCurrent(session, AyahMark.completed),
+                    icon: Icon(
+                      session.currentMark == AyahMark.completed
+                          ? Icons.check_circle
+                          : Icons.check,
+                    ),
+                    label: Text(s.tasmeeMarkCompleted),
+                  ),
                 ),
-                label: Text(s.tasmeeMarkCompleted),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: OutlinedButton.icon(
-                key: const ValueKey('tasmeeMarkStumbled'),
-                onPressed: () => _markCurrent(session, AyahMark.stumbled),
-                icon: Icon(
-                  session.currentMark == AyahMark.stumbled
-                      ? Icons.replay_circle_filled
-                      : Icons.replay,
+              child: Semantics(
+                container: true,
+                button: true,
+                enabled: true,
+                selected: session.currentMark == AyahMark.stumbled,
+                label: s.tasmeeMarkStumbled,
+                onTap: () => _markCurrent(session, AyahMark.stumbled),
+                child: ExcludeSemantics(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('tasmeeMarkStumbled'),
+                    onPressed: () => _markCurrent(session, AyahMark.stumbled),
+                    icon: Icon(
+                      session.currentMark == AyahMark.stumbled
+                          ? Icons.replay_circle_filled
+                          : Icons.replay,
+                    ),
+                    label: Text(s.tasmeeMarkStumbled),
+                  ),
                 ),
-                label: Text(s.tasmeeMarkStumbled),
               ),
             ),
           ],

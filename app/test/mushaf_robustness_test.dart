@@ -130,6 +130,21 @@ void main() {
       expect(data.searchSurahs('2').map((s) => s.number), [2]);
     });
 
+    test('surah search: «سورة»/surah prefix with number or latin name', () {
+      final data = fakeQuran();
+      // صيغة طبيعية يكتبها المستخدم: كلمة «سورة» ثم الرقم، بأي أرقام.
+      expect(data.searchSurahs('سورة ٢').map((s) => s.number), [2]);
+      expect(data.searchSurahs('سورة 2').map((s) => s.number), [2]);
+      expect(data.searchSurahs('surah 2').map((s) => s.number), [2]);
+      expect(data.searchSurahs('Surah Al-Baqara').map((s) => s.number), [2]);
+      expect(data.searchSurahs('sura fatiha').map((s) => s.number), [1]);
+      // اسم ورقم معًا: كلاهما يجب أن يطابق، لا تجاهل صامت لأحدهما.
+      expect(data.searchSurahs('البقرة ٢').map((s) => s.number), [2]);
+      expect(data.searchSurahs('al-baqara 2').map((s) => s.number), [2]);
+      expect(data.searchSurahs('البقرة ١'), isEmpty);
+      expect(data.searchSurahs('al-baqara 1'), isEmpty);
+    });
+
     test('normalize strips maddah/hamza marks and unifies farsi letters', () {
       expect(normalizeArabic('السَّمَآء'), 'السماء');
       expect(normalizeArabic('ٱقْرَأْ'), 'اقرا');

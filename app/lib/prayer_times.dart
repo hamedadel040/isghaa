@@ -327,6 +327,7 @@ class PrayerCalculator {
     required this.timezoneOffsetHours,
     this.method = CalculationMethod.egyptian,
     this.madhab = AsrMadhab.shafi,
+    this.timezoneOffsetHoursForDate,
   }) {
     // isFinite أولًا: مقارنات NaN كلها false فكان يمرّ ثم ينهار الحساب.
     if (!latitude.isFinite || latitude < -90 || latitude > 90) {
@@ -361,7 +362,28 @@ class PrayerCalculator {
   final double longitude;
 
   /// إزاحة المنطقة الزمنية عن UTC بالساعات (تقبل كسورًا مثل 5.5).
+  /// تُستخدم لكل يوم ما لم يُمرَّر [timezoneOffsetHoursForDate].
   final double timezoneOffsetHours;
+
+  /// إزاحة كل يوم على حدة إن اختلفت داخل النطاق المحسوب (انتقال
+  /// التوقيت الصيفي بين اليوم وغدٍ): بدونه كان فجر غدٍ المعروض
+  /// مساء يوم ما قبل الانتقال يُحسب بإزاحة اليوم فينزاح ساعة عن
+  /// وقته الفعلي وعدّه التنازلي، بينما الإشعارات صحيحة. تُستدعى
+  /// بتاريخ اليوم المطلوب (منتصف ليله المحلي) وتُتحقق قيمتها
+  /// كالإزاحة الثابتة.
+  final double Function(DateTime date)? timezoneOffsetHoursForDate;
+
+  double _offsetFor(DateTime day) {
+    final offset = timezoneOffsetHoursForDate?.call(day) ?? timezoneOffsetHours;
+    if (!offset.isFinite || offset < -12 || offset > 14) {
+      throw ArgumentError.value(
+        offset,
+        'timezoneOffsetHoursForDate',
+        'يجب أن يكون بين -12 و14',
+      );
+    }
+    return offset;
+  }
 
   final CalculationMethod method;
   final AsrMadhab madhab;
@@ -371,12 +393,12 @@ class PrayerCalculator {
   /// التطبيع يقع الظهر الخام عند 36 ساعة ويُقيَّم موضع الشمس بيوم
   /// مختلف عن اليوم المعروض؛ به يصير خط الطول الفعّال ‎189‎ والظهر
   /// داخل اليوم وموضع الشمس عند لحظته الصحيحة.
-  double get _effectiveLongitude {
+  double _effectiveLongitudeFor(double offsetHours) {
     var lon = longitude;
-    while (lon - 15 * timezoneOffsetHours > 180) {
+    while (lon - 15 * offsetHours > 180) {
       lon -= 360;
     }
-    while (lon - 15 * timezoneOffsetHours <= -180) {
+    while (lon - 15 * offsetHours <= -180) {
       lon += 360;
     }
     return lon;
@@ -434,9 +456,10 @@ class PrayerCalculator {
   /// ساعات اليوم الخام عند [lat]، أو null إن لم تشرق الشمس أو لم
   /// تغرب اليوم (قطبي) فلا يوم محلي أصلًا.
   _DayHours? _dayHours(DateTime day, double lat) {
+    final offsetHours = _offsetFor(day);
     // اليوم اليولياني عند منتصف الليل المحلي (بتوقيت UTC).
     final baseJulian =
-        _julianDay(day.year, day.month, day.day) - timezoneOffsetHours / 24;
+        _julianDay(day.year, day.month, day.day) - offsetHours / 24;
 
     final sunrise = _timeAtAltitudeOrNull(
       baseJulian,
@@ -444,6 +467,7 @@ class PrayerCalculator {
       _sunriseSunsetAngle,
       morning: true,
       guessHours: 6,
+      offsetHours: offsetHours,
     );
     final maghrib = _timeAtAltitudeOrNull(
       baseJulian,
@@ -451,18 +475,28 @@ class PrayerCalculator {
       _sunriseSunsetAngle,
       morning: false,
       guessHours: 18,
+      offsetHours: offsetHours,
     );
     if (sunrise == null || maghrib == null || maghrib <= sunrise) {
       return null;
     }
-    final dhuhr = _solarNoon(baseJulian, guessHours: 12);
+    final dhuhr = _solarNoon(
+      baseJulian,
+      guessHours: 12,
+      offsetHours: offsetHours,
+    );
     if (dhuhr <= sunrise || dhuhr >= maghrib) return null;
 
     // العصر: إن لم تبلغ الشمس ارتفاع ظله (شتاء خطوط عالية) فالبديل
     // المعلن منتصف الظهر–المغرب معلَّمًا تقديريًا، لا تثبيت عند الظهر
     // أو بعد المغرب كما كان clamp يفعل.
     var asrEstimated = false;
-    var asr = _asrTimeOrNull(baseJulian, lat, guessHours: dhuhr + 3);
+    var asr = _asrTimeOrNull(
+      baseJulian,
+      lat,
+      guessHours: dhuhr + 3,
+      offsetHours: offsetHours,
+    );
     if (asr == null || asr <= dhuhr || asr >= maghrib) {
       asr = dhuhr + (maghrib - dhuhr) / 2;
       asrEstimated = true;
@@ -478,6 +512,7 @@ class PrayerCalculator {
       -method.fajrAngle,
       morning: true,
       guessHours: 5,
+      offsetHours: offsetHours,
     );
     if (fajr == null) {
       fajr = sunrise - (method.fajrAngle / 60) * nightHours;
@@ -505,6 +540,7 @@ class PrayerCalculator {
         -ishaAngle,
         morning: false,
         guessHours: 19.5,
+        offsetHours: offsetHours,
       );
       if (byAngle == null) {
         isha = maghrib + (ishaAngle / 60) * nightHours;
@@ -578,15 +614,19 @@ class PrayerCalculator {
   }
 
   /// منتصف النهار الشمسي بالساعات المحلية، مكررًا عند الوقت التقريبي.
-  double _solarNoon(double baseJulian, {required double guessHours}) {
+  double _solarNoon(
+    double baseJulian, {
+    required double guessHours,
+    required double offsetHours,
+  }) {
     var t = guessHours;
     for (var i = 0; i < 3; i++) {
       final sun = _sunPosition(baseJulian + t / 24);
       t =
           12 -
           sun.equationOfTimeHours -
-          _effectiveLongitude / 15 +
-          timezoneOffsetHours;
+          _effectiveLongitudeFor(offsetHours) / 15 +
+          offsetHours;
     }
     return t;
   }
@@ -599,6 +639,7 @@ class PrayerCalculator {
     double altitudeDeg, {
     required bool morning,
     required double guessHours,
+    required double offsetHours,
   }) {
     var t = guessHours;
     for (var i = 0; i < 3; i++) {
@@ -606,8 +647,8 @@ class PrayerCalculator {
       final noon =
           12 -
           sun.equationOfTimeHours -
-          _effectiveLongitude / 15 +
-          timezoneOffsetHours;
+          _effectiveLongitudeFor(offsetHours) / 15 +
+          offsetHours;
       final cosHourAngle =
           (_sinDeg(altitudeDeg) - _sinDeg(sun.declinationDeg) * _sinDeg(lat)) /
           (_cosDeg(sun.declinationDeg) * _cosDeg(lat));
@@ -628,6 +669,7 @@ class PrayerCalculator {
     double baseJulian,
     double lat, {
     required double guessHours,
+    required double offsetHours,
   }) {
     var t = guessHours;
     for (var i = 0; i < 3; i++) {
@@ -642,8 +684,8 @@ class PrayerCalculator {
       final noon =
           12 -
           sun.equationOfTimeHours -
-          _effectiveLongitude / 15 +
-          timezoneOffsetHours;
+          _effectiveLongitudeFor(offsetHours) / 15 +
+          offsetHours;
       final cosHourAngle =
           (_sinDeg(altitudeDeg) - _sinDeg(sun.declinationDeg) * _sinDeg(lat)) /
           (_cosDeg(sun.declinationDeg) * _cosDeg(lat));
@@ -897,6 +939,19 @@ class _PrayerTimesCardState extends State<PrayerTimesCard> {
         longitude: widget.longitude,
         timezoneOffsetHours:
             widget.timezoneOffsetHours ?? _now.timeZoneOffset.inMinutes / 60,
+        // بلا إزاحة مثبتة: إزاحة ظهر كل يوم مطلوب، ففجر غدٍ بعد
+        // انتقال التوقيت الصيفي الليلة يُعرض ويُعدّ بإزاحته هو لا
+        // بإزاحة اليوم (نفس ما تفعله الإشعارات بـcalculatorForDate).
+        timezoneOffsetHoursForDate: widget.timezoneOffsetHours != null
+            ? null
+            : (date) =>
+                  DateTime(
+                    date.year,
+                    date.month,
+                    date.day,
+                    12,
+                  ).timeZoneOffset.inMinutes /
+                  60,
         method: widget.method,
         madhab: widget.madhab,
       );

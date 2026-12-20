@@ -339,7 +339,7 @@ class MushafPagesSliver extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            '$page',
+                            context.digits(page),
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w800,
@@ -634,8 +634,8 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
             Text(
               s.fmt(s.mushafPageMetaTemplate, {
                 'juz':
-                    s.juzLabel(juzFirst == juzLast ? juzFirst : juzFirst) +
-                    (juzFirst == juzLast ? '' : '–$juzLast'),
+                    s.juzLabel(juzFirst) +
+                    (juzFirst == juzLast ? '' : '–${context.digits(juzLast)}'),
                 'names': surahNames,
                 'count': ayahs.length,
               }),
@@ -707,7 +707,8 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
                                   child: Directionality(
                                     textDirection: TextDirection.rtl,
                                     child: Text(
-                                      '${ayahs[i].text}  ۝${ayahs[i].ayah}',
+                                      '${ayahs[i].text}  '
+                                      '۝${context.digits(ayahs[i].ayah)}',
                                       style: _text.ayahTextStyle(color: p.text),
                                     ),
                                   ),
@@ -717,9 +718,11 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
                           ),
                         ),
                         AccessibleIconButton(
+                          // الصفحة قد تضم سورًا عدة ورقم الآية
+                          // يتكرر بينها: التسمية باسم السورة أيضًا.
                           label:
                               '${s.mushafBookmarkTooltip} — '
-                              '${s.ayahLabel(ayahs[i].ayah)}',
+                              '${s.surahAyah(context.language.surahName(ayahs[i].surah.number, ayahs[i].surah.name, ayahs[i].surah.englishName), ayahs[i].ayah)}',
                           tooltip: s.mushafBookmarkTooltip,
                           selected: _bookmarks.isBookmarked(
                             AyahPosition(

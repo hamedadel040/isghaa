@@ -181,23 +181,40 @@ void main() {
       );
     });
 
-    test('prayerWallTime يسترجع الحائط من مدة يوم الانتقال', () {
-      final date = DateTime(2026, 3, 29);
-      // يوم ٢٥ ساعة: منتصف الليل + ٢٥ ساعة مدةً هو ٠١:٠٠ حائطًا
-      // في اليوم التالي، لا ٠٠:٠٠ كما تعطي الإضافة المباشرة.
-      expect(
-        prayerWallTime(date, date.add(const Duration(hours: 25))),
-        DateTime(2026, 3, 30, 1),
+    test('وقت إشعار الصلاة هو وقت الحاسبة المعروض نفسه', () {
+      // في يوم انتقال التوقيت الصيفي الفعلي على منطقة الجهاز
+      // (القاهرة ٢٤ أبريل ٢٠٢٦ عند TZ=Africa/Cairo) كانت إعادة
+      // بناء الوقت من مدة منذ منتصف الليل تنزاح ساعة كاملة عن
+      // الوقت المعروض في البطاقة؛ الثابت هنا: الإشعار = الحاسبة.
+      final forDate = deviceCalculatorForDate(
+        latitude: 30.0444,
+        longitude: 31.2357,
+        offsetHoursForDate: (date) =>
+            date.isBefore(DateTime(2026, 4, 24)) ? 2 : 3,
       );
-      expect(
-        prayerWallTime(date, date.add(const Duration(hours: 12, minutes: 7))),
-        DateTime(2026, 3, 29, 12, 7),
+      final planned = planNotifications(
+        calculator: cairo(),
+        calculatorForDate: forDate,
+        settings: NotificationSettings(daysAhead: 3),
+        now: DateTime(2026, 4, 23, 12),
       );
-      // فجر قبل منتصف الليل (خطوط عالية) يبقى في اليوم السابق.
-      expect(
-        prayerWallTime(date, date.subtract(const Duration(minutes: 30))),
-        DateTime(2026, 3, 28, 23, 30),
-      );
+      for (final day in [23, 24, 25]) {
+        final expected = forDate(DateTime(2026, 4, day))
+            .calculate(DateTime(2026, 4, day));
+        for (final entry in expected.ordered) {
+          if (entry.prayer == Prayer.sunrise) continue;
+          final notification = planned.singleWhere(
+            (n) =>
+                n.prayer == entry.prayer &&
+                n.id ==
+                    notificationIdFor(
+                      DateTime(2026, 4, day),
+                      entry.prayer.index,
+                    ),
+          );
+          expect(notification.scheduledAt, entry.time);
+        }
+      }
     });
 
     test('معرفات النافذة فريدة وتغطي أمس حتى بعد ١٤ يومًا', () {
@@ -282,17 +299,11 @@ void main() {
       );
       expect(
         dhuhrOn(23).scheduledAt,
-        prayerWallTime(
-          DateTime(2026, 4, 23),
-          cairo(offset: 2).calculate(DateTime(2026, 4, 23)).dhuhr,
-        ),
+        cairo(offset: 2).calculate(DateTime(2026, 4, 23)).dhuhr,
       );
       expect(
         dhuhrOn(24).scheduledAt,
-        prayerWallTime(
-          DateTime(2026, 4, 24),
-          cairo(offset: 3).calculate(DateTime(2026, 4, 24)).dhuhr,
-        ),
+        cairo(offset: 3).calculate(DateTime(2026, 4, 24)).dhuhr,
       );
       // الفرق بين اليومين ساعة الانتقال تقريبًا، لا دقائق فلكية فقط.
       final jump = dhuhrOn(24).scheduledAt

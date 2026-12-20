@@ -1468,7 +1468,7 @@ class _MushafPageState extends State<MushafPage> {
                                     ),
                                     foregroundColor: p.primary,
                                     child: Text(
-                                      '$juz',
+                                      context.digits(juz),
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -1603,9 +1603,11 @@ class _MushafPageState extends State<MushafPage> {
                                       ),
                                     ),
                                     AccessibleIconButton(
-                                      label: 'إزالة العلامة المرجعية'.tr(
-                                        context.language,
-                                      ),
+                                      // تسمية مميزة لكل علامة: «إزالة»
+                                      // وحدها تتكرر في القائمة كلها.
+                                      label:
+                                          '${'إزالة العلامة المرجعية'.tr(context.language)} — '
+                                          '${s.surahAyah(context.language.surahName(b.surah, surah.name, surah.englishName), b.ayah)}',
                                       icon: Icons.bookmark_remove_outlined,
                                       color: ensureContrast(
                                         p.accent,
@@ -1641,7 +1643,7 @@ class _MushafPageState extends State<MushafPage> {
                                     ),
                                     foregroundColor: p.primary,
                                     child: Text(
-                                      '${surah.number}',
+                                      context.digits(surah.number),
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -2127,7 +2129,8 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
                                   child: Directionality(
                                     textDirection: TextDirection.rtl,
                                     child: Text(
-                                      '${surah.verses[i]}  ۝${i + 1}',
+                                      '${surah.verses[i]}  '
+                                      '۝${context.digits(i + 1)}',
                                       style: _text.ayahTextStyle(color: p.text),
                                     ),
                                   ),

@@ -1322,10 +1322,13 @@ class SupabaseFamilySyncRemote implements FamilySyncRemote {
       mySeats[seat.familyId] = seat;
     }
     if (mySeats.isEmpty) {
+      // لا عائلات بعد، لكن حالة الموافقة تُفحص فعليًا لا تُفترض:
+      // إعلان «المشاركة غير مفعّلة» يجب أن يظهر قبل إنشاء أول
+      // عائلة وإضافة أول طفل، لا بعدها.
       return FamilySnapshot(
         userId: userId,
         families: const [],
-        consentAvailable: true,
+        consentAvailable: await _probeConsentAvailable(credentials),
         fetchedAt: _clock(),
       );
     }
@@ -1474,6 +1477,11 @@ class SupabaseFamilySyncRemote implements FamilySyncRemote {
         consentAvailable = false;
         consentByMember.clear();
       }
+    } else {
+      // لا أطفال مرئيون بعد (عائلة أولياء فقط مثلًا): الحالة
+      // تُفحص لا تُفترض متاحة، فيظهر إعلان التعذّر قبل إضافة
+      // أول طفل لا بعدها.
+      consentAvailable = await _probeConsentAvailable(credentials);
     }
 
     // ٦) دعوات عائلات الولاية (وصفية فقط، بلا هاش).
@@ -2053,6 +2061,37 @@ class SupabaseFamilySyncRemote implements FamilySyncRemote {
         i,
         i + _idChunkSize > ids.length ? ids.length : i + _idChunkSize,
       );
+    }
+  }
+
+  /// فحص وجود جدول الموافقة وحده (صف واحد كحد أقصى، بلا قراءة
+  /// محتواه) حين لا أطفال مرئيين تُجلب موافقاتهم. غياب الجدول
+  /// أو رفض صلاحيته = مشاركة معطّلة معلنة وإدارة العائلة
+  /// تعمل؛ فشل نقل/معدل/مصادقة يفشل التحميل كله كغيره، فلا
+  /// يُعلن تعذّر خادمي لم يثبت.
+  Future<bool> _probeConsentAvailable(
+    ProgressSyncCredentials credentials,
+  ) async {
+    try {
+      await _sendRows(
+        credentials,
+        (client) => client.get(
+          _endpoint('family_progress_consents', {
+            'select': 'member_id',
+            'limit': '1',
+          }),
+          headers: _headers(credentials),
+        ),
+        consentEndpoint: true,
+      );
+      return true;
+    } on FamilySyncException catch (e) {
+      if (e.kind == FamilySyncErrorKind.network ||
+          e.kind == FamilySyncErrorKind.rateLimited ||
+          e.kind == FamilySyncErrorKind.unauthorized) {
+        rethrow;
+      }
+      return false;
     }
   }
 

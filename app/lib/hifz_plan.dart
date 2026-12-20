@@ -790,6 +790,11 @@ class HifzPlan {
       for (final e in events)
         if (_dateOnly(e.date) == today) e.chunkStartGlobal,
     };
+    final manzilDoneToday = {
+      for (final e in events)
+        if (_dateOnly(e.date) == today && e.kind == HifzTaskKind.manzil)
+          e.chunkStartGlobal,
+    };
 
     HifzRange rangeOf(
       HifzChunk chunk,
@@ -888,8 +893,25 @@ class HifzPlan {
             return _compareGlobal(a.startGlobal, b.startGlobal);
           });
       final extrasCap = slice.length.clamp(5, 15);
-      deferredOverdueCount = math.max(0, extras.length - extrasCap);
-      for (final chunk in extras.take(extrasCap)) {
+      // ما قُيّم اليوم من الإضافي يحسب من سقف اليوم ويظهر منجزًا:
+      // تقييمه كان يخرجه من المرشحين فيحل محله مؤجل آخر في اليوم
+      // نفسه، فيُعاد ملء السقف بلا نهاية ويتحول التراكم جدارًا
+      // مهما أنجز المستخدم، ولا يكتمل يومه أبدًا. نطاق منزل قُيّم
+      // اليوم وليس في حصة اليوم هو إضافي اليوم (الواجهة لا تعرض
+      // غيره)؛ إن تغيرت الحصة بعده بضمّ أو تكييف بقي منجزًا ظاهرًا
+      // بدل أن يختفي إنجازه.
+      final gradedExtras = [
+        for (final chunk in ordered)
+          if (!inSlice.contains(chunk.startGlobal) &&
+              manzilDoneToday.contains(chunk.startGlobal))
+            chunk,
+      ];
+      final pendingCap = math.max(0, extrasCap - gradedExtras.length);
+      deferredOverdueCount = math.max(0, extras.length - pendingCap);
+      for (final chunk in gradedExtras) {
+        manzil.add(rangeOf(chunk, HifzTaskKind.manzil, overdue: true));
+      }
+      for (final chunk in extras.take(pendingCap)) {
         manzil.add(rangeOf(chunk, HifzTaskKind.manzil, overdue: true));
       }
       for (final chunk in slice) {
@@ -1007,11 +1029,14 @@ class HifzPlan {
     if (signal.jobId.isEmpty || signal.jobId.length > 128) return this;
     if (aiSignals.any((s) => s.jobId == signal.jobId)) return this;
     if (aiSignals.any((s) => _dateOnly(s.date) == today)) return this;
-    final kept = [
+    var kept = [
       for (final s in aiSignals)
         if (!s.date.isBefore(today.subtract(const Duration(days: 90)))) s,
       HifzAiSignal(date: today, outcome: signal.outcome, jobId: signal.jobId),
     ];
+    // سقف قراءة JSON نفسه (٣٦٦): إشارات مستقبلية متراكمة بانزياح
+    // ساعة متكرر لا تجعل الخطة المحفوظة غير قابلة للقراءة.
+    if (kept.length > 366) kept = kept.sublist(kept.length - 366);
     return _copy(aiSignals: kept)._adaptAfter(today);
   }
 
@@ -1138,6 +1163,12 @@ class HifzPlan {
     if (rest) {
       days.add(day);
       days.sort();
+      // سقف قراءة JSON نفسه (٣٦٦٠): راحة يومية لعشر سنوات كانت
+      // تجعل الخطة المحفوظة غير قابلة للقراءة. يسقط الأقدم وحده؛
+      // راحة ماضية بعيدة لا أثر لها في مهام اليوم ولا سلسلته القريبة.
+      if (days.length > 3660) {
+        days.removeRange(0, days.length - 3660);
+      }
     } else {
       days.remove(day);
     }
@@ -1168,6 +1199,8 @@ class HifzPlan {
           .inDays,
     );
     final base = math.min(chunk.intervalDays, elapsed);
+    // العدّادات تتشبع عند سقف قراءة JSON (١٠٠٠٠٠) فلا تجعل
+    // تقييمًا واحدًا الخطة المحفوظة غير قابلة للقراءة.
     final (interval, ease, reps, lapses) = switch (outcome) {
       ReviewOutcome.mastered => (
         _growInterval(chunk, base: base, mastered: true),
@@ -1177,13 +1210,13 @@ class HifzPlan {
           _maxEase,
           chunk.easeFactor + (elapsed >= chunk.intervalDays ? 0.15 : 0.05),
         ),
-        chunk.repetitions + 1,
+        math.min(100000, chunk.repetitions + 1),
         chunk.lapses,
       ),
       ReviewOutcome.passed => (
         _growInterval(chunk, base: base, mastered: false),
         chunk.easeFactor,
-        chunk.repetitions + 1,
+        math.min(100000, chunk.repetitions + 1),
         chunk.lapses,
       ),
       ReviewOutcome.struggled => (
@@ -1192,7 +1225,7 @@ class HifzPlan {
         (base ~/ 2).clamp(1, 7),
         math.max(_minEase, chunk.easeFactor - 0.2),
         math.max(0, chunk.repetitions - 1),
-        chunk.lapses + 1,
+        math.min(100000, chunk.lapses + 1),
       ),
     };
     return chunk.copyWith(
@@ -1229,7 +1262,11 @@ class HifzPlan {
     final covered = _coveredGlobals();
     final fresh = <int>{};
     for (final position in memorized) {
-      if (position.ayah > index.data.surah(position.surah).ayahCount) continue;
+      // موضع مستحيل (سورة خارج ١..١١٤ أو آية صفر/سالبة/فوق طول
+      // السورة) يُتجاهل: آية صفر كانت تبني نطاقًا يبدأ قبل المصحف
+      // فترفضه قراءة JSON لاحقًا وتضيع الخطة كلها، وسورة مستحيلة
+      // كانت ترمي بدل التجاهل المعلن.
+      if (!position.isValidPosition) continue;
       final global = index.globalOf(position);
       if (!covered.contains(global)) fresh.add(global);
     }
@@ -1275,8 +1312,12 @@ class HifzPlan {
   }
 
   /// تغيير الإعدادات (المقدار/السبقي/الدورة)؛ النطاقات والسجل كما هي.
-  HifzPlan withSettings(HifzSettings newSettings) =>
-      _copy(settings: newSettings);
+  /// نقطة بداية مستحيلة تُرفض كما عند الإنشاء، فلا يبني السبق
+  /// التالي نطاقًا خارج المصحف.
+  HifzPlan withSettings(HifzSettings newSettings) {
+    _checkStart(index, newSettings);
+    return _copy(settings: newSettings);
+  }
 
   HifzPlan _copy({
     HifzSettings? settings,
@@ -1284,15 +1325,24 @@ class HifzPlan {
     List<HifzEvent>? events,
     HifzAdaptiveState? adaptive,
     List<HifzAiSignal>? aiSignals,
-  }) => HifzPlan._(
-    index: index,
-    settings: settings ?? this.settings,
-    startDate: startDate,
-    chunks: chunks ?? this.chunks,
-    events: events ?? this.events,
-    adaptive: adaptive ?? this.adaptive,
-    aiSignals: aiSignals ?? this.aiSignals,
-  );
+  }) {
+    // سقف الأحداث نفسه الذي تقبله قراءة JSON (٥٠٠٠٠): تقييم عشرات
+    // النطاقات يوميًا كان يبلغه في نحو سنتين، فتُحفظ خطة ترفضها
+    // القراءة التالية وتضيع كلها. يبقى الأحدث (نوافذ التكييف
+    // والسلسلة القريبة) ويسقط الأقدم وحده، كما في دمج المزامنة.
+    final keptEvents = events ?? this.events;
+    return HifzPlan._(
+      index: index,
+      settings: settings ?? this.settings,
+      startDate: startDate,
+      chunks: chunks ?? this.chunks,
+      events: keptEvents.length > 50000
+          ? keptEvents.sublist(keptEvents.length - 50000)
+          : keptEvents,
+      adaptive: adaptive ?? this.adaptive,
+      aiSignals: aiSignals ?? this.aiSignals,
+    );
+  }
 
   // ----- حسابات داخلية -----
 
@@ -1615,6 +1665,7 @@ class HifzPlan {
 }
 
 bool _isValidStart(WirdMushafIndex index, HifzSettings settings) =>
+    settings.start.isValidPosition &&
     settings.start.ayah <= index.data.surah(settings.start.surah).ayahCount;
 
 void _checkStart(WirdMushafIndex index, HifzSettings settings) {

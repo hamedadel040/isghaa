@@ -397,7 +397,8 @@ void main() {
         }
       }
       expect(
-        find.textContaining('۝255'),
+        // رقم الآية بأرقام لغة الواجهة (مشرقية للعربية).
+        find.textContaining(RegExp(r'۝(255|٢٥٥)')),
         findsWidgets,
         reason: '${language.name} وصل لآية الكرسي',
       );

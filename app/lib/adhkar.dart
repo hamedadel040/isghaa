@@ -588,6 +588,10 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
     _generation++;
     setState(() {
       _rollDayIfNeeded();
+      // التفاعل نفسه اختيار للفئة: عبور منتصف الليل صفّر الاختيار
+      // أعلاه، فبلا هذا يُحفظ موضع فئة المساء مثلًا بينما يعود
+      // فتح الشاشة لفئة الصباح الأولى كأن المستخدم لم يكن هنا.
+      _selectedId = category.id;
       act(_counterFor(category));
     });
     _persist();

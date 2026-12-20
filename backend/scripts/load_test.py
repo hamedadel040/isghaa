@@ -244,8 +244,10 @@ async def run_scenario(
     delay_seconds: float,
     max_concurrency: int = 2,
     queue_max_size: int = 1000,
-    daily_quota_minutes: float = 10_000.0,
-    rate_limit_per_minute: int = 1_000_000,
+    # Effectively-unlimited for these scenarios, at the
+    # Settings ceilings (config rejects bound-disabling values).
+    daily_quota_minutes: float = 1440.0,
+    rate_limit_per_minute: int = 10_000,
     single_identity: bool = False,
     identities: list[str] | None = None,
     queue_max_waiting_per_identity: int = 16,
@@ -1110,8 +1112,8 @@ def _serve_child(argv: list[str]) -> int:
     parser.add_argument("--delay", type=float, required=True)
     parser.add_argument("--max-concurrency", type=int, default=2)
     parser.add_argument("--queue-max-size", type=int, default=1000)
-    parser.add_argument("--daily-quota-minutes", type=float, default=10_000.0)
-    parser.add_argument("--rate-limit-per-minute", type=int, default=1_000_000)
+    parser.add_argument("--daily-quota-minutes", type=float, default=1440.0)
+    parser.add_argument("--rate-limit-per-minute", type=int, default=10_000)
     parser.add_argument("--queue-max-waiting-per-identity", type=int,
                         default=16)
     parser.add_argument("--tmp-dir", type=Path, required=True)

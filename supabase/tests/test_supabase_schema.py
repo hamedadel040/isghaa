@@ -470,6 +470,18 @@ class ConsentContractTest(unittest.TestCase):
             SQL_LOWER.count("consent not allowed"), 6
         )
 
+    def test_preexisting_child_summaries_purged_at_apply(self):
+        # Summaries written under migrations 1-3 have no consent
+        # row by definition; applying migration 5 must purge
+        # child summaries, not leave them visible to guardians.
+        self.assertRegex(
+            SQL_LOWER,
+            r"delete\s+from\s+public\.member_progress\s+p\s+"
+            r"using\s+public\.family_members\s+m\s+"
+            r"where\s+m\.id\s*=\s*p\.member_id\s+"
+            r"and\s+m\.role\s*=\s*'child'",
+        )
+
     def test_seat_change_fails_closed(self):
         self.assertIn(
             "after update of role, profile_id, age_years", SQL_LOWER

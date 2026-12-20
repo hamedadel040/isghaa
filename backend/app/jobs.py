@@ -316,6 +316,19 @@ class JobQueue:
 
     # -- lifecycle -----------------------------------------------------
     async def start(self) -> None:
+        if self._workers:
+            # Already running: a second start (re-entered lifespan)
+            # must not spawn a duplicate worker pool that stop()
+            # can no longer cancel (it only tracks the newest
+            # list), silently doubling model concurrency.
+            return
+        if self._closed:
+            # Restart after stop: fresh condition, because after a
+            # stop on a previous event loop the old one may be
+            # bound to that loop. (First start keeps the original
+            # so a submit that raced ahead of start() still
+            # notifies the workers through the same condition.)
+            self._condition = asyncio.Condition()
         self._closed = False
         self._workers = [
             asyncio.create_task(self._worker(), name=f"isghaa-worker-{i}")

@@ -7,7 +7,9 @@
 # small machines; worse, a killed compiler has been observed to
 # leave `flutter test` exiting 0 with a truncated log, which CI
 # then reported as PASS. Chunking bounds peak memory, and every
-# chunk must print "All tests passed" or this script fails.
+# chunk must end with a success summary naming a positive test
+# count (old "+N: All tests passed!" or current "🎉 N tests
+# passed.") or this script fails.
 #
 # Usage: run-flutter-tests.sh <flutter-bin> [extra flutter test args...]
 # Env:   CI_FLUTTER_TEST_CHUNK  files per chunk (default 12)
@@ -21,9 +23,11 @@ case "$chunk_size" in
 esac
 
 # Run from app/ (check-app.sh cd's there). Sorted for determinism.
-mapfile -t test_files < <(printf '%s\n' test/*_test.dart | sort)
+# Recursive, like `flutter test` itself: a future test/<dir>/*_test.dart
+# must not be silently skipped by CI while passing locally.
+mapfile -t test_files < <(find test -type f -name '*_test.dart' | sort)
 if [ "${#test_files[@]}" -eq 0 ] || [ ! -e "${test_files[0]}" ]; then
-  echo "FAIL: no test/*_test.dart files found from $(pwd)" >&2
+  echo "FAIL: no test/**/*_test.dart files found from $(pwd)" >&2
   exit 2
 fi
 
@@ -50,13 +54,27 @@ while [ "$index" -lt "$total" ]; do
     exit 1
   fi
   # Guard against a compiler OOM that exits 0 with a cut log:
-  # a real green chunk always ends with this line and never
-  # reports a loading error.
-  if ! grep -q "All tests passed" "$tmp_log"; then
-    echo "FAIL: chunk $chunk_no exited 0 without 'All tests passed'" >&2
-    echo "      (truncated log / dead compiler must not pass CI)" >&2
+  # a real green chunk ends with a success summary naming how
+  # many tests passed, and never reports a loading error. Both
+  # summary spellings are accepted — old Flutter printed
+  # "+175: All tests passed!", current Flutter prints
+  # "🎉 175 tests passed." (GitHub run 50612980941 failed CI on
+  # exactly this) — but the count must be present and positive,
+  # and the summary must sit at the tail of the log, so a
+  # truncated log or a zero-test chunk cannot pass.
+  esc="$(printf '\033')"
+  passed_count="$(sed "s/${esc}\[[0-9;]*[A-Za-z]//g" "$tmp_log" \
+    | tail -n 20 \
+    | grep -oE '\+[0-9]+: All tests passed|🎉 [0-9]+ tests? passed\.' \
+    | tail -n 1 | grep -oE '[0-9]+' | head -n 1 || true)"
+  if [ -z "$passed_count" ] || [ "$passed_count" -eq 0 ]; then
+    echo "FAIL: chunk $chunk_no exited 0 without a success summary" >&2
+    echo "      naming a positive test count ('+N: All tests passed'" >&2
+    echo "      or '🎉 N tests passed.'); truncated log / dead" >&2
+    echo "      compiler / zero tests must not pass CI" >&2
     exit 1
   fi
+  echo "== chunk $chunk_no: $passed_count tests passed"
   if grep -qE "loading .* \[E\]|compiler exited unexpectedly" "$tmp_log"; then
     echo "FAIL: chunk $chunk_no log contains a loading/compiler error" >&2
     exit 1
