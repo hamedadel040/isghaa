@@ -2222,7 +2222,11 @@ class AnalysisClient {
         recordingContext: recordingContext,
         idempotentResume: isSubmission,
       );
-    } on SocketException catch (e) {
+    } on IOException catch (e) {
+      // SocketException وHandshakeException (TLS) وHttpException
+      // كلها IOException: حصر التصنيف في Socket وحده كان يترك
+      // فشل TLS يهرب خامًا من العميل ويعلّق المتحكم في
+      // uploading بلا خطأ مصنّف ولا زر إعادة.
       throw AnalysisNetworkException(
         cause: e,
         mayHaveReachedServer: isSubmission,
@@ -2988,6 +2992,27 @@ class AnalysisController extends ChangeNotifier {
             'Berkas rekaman tidak ditemukan di perangkat ini, jadi '
             'tidak ada yang diunggah. Rekam lagi; mencoba lagi apa '
             'adanya tidak akan berhasil.',
+      );
+      _retryNotice = null;
+      _set(AnalysisPhase.error);
+      return null;
+    } catch (_) {
+      // عقد المتحكم «لا يرمي للواجهة»: أي فشل غير مصنّف من
+      // عميل/مخزن هوية مخصص ينتهي خطأ خادم معلنًا، لا مرحلة
+      // uploading معلّقة تمنع أي محاولة تالية. لا تفاصيل خام.
+      _error = const AnalysisClientException(
+        code: 'INTERNAL_ERROR',
+        kind: AnalysisErrorKind.serverError,
+        canRetryManually: true,
+        messageAr:
+            'حدث خطأ غير متوقع أثناء التحليل. تسجيلك محفوظ على '
+            'جهازك، ويمكنك إعادة المحاولة.',
+        messageEn:
+            'An unexpected error occurred during analysis. Your '
+            'recording is saved on your device and you can retry.',
+        messageId:
+            'Terjadi kesalahan tak terduga selama analisis. Rekaman '
+            'Anda tersimpan di perangkat dan Anda dapat mencoba lagi.',
       );
       _retryNotice = null;
       _set(AnalysisPhase.error);

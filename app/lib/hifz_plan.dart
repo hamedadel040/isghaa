@@ -223,8 +223,12 @@ class HifzAdaptiveState {
       other is HifzAdaptiveState &&
       other.enabled == enabled &&
       other.level == level &&
-      other.restDays.length == restDays.length &&
-      other.restDays.every(restDays.contains) &&
+      // أيام الراحة مجموعة لا قائمة مرتبة: الترتيب لا يغيّر
+      // المعنى، والتكرار لا يصنع يومًا آخر. المقارنة القديمة
+      // (طول + احتواء) ساوَت [أ،أ] بـ[أ،ب]، وhash المرتب
+      // خالف المساواة فدخلت النسختان مجموعة واحدة معًا.
+      other.restDays.toSet().length == restDays.toSet().length &&
+      other.restDays.toSet().containsAll(restDays) &&
       other.lastAdjustmentKind == lastAdjustmentKind &&
       other.lastAdjustmentOn == lastAdjustmentOn &&
       other.lastAdjustmentSource == lastAdjustmentSource;
@@ -233,7 +237,7 @@ class HifzAdaptiveState {
   int get hashCode => Object.hash(
     enabled,
     level,
-    Object.hashAll(restDays),
+    Object.hashAllUnordered(restDays.toSet()),
     lastAdjustmentKind,
     lastAdjustmentOn,
     lastAdjustmentSource,
@@ -782,6 +786,18 @@ class HifzPlan {
 
   HifzDayTasks tasksFor(DateTime date) {
     final today = _dateOnly(date);
+    // قبل يوم بدء الخطة لا مهام أصلًا (ساعة رجعت/استعادة): كان
+    // يُعرض سبق ومراجعات بأزرار تقييم لا أثر لها، لأن الإنجاز
+    // والتقييم قبل البدء مرفوضان في completeSabaq/gradeChunk،
+    // فيبدو التطبيق معطّلًا. الفراغ هنا هو الصدق نفسه.
+    if (today.isBefore(startDate)) {
+      return HifzDayTasks(
+        date: today,
+        sabaq: null,
+        sabqi: const [],
+        manzil: const [],
+      );
+    }
     if (isRestDay(today)) {
       return HifzDayTasks(
         date: today,

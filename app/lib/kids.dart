@@ -326,11 +326,13 @@ class ParentLock {
   /// format or a predictable PIN (see [isWeakPin]).
   void setPin(String pin, {Random? random}) {
     final normalized = normalizePin(pin);
+    // بلا ArgumentError.value: قيمة PIN سر ولي الأمر، ولا تدخل
+    // نص استثناء قد يصل سجلًا أو تقرير عطل.
     if (!isValidPin(normalized)) {
-      throw ArgumentError.value(pin, 'pin', 'must be 4-8 digits');
+      throw ArgumentError('pin must be 4-8 digits');
     }
     if (isWeakPin(normalized)) {
-      throw ArgumentError.value(pin, 'pin', 'too predictable');
+      throw ArgumentError('pin too predictable');
     }
     final rng = random ?? Random.secure();
     final salt = [for (var i = 0; i < 16; i++) rng.nextInt(256)];

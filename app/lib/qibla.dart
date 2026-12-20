@@ -360,7 +360,10 @@ class _QiblaPageState extends State<QiblaPage> {
           stream: _headingStream,
           builder: (context, snapshot) {
             // حساس يبث NaN/لانهاية يُعامل كغياب حساس لا كاتجاه.
-            final rawHeading = snapshot.data;
+            // وخطأ في التيار بعد قراءة صالحة: AsyncSnapshot يحتفظ
+            // بآخر قيمة مع الخطأ، فبلا فحص hasError تبقى البوصلة
+            // مجمّدة على اتجاه قديم كأنه حيّ.
+            final rawHeading = snapshot.hasError ? null : snapshot.data;
             final sensorHeading = rawHeading != null && rawHeading.isFinite
                 ? rawHeading
                 : null;

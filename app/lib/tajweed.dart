@@ -668,7 +668,10 @@ class TajweedProgress {
       completed: true,
       bestCorrect: isBest ? correct : previous.bestCorrect,
       bestTotal: isBest ? total : previous.bestTotal,
-      attempts: previous.attempts + 1,
+      // سقف الحفظ نفسه في fromJson: محاولة بعد 100000 كانت
+      // تُحفظ 100001 فيرفضها فكّ الترميز عند الفتح التالي
+      // ويضيع إتمام الدرس وأفضل نتيجته صامتًا.
+      attempts: previous.attempts >= 100000 ? 100000 : previous.attempts + 1,
     );
   }
 

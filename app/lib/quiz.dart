@@ -1156,11 +1156,26 @@ class QuizResultRecord {
         probe.day != day ||
         probe.hour != hour ||
         probe.minute != minute ||
-        probe.second != second) {
+        probe.second != second ||
+        !_isRealUtcOffset(match.group(7))) {
       return null;
     }
     return DateTime.tryParse(raw);
   }
+}
+
+/// إزاحة منطقة زمنية واقعية (-12:00..+14:00): `tryParse` يطبّع
+/// ‎+99:99‎ إلى أيام سابقة صامتًا، فيُحسب الطابع في يوم لم يقع فيه.
+bool _isRealUtcOffset(String? offset) {
+  if (offset == null || offset == 'Z') return true;
+  final sign = offset.startsWith('-') ? -1 : 1;
+  final digits = offset.substring(1).replaceAll(':', '');
+  final minutes =
+      sign *
+      (int.parse(digits.substring(0, 2)) * 60 + int.parse(digits.substring(2)));
+  return int.parse(digits.substring(2)) <= 59 &&
+      minutes >= -12 * 60 &&
+      minutes <= 14 * 60;
 }
 
 /// تاريخ جلسات المستخدم على هذا الجهاز، الأحدث أولًا، بحد أقصى

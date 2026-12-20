@@ -314,11 +314,16 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
   /// و+1 إن بدأ قبله بيوم. يُحفظ على الجهاز فقط.
   int _offsetDays = 0;
 
+  /// اختار المستخدم قيمة قبل اكتمال قراءة المحفوظ الابتدائية:
+  /// القراءة المتأخرة كانت تدهس اختياره المعروض والمحفوظ
+  /// بقيمة ما قبل اختياره حتى إعادة فتح الصفحة.
+  bool _offsetTouched = false;
+
   @override
   void initState() {
     super.initState();
     loadSavedHijriOffsetDays().then((value) {
-      if (mounted && value != _offsetDays) {
+      if (mounted && !_offsetTouched && value != _offsetDays) {
         setState(() => _offsetDays = value);
       }
     });
@@ -333,6 +338,7 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
 
   Future<void> _setOffset(int value) async {
     final previous = _offsetDays;
+    _offsetTouched = true;
     setState(() => _offsetDays = value);
     var saved = false;
     try {

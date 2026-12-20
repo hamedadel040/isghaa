@@ -304,7 +304,12 @@ class _ZakatPageState extends State<ZakatPage> {
         signed: true,
       ),
       inputFormatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'[0-9٠-٩۰-۹.,٫٬\- ]')),
+        // المسافات غير القابلة للكسر/الضيقة فواصل آلاف عند
+        // اللصق من بنك/جدول؛ حذفها هنا كان يلصق الأرقام
+        // («12 34» بمسافة ضيقة تصير 1234) قبل أن يراها المحلّل.
+        FilteringTextInputFormatter.allow(
+          RegExp('[0-9٠-٩۰-۹.,٫٬\\- \u00A0\u202F\u2009]'),
+        ),
       ],
       textDirection: TextDirection.ltr,
       textAlign: TextAlign.right,

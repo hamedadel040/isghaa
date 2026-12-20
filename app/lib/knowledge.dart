@@ -154,7 +154,12 @@ class KnowledgeData {
         .where((term) => term.isNotEmpty)
         .take(20)
         .toList();
-    if (terms.isEmpty) return List.of(scope);
+    if (terms.isEmpty) {
+      // استعلام فارغ فعلًا يعيد النطاق، أما تشكيل/تطويل وحده
+      // فيُطبَّع إلى لا شيء: إرجاع كل المداخل «نتائج» له بحثًا
+      // لم يطلب شيئًا يضلّل عدّاد النتائج وقائمة البحث.
+      return query.trim().isEmpty ? List.of(scope) : const [];
+    }
     return [
       for (final item in scope)
         if (terms.every(item.haystack.contains)) item,

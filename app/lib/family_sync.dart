@@ -841,11 +841,27 @@ class FamilySyncEngine {
     );
   }
 
+  /// العضو يجب أن يكون عضو عائلة العرض نفسه ببياناته نفسها:
+  /// عرض عائلة أنا وليّها لا يمنح سلطة على مقعد عائلة أخرى،
+  /// ومعرّف مقعد وحده ببيانات مزيّفة (عمر/حساب/دور مختلف) لا
+  /// يبني موافقة أو دفعًا على موافقة المقعد الحقيقي. الخادم
+  /// يفرض RLS أصلًا؛ هذا إغلاق عميل قبل الشبكة كما وعدت الطبقة.
+  void _requireMemberInView(
+    ServerFamilyView view,
+    ServerFamilyMember member,
+    FamilySyncErrorKind kind,
+  ) {
+    if (member.familyId != view.family.id || !view.members.contains(member)) {
+      throw FamilySyncException(kind);
+    }
+  }
+
   Future<void> grantConsent({
     required ServerFamilyView view,
     required ServerFamilyMember member,
     required bool consentAvailable,
   }) async {
+    _requireMemberInView(view, member, FamilySyncErrorKind.consentNotAllowed);
     if (!consentAvailable) {
       throw const FamilySyncException(FamilySyncErrorKind.consentUnavailable);
     }
@@ -864,6 +880,7 @@ class FamilySyncEngine {
     required ServerFamilyMember member,
     required bool consentAvailable,
   }) async {
+    _requireMemberInView(view, member, FamilySyncErrorKind.consentNotAllowed);
     if (!consentAvailable) {
       throw const FamilySyncException(FamilySyncErrorKind.consentUnavailable);
     }
@@ -883,6 +900,7 @@ class FamilySyncEngine {
     required ServerFamilyMember member,
     required bool consentAvailable,
   }) async {
+    _requireMemberInView(view, member, FamilySyncErrorKind.consentNotAllowed);
     if (!consentAvailable) {
       throw const FamilySyncException(FamilySyncErrorKind.consentUnavailable);
     }
@@ -906,6 +924,7 @@ class FamilySyncEngine {
     required MemberProgress progress,
     required bool consentAvailable,
   }) async {
+    _requireMemberInView(view, member, FamilySyncErrorKind.forbidden);
     progress.validate();
     if (member.isChild) {
       final status = view.consentStatusOf(
@@ -938,6 +957,7 @@ class FamilySyncEngine {
     required ServerFamilyView view,
     required ServerFamilyMember member,
   }) async {
+    _requireMemberInView(view, member, FamilySyncErrorKind.forbidden);
     if (!view.iAmGuardian && !member.isMe) {
       throw const FamilySyncException(FamilySyncErrorKind.forbidden);
     }
@@ -2104,12 +2124,14 @@ class SupabaseFamilySyncRemote implements FamilySyncRemote {
       );
       return true;
     } on FamilySyncException catch (e) {
-      if (e.kind == FamilySyncErrorKind.network ||
-          e.kind == FamilySyncErrorKind.rateLimited ||
-          e.kind == FamilySyncErrorKind.unauthorized) {
-        rethrow;
+      // التعذّر المعلن لغياب الجدول/الدالة أو رفض صلاحيته فقط:
+      // خطأ خادم (500) أو رد مشوّه كانا يتحولان «المشاركة غير
+      // مفعّلة» فيُخفى عطل حقيقي خلف حالة متوقعة قبل migration.
+      if (e.kind == FamilySyncErrorKind.consentUnavailable ||
+          e.kind == FamilySyncErrorKind.forbidden) {
+        return false;
       }
-      return false;
+      rethrow;
     }
   }
 

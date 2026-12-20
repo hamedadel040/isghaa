@@ -626,14 +626,14 @@ class ConsentAgeTransitionTest(unittest.TestCase):
         self.assertTrue(matches)
         return matches[-1].group(1).lower()
 
-    def test_migration_7_is_last_and_function_only(self):
-        last = MIGRATIONS[-1]
-        self.assertEqual(
-            last.name,
-            "20261220183000_family_consent_age_transition.sql",
+    def test_migration_7_is_function_only(self):
+        migration_7 = next(
+            p for p in MIGRATIONS
+            if p.name
+            == "20261220183000_family_consent_age_transition.sql"
         )
         body = strip_comments(
-            last.read_text(encoding="utf-8")).lower()
+            migration_7.read_text(encoding="utf-8")).lower()
         for banned in ("create table", "create policy",
                        "create trigger", "alter table",
                        "drop "):
@@ -662,6 +662,60 @@ class ConsentAgeTransitionTest(unittest.TestCase):
         self.assertIn(
             "old.profile_id is not null and new.profile_id is null",
             body)
+
+
+class ConsentRegrantPurgeTest(unittest.TestCase):
+    """Migration 8: a fresh grant by a linked minor resets
+    guardian confirmation, so the summary shared under the
+    earlier confirmed consent must be purged in the same
+    transaction instead of staying visible with no active
+    consent."""
+
+    def final_grant_body(self):
+        matches = list(re.finditer(
+            r"create\s+or\s+replace\s+function\s+"
+            r"public\.grant_progress_consent\(\s*"
+            r"p_member_id uuid,\s*p_consent_version int\s*\)"
+            r".*?as\s+\$\$(.*?)\$\$;",
+            SQL, re.IGNORECASE | re.DOTALL,
+        ))
+        self.assertTrue(matches)
+        return matches[-1].group(1).lower()
+
+    def test_migration_8_is_last_and_function_only(self):
+        last = MIGRATIONS[-1]
+        self.assertEqual(
+            last.name,
+            "20261220220000_family_consent_regrant_purge.sql",
+        )
+        body = strip_comments(
+            last.read_text(encoding="utf-8")).lower()
+        for banned in ("create table", "create policy",
+                       "create trigger", "alter table",
+                       "drop "):
+            self.assertNotIn(banned, body)
+        self.assertNotRegex(
+            body, r"grant\s+(select|insert|update|delete)")
+        self.assertEqual(body.count("security definer"), 1)
+        self.assertEqual(body.count("set search_path = ''"), 1)
+
+    def test_regrant_by_linked_minor_purges_summary(self):
+        body = self.final_grant_body()
+        # Confirmation reset happens in the upsert, then the
+        # pending-basis purge deletes the shared summary.
+        reset_at = body.index("guardian_confirmed_by = null")
+        purge_at = body.index(
+            "delete from public.member_progress")
+        self.assertLess(reset_at, purge_at)
+        self.assertIn("v_member.profile_id is not null", body)
+        self.assertIn("v_member.age_years < 18", body)
+        self.assertIn("p.member_id = v_member.id", body)
+        # Migration-5 caller rules survive the replacement: a
+        # guardian still cannot consent for a linked account,
+        # and a managed adult seat still cannot be consented for.
+        self.assertIn("v_member.profile_id <> v_uid", body)
+        self.assertIn("v_member.age_years >= 18", body)
+        self.assertIn("private.is_family_guardian", body)
 
 
 class DocsTest(unittest.TestCase):

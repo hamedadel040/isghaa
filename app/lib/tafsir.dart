@@ -86,6 +86,12 @@ class TafsirData {
 
   static TafsirData? _cached;
 
+  /// مصدر [_cached]: الـbundle الذي قُرئ منه. كاش حزمة محقونة
+  /// (seam اختبار/معاينة) كان يُقدَّم لنداء افتراضي لاحق كأنه
+  /// asset التطبيق، والعكس: نداء بحزمة أخرى يأخذ كاش الافتراضي
+  /// ولا يقرأ حزمته أصلًا. الكاش صالح لمصدره وحده.
+  static AssetBundle? _cachedSource;
+
   /// تحميل جارٍ يُشارَك بين النداءات المتزامنة على المسار
   /// الافتراضي: بدونه كل نداء قبل اكتمال الأول يحلّل 2.53MB
   /// نسخةً إضافية. [bundle] محقون seam اختبار فلا يُشارَك.
@@ -95,7 +101,10 @@ class TafsirData {
   static var _generation = 0;
 
   static Future<TafsirData> load({AssetBundle? bundle}) {
-    if (_cached != null) return Future.value(_cached);
+    final source = bundle ?? rootBundle;
+    if (_cached != null && identical(_cachedSource, source)) {
+      return Future.value(_cached);
+    }
     if (bundle != null) return _load(bundle, _generation);
     final loading = _loading;
     if (loading != null) return loading;
@@ -113,7 +122,10 @@ class TafsirData {
     final raw = await assets.loadString(tafsirAssetPath);
     try {
       final data = parse(raw);
-      if (generation == _generation) _cached = data;
+      if (generation == _generation) {
+        _cached = data;
+        _cachedSource = assets;
+      }
       return data;
     } finally {
       // النص الخام (2.53MB) لا يبقى في كاش الـbundle بعد التحليل؛
@@ -127,12 +139,14 @@ class TafsirData {
   static void releaseCache() {
     _generation++;
     _cached = null;
+    _cachedSource = null;
   }
 
   @visibleForTesting
   static void clearCacheForTesting() {
     _generation++;
     _cached = null;
+    _cachedSource = null;
     _loading = null;
   }
 

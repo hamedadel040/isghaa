@@ -556,13 +556,23 @@ class SupabaseAuthClient implements AccountAuthPort {
     if (json['access_token'] is String) {
       return SignUpSignedIn(_sessionFrom(json));
     }
+    // انتظار التأكيد يُدّعى فقط برد GoTrue المفهوم: مستخدم
+    // بمعرّف وبريد يطابق المطلوب (بلا حساسية حالة) ولا جلسة.
+    // جسم فارغ/مشوّه أو بريد شخص آخر كان يظهر «أُنشئ حسابك
+    // وأكّد بريدك» بلا أي دليل إنشاء.
     final user = json['user'];
+    final userId = user is Map<String, dynamic> ? user['id'] : null;
     final confirmedEmail = user is Map<String, dynamic> ? user['email'] : null;
-    return SignUpNeedsEmailConfirmation(
-      confirmedEmail is String && confirmedEmail.isNotEmpty
-          ? confirmedEmail
-          : email.trim(),
-    );
+    if (json['session'] != null ||
+        userId is! String ||
+        userId.isEmpty ||
+        userId.length > 128 ||
+        confirmedEmail is! String ||
+        !isPlausibleEmail(confirmedEmail) ||
+        confirmedEmail.trim().toLowerCase() != email.trim().toLowerCase()) {
+      throw const AccountAuthException(AccountErrorKind.server);
+    }
+    return SignUpNeedsEmailConfirmation(confirmedEmail.trim());
   }
 
   @override

@@ -127,19 +127,19 @@ void main() {
       // بالتسمية الدلالية لا بترتيب البناء: القائمة كسولة
       // فالصفوف المبنية تتغير مع التمرير.
       await tester.scrollUntilVisible(
-        find.bySemanticsLabel('إشارة مرجعية — الآية ٢'),
+        find.bySemanticsLabel('إشارة مرجعية — سورة الكهف، الآية ٢'),
         100,
         scrollable: find.byType(Scrollable).last,
       );
       await tapAndPump(
         tester,
-        find.bySemanticsLabel('إشارة مرجعية — الآية ٢'),
+        find.bySemanticsLabel('إشارة مرجعية — سورة الكهف، الآية ٢'),
         milliseconds: 200,
       );
       expect(find.byIcon(Icons.bookmark), findsOneWidget);
       await tapAndPump(
         tester,
-        find.bySemanticsLabel('حفظت هذه الآية — الآية ٢'),
+        find.bySemanticsLabel('حفظت هذه الآية — سورة الكهف، الآية ٢'),
         milliseconds: 200,
       );
       expect(find.byIcon(Icons.check_circle), findsOneWidget);

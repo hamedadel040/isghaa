@@ -544,9 +544,14 @@ class AdhkarView extends StatefulWidget {
 }
 
 class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
-  late final AdhkarProgressStore _store =
-      widget.store ?? SharedPrefsAdhkarProgressStore();
-  late final Future<AdhkarData> _future = _load();
+  AdhkarProgressStore? _storeOverride;
+  AdhkarProgressStore get _store =>
+      _storeOverride ??= widget.store ?? SharedPrefsAdhkarProgressStore();
+  late Future<AdhkarData> _future = _load();
+
+  /// جيل التحميل: تغيير البيانات/المخزن من الوالد يعيد التحميل،
+  /// وتحميل أقدم يكتمل بعده لا يطبّق حالته فوق الأحدث.
+  int _loadGeneration = 0;
 
   String? _selectedId;
   final Map<String, DhikrCounter> _counters = {};
@@ -575,7 +580,9 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
   /// الاستئناف فتدهسها الحالة العائدة، ولا وميض عدّاد من الصفر.
   /// فشل قراءة الحالة (قرص/قناة) يعني بداية جديدة لا شاشة معطلة.
   Future<AdhkarData> _load() async {
+    final generation = ++_loadGeneration;
     final data = widget.data ?? await AdhkarData.load();
+    if (generation != _loadGeneration) return data;
     _knownCategoryIds = {for (final c in data.categories) c.id};
     AdhkarProgress? saved;
     try {
@@ -586,10 +593,27 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
     } catch (_) {
       saved = null;
     }
+    if (generation != _loadGeneration) return data;
     _lastKnownEncoded = saved?.encode();
     _applySaved(saved);
     _loaded = true;
     return data;
+  }
+
+  @override
+  void didUpdateWidget(AdhkarView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // بيانات/مخزن جديدان من الوالد (تحديث محتوى أو استبدال
+    // مخزن): بلا إعادة تحميل تبقى الشاشة على البيانات والمخزن
+    // الأولين ما دامت حية في IndexedStack، وتحفظ في مخزن لم
+    // يعد مخزنها.
+    if (!identical(widget.data, oldWidget.data) ||
+        !identical(widget.store, oldWidget.store)) {
+      _storeOverride = null;
+      _loaded = false;
+      _generation++;
+      _future = _load();
+    }
   }
 
   /// تطبيق حالة مقروءة من القرص على الذاكرة: نفس اليوم تُستأنف،

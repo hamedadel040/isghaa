@@ -192,10 +192,16 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
                   mode == HifzAmountMode.ayahs ? s.hifzByAyahs : s.hifzByPages,
                 ),
                 selected: _mode == mode,
-                onSelected: (_) => setState(() {
-                  _mode = mode;
-                  _amount = _presets[_mode]![1];
-                }),
+                // ضغط الوضع المختار أصلًا ليس تبديلًا: كان يعيد
+                // المقدار المضبوط (٣٠ آية مثلًا) لافتراضي الوضع
+                // صامتًا فتُنشأ خطة بمقدار لم يختره المستخدم.
+                onSelected: (_) {
+                  if (_mode == mode) return;
+                  setState(() {
+                    _mode = mode;
+                    _amount = _presets[_mode]![1];
+                  });
+                },
               ),
           ],
         ),

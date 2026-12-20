@@ -802,6 +802,11 @@ class QuranData {
     List<String> alsoMatchNames = const [],
   }) {
     if (query.trim().isEmpty) return surahs;
+    // رقم ملتصق بالاسم بلا مسافة («البقرة2»/«baqara2»/«surah2»)
+    // كما يكتبه كثيرون: يُفصل عند حدّ الرقم/الحرف فيعمل فصل
+    // الرقم عن الاسم أدناه كما في الصورة ذات المسافة، بدل أن
+    // يفسد الرقم مطابقة الاسم فلا نتيجة أصلًا.
+    query = _splitGluedSurahNumber(query);
     var needle = normalizeArabic(query);
     if (needle == 'سوره') return surahs;
     if (needle.startsWith('سوره ')) needle = needle.substring(5);
@@ -964,6 +969,38 @@ String _foldLatinName(String input) {
     folded = folded.substring(0, folded.length - 1);
   }
   return folded;
+}
+
+/// يفصل رقمًا ملتصقًا بحرف عربي/لاتيني بمسافة («البقرة2» ←
+/// «البقرة 2»، و«2baqara» ← «2 baqara») حتى يفصله بحث السور
+/// عن الاسم. أسماء السور لا تحوي أرقامًا فلا يمسّ اسمًا مشروعًا،
+/// والمرجع «2:255» بلا حرف فلا يتغير.
+String _splitGluedSurahNumber(String input) {
+  bool isDigit(int u) =>
+      (u >= 0x30 && u <= 0x39) ||
+      (u >= 0x0660 && u <= 0x0669) ||
+      (u >= 0x06F0 && u <= 0x06F9);
+  // التشكيل الملتصق بالحرف الأخير («البقرةً2») حرفٌ لغرض الفصل،
+  // وإلا بقي الرقم داخل الإبرة بعد حذف التشكيل بالتطبيع.
+  bool isLetter(int u) =>
+      (u >= 0x41 && u <= 0x5A) ||
+      (u >= 0x61 && u <= 0x7A) ||
+      (u >= 0x0621 && u <= 0x065F) ||
+      u == 0x0670 ||
+      (u >= 0x066E && u <= 0x06D3 && !isDigit(u)) ||
+      (u >= 0x06D6 && u <= 0x06ED);
+  final buffer = StringBuffer();
+  var previous = 0;
+  for (final unit in input.codeUnits) {
+    if (previous != 0 &&
+        ((isDigit(previous) && isLetter(unit)) ||
+            (isLetter(previous) && isDigit(unit)))) {
+      buffer.writeCharCode(0x20);
+    }
+    buffer.writeCharCode(unit);
+    previous = unit;
+  }
+  return buffer.toString();
 }
 
 /// هل التوكن أرقام فقط (غربية أو عربية مشرقية/فارسية)؟

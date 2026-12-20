@@ -341,7 +341,8 @@ class SmartReminderLedger {
             stampProbe.month != stampParts[1] ||
             stampProbe.day != stampParts[2] ||
             stampProbe.hour != stampParts[3] ||
-            stampProbe.minute != stampParts[4]) {
+            stampProbe.minute != stampParts[4] ||
+            !_isRealUtcOffset(stamp.group(7))) {
           continue;
         }
         final at = DateTime.tryParse(value);
@@ -352,6 +353,20 @@ class SmartReminderLedger {
       return empty;
     }
   }
+}
+
+/// إزاحة منطقة زمنية واقعية (-12:00..+14:00): `tryParse` يطبّع
+/// ‎+99:99‎ إلى أيام سابقة صامتًا، فيُحسب الطابع في يوم لم يقع فيه.
+bool _isRealUtcOffset(String? offset) {
+  if (offset == null || offset == 'Z') return true;
+  final sign = offset.startsWith('-') ? -1 : 1;
+  final digits = offset.substring(1).replaceAll(':', '');
+  final minutes =
+      sign *
+      (int.parse(digits.substring(0, 2)) * 60 + int.parse(digits.substring(2)));
+  return int.parse(digits.substring(2)) <= 59 &&
+      minutes >= -12 * 60 &&
+      minutes <= 14 * 60;
 }
 
 /// عدد النطاقات المستحقة فعلًا في [date]: بلغت موعد استحقاقها

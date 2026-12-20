@@ -180,7 +180,11 @@ class HadithData {
         .where((term) => term.isNotEmpty)
         .take(20)
         .toList();
-    if (terms.isEmpty) return List.of(scope);
+    if (terms.isEmpty) {
+      // كبحث المعرفة: فراغ فعلي يعيد النطاق، وتشكيل/تطويل وحده
+      // لا يجعل كل الأحاديث «نتائج» لبحث بلا كلمة.
+      return query.trim().isEmpty ? List.of(scope) : const [];
+    }
     return [
       for (final hadith in scope)
         if (_matches(hadith, terms)) hadith,

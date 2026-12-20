@@ -916,7 +916,10 @@ String formatSessionDuration(
   bool english = false,
   AppLanguage? language,
 }) {
-  final totalSeconds = duration.inSeconds;
+  // مدة سالبة (ساعة شاذة/حساب متعثر) تُعرض صفرًا لا «٥٨:٥٩»:
+  // باقي القسمة على السالب كان يلفّ الدقائق والثواني لقيم موجبة
+  // كبيرة توحي بجلسة طويلة لم تحدث.
+  final totalSeconds = duration.isNegative ? 0 : duration.inSeconds;
   final hours = totalSeconds ~/ 3600;
   final minutes = (totalSeconds % 3600) ~/ 60;
   final seconds = totalSeconds % 60;
@@ -1204,6 +1207,17 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
   /// اختيار رواية: غير حفص يُحمَّل نصها من الجهاز، ويُحصر النطاق
   /// بعدّها عند وصوله. فشل التحميل يبقى معلنًا ولا يُستبدل بحفص.
   void _selectRiwaya(TasmeeRiwaya riwaya, {bool touched = true}) {
+    // ضغط رقاقة الرواية المختارة أصلًا ونصّها جارٍ تحميله أو جاهز
+    // ليس إعادة اختيار: كان يُبطل التحميل الجاري ويبدأ تحليل
+    // نص الرواية من جديد بلا سبب. الفشل/غياب الحزمة وحدهما
+    // يجعلان الضغط إعادة محاولة مشروعة فيمرّ كما كان.
+    if (touched &&
+        riwaya == _riwaya &&
+        (_riwayaLoading || _selectedSurahText != null)) {
+      _riwayaTouched = true;
+      _selectTouched = true;
+      return;
+    }
     if (touched) {
       _riwayaTouched = true;
       _selectTouched = true;
@@ -1484,6 +1498,11 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     _hidingTouched = true;
     _selectTouched = true;
     _pendingHidingSettings = null;
+    // ضغط الرقاقة المختارة أصلًا ليس تغييرًا: كان يخفي كل الآيات
+    // المكشوفة وسط الجلسة (hideAll أدناه) ويعيد حفظ الإعداد نفسه،
+    // فيعاقَب لمسٌ عابر بإخفاء ما كشفه المستخدم. اللمس وحده
+    // يُسجَّل حتى لا يخطف وصولٌ متأخر الشاشة، بلا أثر آخر.
+    if (settings == _hiding.settings) return;
     setState(() {
       _hidingStoreErrorKey = null;
       _hiding.updateSettings(settings);

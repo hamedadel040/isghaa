@@ -48,14 +48,20 @@ class FocusReadingSettings {
     this.fontSize = defaultFontSize,
     this.lineHeight = defaultLineHeight,
   }) {
-    if (fontSize < minFontSize || fontSize > maxFontSize) {
+    // isFinite أولًا: مقارنات NaN كلها false فكان يمرّ خطًّا
+    // NaN إلى TextStyle فينهار العرض بدل رفض الإعداد.
+    if (!fontSize.isFinite ||
+        fontSize < minFontSize ||
+        fontSize > maxFontSize) {
       throw ArgumentError.value(
         fontSize,
         'fontSize',
         'يجب أن يكون $minFontSize..$maxFontSize',
       );
     }
-    if (lineHeight < minLineHeight || lineHeight > maxLineHeight) {
+    if (!lineHeight.isFinite ||
+        lineHeight < minLineHeight ||
+        lineHeight > maxLineHeight) {
       throw ArgumentError.value(
         lineHeight,
         'lineHeight',
@@ -82,15 +88,20 @@ class FocusReadingSettings {
     color: color,
   );
 
-  FocusReadingSettings copyWith({double? fontSize, double? lineHeight}) =>
-      FocusReadingSettings(
-        fontSize: (fontSize ?? this.fontSize)
-            .clamp(minFontSize, maxFontSize)
-            .toDouble(),
-        lineHeight: (lineHeight ?? this.lineHeight)
+  FocusReadingSettings copyWith({
+    double? fontSize,
+    double? lineHeight,
+  }) => FocusReadingSettings(
+    // clamp(NaN) يعيد الحد الأقصى في Dart: قيمة تالفة كانت
+    // تقفز بالخط لأكبر حجم صامتة؛ تبقى القيمة الحالية.
+    fontSize: (fontSize == null || fontSize.isNaN ? this.fontSize : fontSize)
+        .clamp(minFontSize, maxFontSize)
+        .toDouble(),
+    lineHeight:
+        (lineHeight == null || lineHeight.isNaN ? this.lineHeight : lineHeight)
             .clamp(minLineHeight, maxLineHeight)
             .toDouble(),
-      );
+  );
 
   Map<String, dynamic> toJson() => {
     'fontSize': fontSize,

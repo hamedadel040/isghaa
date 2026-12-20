@@ -137,7 +137,10 @@ class ScheduledNotification {
   /// حمولة للتنقل عند الضغط: `prayer:fajr` أو `wird` أو `review`
   /// (تذكير تأخر الورد يقود لقسم الورد نفسه).
   String get payload => switch (kind) {
-    NotificationKind.prayer => 'prayer:${prayer!.name}',
+    // صلاة مفقودة في بناء يدوي: حمولة مجهولة لا تنقّل، بدل
+    // انهيار عند الجدولة على prayer! — الخطة الداخلية تمرّرها دائمًا.
+    NotificationKind.prayer =>
+      prayer == null ? 'prayer' : 'prayer:${prayer!.name}',
     NotificationKind.wird || NotificationKind.wirdBehind => 'wird',
     NotificationKind.review => 'review',
   };
