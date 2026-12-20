@@ -10,6 +10,11 @@
          لأن بعض الأجهزة لا تعطي موضعًا بدونها. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- خدمة موقع geolocator الأمامية (foregroundServiceType=location
+         في مانيفست الإضافة): أندرويد 14+ يرمي SecurityException
+         عند بدئها بلا هذين الإذنين (تقييم APK 2026-12-21). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- إشعارات الأذان والورد المحلية المجدولة (flutter_local_notifications) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

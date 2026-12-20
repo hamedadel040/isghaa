@@ -2884,6 +2884,33 @@ class AnalysisController extends ChangeNotifier {
     String riwaya = 'hafs',
     double? durationSeconds,
   }) async {
+    // نسخة بلا خادم تحليل مضبوط (عنوان فارغ أو عنوان محاكي
+    // التطوير في بناء تجربة على هاتف حقيقي): رسالة صادقة فورًا
+    // بدل انتظار شبكة ثم لوم اتصال المستخدم (تقييم 2026-12-21).
+    final host = client.baseUrl.host;
+    if (host.isEmpty || host == '10.0.2.2') {
+      _submission = null;
+      _job = null;
+      _retryNotice = null;
+      _error = AnalysisClientException(
+        code: 'SERVICE_NOT_CONFIGURED',
+        kind: AnalysisErrorKind.invalidRequest,
+        messageAr:
+            'خدمة تحليل التلاوة غير مفعّلة في هذه النسخة بعد؛ '
+            'تسجيلك محفوظ على جهازك ولم يُرفع. التسميع اليدوي '
+            'يعمل كاملًا.',
+        messageEn:
+            'Recitation analysis is not enabled in this build yet; '
+            'your recording is saved on your device and was not '
+            'uploaded. Manual tasmee works fully.',
+        messageId:
+            'Analisis bacaan belum diaktifkan di versi ini; '
+            'rekaman Anda tersimpan di perangkat dan tidak '
+            'diunggah. Tasmi manual berfungsi penuh.',
+      );
+      _set(AnalysisPhase.error);
+      return null;
+    }
     final stat = await File(filePath).stat();
     final sameRequest =
         _lastRequest != null &&

@@ -316,11 +316,9 @@ class Palette {
 }
 
 /// Forward chevron for the current UI direction (left in RTL Arabic,
-/// right in LTR English).
-IconData forwardChevron(BuildContext context) =>
-    Directionality.of(context) == TextDirection.rtl
-    ? Icons.chevron_left
-    : Icons.chevron_right;
+/// right in LTR English). The glyph flips itself in RTL
+/// (matchTextDirection), so one value serves both directions.
+IconData forwardChevron(BuildContext context) => Icons.chevron_right;
 
 class MuaalemApp extends StatefulWidget {
   const MuaalemApp({super.key});

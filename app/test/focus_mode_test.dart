@@ -504,11 +504,11 @@ void main() {
         ),
       );
       await tester.pump();
-      await tester.tap(find.byIcon(Icons.chevron_left)); // التالي في RTL
+      await tester.tap(find.byIcon(Icons.chevron_right)); // التالي في RTL
       await tester.pump();
       expect(find.text('صفحة ٢'), findsOneWidget);
       expect(find.textContaining('الٓمٓ'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.tap(find.byIcon(Icons.chevron_right));
       await tester.pump();
       expect(find.text('صفحة ٢'), findsOneWidget);
     });

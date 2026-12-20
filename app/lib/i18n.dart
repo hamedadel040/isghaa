@@ -79,14 +79,17 @@ enum AppLanguage {
 
   /// Chevron pointing "forward" in reading order (left in RTL Arabic,
   /// right in LTR English/Indonesian); [backChevron] is its mirror.
-  IconData get forwardChevron =>
-      isRtl ? Icons.chevron_left : Icons.chevron_right;
+  /// These glyphs carry matchTextDirection, so the framework flips
+  /// them again in RTL: the RTL value must name the opposite glyph
+  /// for the rendered chevron to point left (evaluation 2026-12-21).
+  IconData get forwardChevron => Icons.chevron_right;
 
-  IconData get backChevron => isRtl ? Icons.chevron_right : Icons.chevron_left;
+  IconData get backChevron => Icons.chevron_left;
 
-  /// Arrow pointing "back" in reading order and its mirror.
-  IconData get backArrow => isRtl ? Icons.arrow_forward : Icons.arrow_back;
-  IconData get forwardArrow => isRtl ? Icons.arrow_back : Icons.arrow_forward;
+  /// Arrow pointing "back" in reading order and its mirror; same
+  /// matchTextDirection flip as the chevrons above.
+  IconData get backArrow => Icons.arrow_back;
+  IconData get forwardArrow => Icons.arrow_forward;
 
   /// List separator: Arabic comma for Arabic, Latin comma otherwise.
   String get listSeparator => isRtl ? '، ' : ', ';

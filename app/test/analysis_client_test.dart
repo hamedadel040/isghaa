@@ -410,5 +410,33 @@ void main() {
       expect(controller.phase, AnalysisPhase.failed);
       expect(controller.messageAr, contains('فشل التحليل'));
     });
+
+    test('بلا خادم مضبوط: رسالة صادقة فورًا بلا طلب شبكة', () async {
+      var requests = 0;
+      final mock = MockClient((request) async {
+        requests++;
+        return _json(_submission(), 202);
+      });
+      final controller = AnalysisController(
+        AnalysisClient(
+          baseUrl: Uri.parse('http://10.0.2.2:8000'),
+          httpClient: mock,
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      final job = await controller.analyzeRecording(
+        filePath: wav.path,
+        surah: 1,
+        ayahStart: 1,
+        ayahEnd: 7,
+      );
+      expect(job, isNull);
+      expect(requests, 0);
+      expect(controller.phase, AnalysisPhase.error);
+      expect(controller.error?.code, 'SERVICE_NOT_CONFIGURED');
+      expect(controller.messageAr, contains('غير مفعّلة في هذه النسخة'));
+      expect(controller.messageAr, isNot(contains('تحقق من اتصالك')));
+    });
   });
 }

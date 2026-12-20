@@ -306,7 +306,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('مكتمل'), findsOneWidget);
       // عربي RTL: شيفرون التقدم لليسار.
-      expect(find.byIcon(Icons.chevron_left), findsWidgets);
+      expect(find.byIcon(Icons.chevron_right), findsWidgets);
       expect(find.byIcon(Icons.arrow_forward_ios), findsNothing);
       final bar = tester.getSemantics(
         find.bySemanticsLabel('تقدم دروس التجويد'),
