@@ -265,6 +265,14 @@ void main() {
       expect('android:usesCleartextTraffic='.allMatches(manifest).length, 1);
       expect(manifest, isNot(contains('android:debuggable')));
       expect(manifest, contains('android:label="إصغاء"'));
+      // Debug وحده يفتح cleartext للباك إند المحلي، وبـtools:replace
+      // صريح وإلا فشل دمج المانيفست ضد false في main (كسر بناء APK).
+      final debugManifest = read('android/app/src/debug/AndroidManifest.xml');
+      expect(debugManifest, contains('android:usesCleartextTraffic="true"'));
+      expect(
+        debugManifest,
+        contains('tools:replace="android:usesCleartextTraffic"'),
+      );
       // مستقبلات الإشعارات غير مصدّرة.
       expect(
         'android:exported="false"'.allMatches(manifest).length,
