@@ -713,9 +713,24 @@ class PostgresJobQueue(_Base):
                 """,
                 (cutoff, self.instance_id),
             )
-            won: list[str] = []
-            for (job_id,) in rows:
-                # Only the recoverer that flips the status refunds.
+        recovered: list[Job] = []
+        for (job_id,) in rows:
+            # Read the record BEFORE flipping the status: the
+            # refund needs the job's identity/duration, so a
+            # transient store failure here must leave the row
+            # queued/running for the next recovery sweep.
+            # (Flipping first and then failing to read lost the
+            # refund permanently — a 'failed' row is never
+            # retried.) Two recoverers may both read; only the
+            # one whose UPDATE flips the status refunds.
+            try:
+                job = self.store.get(job_id)
+            except Exception:
+                log.exception(
+                    "orphan job %s unreadable during recovery; "
+                    "leaving it for the next sweep", job_id)
+                continue
+            with self._lock:
                 row = self._fetchone(
                     """/* isghaa:queue_recover_one */
                     UPDATE isghaa_jobs SET status = 'failed'
@@ -724,22 +739,11 @@ class PostgresJobQueue(_Base):
                     """,
                     (job_id,),
                 )
-                if row is not None:
-                    won.append(job_id)
-        recovered: list[Job] = []
-        for job_id in won:
-            # The status flip above is the point of no return: a
-            # store failure below must neither abort recovery of
-            # the remaining orphans nor skip this job's quota
-            # refund (on_dropped) — the row is already 'failed',
-            # so nothing would ever retry it.
-            try:
-                job = self.store.get(job_id)
-            except Exception:
-                log.exception(
-                    "orphan job %s unreadable during recovery", job_id)
-                continue
-            if job is None:
+            if row is None or job is None:
+                # Another recoverer won, the job finished meanwhile,
+                # or the record is corrupt/missing (flipped above
+                # so it is not rescanned forever; no refund is
+                # possible without the record).
                 continue
             job.status = "failed"
             job.error = "SERVICE_SHUTDOWN"

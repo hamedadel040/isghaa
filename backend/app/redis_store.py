@@ -313,10 +313,16 @@ class RedisJobStore:
             self._finished_key, "-inf", f"({cutoff}")
         removed = 0
         for job_id in stale:
-            # ZREM is the race guard: only the pruner that removes
-            # the index entry counts (and deletes) the record.
+            # Delete the record BEFORE the index entry: if the
+            # record delete fails, the index entry remains and a
+            # later prune retries. The old order (index first)
+            # orphaned the record forever on a transient failure
+            # — finished results are user data with a retention
+            # promise. ZREM stays the race guard for counting:
+            # only the pruner that removes the index entry counts
+            # it (record deletion itself is idempotent).
+            self._client.delete(self._job_key(job_id))
             if self._client.zrem(self._finished_key, job_id):
-                self._client.delete(self._job_key(job_id))
                 removed += 1
         return removed
 
@@ -496,11 +502,17 @@ class RedisJobQueue:
                 owner, job_id = _parse_member(member)
                 if owner != self.instance_id:
                     continue
+                job = self._registry.get(job_id)
+                if job is None:
+                    # No live job object (should not happen): leave
+                    # the member queued so another instance's crash
+                    # recovery fails + refunds it once this
+                    # heartbeat is gone, instead of stranding the
+                    # record queued forever with quota charged.
+                    continue
                 if not self._client.zrem(key, member):
                     continue
-                job = self._registry.pop(job_id, None)
-                if job is None:
-                    continue
+                self._registry.pop(job_id, None)
                 job.audio_deleted = delete_audio_file(job.audio_path)
                 job.status = "failed"
                 job.error = "SERVICE_SHUTDOWN"
@@ -647,20 +659,23 @@ class RedisJobQueue:
                         self._client.exists(self._heartbeat_key(owner)))
                 if alive[owner]:
                     continue
-                if not self._client.zrem(key, member):
-                    continue  # another instance recovered it first
-                # Winning the ZREM is the point of no return: a
-                # store failure below must neither abort recovery
-                # of the remaining orphans nor skip this job's
-                # quota refund (on_dropped) — the member is gone,
-                # so nothing would ever retry it.
+                # Read the record BEFORE winning the ZREM: the
+                # refund needs the job's identity/duration, so a
+                # transient store failure here must leave the
+                # member in place for the next recovery sweep.
+                # (Removing first and then failing to read lost
+                # the refund permanently — nothing retries a
+                # member that is already gone.) Two recoverers
+                # may both read; only the ZREM winner refunds.
                 try:
                     job = self.store.get(job_id)
                 except Exception:
                     log.exception(
-                        "orphan job %s unreadable during recovery",
-                        job_id)
+                        "orphan job %s unreadable during recovery; "
+                        "leaving it for the next sweep", job_id)
                     continue
+                if not self._client.zrem(key, member):
+                    continue  # another instance recovered it first
                 if job is None or job.status in ("succeeded", "failed"):
                     continue
                 job.status = "failed"
@@ -714,8 +729,13 @@ class RedisJobQueue:
                 # and silently shrink concurrency.
                 log.error("claimed job %s missing from registry", job_id)
                 try:
-                    self._client.zrem(self._running_key, member)
+                    # Read before removing the running member: if
+                    # the read fails transiently, the member stays
+                    # and crash recovery after a restart can still
+                    # fail + refund the job. Removing first lost
+                    # the refund permanently.
                     record = self.store.get(job_id)
+                    self._client.zrem(self._running_key, member)
                     if record is not None and record.status not in (
                             "succeeded", "failed"):
                         record.status = "failed"

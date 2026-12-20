@@ -176,7 +176,9 @@ class _PageJumpFieldState extends State<_PageJumpField> {
         ),
         if (_error != null) ...[
           const SizedBox(height: 6),
-          Text(
+          // منطقة حية: رفض القفزة يُعلن لقارئ الشاشة فورًا،
+          // لا يظهر بصريًا فقط فيظن أن الزر لم يعمل.
+          LiveRegionText(
             _error!,
             // accent الذهبي وحده دون 4.5:1 كنص في dawn/paper.
             style: TextStyle(color: ensureContrast(p.accent, p.background)),

@@ -64,7 +64,7 @@ String _formatDate(DateTime date) {
   final d = DateTime.utc(date.year, date.month, date.day);
   final month = d.month.toString().padLeft(2, '0');
   final day = d.day.toString().padLeft(2, '0');
-  return '${d.year}-$month-$day';
+  return '${d.year.toString().padLeft(4, '0')}-$month-$day';
 }
 
 DateTime? _parseDate(Object? raw) {
@@ -150,6 +150,13 @@ class HifzPlanSyncSnapshot {
         if (byChunk != 0) return byChunk;
         return a.kind.index.compareTo(b.kind.index);
       });
+    // أيام الراحة بسقف قراءة JSON نفسه (٣٦٦٠) وبأحدثها: اتحاد
+    // جهازين عند السقف كان ينتج لقطة مدمجة ترفضها قراءة الخطة
+    // وقاعدة المزامنة معًا فتضيع الخطة عند إعادة الفتح.
+    final sortedRest = adaptive.restDays.toSet().toList()..sort();
+    final cappedRest = sortedRest.length <= 3660
+        ? sortedRest
+        : sortedRest.sublist(sortedRest.length - 3660);
     return HifzPlanSyncSnapshot._(
       settings: settings,
       startDate: DateTime.utc(startDate.year, startDate.month, startDate.day),
@@ -158,7 +165,7 @@ class HifzPlanSyncSnapshot {
       adaptive: HifzAdaptiveState(
         enabled: adaptive.enabled,
         level: adaptive.level,
-        restDays: adaptive.restDays,
+        restDays: List.unmodifiable(cappedRest),
         lastAdjustmentKind: adaptive.lastAdjustmentKind,
         lastAdjustmentOn: adaptive.lastAdjustmentOn,
       ),
@@ -712,13 +719,30 @@ class SafeStatsDay {
   int get hashCode => Object.hash(date, kind, ayahs, count, minutes);
 }
 
-/// لقطة إحصاءات آمنة: صفوف يومية غير صفرية بمفاتيح فريدة.
+/// لقطة إحصاءات آمنة: صفوف يومية غير صفرية بمفاتيح فريدة،
+/// بسقف [kSafeStatsMaxRows] أحدثها دائمًا: اتحاد نافذتي جهازين
+/// مزاحتين زمنيًا كان يتجاوز السقف، فتُحفظ قاعدة مزامنة يرفضها
+/// فكّها الصارم عند الفتح التالي وتضيع حالة المزامنة كلها.
 class SafeStatsSnapshot {
   SafeStatsSnapshot(Iterable<SafeStatsDay> days)
-    : days = Map.unmodifiable({
-        for (final day in days)
-          if (!day.isZero) day.key: day,
+    : days = Map.unmodifiable(_capped(days));
+
+  static Map<String, SafeStatsDay> _capped(Iterable<SafeStatsDay> days) {
+    final byKey = <String, SafeStatsDay>{
+      for (final day in days)
+        if (!day.isZero) day.key: day,
+    };
+    if (byKey.length <= kSafeStatsMaxRows) return byKey;
+    final sorted = byKey.values.toList()
+      ..sort((a, b) {
+        final byDate = a.date.compareTo(b.date);
+        return byDate != 0 ? byDate : a.kind.index.compareTo(b.kind.index);
       });
+    return {
+      for (final day in sorted.sublist(sorted.length - kSafeStatsMaxRows))
+        day.key: day,
+    };
+  }
 
   static final empty = SafeStatsSnapshot(const []);
 
@@ -855,8 +879,6 @@ SafeStatsMergeResult mergeSafeStats({
   final baseDays = base?.days ?? const <String, SafeStatsDay>{};
   final keys = {...baseDays.keys, ...local.days.keys, ...remote.days.keys};
   final mergedDays = <SafeStatsDay>[];
-  var pulled = 0;
-  var pushed = 0;
 
   int pick(int baseValue, int localValue, int remoteValue) {
     if (localValue == remoteValue) return localValue;
@@ -890,15 +912,17 @@ SafeStatsMergeResult mergeSafeStats({
       ),
     );
     if (!mergedDay.isZero) mergedDays.add(mergedDay);
-    if (mergedDay != localDay && !(mergedDay.isZero && localDay == null)) {
-      pulled++;
-    }
-    if (mergedDay != remoteDay && !(mergedDay.isZero && remoteDay == null)) {
-      pushed++;
-    }
   }
 
   final merged = SafeStatsSnapshot(mergedDays);
+  // العدّ بعد سقف اللقطة: صف أسقطه السقف لا يُحسب مسحوبًا أو
+  // مدفوعًا كأنه وصل، وحذفه من الطرف الآخر يظهر في deleteKeys.
+  int changedRows(Map<String, SafeStatsDay> side) => {
+    ...merged.days.keys,
+    ...side.keys,
+  }.where((key) => merged.days[key] != side[key]).length;
+  final pulled = changedRows(local.days);
+  final pushed = changedRows(remote.days);
   final upsert = [
     for (final day in merged.sortedDays)
       if (remote.days[day.key] != day) day,

@@ -23,17 +23,30 @@ def _env_int(name: str, default: int) -> int:
     return default if raw is None or raw == "" else int(raw)
 
 
+_TRUE_VALUES = {"1", "true", "yes", "on"}
+_FALSE_VALUES = {"0", "false", "no", "off"}
+
+
 def _env_bool(name: str) -> bool:
-    return (os.getenv(name) or "").strip().lower() in {"1", "true", "yes"}
+    return _env_bool_default(name, False)
 
 
 def _env_bool_default(name: str, default: bool) -> bool:
     raw = (os.getenv(name) or "").strip().lower()
-    if raw in {"1", "true", "yes"}:
+    if not raw:
+        return default
+    if raw in _TRUE_VALUES:
         return True
-    if raw in {"0", "false", "no"}:
+    if raw in _FALSE_VALUES:
         return False
-    return default
+    # A typo'd boolean (ISGHAA_METRICS_ENABLED=disabled,
+    # ISGHAA_MODEL_WARMUP=flase) used to fall back to the default
+    # silently, so the operator believed a surface was off while
+    # it stayed on. Fail at startup like every other invalid
+    # setting; the value itself is not echoed.
+    raise ValueError(
+        f"{name} must be a boolean (1/0, true/false, yes/no, on/off)"
+    )
 
 
 @dataclass(frozen=True)
@@ -403,10 +416,13 @@ class Settings:
                 "ISGHAA_MAX_NON_AUDIO_BODY_BYTES", 16 * 1024
             ),
             daily_quota_minutes=_env_float("ISGHAA_DAILY_QUOTA_MINUTES", 30.0),
-            max_concurrency=max(1, _env_int("ISGHAA_MAX_CONCURRENCY", 2)),
-            queue_max_size=max(1, _env_int("ISGHAA_QUEUE_MAX_SIZE", 1000)),
-            queue_max_waiting_per_identity=max(1, _env_int(
-                "ISGHAA_QUEUE_MAX_WAITING_PER_IDENTITY", 16)),
+            # No silent clamping: 0/negative sizes are operator
+            # errors and Settings validation rejects them at
+            # startup instead of quietly running with 1.
+            max_concurrency=_env_int("ISGHAA_MAX_CONCURRENCY", 2),
+            queue_max_size=_env_int("ISGHAA_QUEUE_MAX_SIZE", 1000),
+            queue_max_waiting_per_identity=_env_int(
+                "ISGHAA_QUEUE_MAX_WAITING_PER_IDENTITY", 16),
             low_priority_max_wait_seconds=_env_float(
                 "ISGHAA_LOW_PRIORITY_MAX_WAIT_SECONDS", 300.0
             ),

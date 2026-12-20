@@ -300,6 +300,36 @@ void main() {
       ).merged!;
       expect(merged.adaptive.restDays, [day(5)]);
     });
+
+    test('اتحاد راحة جهازين عند السقف لا ينتج خطة غير قابلة للقراءة', () {
+      List<DateTime> restFrom(int offset) => [
+        for (var i = 0; i < 3660; i++)
+          DateTime.utc(2020, 1, 1).add(Duration(days: offset + i)),
+      ];
+      final local = plan(
+        amount: 10,
+        adaptive: HifzAdaptiveState(restDays: restFrom(0)),
+      );
+      final remote = plan(
+        amount: 11,
+        adaptive: HifzAdaptiveState(restDays: restFrom(2000)),
+      );
+      final merged = mergeHifzPlan(
+        base: null,
+        local: local,
+        remote: remote,
+        localChangedAt: null,
+        remoteClientUpdatedAt: null,
+      ).merged!;
+      // أحدث ٣٦٦٠ يومًا فقط، والمدمجة تُقرأ خطةً ولقطةً كما هي.
+      expect(merged.adaptive.restDays, hasLength(3660));
+      expect(
+        merged.adaptive.restDays.last,
+        DateTime.utc(2020, 1, 1).add(const Duration(days: 2000 + 3659)),
+      );
+      expect(HifzPlan.isValidJson(merged.toJson()), isTrue);
+      expect(HifzPlanSyncSnapshot.fromJson(merged.toJson()), merged);
+    });
   });
 
   group('إحصاءات آمنة', () {
@@ -374,6 +404,34 @@ void main() {
       );
       expect(result.merged.isEmpty, isTrue);
       expect(result.push.deleteKeys, {'2026-12-18:wird'});
+    });
+
+    test('اتحاد نافذتين مزاحتين لا يتجاوز سقف الصفوف ولا يكسر القاعدة', () {
+      List<SafeStatsDay> rowsFrom(int offset) => [
+        for (var i = 0; i < kSafeStatsMaxRows; i++)
+          SafeStatsDay(
+            date: DateTime.utc(2020, 1, 1).add(Duration(days: offset + i)),
+            kind: StatsKind.wird,
+            ayahs: 10,
+            count: 1,
+            minutes: 0,
+          ),
+      ];
+      final result = mergeSafeStats(
+        base: null,
+        local: SafeStatsSnapshot(rowsFrom(2500)),
+        remote: SafeStatsSnapshot(rowsFrom(0)),
+      );
+      // أحدث ٥٠٠٠ صف فقط؛ الأقدم الخادمي يُحذف دفعًا لا يبقى
+      // في قاعدة يرفضها فكّها الصارم عند الفتح التالي.
+      expect(result.merged.days, hasLength(kSafeStatsMaxRows));
+      expect(
+        SafeStatsSnapshot.fromJsonStrict(result.merged.toJson()),
+        result.merged,
+      );
+      expect(result.push.deleteKeys, hasLength(2500));
+      expect(result.pushedRows, 5000);
+      expect(result.pulledRows, 0);
     });
 
     test('فك صارم يرفض نوعًا مجهولًا وعدّادًا فوق السقف وتكرارًا', () {

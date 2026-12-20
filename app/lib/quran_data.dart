@@ -39,6 +39,24 @@ int _jsonInt(Object? value, String what) {
   throw FormatException('$what: expected an integer');
 }
 
+/// نوع السورة كما في بيانات تنزيل تمامًا: قيمة أخرى تلف لا
+/// «مدنية» افتراضيًا، وإلا عُرضت سورة مكية مدنيةً صامتًا.
+bool _jsonIsMeccan(Object? value, String what) {
+  if (value == 'Meccan') return true;
+  if (value == 'Medinan') return false;
+  throw FormatException('$what: expected Meccan or Medinan');
+}
+
+/// ترتيب النزول ١..١١٤؛ خارجه تلف لا رقم يُعرض في القارئ
+/// والاختبارات كأنه حقيقة.
+int _jsonRevelationOrder(Object? value, String what) {
+  final order = _jsonInt(value, what);
+  if (order < 1 || order > 114) {
+    throw FormatException('$what: revelation order must be 1..114');
+  }
+  return order;
+}
+
 class Surah {
   const Surah({
     required this.number,
@@ -128,6 +146,7 @@ class SurahIndex {
   static SurahIndex parse(String raw) {
     final json = _jsonMap(raw, 'surah_index');
     final entries = _jsonList(json['surahs'], 'surah_index.surahs');
+    final seenOrders = <int>{};
     final surahs = <SurahMeta>[
       for (var i = 0; i < entries.length; i++)
         () {
@@ -136,13 +155,22 @@ class SurahIndex {
           if (ayahCount < 1) {
             throw FormatException('surah_index: surah ${i + 1} has no ayahs');
           }
+          final order = _jsonRevelationOrder(
+            s['order'],
+            'surah_index order',
+          );
+          if (!seenOrders.add(order)) {
+            throw FormatException(
+              'surah_index: duplicate revelation order $order',
+            );
+          }
           return SurahMeta(
             number: _jsonInt(s['n'], 'surah_index n'),
             name: _jsonString(s['name'], 'surah_index name'),
             transliteration: _jsonString(s['tname'], 'surah_index tname'),
             englishName: _jsonString(s['ename'], 'surah_index ename'),
-            isMeccan: s['type'] == 'Meccan',
-            revelationOrder: _jsonInt(s['order'], 'surah_index order'),
+            isMeccan: _jsonIsMeccan(s['type'], 'surah_index type'),
+            revelationOrder: order,
             ayahCount: ayahCount,
           );
         }(),
@@ -253,6 +281,7 @@ class QuranData {
     }
     final surahs = <Surah>[];
     final offsets = <int>[];
+    final seenOrders = <int>{};
     var offset = 0;
     for (var i = 0; i < entries.length; i++) {
       final s = _jsonMapValue(entries[i], 'quran.surahs[$i]');
@@ -270,6 +299,10 @@ class QuranData {
         for (var v = 0; v < rawVerses.length; v++)
           _jsonString(rawVerses[v], 'quran surah $number verse ${v + 1}'),
       ]);
+      final order = _jsonRevelationOrder(s['order'], 'quran surah order');
+      if (!seenOrders.add(order)) {
+        throw FormatException('quran: duplicate revelation order $order');
+      }
       offsets.add(offset);
       offset += verses.length;
       surahs.add(
@@ -278,8 +311,8 @@ class QuranData {
           name: _jsonString(s['name'], 'quran surah name'),
           transliteration: _jsonString(s['tname'], 'quran surah tname'),
           englishName: _jsonString(s['ename'], 'quran surah ename'),
-          isMeccan: s['type'] == 'Meccan',
-          revelationOrder: _jsonInt(s['order'], 'quran surah order'),
+          isMeccan: _jsonIsMeccan(s['type'], 'quran surah type'),
+          revelationOrder: order,
           verses: verses,
         ),
       );
@@ -472,12 +505,44 @@ class QuranData {
   List<AyahRef> search(String query, {int limit = 50}) =>
       searchDetailed(query, limit: limit).results;
 
+  /// مرجع آية صريح «سورة:آية» (2:255 أو ٢:٢٥٥ أو 2/255):
+  /// صيغة لا لبس فيها، فلا تُبحث كنص آية (لا نتيجة) ولا
+  /// تُقرّب صوتيًا. مرجع خارج المصحف لا نتيجة، لا أقرب آية.
+  static final _ayahReferencePattern = RegExp(r'^([0-9]+)\s*[:/]\s*([0-9]+)$');
+
   /// كـ[search] مع بيان هل النتائج تقريبية صوتيًا لا حرفية، وهل
   /// قُصّت عند [limit] وبقيت نتائج أخرى ([AyahSearchOutcome.truncated])
   /// حتى لا تقدّم الواجهة العدد المعروض كأنه العدد الكلي.
-  /// حدّ غير موجب يعني لا نتائج، لا نتيجة واحدة.
+  /// حدّ غير موجب يعني لا نتائج، لا نتيجة واحدة. مرجع صريح
+  /// «2:255» يعيد تلك الآية وحدها مطابقةً حرفية.
   AyahSearchOutcome searchDetailed(String query, {int limit = 50}) {
     if (limit <= 0) return AyahSearchOutcome.empty;
+    final reference = _ayahReferencePattern.firstMatch(
+      _westernDigits(query.trim()),
+    );
+    if (reference != null) {
+      final surahPart = reference.group(1)!;
+      final ayahPart = reference.group(2)!;
+      // أرقام متضخمة مرجع مستحيل، لا فيض تحليل.
+      if (surahPart.length > 9 || ayahPart.length > 9) {
+        return AyahSearchOutcome.empty;
+      }
+      final surahNumber = int.parse(surahPart);
+      final ayah = int.parse(ayahPart);
+      if (surahNumber < 1 ||
+          surahNumber > surahs.length ||
+          ayah < 1 ||
+          ayah > surahs[surahNumber - 1].ayahCount) {
+        return AyahSearchOutcome.empty;
+      }
+      final surah = surahs[surahNumber - 1];
+      return AyahSearchOutcome(
+        results: [
+          AyahRef(surah: surah, ayah: ayah, text: surah.verses[ayah - 1]),
+        ],
+        approximate: false,
+      );
+    }
     final needle = normalizeArabic(query);
     if (needle.length < 2) return AyahSearchOutcome.empty;
     final normalized = _normalized;

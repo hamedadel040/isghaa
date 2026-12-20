@@ -224,6 +224,28 @@ void main() {
       );
       semantics.dispose();
     });
+
+    testWidgets('invalid page jump error is announced as a live region', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpReader(tester, page: 1);
+      await tester.enterText(find.byType(TextField), '605');
+      await tester.tap(find.text('افتح'));
+      await tester.pump();
+      // الرفض كان نصًا بصريًا فقط: قارئ الشاشة لا يسمع أن
+      // القفزة رُفضت ولا لماذا.
+      expect(
+        tester.getSemantics(
+          find.bySemanticsLabel('أدخل رقم صفحة بين ١ و٦٠٤.'),
+        ),
+        matchesSemantics(
+          label: 'أدخل رقم صفحة بين ١ و٦٠٤.',
+          isLiveRegion: true,
+        ),
+      );
+      semantics.dispose();
+    });
   });
 
   testWidgets('pages tab: grid + jump opens the reader', (tester) async {

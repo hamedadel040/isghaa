@@ -64,7 +64,7 @@ String _formatDate(DateTime date) {
   final d = statsDateOnly(date);
   final month = d.month.toString().padLeft(2, '0');
   final day = d.day.toString().padLeft(2, '0');
-  return '${d.year}-$month-$day';
+  return '${d.year.toString().padLeft(4, '0')}-$month-$day';
 }
 
 DateTime? _parseDate(Object? raw) {

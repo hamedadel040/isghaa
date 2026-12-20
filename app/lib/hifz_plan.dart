@@ -1685,7 +1685,10 @@ String _formatDate(DateTime date) {
   final d = _dateOnly(date);
   final month = d.month.toString().padLeft(2, '0');
   final day = d.day.toString().padLeft(2, '0');
-  return '${d.year}-$month-$day';
+  // سنة بأربع خانات دائمًا كما في wird/stats: بلا حشو كانت سنة
+  // قبل ١٠٠٠ تُكتب بصيغة يرفضها فكّ مزامنة الخطة الصارم
+  // (طول ١٠) فلا تُزامَن خطة سليمة أصلًا.
+  return '${d.year.toString().padLeft(4, '0')}-$month-$day';
 }
 
 DateTime? _parseDate(Object? raw) {
@@ -1695,7 +1698,16 @@ DateTime? _parseDate(Object? raw) {
   final year = int.tryParse(parts[0]);
   final month = int.tryParse(parts[1]);
   final day = int.tryParse(parts[2]);
-  if (year == null || month == null || day == null) return null;
+  // حدود السنة نفسها في wird/stats: سنة شاذة (١٠٠٠٠+) من نسخة
+  // تالفة كانت تُقبل هنا وتُرفض في الإحصاء والمزامنة، ونطاق
+  // باستحقاق بعد آلاف السنين لا يظهر مستحقًا أبدًا.
+  if (year == null ||
+      month == null ||
+      day == null ||
+      year < 1 ||
+      year > 9999) {
+    return null;
+  }
   final date = DateTime.utc(year, month, day);
   // DateTime يفيض بصمت (شهر ١٣ يصبح يناير التالي)؛ نرفض غير الصحيح.
   if (date.year != year || date.month != month || date.day != day) return null;

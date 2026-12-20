@@ -161,6 +161,35 @@ void main() {
       expect(full.results, hasLength(3));
       expect(full.truncated, isFalse);
     });
+
+    test('explicit ayah reference finds exactly that ayah', () {
+      final data = fakeQuran();
+      // صيغة المرجع المعتادة لا توجد في نص آية، فكانت تعود
+      // «لا نتائج» رغم أنها أدق ما يكتبه الباحث عن آية بعينها.
+      for (final query in ['1:2', '١:٢', '1/2', ' 1 : 2 ']) {
+        final outcome = data.searchDetailed(query);
+        expect(outcome.results, hasLength(1), reason: query);
+        expect(outcome.results.single.surah.number, 1, reason: query);
+        expect(outcome.results.single.ayah, 2, reason: query);
+        expect(outcome.approximate, isFalse, reason: query);
+        expect(outcome.truncated, isFalse, reason: query);
+      }
+      expect(data.search('٢:١').single.surah.number, 2);
+      // مرجع خارج المصحف أو متضخم: لا نتيجة، لا أقرب آية
+      // ولا فيض تحليل.
+      for (final query in [
+        '2:2',
+        '3:1',
+        '1:0',
+        '0:1',
+        '999999999999:1',
+        '1:999999999999',
+      ]) {
+        expect(data.searchDetailed(query).results, isEmpty, reason: query);
+      }
+      // حدّ غير موجب يبقى لا نتائج حتى للمرجع الصريح.
+      expect(data.search('1:2', limit: 0), isEmpty);
+    });
   });
 
   group('corrupt mushaf data', () {
@@ -200,6 +229,63 @@ void main() {
         [9, 1],
       ];
       expect(() => QuranData.parse(jsonEncode(json3)), throwsFormatException);
+    });
+
+    test('parse rejects unknown surah type and bad revelation order', () {
+      // نوع مجهول كان يُقرأ «مدنية» صامتًا، وترتيب نزول خارج
+      // ١..١١٤ أو مكرر كان يُعرض كحقيقة.
+      final json = fakeQuranJson();
+      ((json['surahs'] as List).first as Map)['type'] = 'Unknown';
+      expect(() => QuranData.parse(jsonEncode(json)), throwsFormatException);
+
+      for (final order in [0, 115, -1]) {
+        final bad = fakeQuranJson();
+        ((bad['surahs'] as List).first as Map)['order'] = order;
+        expect(
+          () => QuranData.parse(jsonEncode(bad)),
+          throwsFormatException,
+          reason: 'order $order',
+        );
+      }
+
+      final duplicate = fakeQuranJson();
+      final second = Map<String, dynamic>.from(
+        (duplicate['surahs'] as List).first as Map,
+      )..['n'] = 2;
+      (duplicate['surahs'] as List).add(second);
+      expect(
+        () => QuranData.parse(jsonEncode(duplicate)),
+        throwsFormatException,
+      );
+
+      // فهرس السور الكامل يرفض التلف نفسه، لا المصحف وحده.
+      Map<String, dynamic> indexJson(void Function(Map) mutate) {
+        final surahs = [
+          for (var n = 1; n <= 114; n++)
+            {
+              'n': n,
+              'name': 'اسم تجريبي $n',
+              'tname': 'Synthetic $n',
+              'ename': 'Synthetic $n',
+              'type': 'Meccan',
+              'order': n,
+              'ayas': 2,
+            },
+        ];
+        mutate(surahs.first);
+        return {'surahs': surahs};
+      }
+
+      expect(
+        () => SurahIndex.parse(
+          jsonEncode(indexJson((s) => s['type'] = 'Unknown')),
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => SurahIndex.parse(jsonEncode(indexJson((s) => s['order'] = 2))),
+        throwsFormatException,
+      );
     });
 
     test('out-of-range references throw ArgumentError, not wrong answers', () {

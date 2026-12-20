@@ -394,6 +394,17 @@ void main() {
       expect(HifzPlan.fromJson(index, json), isNull);
     });
 
+    test('سنة تاريخ شاذة تُرفض، وقبل ١٠٠٠ تُكتب محشوة قابلة للمزامنة', () {
+      final plan = freshPlan();
+      final absurd = plan.toJson()..['startDate'] = '10000-01-01';
+      expect(HifzPlan.fromJson(index, absurd), isNull);
+      expect(HifzPlan.isValidJson(absurd), isFalse);
+      final old = plan.toJson()..['startDate'] = '0999-01-01';
+      final restored = HifzPlan.fromJson(index, old);
+      expect(restored, isNotNull);
+      expect(restored!.encode(), contains('"startDate":"0999-01-01"'));
+    });
+
     test('استعادة بأحداث وإشارات AI مكررة لا تضاعف الصوت ولا تفقد الخطة', () {
       var plan = freshPlan().completeSabaq(day0, ReviewOutcome.passed);
       plan = plan.recordAiSignal(

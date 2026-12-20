@@ -1320,6 +1320,9 @@ def create_app(
                 "Authorization", "Content-Type", "X-Client-Id",
                 "Idempotency-Key",
             ],
+            # Without this a cross-origin web client cannot read
+            # the retry/replay signals the API contract relies on.
+            expose_headers=["Retry-After", "Idempotent-Replay"],
             allow_credentials=False,
         )
     limiter = _RateLimiter(settings.rate_limit_per_minute)
