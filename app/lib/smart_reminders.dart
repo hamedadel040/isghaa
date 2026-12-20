@@ -414,6 +414,14 @@ List<SmartReminderCandidate> planSmartReminders({
 
     void add(SmartReminderKind kind, int count) {
       if (count <= 0) return;
+      // يوم الراحة صامت عند التسليم لا عند السبب فقط: تذكير مساء
+      // ما قبل الراحة الذي رحّله الهدوء إلى صباحها كان يصل فيها
+      // رغم صمتها المعلن. يُسقط هذا المرشح؛ وسبب ما بعد الراحة
+      // يُقيَّم في دوره إن بقي الاستحقاق.
+      if (kind == SmartReminderKind.review &&
+          (hifzPlan?.isRestDay(deliverAt) ?? false)) {
+        return;
+      }
       final candidate = SmartReminderCandidate(
         kind: kind,
         reasonDate: reasonDate,

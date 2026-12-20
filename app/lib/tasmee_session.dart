@@ -2037,46 +2037,62 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
-        DropdownButton<int>(
-          key: const ValueKey('tasmeeSurahDropdown'),
-          isExpanded: true,
-          value: _surahNumber,
-          items: [
-            for (final option in _surahOptions)
-              DropdownMenuItem(
-                value: option.number,
-                child: Text(
-                  s.fmt(s.tasmeeSurahOptionTemplate, {
-                    'number': context.digits(option.number),
-                    'name': context.language.surahName(
-                      option.number,
-                      option.name,
-                      option.englishName,
-                    ),
-                    // عدّ الرواية المختارة، أو «…» قبل وصول نصها:
-                    // لا يُعرض عدّ حفص على أنه عدّها.
-                    'count': option.ayahCount == null
-                        ? '…'
-                        : context.digits(option.ayahCount!),
-                  }),
+        // عنوان القائمة لقارئ الشاشة: العنوان المرئي فوقها وحده
+        // لا يرتبط بها دلاليًا فيُسمع الاختيار بلا سياق.
+        Semantics(
+          label: s.tasmeeSurah,
+          child: DropdownButton<int>(
+            key: const ValueKey('tasmeeSurahDropdown'),
+            isExpanded: true,
+            value: _surahNumber,
+            items: [
+              for (final option in _surahOptions)
+                DropdownMenuItem(
+                  value: option.number,
+                  child: Text(
+                    s.fmt(s.tasmeeSurahOptionTemplate, {
+                      'number': context.digits(option.number),
+                      'name': context.language.surahName(
+                        option.number,
+                        option.name,
+                        option.englishName,
+                      ),
+                      // عدّ الرواية المختارة، أو «…» قبل وصول نصها:
+                      // لا يُعرض عدّ حفص على أنه عدّها.
+                      'count': option.ayahCount == null
+                          ? '…'
+                          : context.digits(option.ayahCount!),
+                    }),
+                  ),
                 ),
-              ),
-          ],
-          onChanged: (value) {
-            if (value == null) return;
-            setState(() {
-              _selectTouched = true;
-              _surahNumber = value;
-              final count = _selectedSurahText?.ayahCount;
-              if (count != null) _clampRangeToCount(count);
-            });
-          },
+            ],
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() {
+                _selectTouched = true;
+                _surahNumber = value;
+                final count = _selectedSurahText?.ayahCount;
+                if (count != null) {
+                  _clampRangeToCount(count);
+                } else {
+                  // عدّ الرواية لم يصل بعد: نطاق السورة السابقة
+                  // قد يتجاوز هذه السورة بعدّ الرواية (٢٠٠–٢٨٦
+                  // على الفاتحة مثلًا) فيُعرض كأنه صالح. آية ١
+                  // صالحة في كل رواية، ويضبط المستخدم النطاق
+                  // بعد وصول النص.
+                  _fromAyah = 1;
+                  _toAyah = 1;
+                }
+              });
+            },
+          ),
         ),
         const SizedBox(height: 16),
         Row(
           children: [
             Expanded(
               child: _ayahDropdown(
+                dropdownKey: const ValueKey('tasmeeFromAyahDropdown'),
                 label: s.tasmeeFromAyah,
                 value: _fromAyah,
                 count: surah?.ayahCount ?? _toAyah,
@@ -2091,6 +2107,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             const SizedBox(width: 16),
             Expanded(
               child: _ayahDropdown(
+                dropdownKey: const ValueKey('tasmeeToAyahDropdown'),
                 label: s.tasmeeToAyah,
                 value: _toAyah,
                 count: surah?.ayahCount ?? _toAyah,
@@ -2105,19 +2122,24 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           ],
         ),
         const SizedBox(height: 12),
-        Text(
-          s.fmt(s.tasmeeRangeSummaryTemplate, {
-            'name': context.language.surahName(
-              surahOption.number,
-              surahOption.name,
-              surahOption.englishName,
-            ),
-            'from': context.digits(_fromAyah),
-            'to': context.digits(_toAyah),
-            'count': context.digits(_toAyah - _fromAyah + 1),
-          }),
-          style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-        ),
+        // قبل وصول نص رواية يدوية لا ملخص نطاق: النطاق الحالي
+        // محصور بعدّ حفص مؤقتًا، وعرضه تحت اسم الرواية يدّعي
+        // عدًّا ليس عدّها (البقرة ٢٨٦ عند حفص و٢٨٥ عند ورش).
+        // حالة التحميل/الحزمة/الفشل معلنة في قسم الرواية أعلاه.
+        if (riwayaReady)
+          Text(
+            s.fmt(s.tasmeeRangeSummaryTemplate, {
+              'name': context.language.surahName(
+                surahOption.number,
+                surahOption.name,
+                surahOption.englishName,
+              ),
+              'from': context.digits(_fromAyah),
+              'to': context.digits(_toAyah),
+              'count': context.digits(_toAyah - _fromAyah + 1),
+            }),
+            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+          ),
         const SizedBox(height: 20),
         _buildHidingControls(context),
         const SizedBox(height: 24),
@@ -2132,6 +2154,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
   }
 
   Widget _ayahDropdown({
+    required Key dropdownKey,
     required String label,
     required int value,
     required int count,
@@ -2142,18 +2165,24 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-        DropdownButton<int>(
-          isExpanded: true,
-          value: value,
-          items: [
-            for (var i = 1; i <= count; i++)
-              DropdownMenuItem(value: i, child: Text(context.digits(i))),
-          ],
-          onChanged: enabled
-              ? (v) {
-                  if (v != null) onChanged(v);
-                }
-              : null,
+        // «من آية»/«إلى آية» عنوانًا دلاليًا للقائمة نفسها،
+        // وإلا سمع قارئ الشاشة رقمين مجردين بلا تمييز بينهما.
+        Semantics(
+          label: label,
+          child: DropdownButton<int>(
+            key: dropdownKey,
+            isExpanded: true,
+            value: value,
+            items: [
+              for (var i = 1; i <= count; i++)
+                DropdownMenuItem(value: i, child: Text(context.digits(i))),
+            ],
+            onChanged: enabled
+                ? (v) {
+                    if (v != null) onChanged(v);
+                  }
+                : null,
+          ),
         ),
       ],
     );
@@ -3442,10 +3471,20 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+          Expanded(flex: 2, child: Text(label)),
+          const SizedBox(width: 12),
+          // القيمة قد تكون قائمة آيات تعثر طويلة: تلتف داخل
+          // حصتها بدل أن تفيض بالصف عند عرض ضيق/خط كبير.
+          Expanded(
+            flex: 3,
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
         ],
       ),
     );

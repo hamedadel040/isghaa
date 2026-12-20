@@ -592,8 +592,10 @@ class SupabaseAuthClient implements AccountAuthPort {
       // رفض توكن التحديث (منتهٍ/مُبطل/مُدوَّر أصلًا) يعني جلسة
       // ميتة لا خطأ بيانات دخول؛ الشبكة/المعدل يبقيان كما هما
       // حتى لا نمسح جلسة قد تعود صالحة عند عودة الاتصال.
-      if (e.kind == AccountErrorKind.invalidCredentials ||
-          e.kind == AccountErrorKind.server) {
+      // خطأ خادم عابر (5xx/رد مشوّه) ليس موت جلسة: يبقى
+      // sessionExpired لرفض التوكن الصريح وحده، وإلا مسح عطل
+      // خادمي مؤقت جلسة صالحة وأعلن انتهاءً لم يحدث.
+      if (e.kind == AccountErrorKind.invalidCredentials) {
         throw const AccountAuthException(AccountErrorKind.sessionExpired);
       }
       rethrow;
@@ -1122,7 +1124,12 @@ class AccountController extends ChangeNotifier {
     _status = AccountStatus.busy;
     _error = null;
     _notify();
-    await _auth.signOut(session.accessToken);
+    try {
+      await _auth.signOut(session.accessToken);
+    } catch (_) {
+      // منفذ يرمي رغم عقد أفضل-جهد لا يعلّق الواجهة في busy
+      // ولا يبقي جلسة ظنّ صاحبها أنه خرج: المسح المحلي يتم.
+    }
     await _clearLocalSession();
     _setGuest();
   }

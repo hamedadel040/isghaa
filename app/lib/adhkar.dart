@@ -797,6 +797,10 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
         const SizedBox(height: 8),
         for (var i = 0; i < category.items.length; i++)
           ListTile(
+            // الذكر الحالي مختار دلاليًا لا بالأيقونة وحدها، فيعرفه
+            // قارئ الشاشة؛ وما قبله مكتمل بترتيب القائمة وعدّاد
+            // التقدم أعلىها.
+            selected: !counter.finished && i == counter.index,
             leading: Icon(
               counter.finished || i < counter.index
                   ? Icons.check_circle

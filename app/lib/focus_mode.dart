@@ -321,10 +321,20 @@ class FocusAyah {
 /// محتوى معروض في التركيز: عنوان (سورة/صفحة) وآياته. التنقل بين
 /// الصفحات يعيد محتوى جديدًا من القارئ المضيف.
 class FocusContent {
-  const FocusContent({required this.title, required this.ayahs});
+  const FocusContent({
+    required this.title,
+    required this.ayahs,
+    this.hasPrevious = true,
+    this.hasNext = true,
+  });
 
   final String title;
   final List<FocusAyah> ayahs;
+
+  /// هل توجد صفحة سابقة/تالية فعلًا؟ عند أول/آخر صفحة يُعطَّل
+  /// الزر بدل زر حيّ يضغطه المستخدم فلا يحدث شيء ولا يُعلَن سبب.
+  final bool hasPrevious;
+  final bool hasNext;
 }
 
 /// ألوان عرض التركيز، تُبنى من لوحة التطبيق عند الربط.
@@ -517,7 +527,9 @@ class _FocusReadingPageState extends State<FocusReadingPage> {
                         child: Directionality(
                           textDirection: TextDirection.rtl,
                           child: Text(
-                            '${ayah.text}  ۝${ayah.number}',
+                            // رقم الآية بأرقام لغة الواجهة كبقية
+                            // قارئ المصحف، لا غربية دائمًا.
+                            '${ayah.text}  ۝${language.digits(ayah.number)}',
                             style: _settings.ayahTextStyle(color: p.text),
                           ),
                         ),
@@ -589,17 +601,23 @@ class _FocusReadingPageState extends State<FocusReadingPage> {
                     ),
                     if (widget.onPrevious != null)
                       AccessibleIconButton(
+                        key: const ValueKey('focus-previous'),
                         label: context.strings.commonPrevious,
                         icon: language.backChevron,
                         color: ensureContrast(p.primary, p.surface),
-                        onPressed: () => _go(widget.onPrevious),
+                        onPressed: _content.hasPrevious
+                            ? () => _go(widget.onPrevious)
+                            : null,
                       ),
                     if (widget.onNext != null)
                       AccessibleIconButton(
+                        key: const ValueKey('focus-next'),
                         label: context.strings.commonNext,
                         icon: language.forwardChevron,
                         color: ensureContrast(p.primary, p.surface),
-                        onPressed: () => _go(widget.onNext),
+                        onPressed: _content.hasNext
+                            ? () => _go(widget.onNext)
+                            : null,
                       ),
                   ],
                 ),

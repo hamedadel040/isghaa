@@ -171,7 +171,16 @@ class FamilyMember {
   final String id;
   String _name;
   String get name => _name;
-  set name(String value) => _name = cleanFamilyMemberName(value);
+  set name(String value) {
+    // التعيين المباشر لا يتجاوز التحقق: اسم فارغ/طويل كان
+    // يُحفظ ثم يسقط العضو صامتًا عند إعادة التحميل.
+    final cleaned = cleanFamilyMemberName(value);
+    if (cleaned.isEmpty || cleaned.runes.length > 40) {
+      throw ArgumentError.value(value, 'name', 'must be 1..40 characters');
+    }
+    _name = cleaned;
+  }
+
   FamilyRole role;
 
   /// Optional age in years, 1..120.
@@ -275,6 +284,9 @@ class FamilyState {
     Random? random,
   }) {
     _validateRoleAge(role, age);
+    if (members.length >= maxMembers) {
+      throw ArgumentError('family member limit reached');
+    }
     final member = FamilyMember(
       id: _newId(random ?? Random.secure()),
       name: name.trim(),
@@ -332,6 +344,15 @@ class FamilyState {
   /// Merges [other] into this state by member id (imported wins).
   /// Returns how many members were added vs updated.
   ({int added, int updated}) mergeFrom(FamilyState other) {
+    // ذرّي ضد السقف: دمج يتجاوزه كان يُحفظ ثم يسقط الفائض
+    // صامتًا عند إعادة التحميل (decode يقصّ عند maxMembers).
+    final newIds = other.members
+        .map((m) => m.id)
+        .where((id) => byId(id) == null)
+        .toSet();
+    if (members.length + newIds.length > maxMembers) {
+      throw ArgumentError('family member limit reached');
+    }
     var added = 0;
     var updated = 0;
     for (final incoming in other.members) {

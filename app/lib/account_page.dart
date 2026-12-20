@@ -425,7 +425,14 @@ class _AccountSectionState extends State<AccountSection> {
                   _syncController.isSyncing ||
                   _familySyncController.isBusy
               ? null
-              : _controller.signOut,
+              : () async {
+                  await _controller.signOut();
+                  if (!mounted) return;
+                  // جهاز مشترك: بريد السابق لا يبقى في النموذج.
+                  _emailController.clear();
+                  _passwordController.clear();
+                  setState(() => _showPassword = false);
+                },
           icon: const Icon(Icons.logout_outlined),
           label: Text('تسجيل الخروج'.tr(lang)),
         ),

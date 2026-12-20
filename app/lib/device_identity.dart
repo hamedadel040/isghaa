@@ -54,7 +54,10 @@ class DeviceIdentity {
   }) {
     final token = json['device_token'];
     final tokenType = json['token_type'];
-    if (token is! String || token.trim().isEmpty || token.length > 8192) {
+    if (token is! String ||
+        token.trim().isEmpty ||
+        token.length > 8192 ||
+        token.trim().contains(RegExp(r'\s'))) {
       throw const FormatException('device_token missing');
     }
     if (tokenType != null && tokenType != 'device') {
@@ -75,7 +78,7 @@ class DeviceIdentity {
   /// من JSON التخزين المحلي الآمن، أو null إن كان مشوّهًا/ناقصًا
   /// (عندها يعامل كأنه لا هوية ويُعاد التسجيل عند أول تحليل).
   static DeviceIdentity? fromStorageJson(String? raw) {
-    if (raw == null || raw.isEmpty) return null;
+    if (raw == null || raw.isEmpty || raw.length > 32768) return null;
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return null;
@@ -87,6 +90,7 @@ class DeviceIdentity {
       if (token is! String ||
           token.trim().isEmpty ||
           token.length > 8192 ||
+          token.trim().contains(RegExp(r'\s')) ||
           expiresAt == null) {
         return null;
       }

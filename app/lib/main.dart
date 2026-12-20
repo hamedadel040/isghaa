@@ -1548,58 +1548,94 @@ class _MushafPageState extends State<MushafPage> {
                             final b = _bookmarks[index];
                             // علامة لا تقابل آية في البيانات الحالية
                             // لا تُعرض ولا تنهار الشاشة بها.
-                            if (b.surah > data.surahs.length ||
+                            if (b.surah < 1 ||
+                                b.ayah < 1 ||
+                                b.surah > data.surahs.length ||
                                 b.ayah > data.surah(b.surah).ayahCount) {
                               return const SizedBox.shrink();
                             }
                             final surah = data.surah(b.surah);
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 10),
+                              // بلا onTap على البطاقة كلها: SoftCard
+                              // القابلة للضغط تدمج دلالات أبنائها
+                              // في عقدة زر واحدة، فكان زر إزالة
+                              // العلامة يذوب في عقدة فتح السورة
+                              // ولا يصل إليه قارئ الشاشة مستقلًا.
+                              // الفتح على منطقة النص وحدها، والإزالة
+                              // زر شقيق بعقدته الخاصة.
                               child: SoftCard(
                                 palette: p,
-                                onTap: () => _openSurah(
-                                  data,
-                                  surah,
-                                  highlightAyah: b.ayah,
-                                ),
                                 child: Row(
                                   children: [
-                                    Icon(Icons.bookmark, color: p.accent),
-                                    const SizedBox(width: 12),
                                     Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            s.surahAyah(
-                                              context.language.surahName(
-                                                b.surah,
-                                                surah.name,
-                                                surah.englishName,
-                                              ),
-                                              b.ayah,
+                                      child: Semantics(
+                                        button: true,
+                                        child: MergeSemantics(
+                                          child: InkWell(
+                                            borderRadius: BorderRadius.circular(
+                                              12,
                                             ),
-                                            style: TextStyle(
-                                              fontSize: 17,
-                                              fontWeight: FontWeight.w700,
-                                              color: p.text,
+                                            onTap: () => _openSurah(
+                                              data,
+                                              surah,
+                                              highlightAyah: b.ayah,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  Icons.bookmark,
+                                                  color: p.accent,
+                                                ),
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Text(
+                                                        s.surahAyah(
+                                                          context.language
+                                                              .surahName(
+                                                                b.surah,
+                                                                surah.name,
+                                                                surah
+                                                                    .englishName,
+                                                              ),
+                                                          b.ayah,
+                                                        ),
+                                                        style: TextStyle(
+                                                          fontSize: 17,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: p.text,
+                                                        ),
+                                                      ),
+                                                      Directionality(
+                                                        textDirection:
+                                                            TextDirection.rtl,
+                                                        child: Text(
+                                                          surah.verses[b.ayah -
+                                                              1],
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            fontFamily:
+                                                                quranFontFamily,
+                                                            fontSize: 16,
+                                                            color: p.muted,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
-                                          Directionality(
-                                            textDirection: TextDirection.rtl,
-                                            child: Text(
-                                              surah.verses[b.ayah - 1],
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontFamily: quranFontFamily,
-                                                fontSize: 16,
-                                                color: p.muted,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
+                                        ),
                                       ),
                                     ),
                                     AccessibleIconButton(

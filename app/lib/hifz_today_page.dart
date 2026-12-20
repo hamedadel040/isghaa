@@ -284,18 +284,21 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
     required int max,
     required ValueChanged<int> onChanged,
   }) {
+    // تسمية كل زر تحمل اسم الحقل: «إنقاص» وحدها تتكرر لخطوتي
+    // السبقي والمنزل فلا يميّز قارئ الشاشة أيهما يضبط، والقيمة
+    // منطقة حية تُعلن عند تغيّرها كما في مقدار الورد.
     return Row(
       children: [
         Expanded(child: Text(label)),
-        IconButton(
-          icon: const Icon(Icons.remove_circle_outline),
-          tooltip: context.strings.commonDecrease,
+        AccessibleIconButton(
+          icon: Icons.remove_circle_outline,
+          label: '$label — ${context.strings.commonDecrease}',
           onPressed: value > min ? () => onChanged(value - 1) : null,
         ),
-        Text(_digits(value)),
-        IconButton(
-          icon: const Icon(Icons.add_circle_outline),
-          tooltip: context.strings.commonIncrease,
+        LiveRegionText(_digits(value)),
+        AccessibleIconButton(
+          icon: Icons.add_circle_outline,
+          label: '$label — ${context.strings.commonIncrease}',
           onPressed: value < max ? () => onChanged(value + 1) : null,
         ),
       ],
@@ -435,13 +438,20 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
     final s = context.strings;
     final adaptive = plan.adaptive;
     final lastOn = adaptive.lastAdjustmentOn;
+    final adjustmentAgeDays = lastOn == null
+        ? null
+        : DateTime(
+            _today.year,
+            _today.month,
+            _today.day,
+          ).difference(DateTime(lastOn.year, lastOn.month, lastOn.day)).inDays;
+    // تعديل مؤرخ في المستقبل (ساعة رجعت/استعادة) ليس «حديثًا»:
+    // فرق سالب كان يجتاز <= 14 فيُعرض شرحه كأنه حدث توًا.
     final recentAdjustment =
         adaptive.enabled &&
-        lastOn != null &&
-        DateTime(_today.year, _today.month, _today.day)
-                .difference(DateTime(lastOn.year, lastOn.month, lastOn.day))
-                .inDays <=
-            14;
+        adjustmentAgeDays != null &&
+        adjustmentAgeDays >= 0 &&
+        adjustmentAgeDays <= 14;
     // الشرح يميّز مصدر النتائج القائدة: يدوي، أو AI مؤكد، أو
     // الاثنان؛ نسخة قديمة بلا مصدر تأخذ الشرح اليدوي العام.
     final lightened =

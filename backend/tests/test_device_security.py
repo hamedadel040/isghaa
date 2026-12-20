@@ -294,3 +294,16 @@ def test_token_ttl_capped(tmp_audio_dir):
     with pytest.raises(ValueError, match="366"):
         Settings(tmp_dir=tmp_audio_dir, device_token_secret=SECRET,
                  device_token_ttl_seconds=400 * 24 * 3600)
+
+
+def test_verify_rejects_lifetime_over_366_days():
+    # Correctly signed but minted under a larger TTL policy than the
+    # system cap: verification must not honour it for years.
+    issued = issue_device_token(
+        SECRET, ttl_seconds=400 * 24 * 3600, now=1_700_000_000)
+    with pytest.raises(DeviceTokenError) as exc:
+        verify_device_token(SECRET, issued.token, now=1_700_000_100)
+    assert exc.value.code == "DEVICE_TOKEN_INVALID"
+    ok = issue_device_token(
+        SECRET, ttl_seconds=366 * 24 * 3600, now=1_700_000_000)
+    assert verify_device_token(SECRET, ok.token, now=1_700_000_100) == ok.device_id

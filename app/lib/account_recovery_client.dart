@@ -497,7 +497,8 @@ class SupabaseAccountRecoveryPort implements AccountRecoveryPort {
     if (!_isSuccess(reauth.statusCode)) {
       final kind = _classify(reauth);
       throw AccountRecoveryException(
-        kind == AccountRecoveryErrorKind.sessionExpired
+        kind == AccountRecoveryErrorKind.sessionExpired ||
+                kind == AccountRecoveryErrorKind.invalidResetLink
             ? AccountRecoveryErrorKind.wrongPassword
             : kind,
       );
@@ -531,7 +532,14 @@ class SupabaseAccountRecoveryPort implements AccountRecoveryPort {
     // حتى لا تبقى جلسة إضافية حية؛ الجلسة الأصلية محليًا كما
     // هي ويبقى الحذف قابلًا لإعادة المحاولة.
     await _logoutQuietly(fresh.accessToken);
-    throw AccountRecoveryException(_classify(response, rpc: true));
+    final kind = _classify(response, rpc: true);
+    // رفض RPC عام (400/422) ليس رابط استعادة: لا رسالة مضللة
+    // في حوار الحذف عن رابط لم يُفتح أصلًا.
+    throw AccountRecoveryException(
+      kind == AccountRecoveryErrorKind.invalidResetLink
+          ? AccountRecoveryErrorKind.server
+          : kind,
+    );
   }
 
   /// استخراج كود PKCE من رابط عودة مطابق للمضبوط حرفيًا.

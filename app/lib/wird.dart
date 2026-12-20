@@ -788,11 +788,20 @@ class _WirdPageState extends State<WirdPage> {
   }
 
   Future<void> _apply(WirdPlan plan) async {
+    // حفظ جارٍ (إنجاز/تراجع/إنشاء/إعادة جدولة): تطبيق ثانٍ أثناءه
+    // كان يدهس الخطة الأحدث بخطة مبنية على ما قبل الحفظ، ويصل
+    // الحفظان للقرص بترتيب غير مضمون فيعود تقدم مدهوس عند الفتح.
+    if (_busy) return;
     setState(() {
       _plan = plan;
       _creatingNew = false;
+      _busy = true;
     });
-    await widget.onPlanChanged?.call(plan);
+    try {
+      await widget.onPlanChanged?.call(plan);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   int get _maxAmount => switch (_mode) {
@@ -960,7 +969,10 @@ class _WirdPageState extends State<WirdPage> {
           ],
         ),
         const SizedBox(height: 16),
-        FilledButton(onPressed: _createPlan, child: Text(s.wirdStart)),
+        FilledButton(
+          onPressed: _busy ? null : _createPlan,
+          child: Text(s.wirdStart),
+        ),
         if (_plan != null)
           TextButton(
             onPressed: () => setState(() => _creatingNew = false),
@@ -1066,23 +1078,28 @@ class _WirdPageState extends State<WirdPage> {
                       spacing: 8,
                       children: [
                         OutlinedButton(
-                          onPressed: () => _apply(
-                            plan.reschedule(
-                              index: index,
-                              strategy: WirdRescheduleStrategy.redistribute,
-                              today: _today,
-                            ),
-                          ),
+                          onPressed: _busy
+                              ? null
+                              : () => _apply(
+                                  plan.reschedule(
+                                    index: index,
+                                    strategy:
+                                        WirdRescheduleStrategy.redistribute,
+                                    today: _today,
+                                  ),
+                                ),
                           child: Text(s.wirdRedistribute),
                         ),
                         OutlinedButton(
-                          onPressed: () => _apply(
-                            plan.reschedule(
-                              index: index,
-                              strategy: WirdRescheduleStrategy.extend,
-                              today: _today,
-                            ),
-                          ),
+                          onPressed: _busy
+                              ? null
+                              : () => _apply(
+                                  plan.reschedule(
+                                    index: index,
+                                    strategy: WirdRescheduleStrategy.extend,
+                                    today: _today,
+                                  ),
+                                ),
                           child: Text(s.wirdExtend),
                         ),
                       ],
@@ -1107,7 +1124,9 @@ class _WirdPageState extends State<WirdPage> {
                 child: Text(s.wirdUndoLast),
               ),
             TextButton(
-              onPressed: () => setState(() => _creatingNew = true),
+              onPressed: _busy
+                  ? null
+                  : () => setState(() => _creatingNew = true),
               child: Text(s.wirdNewPlan),
             ),
           ],

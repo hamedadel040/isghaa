@@ -909,6 +909,9 @@ class _FamilyPageState extends State<FamilyPage> {
         ),
       ),
     );
+    // كلمتا مرور التصدير لا تبقيان في متحكمات الصفحة بعد الإغلاق.
+    _passwordController.clear();
+    _passwordAgainController.clear();
   }
 
   Future<void> _importDialog(FamilyPalette palette) async {
@@ -1000,6 +1003,13 @@ class _FamilyPageState extends State<FamilyPage> {
                     setDialogState(
                       () => error = e.messageFor(context.language),
                     );
+                  } on ArgumentError {
+                    // سقف الأعضاء عند الدمج: لا شيء تغيّر.
+                    if (!dialogContext.mounted) return;
+                    setDialogState(
+                      () => error = 'الدمج يتجاوز حد أفراد العائلة على هذا الجهاز، فلم يُستورد شيء. احذف أفرادًا لا تحتاجهم أو استبدل البيانات بدل الدمج.'
+                          .tr(context.language),
+                    );
                   }
                 },
                 child: Text('استيراد'.tr(context.language)),
@@ -1009,5 +1019,8 @@ class _FamilyPageState extends State<FamilyPage> {
         ),
       ),
     );
+    // نص الاستيراد وكلمة مروره لا يبقيان بعد الإغلاق.
+    _importTextController.clear();
+    _importPasswordController.clear();
   }
 }

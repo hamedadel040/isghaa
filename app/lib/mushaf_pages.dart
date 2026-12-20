@@ -498,6 +498,8 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
         'page': page,
         'count': widget.data.pageCount,
       }),
+      hasPrevious: page > 1,
+      hasNext: page < widget.data.pageCount,
       ayahs: [
         for (var i = 0; i < ayahs.length; i++)
           FocusAyah(

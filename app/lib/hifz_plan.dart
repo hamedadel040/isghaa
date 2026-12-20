@@ -936,7 +936,14 @@ class HifzPlan {
     final today = _dateOnly(date);
     // يوم الراحة يبقى راحة؛ إلغاؤه أولًا إن أراد المستخدم الحفظ فيه.
     if (isRestDay(today)) return this;
-    if (chunks.any((c) => _dateOnly(c.learnedOn) == today)) return this;
+    // انزياح ساعة للخلف (أو عبور خط تاريخ غربًا) بعد إنجاز سبق:
+    // بلا هذا كان اليوم المكرر يولّد سبقًا ثانيًا مؤرخًا قبل سبق
+    // موجود أصلًا، فيتضاعف درس اليوم وينكسر ترتيب السبقي.
+    // وقبل يوم بدء الخطة لا سبق أصلًا (استعادة/ساعة شاذة).
+    if (today.isBefore(startDate)) return this;
+    if (chunks.any((c) => !_dateOnly(c.learnedOn).isBefore(today))) {
+      return this;
+    }
     final next = _nextSabaqRange();
     if (next == null) return this;
     final interval = outcome == ReviewOutcome.mastered ? 2 : 1;
@@ -983,6 +990,14 @@ class HifzPlan {
     final i = chunks.indexWhere((c) => c.startGlobal == chunkStartGlobal);
     if (i < 0) return this;
     if (today.isBefore(_dateOnly(chunks[i].learnedOn))) return this;
+    // تقييم مؤرخ قبل آخر مراجعة فعلية (ساعة رجعت للخلف) كان
+    // يعيد حساب الفاصل من فجوة سالبة مثبّتة على يوم واحد فيقصّره
+    // ويرجع بالاستحقاق للخلف؛ وقبل بدء الخطة لا تقييم أصلًا.
+    final lastReviewed = chunks[i].lastReviewedOn;
+    if (today.isBefore(startDate) ||
+        (lastReviewed != null && today.isBefore(_dateOnly(lastReviewed)))) {
+      return this;
+    }
     if (events.any(
       (e) =>
           _dateOnly(e.date) == today && e.chunkStartGlobal == chunkStartGlobal,
@@ -1026,6 +1041,10 @@ class HifzPlan {
   HifzPlan recordAiSignal(HifzAiSignal signal) {
     final today = _dateOnly(signal.date);
     if (!adaptive.enabled || isRestDay(today)) return this;
+    // نتيجة اكتملت قبل إنشاء الخطة لا تصوّت على حملها: استئناف
+    // متابعة مهمة قديمة بعد إنشاء خطة جديدة كان يحسبها دليلًا
+    // على أداء داخل خطة لم تكن موجودة وقتها.
+    if (today.isBefore(startDate)) return this;
     if (signal.jobId.isEmpty || signal.jobId.length > 128) return this;
     if (aiSignals.any((s) => s.jobId == signal.jobId)) return this;
     if (aiSignals.any((s) => _dateOnly(s.date) == today)) return this;
@@ -1701,11 +1720,7 @@ DateTime? _parseDate(Object? raw) {
   // حدود السنة نفسها في wird/stats: سنة شاذة (١٠٠٠٠+) من نسخة
   // تالفة كانت تُقبل هنا وتُرفض في الإحصاء والمزامنة، ونطاق
   // باستحقاق بعد آلاف السنين لا يظهر مستحقًا أبدًا.
-  if (year == null ||
-      month == null ||
-      day == null ||
-      year < 1 ||
-      year > 9999) {
+  if (year == null || month == null || day == null || year < 1 || year > 9999) {
     return null;
   }
   final date = DateTime.utc(year, month, day);

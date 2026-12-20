@@ -192,11 +192,14 @@ void main() {
         offsetHoursForDate: (date) =>
             date.isBefore(DateTime(2026, 4, 24)) ? 2 : 3,
       );
+      // «الآن» عند منتصف ليل ٢٣ حتى تكون صلوات الأيام الثلاثة كلها
+      // مستقبلية فتُفحص كلها؛ عند الظهر تُستبعد صلوات ما قبل الظهر
+      // بحق (فاتت) فلا توجد في الخطة أصلًا ليُقارن وقتها.
       final planned = planNotifications(
         calculator: cairo(),
         calculatorForDate: forDate,
         settings: NotificationSettings(daysAhead: 3),
-        now: DateTime(2026, 4, 23, 12),
+        now: DateTime(2026, 4, 23),
       );
       for (final day in [23, 24, 25]) {
         final expected = forDate(DateTime(2026, 4, day))
@@ -213,6 +216,30 @@ void main() {
                     ),
           );
           expect(notification.scheduledAt, entry.time);
+        }
+      }
+      // وعند ظهر ٢٣ لا يُجدول ما فات، وما بقي يطابق الحاسبة أيضًا.
+      final noon = DateTime(2026, 4, 23, 12);
+      final plannedAtNoon = planNotifications(
+        calculator: cairo(),
+        calculatorForDate: forDate,
+        settings: NotificationSettings(daysAhead: 3),
+        now: noon,
+      );
+      expect(plannedAtNoon.every((n) => n.scheduledAt.isAfter(noon)), isTrue);
+      final expected23 = forDate(DateTime(2026, 4, 23))
+          .calculate(DateTime(2026, 4, 23));
+      for (final entry in expected23.ordered) {
+        if (entry.prayer == Prayer.sunrise) continue;
+        final matches = plannedAtNoon.where(
+          (n) =>
+              n.id ==
+              notificationIdFor(DateTime(2026, 4, 23), entry.prayer.index),
+        );
+        if (entry.time.isAfter(noon)) {
+          expect(matches.single.scheduledAt, entry.time);
+        } else {
+          expect(matches, isEmpty);
         }
       }
     });

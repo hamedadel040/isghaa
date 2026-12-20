@@ -114,6 +114,12 @@ def verify_device_token(
     expires_at = int(expires_raw)
     if expires_at <= issued_at:
         raise DeviceTokenError("DEVICE_TOKEN_INVALID")
+    # Lifetime ceiling mirrors the config cap (366 days) and the
+    # app's parse cap: a token minted under an older/larger TTL
+    # policy (or by a misconfigured issuer sharing the secret)
+    # must not outlive the maximum the system ever intends.
+    if expires_at - issued_at > 366 * 24 * 3600:
+        raise DeviceTokenError("DEVICE_TOKEN_INVALID")
     payload = f"v1.{device_id}.{issued_at}.{expires_at}"
     if not hmac.compare_digest(signature, _sign(secret, payload)):
         raise DeviceTokenError("DEVICE_TOKEN_INVALID")

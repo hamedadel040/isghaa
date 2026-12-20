@@ -4796,6 +4796,7 @@ const Map<String, String> kEnglishUi = {
       'Imported and replaced the current data.',
   'تم الاستيراد والدمج: أُضيف {0}، وحُدّث {1}.':
       'Imported and merged: {0} added, {1} updated.',
+  'الدمج يتجاوز حد أفراد العائلة على هذا الجهاز، فلم يُستورد شيء. احذف أفرادًا لا تحتاجهم أو استبدل البيانات بدل الدمج.': 'Merging would exceed the family-member limit on this device, so nothing was imported. Remove members you do not need, or replace instead of merging.',
   'تم التحقق من المصدر والإذن (انظر قائمة تحقق التراخيص)':
       'Source and permission verified (see the license checklist)',
   'تم الحفظ في: {0}': 'Saved to: {0}',
@@ -6608,6 +6609,7 @@ const Map<String, String> kIndonesianUi = {
       'Diimpor dan menggantikan data saat ini.',
   'تم الاستيراد والدمج: أُضيف {0}، وحُدّث {1}.':
       'Diimpor dan digabungkan: {0} ditambahkan, {1} diperbarui.',
+  'الدمج يتجاوز حد أفراد العائلة على هذا الجهاز، فلم يُستورد شيء. احذف أفرادًا لا تحتاجهم أو استبدل البيانات بدل الدمج.': 'Penggabungan akan melewati batas anggota keluarga di perangkat ini, jadi tidak ada yang diimpor. Hapus anggota yang tidak diperlukan, atau ganti alih-alih menggabungkan.',
   'تم التحقق من المصدر والإذن (انظر قائمة تحقق التراخيص)':
       'Sumber dan izin terverifikasi (lihat daftar periksa lisensi)',
   'تم الحفظ في: {0}': 'Tersimpan di: {0}',
