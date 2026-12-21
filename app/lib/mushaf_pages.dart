@@ -9,6 +9,7 @@
 /// `assets/fonts/SOURCE.md`.
 library;
 
+import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
@@ -19,6 +20,7 @@ import 'local_store.dart';
 import 'notifications.dart' show SharedPrefsNotificationSettingsStore;
 import 'quran_data.dart';
 import 'settings.dart' show MushafTextSettings, SharedPrefsSettingsStore;
+import 'tafsir_page.dart' show showTafsirSheet;
 
 /// Font family registered in pubspec.yaml for ayah text only.
 const quranFontFamily = 'AmiriQuran';
@@ -61,6 +63,183 @@ class MushafPagesPalette {
 /// so the host can persist «last reading position» without this file
 /// owning storage.
 typedef MushafPositionCallback = void Function(int surah, int ayah);
+
+/// آية واحدة داخل نص الصفحة المتصل.
+typedef ContinuousAyah = ({int surah, int ayah, String text, String surahName});
+
+/// نص آيات متدفق في فقرة واحدة كصفحة المصحف الورقي: علامة
+/// الآية داخل النص، بلا بطاقات ولا أيقونات ولا فواصل بين
+/// الآيات. الضغط على أي آية ينادي [onTapAyah].
+class ContinuousAyahText extends StatefulWidget {
+  const ContinuousAyahText({
+    super.key,
+    required this.ayahs,
+    required this.style,
+    required this.markerColor,
+    this.highlight,
+    this.highlightColor,
+    this.onTapAyah,
+  });
+
+  final List<ContinuousAyah> ayahs;
+  final TextStyle style;
+  final Color markerColor;
+
+  /// (سورة، آية) تُميَّز بخلفية خفيفة داخل التدفق.
+  final (int, int)? highlight;
+  final Color? highlightColor;
+  final void Function(ContinuousAyah ayah)? onTapAyah;
+
+  @override
+  State<ContinuousAyahText> createState() => _ContinuousAyahTextState();
+}
+
+class _ContinuousAyahTextState extends State<ContinuousAyahText> {
+  final _recognizers = <TapGestureRecognizer>[];
+
+  @override
+  void dispose() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+    final spans = <InlineSpan>[];
+    for (final ayah in widget.ayahs) {
+      TapGestureRecognizer? recognizer;
+      if (widget.onTapAyah != null) {
+        recognizer = TapGestureRecognizer()
+          ..onTap = () => widget.onTapAyah!(ayah);
+        _recognizers.add(recognizer);
+      }
+      final highlighted =
+          widget.highlight == (ayah.surah, ayah.ayah) &&
+          widget.highlightColor != null;
+      spans.add(
+        TextSpan(
+          text: '${ayah.text} ',
+          recognizer: recognizer,
+          style: highlighted
+              ? widget.style.copyWith(backgroundColor: widget.highlightColor)
+              : widget.style,
+        ),
+      );
+      spans.add(
+        TextSpan(
+          text: '۝${context.digits(ayah.ayah)} ',
+          recognizer: recognizer,
+          style: widget.style.copyWith(
+            color: widget.markerColor,
+            fontSize: (widget.style.fontSize ?? 26) * 0.72,
+            backgroundColor: highlighted ? widget.highlightColor : null,
+          ),
+        ),
+      );
+    }
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Text.rich(
+        TextSpan(children: spans),
+        textAlign: TextAlign.justify,
+        style: widget.style,
+      ),
+    );
+  }
+}
+
+/// قائمة إجراءات آية سفلية: إشارة مرجعية، تفسير، تسميع
+/// (و«حفظتها» إن مُرِّرت). الأيقونات هنا فقط، لا بجانب كل آية.
+Future<void> showAyahActionsSheet(
+  BuildContext context, {
+  required ContinuousAyah ayah,
+  required bool isBookmarked,
+  required Future<void> Function() onToggleBookmark,
+  bool? isMemorized,
+  Future<void> Function()? onToggleMemorized,
+  void Function()? onTasmee,
+}) {
+  final s = context.strings;
+  final language = context.language;
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) => Directionality(
+      textDirection: language.textDirection,
+      child: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(s.surahAyah(ayah.surahName, ayah.ayah)),
+              subtitle: Text(
+                ayah.text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textDirection: TextDirection.rtl,
+              ),
+            ),
+            ListTile(
+              key: const ValueKey('ayah-action-bookmark'),
+              leading: Icon(
+                isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+              ),
+              title: Text(s.mushafBookmarkTooltip),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                await onToggleBookmark();
+              },
+            ),
+            if (isMemorized != null && onToggleMemorized != null)
+              ListTile(
+                key: const ValueKey('ayah-action-memorized'),
+                leading: Icon(
+                  isMemorized ? Icons.check_circle : Icons.check_circle_outline,
+                ),
+                title: Text(s.mushafMemorizedTooltip),
+                onTap: () async {
+                  Navigator.of(sheetContext).pop();
+                  await onToggleMemorized();
+                },
+              ),
+            ListTile(
+              key: const ValueKey('ayah-action-tafsir'),
+              leading: const Icon(Icons.subject_outlined),
+              title: Text('التفسير'.tr(language)),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                showTafsirSheet(
+                  context,
+                  surah: ayah.surah,
+                  ayah: ayah.ayah,
+                  surahName: ayah.surahName,
+                  ayahText: ayah.text,
+                );
+              },
+            ),
+            if (onTasmee != null)
+              ListTile(
+                key: const ValueKey('ayah-action-tasmee'),
+                leading: const Icon(Icons.mic_none_outlined),
+                title: Text(s.tasmeeTitle),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  onTasmee();
+                },
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
 /// Parses a page number typed in Western or Arabic-Indic digits.
 /// Returns null when the text is not a page in 1..[pageCount].
@@ -208,11 +387,13 @@ class MushafPagesTab extends StatelessWidget {
     required this.data,
     this.palette,
     this.onPosition,
+    this.onTasmeeAyah,
   });
 
   final QuranData data;
   final MushafPagesPalette? palette;
   final MushafPositionCallback? onPosition;
+  final MushafPositionCallback? onTasmeeAyah;
 
   @override
   Widget build(BuildContext context) {
@@ -226,6 +407,7 @@ class MushafPagesTab extends StatelessWidget {
               data: data,
               palette: palette,
               onPosition: onPosition,
+              onTasmeeAyah: onTasmeeAyah,
             ),
           ),
         ],
@@ -245,11 +427,13 @@ class MushafPagesSliver extends StatefulWidget {
     required this.data,
     this.palette,
     this.onPosition,
+    this.onTasmeeAyah,
   });
 
   final QuranData data;
   final MushafPagesPalette? palette;
   final MushafPositionCallback? onPosition;
+  final MushafPositionCallback? onTasmeeAyah;
 
   @override
   State<MushafPagesSliver> createState() => _MushafPagesSliverState();
@@ -294,6 +478,7 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
             initialPage: page,
             palette: widget.palette,
             onPosition: widget.onPosition,
+            onTasmeeAyah: widget.onTasmeeAyah,
           ),
         ),
       );
@@ -447,6 +632,7 @@ class MushafPageReaderPage extends StatefulWidget {
     required this.initialPage,
     this.palette,
     this.onPosition,
+    this.onTasmeeAyah,
     this.bookmarkController,
   });
 
@@ -454,6 +640,9 @@ class MushafPageReaderPage extends StatefulWidget {
   final int initialPage;
   final MushafPagesPalette? palette;
   final MushafPositionCallback? onPosition;
+
+  /// فتح التسميع عند آية مضغوطة (من قائمة إجراءاتها).
+  final MushafPositionCallback? onTasmeeAyah;
 
   /// علامات مرجعية بترقيم حفص نفسه كقارئ السور (صفحة المصحف
   /// حفص)؛ قابل للحقن للاختبار، والافتراضي متحكم التطبيق.
@@ -661,6 +850,84 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
     _reportFirstAyah();
   }
 
+  Future<void> _toggleBookmark(
+    BuildContext context,
+    ContinuousAyah ayah,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final language = context.language;
+    try {
+      await _bookmarks.toggleBookmark(
+        AyahPosition(surah: ayah.surah, ayah: ayah.ayah),
+      );
+    } catch (_) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'.tr(language),
+          ),
+        ),
+      );
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _onTapAyah(BuildContext context, ContinuousAyah ayah) {
+    widget.onPosition?.call(ayah.surah, ayah.ayah);
+    showAyahActionsSheet(
+      context,
+      ayah: ayah,
+      isBookmarked: _bookmarks.isBookmarked(
+        AyahPosition(surah: ayah.surah, ayah: ayah.ayah),
+      ),
+      onToggleBookmark: () => _toggleBookmark(context, ayah),
+      onTasmee: widget.onTasmeeAyah == null
+          ? null
+          : () => widget.onTasmeeAyah!(ayah.surah, ayah.ayah),
+    );
+  }
+
+  /// حجم خط المصحف قابل للضبط من القارئ نفسه ويُحفظ في
+  /// الإعدادات نفسها التي يقرأها عند الفتح.
+  Future<void> _adjustFontSize(double delta) async {
+    final next = (_text.fontSize + delta).clamp(
+      MushafTextSettings.minFontSize,
+      MushafTextSettings.maxFontSize,
+    );
+    if (next == _text.fontSize) return;
+    setState(() => _text = _text.copyWith(fontSize: next.toDouble()));
+    try {
+      const store = SharedPrefsSettingsStore();
+      final current = await store.load();
+      await store.save(current.copyWith(mushafText: _text));
+    } catch (_) {
+      // فشل الحفظ لا يقطع القراءة؛ يبقى الحجم لهذه الجلسة.
+    }
+  }
+
+  void _openJump(BuildContext context, MushafPagesPalette p) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => Directionality(
+        textDirection: context.language.textDirection,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: _PageJumpField(
+              pageCount: widget.data.pageCount,
+              palette: p,
+              onJump: (page) {
+                Navigator.of(sheetContext).pop();
+                _goTo(page);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = MushafPagesPalette.of(context, widget.palette);
@@ -670,16 +937,29 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
     final last = ayahs.last;
     final juzFirst = data.juzOf(first.surah.number, first.ayah);
     final juzLast = data.juzOf(last.surah.number, last.ayah);
-    final surahNames = <String>{
-      for (final ref in ayahs)
-        context.language.surahName(
-          ref.surah.number,
-          ref.surah.name,
-          ref.surah.englishName,
-        ),
-    }.join(context.language == AppLanguage.ar ? '، ' : ', ');
-
     final s = context.strings;
+    String nameOf(Surah surah) =>
+        context.language.surahName(surah.number, surah.name, surah.englishName);
+    final surahNames = <String>{for (final ref in ayahs) nameOf(ref.surah)}
+        .join(context.language == AppLanguage.ar ? '، ' : ', ');
+
+    // مجموعات متصلة بحسب السورة: عنوان سورة عند بدايتها فقط،
+    // والنص فقرة واحدة متدفقة بلا بطاقات آيات ولا أيقونات.
+    final groups = <(Surah, List<ContinuousAyah>)>[];
+    for (final ref in ayahs) {
+      final ayah = (
+        surah: ref.surah.number,
+        ayah: ref.ayah,
+        text: ref.text,
+        surahName: nameOf(ref.surah),
+      );
+      if (groups.isEmpty || groups.last.$1.number != ref.surah.number) {
+        groups.add((ref.surah, [ayah]));
+      } else {
+        groups.last.$2.add(ayah);
+      }
+    }
+
     return Directionality(
       textDirection: context.language.textDirection,
       child: Scaffold(
@@ -689,13 +969,49 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
           foregroundColor: p.text,
           elevation: 0,
           centerTitle: true,
-          title: Text(
-            s.fmt(s.mushafPageOfTemplate, {
-              'page': _page,
-              'count': data.pageCount,
-            }),
+          // ترويسة خفيفة: اسم السورة، وتحته الصفحة والجزء.
+          title: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                s.surahLabel(surahNames),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              Text(
+                '${s.fmt(s.mushafPageOfTemplate, {'page': _page, 'count': data.pageCount})} · '
+                '${s.juzLabel(juzFirst)}'
+                '${juzFirst == juzLast ? '' : '–${context.digits(juzLast)}'}',
+                style: TextStyle(fontSize: 12, color: p.muted),
+              ),
+            ],
           ),
           actions: [
+            AccessibleIconButton(
+              key: const ValueKey('mushaf-font-smaller'),
+              label: 'تصغير خط المصحف'.tr(context.language),
+              icon: Icons.text_decrease,
+              color: ensureContrast(p.primary, p.background),
+              onPressed: () => _adjustFontSize(-2),
+            ),
+            AccessibleIconButton(
+              key: const ValueKey('mushaf-font-bigger'),
+              label: 'تكبير خط المصحف'.tr(context.language),
+              icon: Icons.text_increase,
+              color: ensureContrast(p.primary, p.background),
+              onPressed: () => _adjustFontSize(2),
+            ),
+            AccessibleIconButton(
+              key: const ValueKey('mushaf-jump-page'),
+              label: s.commonOpenPage,
+              icon: Icons.menu_book_outlined,
+              color: ensureContrast(p.primary, p.background),
+              onPressed: () => _openJump(context, p),
+            ),
             AccessibleIconButton(
               key: const ValueKey('mushaf-open-focus'),
               label: 'وضع تركيز القراءة'.tr(context.language),
@@ -721,28 +1037,9 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
             controller: _scrollController,
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
             children: [
-              Text(
-                s.fmt(s.mushafPageMetaTemplate, {
-                  'juz':
-                      s.juzLabel(juzFirst) +
-                      (juzFirst == juzLast
-                          ? ''
-                          : '–${context.digits(juzLast)}'),
-                  'names': surahNames,
-                  'count': ayahs.length,
-                }),
-                textAlign: TextAlign.center,
-                style: TextStyle(color: p.muted),
-              ),
-              const SizedBox(height: 14),
-              _PageJumpField(
-                pageCount: data.pageCount,
-                palette: p,
-                onJump: _goTo,
-              ),
-              const SizedBox(height: 16),
               Container(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                key: const ValueKey('mushafContinuousPage'),
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
                 decoration: BoxDecoration(
                   color: p.surface,
                   borderRadius: BorderRadius.circular(24),
@@ -751,116 +1048,24 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (var i = 0; i < ayahs.length; i++) ...[
-                      if (i == 0 ||
-                          ayahs[i].surah.number != ayahs[i - 1].surah.number)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12, bottom: 4),
-                          child: Text(
-                            s.surahLabel(
-                              context.language.surahName(
-                                ayahs[i].surah.number,
-                                ayahs[i].surah.name,
-                                ayahs[i].surah.englishName,
-                              ),
-                            ),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              color: p.primary,
-                            ),
+                    for (final (surah, group) in groups) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 6),
+                        child: Text(
+                          s.surahLabel(nameOf(surah)),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: p.primary,
                           ),
                         ),
-                      // الآية زر: تُقرأ كاملة، والتلميح يشرح أثر الضغط.
-                      // وبجانبها علامة مرجعية كقارئ السور: القراءة
-                      // بالصفحات لا تقل عن القراءة بالسورة.
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Semantics(
-                              button: widget.onPosition != null,
-                              hint: widget.onPosition == null
-                                  ? null
-                                  : s.mushafAyahTapHint,
-                              child: MergeSemantics(
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(12),
-                                  // بلا مضيف يحفظ الموضع لا زر ميت
-                                  // قابل للتركيز لا يفعل شيئًا.
-                                  onTap: widget.onPosition == null
-                                      ? null
-                                      : () => widget.onPosition!(
-                                          ayahs[i].surah.number,
-                                          ayahs[i].ayah,
-                                        ),
-                                  child: Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 4 + _text.ayahSpacing / 2,
-                                    ),
-                                    child: Directionality(
-                                      textDirection: TextDirection.rtl,
-                                      child: Text(
-                                        '${ayahs[i].text}  '
-                                        '۝${context.digits(ayahs[i].ayah)}',
-                                        style: _text.ayahTextStyle(
-                                          color: p.text,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          AccessibleIconButton(
-                            // الصفحة قد تضم سورًا عدة ورقم الآية
-                            // يتكرر بينها: التسمية باسم السورة أيضًا.
-                            label:
-                                '${s.mushafBookmarkTooltip} — '
-                                '${s.surahAyah(context.language.surahName(ayahs[i].surah.number, ayahs[i].surah.name, ayahs[i].surah.englishName), ayahs[i].ayah)}',
-                            tooltip: s.mushafBookmarkTooltip,
-                            selected: _bookmarks.isBookmarked(
-                              AyahPosition(
-                                surah: ayahs[i].surah.number,
-                                ayah: ayahs[i].ayah,
-                              ),
-                            ),
-                            icon:
-                                _bookmarks.isBookmarked(
-                                  AyahPosition(
-                                    surah: ayahs[i].surah.number,
-                                    ayah: ayahs[i].ayah,
-                                  ),
-                                )
-                                ? Icons.bookmark
-                                : Icons.bookmark_border,
-                            color: ensureContrast(p.accent, p.surface),
-                            onPressed: () async {
-                              final position = AyahPosition(
-                                surah: ayahs[i].surah.number,
-                                ayah: ayahs[i].ayah,
-                              );
-                              final messenger = ScaffoldMessenger.of(context);
-                              final language = context.language;
-                              try {
-                                await _bookmarks.toggleBookmark(position);
-                              } catch (_) {
-                                messenger.showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'
-                                          .tr(language),
-                                    ),
-                                  ),
-                                );
-                              }
-                              if (mounted) setState(() {});
-                            },
-                          ),
-                        ],
+                      ),
+                      ContinuousAyahText(
+                        ayahs: group,
+                        style: _text.ayahTextStyle(color: p.text),
+                        markerColor: ensureContrast(p.primary, p.surface),
+                        onTapAyah: (ayah) => _onTapAyah(context, ayah),
                       ),
                     ],
                   ],

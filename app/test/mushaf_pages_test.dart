@@ -106,7 +106,7 @@ void main() {
       final positions = <(int, int)>[];
       final data = await pumpReader(tester, page: 1, positions: positions);
 
-      expect(find.text('صفحة ١ من ٦٠٤'), findsOneWidget);
+      expect(find.textContaining('صفحة ١ من ٦٠٤'), findsOneWidget);
       expect(find.textContaining(data.surah(1).verses.first), findsOneWidget);
       expect(find.textContaining(data.surah(1).verses.last), findsOneWidget);
       // Opening the page reports its first ayah as reading position.
@@ -132,7 +132,7 @@ void main() {
 
       await tester.tap(find.text('التالي'));
       await tester.pump();
-      expect(find.text('صفحة ٢ من ٦٠٤'), findsOneWidget);
+      expect(find.textContaining('صفحة ٢ من ٦٠٤'), findsOneWidget);
       expect(positions.last, (2, 1));
 
       await tester.scrollUntilVisible(
@@ -147,20 +147,22 @@ void main() {
       );
       await tester.tap(find.text('السابق'));
       await tester.pump();
-      expect(find.text('صفحة ١ من ٦٠٤'), findsOneWidget);
+      expect(find.textContaining('صفحة ١ من ٦٠٤'), findsOneWidget);
     });
 
     testWidgets('jump to 604 (Arabic digits), next disabled, '
         'invalid jump rejected', (tester) async {
       final positions = <(int, int)>[];
       final data = await pumpReader(tester, page: 100, positions: positions);
-      expect(find.text('صفحة ١٠٠ من ٦٠٤'), findsOneWidget);
+      expect(find.textContaining('صفحة ١٠٠ من ٦٠٤'), findsOneWidget);
       expect(positions, [(4, 135)]);
 
+      await tester.tap(find.byKey(const ValueKey('mushaf-jump-page')));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '٦٠٤');
       await tester.tap(find.text('افتح'));
-      await tester.pump();
-      expect(find.text('صفحة ٦٠٤ من ٦٠٤'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('صفحة ٦٠٤ من ٦٠٤'), findsOneWidget);
       expect(find.textContaining(data.surah(112).verses.first), findsOneWidget);
       expect(positions.last, (112, 1));
 
@@ -182,47 +184,53 @@ void main() {
       );
       expect(next.onPressed, isNull);
 
-      await tester.scrollUntilVisible(
-        find.byType(TextField),
-        -300,
-        scrollable: find
-            .descendant(
-              of: find.byType(ListView),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
+      await tester.tap(find.byKey(const ValueKey('mushaf-jump-page')));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '605');
       await tester.tap(find.text('افتح'));
       await tester.pump();
       expect(find.textContaining('أدخل رقم صفحة بين'), findsOneWidget);
-      expect(find.text('صفحة ٦٠٤ من ٦٠٤'), findsOneWidget);
+      expect(find.textContaining('صفحة ٦٠٤ من ٦٠٤'), findsOneWidget);
     });
 
-    testWidgets('tapping an ayah reports it as reading position', (
+    testWidgets('continuous page: no per-ayah icons, tap opens actions', (
       tester,
     ) async {
       final positions = <(int, int)>[];
-      final data = await pumpReader(tester, page: 1, positions: positions);
-      // رقم الآية بأرقام لغة الواجهة (عربية مشرقية افتراضيًا)،
-      // لا أرقام غربية تتسرب إلى نص الآية.
-      await tester.tap(find.text('${data.surah(1).verses[2]}  ۝٣'));
-      await tester.pump();
-      expect(positions.last, (1, 3));
-    });
-
-    testWidgets('bookmark labels name the surah, not just the ayah', (
-      tester,
-    ) async {
-      final semantics = tester.ensureSemantics();
-      // الصفحة الأخيرة تضم ثلاث سور، ورقم الآية وحده يتكرر بينها
-      // فلا يميّز قارئ الشاشة أي علامة سيضغط.
-      await pumpReader(tester, page: 604);
+      await pumpReader(tester, page: 1, positions: positions);
+      // صفحة متصلة واحدة: لا أيقونة إشارة/صح بجانب كل آية.
       expect(
-        find.bySemanticsLabel(RegExp('سورة الإخلاص، الآية ١')),
+        find.byKey(const ValueKey('mushafContinuousPage')),
         findsOneWidget,
       );
-      semantics.dispose();
+      expect(find.byIcon(Icons.bookmark_border), findsNothing);
+      expect(find.byIcon(Icons.check_circle_outline), findsNothing);
+      final rect = tester.getRect(
+        find.byKey(const ValueKey('mushafContinuousPage')),
+      );
+      // أول آية في أعلى يمين النص العربي.
+      await tester.tapAt(Offset(rect.right - 40, rect.top + 90));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ayah-action-bookmark')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('ayah-action-tafsir')), findsOneWidget);
+      expect(positions.last.$1, 1);
+    });
+
+    testWidgets('ayah actions sheet names the surah and ayah', (tester) async {
+      await pumpReader(tester, page: 604);
+      final rect = tester.getRect(
+        find.byKey(const ValueKey('mushafContinuousPage')),
+      );
+      await tester.tapAt(Offset(rect.right - 40, rect.top + 90));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('الإخلاص'), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('ayah-action-bookmark')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('invalid page jump error is announced as a live region', (
@@ -230,6 +238,8 @@ void main() {
     ) async {
       final semantics = tester.ensureSemantics();
       await pumpReader(tester, page: 1);
+      await tester.tap(find.byKey(const ValueKey('mushaf-jump-page')));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '605');
       await tester.tap(find.text('افتح'));
       await tester.pump();
@@ -271,7 +281,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('mushafContinuePage')));
     await tester.pumpAndSettle();
-    expect(find.text('صفحة ١ من ٦٠٤'), findsOneWidget);
+    expect(find.textContaining('صفحة ١ من ٦٠٤'), findsOneWidget);
     expect(positions, [(1, 1)]);
   });
 }

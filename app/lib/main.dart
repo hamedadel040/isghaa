@@ -1638,6 +1638,16 @@ class _MushafPageState extends State<MushafPage> {
                               )
                               .catchError((Object _) {}),
                         ),
+                        onTasmeeAyah: (surah, ayah) =>
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => TasmeePage(
+                                  palette: p,
+                                  initialSurahNumber: surah,
+                                  initialFromAyah: ayah,
+                                ),
+                              ),
+                            ),
                       )
                     else if (_tab == 2)
                       if (!_bookmarksLoaded)
@@ -1919,12 +1929,7 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
     if (mounted) setState(() {});
   }
 
-  final _highlightKey = GlobalKey();
   final _scrollController = ScrollController();
-
-  /// مفاتيح صفوف الآيات المبنية حاليًا، لمعرفة اتجاه آية
-  /// التمييز إن لم تكن مبنية بعد في القائمة الكسولة.
-  final _rowKeys = <int, GlobalKey>{};
   final _local = LocalStateController.instance;
 
   /// خط المصحف وخط التركيز وعدم الإزعاج من الإعدادات المحفوظة؛
@@ -2045,7 +2050,6 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
         widget.highlightAyah != oldWidget.highlightAyah) {
       _surah = widget.surah;
       _highlight = _validHighlight(widget.surah, widget.highlightAyah);
-      _rowKeys.clear();
       _savePosition(_position(_highlight ?? 1));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scrollController.hasClients) return;
@@ -2066,7 +2070,6 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
     setState(() {
       _surah = widget.data.surah(number);
       _highlight = null;
-      _rowKeys.clear();
     });
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
     _savePosition(_position(1));
@@ -2089,50 +2092,21 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
     if (!mounted || !_scrollController.hasClients) return;
     final highlight = _highlight;
     if (highlight == null) return;
-    final ctx = _highlightKey.currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(
-        ctx,
-        alignment: 0.3,
-        duration: motionDuration(context, const Duration(milliseconds: 400)),
-      );
-      return;
-    }
-    if (attempt >= 10) return;
-    final position = _scrollController.position;
+    // النص فقرة واحدة: قفزة بتقدير نسبة حروف ما قبل الآية.
     final verses = _surah.verses;
-    if (attempt == 0) {
-      var before = 0;
-      var total = 0;
-      for (var i = 0; i < verses.length; i++) {
-        total += verses[i].length;
-        if (i + 1 < highlight) before += verses[i].length;
-      }
-      final fraction = total == 0 ? 0.0 : before / total;
-      _scrollController.jumpTo(
-        (fraction * position.maxScrollExtent).clamp(
-          0.0,
-          position.maxScrollExtent,
-        ),
-      );
-    } else {
-      final built = <int>[
-        for (final entry in _rowKeys.entries)
-          if (entry.value.currentContext != null) entry.key,
-      ]..sort();
-      if (built.isEmpty) return;
-      // متوسط ارتفاع صف تقريبي من امتداد التمرير الكلي.
-      final avgRow = position.maxScrollExtent / verses.length;
-      final target = highlight - 1;
-      final delta = target < built.first
-          ? -(built.first - target) * avgRow
-          : (target - built.last) * avgRow;
-      _scrollController.jumpTo(
-        (position.pixels + delta).clamp(0.0, position.maxScrollExtent),
-      );
+    var before = 0;
+    var total = 0;
+    for (var i = 0; i < verses.length; i++) {
+      total += verses[i].length;
+      if (i + 1 < highlight) before += verses[i].length;
     }
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _jumpToHighlight(attempt + 1),
+    final fraction = total == 0 ? 0.0 : before / total;
+    final position = _scrollController.position;
+    _scrollController.jumpTo(
+      (fraction * position.maxScrollExtent).clamp(
+        0.0,
+        position.maxScrollExtent,
+      ),
     );
   }
 
@@ -2210,144 +2184,69 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
             ),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              sliver: SliverList.builder(
-                itemCount: surah.verses.length,
-                itemBuilder: (context, i) {
-                  // مفاتيح الصفوف لا تتراكم مع تمرير سورة طويلة
-                  // كاملة: ما خرج من الشجرة يُقلم، فيبقى المحتجز
-                  // بحدود المرئي ومحيطه لا بعدد آيات السورة.
-                  if (_rowKeys.length > 80) {
-                    _rowKeys.removeWhere(
-                      (_, key) => key.currentContext == null,
-                    );
-                  }
-                  final isFirst = i == 0;
-                  final isLast = i == surah.verses.length - 1;
-                  final borderColor = p.background == p.surface
-                      ? p.text
-                      : p.accent.withValues(alpha: 0.18);
-                  final borderWidth = p.background == p.surface ? 2.0 : 1.0;
-                  return Container(
-                    key: _highlight == i + 1
-                        ? _highlightKey
-                        : _rowKeys.putIfAbsent(i, GlobalKey.new),
-                    padding: EdgeInsets.fromLTRB(
-                      18,
-                      isFirst ? 18 : 0,
-                      18,
-                      isLast ? 18 : 0,
+              sliver: SliverToBoxAdapter(
+                child: Container(
+                  key: const ValueKey('surahContinuousText'),
+                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: p.background == p.surface
+                          ? p.text
+                          : p.accent.withValues(alpha: 0.18),
+                      width: p.background == p.surface ? 2.0 : 1.0,
                     ),
-                    decoration: BoxDecoration(
-                      color: p.surface,
-                      border: Border(
-                        left: BorderSide(
-                          color: borderColor,
-                          width: borderWidth,
+                  ),
+                  // نص متدفق في فقرة واحدة كصفحة المصحف: بلا
+                  // بطاقة لكل آية وبلا أيقونات إشارة/صح بجانبها؛
+                  // الضغط على آية يفتح إجراءاتها سفليًا.
+                  child: ContinuousAyahText(
+                    ayahs: [
+                      for (var i = 0; i < surah.verses.length; i++)
+                        (
+                          surah: surah.number,
+                          ayah: i + 1,
+                          text: surah.verses[i],
+                          surahName: context.language.surahName(
+                            surah.number,
+                            surah.name,
+                            surah.englishName,
+                          ),
                         ),
-                        right: BorderSide(
-                          color: borderColor,
-                          width: borderWidth,
+                    ],
+                    style: _text.ayahTextStyle(color: p.text),
+                    markerColor: ensureContrast(p.primary, p.surface),
+                    highlight: _highlight == null
+                        ? null
+                        : (surah.number, _highlight!),
+                    highlightColor: p.accent.withValues(alpha: 0.18),
+                    onTapAyah: (ayah) {
+                      _savePosition(_position(ayah.ayah));
+                      showAyahActionsSheet(
+                        context,
+                        ayah: ayah,
+                        isBookmarked: _local.isBookmarked(_position(ayah.ayah)),
+                        onToggleBookmark: () => _toggleWithFeedback(
+                          () => _local.toggleBookmark(_position(ayah.ayah)),
                         ),
-                        top: isFirst
-                            ? BorderSide(color: borderColor, width: borderWidth)
-                            : BorderSide.none,
-                        bottom: isLast
-                            ? BorderSide(color: borderColor, width: borderWidth)
-                            : BorderSide.none,
-                      ),
-                      borderRadius: BorderRadius.vertical(
-                        top: isFirst ? const Radius.circular(24) : Radius.zero,
-                        bottom: isLast
-                            ? const Radius.circular(24)
-                            : Radius.zero,
-                      ),
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: _highlight == i + 1
-                          ? BoxDecoration(
-                              color: p.accent.withValues(alpha: 0.18),
-                              borderRadius: BorderRadius.circular(12),
-                            )
-                          : null,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Semantics(
-                              container: true,
-                              button: true,
-                              hint: s.mushafAyahTapHint,
-                              // التفسير بالضغط المطول متاح دلاليًا
-                              // أيضًا، لا بالإصبع وحده.
-                              onLongPress: () => showTafsirSheet(
-                                context,
-                                surah: surah.number,
-                                ayah: i + 1,
-                                surahName: surah.name,
-                                ayahText: surah.verses[i],
-                              ),
-                              child: MergeSemantics(
-                                child: InkWell(
-                                  onTap: () => _savePosition(_position(i + 1)),
-                                  onLongPress: () => showTafsirSheet(
-                                    context,
-                                    surah: surah.number,
-                                    ayah: i + 1,
-                                    surahName: surah.name,
-                                    ayahText: surah.verses[i],
-                                  ),
-                                  child: Directionality(
-                                    textDirection: TextDirection.rtl,
-                                    child: Text(
-                                      '${surah.verses[i]}  '
-                                      '۝${context.digits(i + 1)}',
-                                      style: _text.ayahTextStyle(color: p.text),
-                                    ),
-                                  ),
-                                ),
-                              ),
+                        isMemorized: _local.isMemorized(_position(ayah.ayah)),
+                        onToggleMemorized: () => _toggleWithFeedback(
+                          () => _local.toggleMemorized(_position(ayah.ayah)),
+                        ),
+                        onTasmee: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => TasmeePage(
+                              palette: p,
+                              initialSurahNumber: ayah.surah,
+                              initialFromAyah: ayah.ayah,
                             ),
                           ),
-                          AccessibleIconButton(
-                            // باسم السورة أيضًا كقارئ الصفحات:
-                            // تنقّل قارئ الشاشة بالأزرار وحدها كان
-                            // يسمع «إشارة مرجعية — آية ٥» بلا سورة.
-                            label:
-                                '${s.mushafBookmarkTooltip} — '
-                                '${s.surahAyah(context.language.surahName(surah.number, surah.name, surah.englishName), i + 1)}',
-                            tooltip: s.mushafBookmarkTooltip,
-                            selected: _local.isBookmarked(_position(i + 1)),
-                            icon: _local.isBookmarked(_position(i + 1))
-                                ? Icons.bookmark
-                                : Icons.bookmark_border,
-                            color: ensureContrast(p.accent, p.surface),
-                            onPressed: () => _toggleWithFeedback(
-                              () => _local.toggleBookmark(_position(i + 1)),
-                            ),
-                          ),
-                          AccessibleIconButton(
-                            label:
-                                '${s.mushafMemorizedTooltip} — '
-                                '${s.surahAyah(context.language.surahName(surah.number, surah.name, surah.englishName), i + 1)}',
-                            tooltip: s.mushafMemorizedTooltip,
-                            selected: _local.isMemorized(_position(i + 1)),
-                            icon: _local.isMemorized(_position(i + 1))
-                                ? Icons.check_circle
-                                : Icons.check_circle_outline,
-                            color: p.primary,
-                            onPressed: () => _toggleWithFeedback(
-                              () => _local.toggleMemorized(_position(i + 1)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
+                        ),
+                      );
+                    },
+                  ),
+                ),
               ),
             ),
             // نهاية السورة تقود للتالية مباشرة (والسابقة تحتها)
@@ -2412,9 +2311,16 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
 /// الرواية داخل الجلسة نفسها يبقي التسميع اليدوي متاحًا لغير حفص
 /// مع تعطيل التحليل وحده.
 class TasmeePage extends StatefulWidget {
-  const TasmeePage({super.key, required this.palette});
+  const TasmeePage({
+    super.key,
+    required this.palette,
+    this.initialSurahNumber = 1,
+    this.initialFromAyah = 1,
+  });
 
   final Palette palette;
+  final int initialSurahNumber;
+  final int initialFromAyah;
 
   @override
   State<TasmeePage> createState() => _TasmeePageState();
@@ -2497,6 +2403,8 @@ class _TasmeePageState extends State<TasmeePage> {
                     sessionStore: const SharedPrefsTasmeeSessionStore(),
                     onAiAnalysisResult: feedAiResultToHifzPlan,
                     initialRiwaya: _initialRiwaya,
+                    initialSurahNumber: widget.initialSurahNumber,
+                    initialFromAyah: widget.initialFromAyah,
                   )
                 : Semantics(
                     label: s.mushafLoading,

@@ -186,7 +186,7 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(find.text('صفحة ١ من ٦٠٤'), findsOneWidget);
+      expect(find.textContaining('صفحة ١ من ٦٠٤'), findsOneWidget);
     });
 
     testWidgets('تقليب بالسحب: يمينًا للتالية ويسارًا للسابقة في العربية', (
@@ -200,21 +200,21 @@ void main() {
         MaterialApp(home: MushafPageReaderPage(data: data, initialPage: 10)),
       );
       await tester.pump();
-      expect(find.text('صفحة ١٠ من ٦٠٤'), findsOneWidget);
+      expect(find.textContaining('صفحة ١٠ من ٦٠٤'), findsOneWidget);
       await tester.fling(
         find.byKey(const ValueKey('mushafPageSwipe')),
         const Offset(400, 0),
         1200,
       );
       await tester.pump();
-      expect(find.text('صفحة ١١ من ٦٠٤'), findsOneWidget);
+      expect(find.textContaining('صفحة ١١ من ٦٠٤'), findsOneWidget);
       await tester.fling(
         find.byKey(const ValueKey('mushafPageSwipe')),
         const Offset(-400, 0),
         1200,
       );
       await tester.pump();
-      expect(find.text('صفحة ١٠ من ٦٠٤'), findsOneWidget);
+      expect(find.textContaining('صفحة ١٠ من ٦٠٤'), findsOneWidget);
     });
   });
 

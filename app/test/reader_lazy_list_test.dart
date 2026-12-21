@@ -54,10 +54,10 @@ void main() {
       '${watch.elapsedMilliseconds}ms elements=$elements '
       'texts=${find.byType(Text).evaluate().length}',
     );
-    // أول آية ظاهرة، وآخر آية غير مبنية أصلًا.
+    // نص متدفق واحد: أول آية ظاهرة، وكل الآيات spans في
+    // فقرة واحدة لا 286 صفًا بعناصرها.
     expect(find.textContaining('۝١'), findsWidgets);
-    expect(find.textContaining('۝٢٨٦'), findsNothing);
-    // حد واسع: المرئي ومحيطه فقط، لا 286 صفًا كاملة.
+    expect(find.byKey(const ValueKey('surahContinuousText')), findsOneWidget);
     expect(elements, lessThan(6000));
   });
 
