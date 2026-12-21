@@ -52,11 +52,15 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Least privilege: the job only reads the checked-out code; artifact
-# upload needs no extra scope. Secrets are read only by this job,
-# which never runs on pull_request / pull_request_target.
+# This workflow — and only this workflow — also publishes each
+# successful build to the fixed `trial-latest` GitHub Release so the
+# in-app updater (app/lib/app_update.dart) can fetch update.json +
+# the device-ABI APK without the tester downloading manually.
+# contents: write is scoped to this workflow/job for that release
+# publish; secrets are read only by this job, which never runs on
+# pull_request / pull_request_target.
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-release-apk-${{ github.ref }}
@@ -202,6 +206,72 @@ jobs:
             app/build/app/outputs/flutter-apk/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+
+      # Publish to the fixed trial channel. APK assets go up first
+      # and update.json LAST, so the app never reads a manifest
+      # pointing at assets that are not there yet. versionCode per
+      # asset is read from the APK itself (aapt), never assumed
+      # from the split-ABI offset.
+      - name: Publish trial-latest release for in-app update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build_number=$((VERSION_CODE_BASE + GITHUB_RUN_NUMBER))
+          cd app/build/app/outputs/flutter-apk
+          mkdir -p publish
+          aapt="$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -n 1)"
+          BUILD_NUMBER="$build_number" AAPT="$aapt" python3 - <<'PY'
+          import hashlib, json, os, re, shutil, subprocess, datetime
+          assets = []
+          for abi in ("armeabi-v7a", "arm64-v8a", "x86_64"):
+              src = f"app-{abi}-release.apk"
+              dst = f"publish/isghaa-{abi}.apk"
+              shutil.copyfile(src, dst)
+              data = open(dst, "rb").read()
+              badging = subprocess.check_output(
+                  [os.environ["AAPT"], "dump", "badging", dst], text=True)
+              m = re.search(r"versionCode='(\d+)'", badging)
+              if not m:
+                  raise SystemExit(f"versionCode not found for {abi}")
+              assets.append({
+                  "abi": abi,
+                  "file": f"isghaa-{abi}.apk",
+                  "size": len(data),
+                  "sha256": hashlib.sha256(data).hexdigest(),
+                  "versionCode": int(m.group(1)),
+                  "url": "https://github.com/hamedadel040/isghaa/releases/"
+                         f"download/trial-latest/isghaa-{abi}.apk",
+              })
+          manifest = {
+              "schema": 1,
+              "versionName": "1.0.0",
+              "buildNumber": int(os.environ["BUILD_NUMBER"]),
+              "publishedAt": datetime.datetime.now(datetime.timezone.utc)
+                  .isoformat().replace("+00:00", "Z"),
+              "commit": os.environ.get("GITHUB_SHA", ""),
+              "assets": assets,
+          }
+          with open("publish/update.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          print(json.dumps(manifest, indent=2))
+          PY
+          cp SHA256SUMS.txt publish/
+          notes="Isghaa trial build $build_number (commit $GITHUB_SHA). The app updates itself from this channel: open Isghaa and accept the update card, or Settings -> Check for updates. Sideload trial, not a store release."
+          if gh release view trial-latest --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit trial-latest --repo "$GITHUB_REPOSITORY" \
+              --title "Isghaa trial (build $build_number)" --notes "$notes" --prerelease
+          else
+            gh release create trial-latest --repo "$GITHUB_REPOSITORY" \
+              --title "Isghaa trial (build $build_number)" --notes "$notes" --prerelease
+          fi
+          gh release upload trial-latest --repo "$GITHUB_REPOSITORY" --clobber \
+            publish/isghaa-armeabi-v7a.apk \
+            publish/isghaa-arm64-v8a.apk \
+            publish/isghaa-x86_64.apk \
+            publish/SHA256SUMS.txt
+          # Manifest last: only now does the app see the new build.
+          gh release upload trial-latest --repo "$GITHUB_REPOSITORY" --clobber \
+            publish/update.json
       - name: Summary
         if: always()
         run: |

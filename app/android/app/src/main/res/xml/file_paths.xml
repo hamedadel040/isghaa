@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- مسارات FileProvider للمحدّث الذاتي: APK التحديث المنزّل في
+     كاش التطبيق (updates/) وحده يُشارك مع مثبت أندرويد. -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

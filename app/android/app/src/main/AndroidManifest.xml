@@ -20,6 +20,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- جدولة دقيقة لمواقيت الصلاة؛ يمنحها المستخدم من الإعدادات على أندرويد 14+ -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- المحدّث الذاتي لنسخ التجربة: فتح مثبت أندرويد على APK
+         نزّله المستخدم بضغطته وتُحقق من بصمته. نسخة المتجر تُبنى
+         بـISGHAA_STORE_BUILD=true فيُعطَّل المحدّث، ويجب حذف هذا
+         الإذن من مانيفست المتجر (سياسة Play). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- allowBackup=false: لا نسخ احتياطي سحابي/نقل جهاز تلقائي
          لبيانات التطبيق (تقدم، عائلة، بصمة قفل الأطفال، وأي إعداد
          تطوير قديم)؛ النسخ الاحتياطي للمستخدم يدوي من داخل التطبيق
@@ -64,6 +69,16 @@
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
             </intent-filter>
         </receiver>
+        <!-- مشاركة APK التحديث المنزّل مع مثبت أندرويد (app_update.dart) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

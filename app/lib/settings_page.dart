@@ -33,6 +33,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'accessibility.dart' show ensureContrastOnAll;
+import 'app_update.dart';
 import 'account_auth.dart';
 import 'audio_library.dart';
 import 'backup_restore.dart';
@@ -1616,6 +1617,10 @@ class _SettingsPageState extends State<SettingsPage> {
                           _privacySection(p),
                           const SizedBox(height: 16),
                           _cacheSection(p),
+                          if (kSelfUpdateEnabled) ...[
+                            const SizedBox(height: 16),
+                            const AppUpdateCard(),
+                          ],
                         ],
                       ),
                     ),

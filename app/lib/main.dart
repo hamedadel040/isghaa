@@ -7,6 +7,7 @@ import 'data_migrations.dart' show runLocalDataMigrationsAtStartup;
 import 'safe_prefs.dart';
 
 import 'about_page.dart';
+import 'app_update.dart';
 import 'adhkar.dart';
 import 'hifz_ai_signal.dart';
 import 'hifz_plan.dart';
@@ -854,6 +855,9 @@ class _HomePageState extends State<HomePage> {
             }
           },
         ),
+        // كارت تحديث التجربة: فحص صامت عند الفتح، لا يظهر إلا
+        // إن وُجد بناء أحدث، وقابل للإغلاق نهائيًا لذلك البناء.
+        const AppUpdateCard(autoCheck: true),
         if (!_onboardingVisible) ...[
           Container(
             padding: const EdgeInsets.all(22),

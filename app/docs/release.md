@@ -178,12 +178,42 @@ update chain, so red is the correct outcome until setup is done.
 Still a sideload trial: no production backend endpoint is baked in
 (analysis fails closed), and it is not a store submission.
 
+#### In-app update (trial channel)
+
+Every successful trial build is also published by the same workflow
+to the fixed GitHub Release **`trial-latest`** (the only workflow
+with `contents: write`): `isghaa-<abi>.apk` per ABI,
+`SHA256SUMS.txt`, and `update.json` uploaded **last** so the app
+never reads a manifest pointing at missing assets. `update.json`
+(schema 1) carries `versionName`, base `buildNumber`, `publishedAt`,
+`commit`, and per-asset `abi`/`file`/`size`/`sha256`/`versionCode`
+(read from the APK via `aapt`, never assumed)/`url`.
+
+The app (`app/lib/app_update.dart`) checks that manifest on open
+(small GET; GitHub sees the device IP, as with content packs) and
+shows a dismissible card on Home only when a newer `versionCode`
+exists for the device ABI; Settings has a manual «تحقق من التحديث»
+button. Download starts only on the user's tap, shows progress, and
+the file's size and SHA-256 must match the manifest or it is deleted
+with an honest error. Install opens the Android installer via
+`FileProvider` (`REQUEST_INSTALL_PACKAGES`); on Android 8+ the user
+may first have to allow installs from this app in system settings.
+No silent download, no silent install; data is kept because the
+certificate is fixed and versionCode grows.
+
+**Store builds must pass `--dart-define=ISGHAA_STORE_BUILD=true`**,
+which disables the self-updater entirely (no check, card, or
+button), and must remove `REQUEST_INSTALL_PACKAGES` from the store
+manifest (Play policy).
+
 - Permissions (main manifest): `RECORD_AUDIO` (recitation, on user
   tap), `INTERNET` (analysis upload + reciter downloads),
   `ACCESS_COARSE_LOCATION`/`ACCESS_FINE_LOCATION` (optional, only on
   the explicit "use my location" tap; coarse is enough for prayer
   times/qibla, fine is declared because some devices return no fix
-  without it), `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, and
+  without it), `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`,
+  `REQUEST_INSTALL_PACKAGES` (trial in-app update only; remove for
+  store, see above), and
   `SCHEDULE_EXACT_ALARM` (exact adhan/wird alarms; on Android 14+ the
   user grants it in settings — expect a Play policy declaration for
   exact alarms as a prayer/alarm use case). Debug/profile manifests
