@@ -53,7 +53,18 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
       - name: Build debug APK
         working-directory: app
-        run: flutter build apk --debug
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if flutter build apk --debug 2>&1 | tee /tmp/apk-build.log; then
+              break
+            fi
+            if [ "$attempt" = 3 ] || ! grep -Eq '429|Could not GET|downloading artifacts from the network' /tmp/apk-build.log; then
+              exit 1
+            fi
+            echo "Transient network failure (attempt $attempt); retrying..."
+            sleep $((attempt * 30))
+          done
       - name: Upload APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

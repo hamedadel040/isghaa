@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/adhkar.dart';
+import 'package:muaalem_app/hadith.dart' hide normalizeArabic;
+import 'package:muaalem_app/tafsir.dart';
 import 'package:muaalem_app/i18n.dart';
 import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/quiz.dart';
@@ -13,6 +15,8 @@ import 'package:muaalem_app/quiz_page.dart';
 // المصحف والأذكار كما في الـassets، لا بيانات وهمية.
 late final QuranData quran;
 late final AdhkarData adhkar;
+late final HadithData hadith;
+late final TafsirData tafsir;
 late final Map<String, Set<int>> surahsByNormalizedAyah;
 
 List<String> normWords(String text) => [
@@ -31,8 +35,13 @@ bool isPrefix(List<String> words, List<String> prefix) {
 Dhikr dhikrOf(QuizQuestion q) =>
     adhkar.category(q.categoryId!).items.firstWhere((d) => d.id == q.dhikrId);
 
-QuizGenerator generator(int seed) =>
-    QuizGenerator(quran: quran, adhkar: adhkar, seed: seed);
+QuizGenerator generator(int seed) => QuizGenerator(
+  quran: quran,
+  adhkar: adhkar,
+  hadith: hadith,
+  tafsir: tafsir,
+  seed: seed,
+);
 
 /// تحقق كامل من سؤال واحد مقابل مصدره في البيانات المحلية.
 void verifyQuestion(QuizQuestion q) {
@@ -77,6 +86,38 @@ void verifyQuestion(QuizQuestion q) {
       final shown = [...normWords(q.quote!), ...normWords(q.correctOption)];
       expect(isPrefix(normWords(dhikr.text), shown), isTrue, reason: q.id);
       expect(q.options.length, 4);
+    case QuizQuestionType.hadithCompletion:
+      final item = hadith.byId(q.hadithId!)!;
+      final shown = [...normWords(q.quote!), ...normWords(q.correctOption)];
+      expect(
+        isPrefix(normWords(item.displayText), shown),
+        isTrue,
+        reason: q.id,
+      );
+      expect(q.source, contains(item.categoryTitle));
+      expect(q.source, contains(hadith.attribution));
+      expect(q.options.length, 4);
+    case QuizQuestionType.hadithCollection:
+      final item = hadith.byId(q.hadithId!)!;
+      expect(q.correctOption, item.categoryTitle);
+      expect(
+        isPrefix(normWords(item.displayText), normWords(q.quote!)),
+        isTrue,
+        reason: q.id,
+      );
+      expect(q.source, contains(hadith.attribution));
+      expect(q.options.length, 2);
+    case QuizQuestionType.ayahMeaning:
+      final surah = quran.surah(q.surahNumber!);
+      expect(q.quote, surah.verses[q.ayahNumber! - 1]);
+      final meaning = tafsir.tafsirFor(q.surahNumber!, q.ayahNumber!)!;
+      expect(
+        isPrefix(normWords(meaning), normWords(q.correctOption)),
+        isTrue,
+        reason: q.id,
+      );
+      expect(q.source, contains(tafsir.source.attribution));
+      expect(q.options.length, 4);
     case QuizQuestionType.dhikrRepeat:
       final dhikr = dhikrOf(q);
       expect(int.parse(q.correctOption), dhikr.repeat);
@@ -110,6 +151,8 @@ void main() {
   setUpAll(() {
     quran = QuranData.parse(File('assets/quran/quran.json').readAsStringSync());
     adhkar = AdhkarData.parse(File(adhkarAssetPath).readAsStringSync());
+    hadith = HadithData.parse(File(hadithAssetPath).readAsStringSync());
+    tafsir = TafsirData.parse(File(tafsirAssetPath).readAsStringSync());
     surahsByNormalizedAyah = {};
     for (final surah in quran.surahs) {
       for (final verse in surah.verses) {
@@ -158,6 +201,27 @@ void main() {
         isTrue,
       );
       adhkarOnly.forEach(verifyQuestion);
+    });
+
+    test('scoped hadith and meaning generation stays in scope', () {
+      final hadithOnly = generator(11).generate(
+        count: 10,
+        difficulty: QuizDifficulty.hard,
+        types: QuizQuestionType.hadithTypes,
+      );
+      expect(hadithOnly.length, 10);
+      expect(
+        hadithOnly.every((q) => QuizQuestionType.hadithTypes.contains(q.type)),
+        isTrue,
+      );
+      hadithOnly.forEach(verifyQuestion);
+      final meaningsOnly = generator(12).generate(
+        count: 10,
+        difficulty: QuizDifficulty.easy,
+        types: QuizQuestionType.meaningTypes,
+      );
+      expect(meaningsOnly.length, 10);
+      meaningsOnly.forEach(verifyQuestion);
     });
 
     test('بيانات مصغرة بجزء واحد: لا سؤال بخيار واحد ينهار بالجلسة', () {
@@ -280,7 +344,8 @@ void main() {
         for (final q in questions) {
           expect(
             q.points,
-            q.type == QuizQuestionType.surahType
+            q.type == QuizQuestionType.surahType ||
+                    q.type == QuizQuestionType.hadithCollection
                 ? difficulty.points ~/ 2
                 : difficulty.points,
           );
@@ -446,28 +511,39 @@ void main() {
       expect(ranks.length, greaterThanOrEqualTo(3), reason: '$ranks');
     });
 
-    test('questions come only from local mushaf/adhkar, no fatwa topics', () {
-      // حدود المحتوى: ثمانية أنواع مولّدة من البيانات المحلية
-      // الموثقة فقط، ومصدر كل سؤال مصرّح به، ولا موضوعات فقه/فتوى.
-      expect(QuizQuestionType.values.length, 8);
-      for (var seed = 0; seed < 10; seed++) {
-        for (final difficulty in QuizDifficulty.values) {
-          for (final q in generator(
-            seed,
-          ).generate(count: 20, difficulty: difficulty)) {
-            expect(
-              q.source.contains('المصحف المحلي') ||
-                  q.source.contains('الأذكار المحلية'),
-              isTrue,
-              reason: '${q.id}: ${q.source}',
-            );
-            for (final banned in ['فتوى', 'فقه', 'حلال', 'حرام', 'حكم شرعي']) {
-              expect(q.prompt.contains(banned), isFalse, reason: q.id);
+    test(
+      'questions come only from local documented content, no fatwa topics',
+      () {
+        // حدود المحتوى: أحد عشر نوعًا مولّدًا من البيانات المحلية
+        // الموثقة فقط، ومصدر كل سؤال مصرّح به، ولا موضوعات فقه/فتوى.
+        expect(QuizQuestionType.values.length, 11);
+        for (var seed = 0; seed < 10; seed++) {
+          for (final difficulty in QuizDifficulty.values) {
+            for (final q in generator(
+              seed,
+            ).generate(count: 20, difficulty: difficulty)) {
+              expect(
+                q.source.contains('المصحف المحلي') ||
+                    q.source.contains('الأذكار المحلية') ||
+                    q.source.contains(hadith.attribution) ||
+                    q.source.contains(tafsir.source.attribution),
+                isTrue,
+                reason: '${q.id}: ${q.source}',
+              );
+              for (final banned in [
+                'فتوى',
+                'فقه',
+                'حلال',
+                'حرام',
+                'حكم شرعي',
+              ]) {
+                expect(q.prompt.contains(banned), isFalse, reason: q.id);
+              }
             }
           }
         }
-      }
-    });
+      },
+    );
 
     test('encouragement never shames, whatever the score', () {
       for (final percent in [0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0]) {
@@ -603,6 +679,8 @@ void main() {
           store: store,
           quranLoader: () async => quran,
           adhkarLoader: () async => adhkar,
+          hadithLoader: () async => hadith,
+          tafsirLoader: () async => tafsir,
           seedFactory: () => 7,
         ),
       ),
@@ -651,6 +729,8 @@ void main() {
           store: MemoryQuizScoreStore(),
           quranLoader: () async => quran,
           adhkarLoader: () async => adhkar,
+          hadithLoader: () async => hadith,
+          tafsirLoader: () async => tafsir,
           seedFactory: () => 11,
         ),
       ),
@@ -682,6 +762,8 @@ void main() {
           store: MemoryQuizScoreStore(),
           quranLoader: () async => quran,
           adhkarLoader: () async => adhkar,
+          hadithLoader: () async => hadith,
+          tafsirLoader: () async => tafsir,
           seedFactory: () => 11,
         ),
       ),

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/accessibility.dart';
 import 'package:muaalem_app/main.dart';
+import 'package:muaalem_app/quran_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// طبقة الوصولية/الأداء — الشاشات الكبرى (2026-12-19):
@@ -25,6 +26,9 @@ Future<void> pumpApp(
     tester.platformDispatcher.clearTextScaleFactorTestValue,
   );
   SharedPreferences.setMockInitialValues({});
+  // تحميل المصحف بزمن حقيقي قبل الإقلاع: تحميل يبدأ داخل منطقة
+  // الزمن الوهمي لاختبار سابق كان يعلق ويسمّم الاختبارات التالية.
+  await tester.runAsync(() => QuranData.load());
   await tester.pumpWidget(const MuaalemApp());
   await tester.pump(const Duration(milliseconds: 600));
 }

@@ -137,7 +137,12 @@ class LanguageSwitcherTile extends StatelessWidget {
                         size: 20,
                       ),
                       const SizedBox(width: 10),
-                      Text(language.nativeName),
+                      Flexible(
+                        child: Text(
+                          language.nativeName,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ],
                   ),
                 ),

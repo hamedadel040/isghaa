@@ -176,10 +176,21 @@ jobs:
           build_number=$((VERSION_CODE_BASE + GITHUB_RUN_NUMBER))
           echo "versionName 1.0.0, build-number $build_number" \
                "(+1000 per ABI index from --split-per-abi)"
-          flutter build apk --release --split-per-abi \
-            --build-name=1.0.0 \
-            --build-number="$build_number" \
-            --dart-define=ISGHAA_TRIAL_ENDPOINT_ENTRY=true
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if flutter build apk --release --split-per-abi \
+              --build-name=1.0.0 \
+              --build-number="$build_number" \
+              --dart-define=ISGHAA_TRIAL_ENDPOINT_ENTRY=true \
+              2>&1 | tee /tmp/apk-build.log; then
+              break
+            fi
+            if [ "$attempt" = 3 ] || ! grep -Eq '429|Could not GET|downloading artifacts from the network' /tmp/apk-build.log; then
+              exit 1
+            fi
+            echo "Transient network failure (attempt $attempt); retrying..."
+            sleep $((attempt * 30))
+          done
       - name: Verify signatures, sizes and checksums
         run: |
           cd app/build/app/outputs/flutter-apk

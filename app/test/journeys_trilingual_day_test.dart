@@ -12,6 +12,7 @@
 // - لا pumpAndSettle في العبادة/التسميع: مؤقتات دورية لا تستقر.
 // - تصدير النسخة المشفّرة يعمل Argon2id في isolate حقيقي، فنتناوب
 //   runAsync/pump حتى يظهر الحوار.
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/adhkar.dart';
@@ -257,24 +258,44 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).last,
         );
-        await tapAndPump(tester, ayahText.first, milliseconds: 200);
+        // الصفحة المتصلة فقرة واحدة بلا أيقونات بجانب الآيات:
+        // ننقر موضع مقطع الآية نفسه فتفتح ورقة إجراءاتها.
+        Future<void> tapAyah() async {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            ayahText.first,
+          );
+          final plain = tester
+              .widget<Text>(ayahText.first)
+              .textSpan!
+              .toPlainText();
+          final index = plain.indexOf(
+            data.surah(journey.surah).verses[journey.ayah - 1].substring(0, 18),
+          );
+          final box = paragraph
+              .getBoxesForSelection(
+                TextSelection(baseOffset: index, extentOffset: index + 5),
+              )
+              .first;
+          await tester.tapAt(paragraph.localToGlobal(box.toRect().center));
+          await pumpFrames(tester, 800);
+        }
 
-        final bookmark = find.bySemanticsLabel(
-          '${s.mushafBookmarkTooltip} — '
-          '${s.surahAyah(journey.displayName, journey.ayah)}',
+        await tapAyah();
+        await pumpUntilFound(
+          tester,
+          find.byKey(const ValueKey('ayah-action-bookmark')),
         );
-        await pumpUntilFound(tester, bookmark);
-        await tapAndPump(tester, bookmark, milliseconds: 200);
-        expect(find.byIcon(Icons.bookmark), findsWidgets);
         await tapAndPump(
           tester,
-          find.bySemanticsLabel(
-            '${s.mushafMemorizedTooltip} — '
-            '${s.surahAyah(journey.displayName, journey.ayah)}',
-          ),
+          find.byKey(const ValueKey('ayah-action-bookmark')),
           milliseconds: 200,
         );
-        expect(find.byIcon(Icons.check_circle), findsWidgets);
+        await tapAyah();
+        await tapAndPump(
+          tester,
+          find.byKey(const ValueKey('ayah-action-memorized')),
+          milliseconds: 200,
+        );
 
         final persisted = await LocalStateController(SharedPrefsLocalStore())
             .load();
@@ -319,10 +340,8 @@ void main() {
 
         // --- العبادة: أذكار المساء بعدّادها، ثم ورد يُنشأ ويُنجز.
         await goTab(tester, s.navWorship);
-        final eveningChip = find.widgetWithText(
-          ChoiceChip,
-          'أذكار المساء'.tr(lang),
-        );
+        // أذكار الصباح/المساء زرّان بعرض كامل بمنطق ختمة، لا شرائح.
+        final eveningChip = find.text('أذكار المساء'.tr(lang));
         await tester.scrollUntilVisible(
           eveningChip,
           400,
@@ -347,6 +366,8 @@ void main() {
           findsOneWidget,
         );
 
+        // الورد أول الرئيسية بمنطق ختمة، وإنشاء الخطة صفحته الخاصة.
+        await goTab(tester, s.navHome);
         final wirdSetup = find.text(s.wirdNewPlan);
         await tester.scrollUntilVisible(
           wirdSetup,
@@ -354,6 +375,8 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         await pumpFrames(tester, 400);
+        await tapAndPump(tester, wirdSetup);
+        await pumpUntilFound(tester, find.text(s.wirdStart));
         await tapAndPump(tester, find.text(s.wirdStart));
         await pumpUntilFound(tester, find.text(s.wirdDoneToday));
         await tapAndPump(tester, find.text(s.wirdDoneToday));
@@ -451,7 +474,6 @@ void main() {
         expect(find.text(s.homeContinueTitle), findsOneWidget);
         expect(continueCard, findsOneWidget);
 
-        await goTab(tester, s.navWorship);
         final day2 = find.text(s.fmt(s.wirdTodayTemplate, {'day': 2}));
         await tester.scrollUntilVisible(
           day2,
@@ -460,7 +482,6 @@ void main() {
         );
         await pumpFrames(tester, 400);
         expect(day2, findsOneWidget);
-        // مغادرة العبادة تلغي مؤقت عدّادها قبل نهاية الاختبار.
         await goTab(tester, s.navHome);
       },
     );

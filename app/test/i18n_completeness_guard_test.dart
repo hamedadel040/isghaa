@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muaalem_app/about_page.dart';
 import 'package:muaalem_app/adhkar.dart';
+import 'package:muaalem_app/hadith.dart' hide normalizeArabic;
 import 'package:muaalem_app/hijri_page.dart';
 import 'package:muaalem_app/i18n.dart';
 import 'package:muaalem_app/language_switcher.dart';
@@ -25,6 +26,7 @@ import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/quiz.dart';
 import 'package:muaalem_app/quiz_page.dart';
 import 'package:muaalem_app/settings_page.dart';
+import 'package:muaalem_app/tafsir.dart';
 import 'package:muaalem_app/zakat_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -270,14 +272,18 @@ void main() {
         TestWidgetsFlutterBinding.ensureInitialized();
         final quran = await QuranData.load();
         final adhkar = await AdhkarData.load();
+        final hadith = await HadithData.load();
+        final tafsir = await TafsirData.load();
         final questions = QuizGenerator(
           quran: quran,
           adhkar: adhkar,
+          hadith: hadith,
+          tafsir: tafsir,
           seed: 7,
-        ).generate(count: 24, difficulty: QuizDifficulty.medium);
+        ).generate(count: 33, difficulty: QuizDifficulty.medium);
         expect(questions.length, greaterThanOrEqualTo(16));
         final types = questions.map((q) => q.type).toSet();
-        expect(types.length, greaterThanOrEqualTo(6), reason: '$types');
+        expect(types.length, greaterThanOrEqualTo(9), reason: '$types');
         for (final q in questions) {
           for (final language in [AppLanguage.en, AppLanguage.id]) {
             final prompt = q.promptFor(language);
@@ -299,6 +305,13 @@ void main() {
                 ),
                 reason: '${language.code} source ${q.id}',
               );
+            } else if (q.type == QuizQuestionType.ayahMeaning) {
+              // Tafsir attribution is a republication citation kept
+              // verbatim; the chrome around it is localized.
+              expect(
+                q.sourceFor(language),
+                contains(tafsir.source.attribution),
+              );
             } else {
               expect(
                 _arabic.hasMatch(q.sourceFor(language)),
@@ -317,7 +330,9 @@ void main() {
             final options = q.optionsFor(language);
             expect(options.length, q.options.length, reason: q.id);
             if (q.type != QuizQuestionType.ayahCompletion &&
-                q.type != QuizQuestionType.dhikrCompletion) {
+                q.type != QuizQuestionType.dhikrCompletion &&
+                q.type != QuizQuestionType.hadithCompletion &&
+                q.type != QuizQuestionType.ayahMeaning) {
               for (final option in options) {
                 expect(
                   _arabic.hasMatch(option),

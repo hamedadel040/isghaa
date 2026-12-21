@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'accessibility.dart';
 import 'adhkar.dart';
+import 'hadith.dart';
+import 'tafsir.dart';
 import 'quran_data.dart';
 import 'quiz.dart';
 import 'session_tip.dart';
@@ -12,7 +14,7 @@ import 'design_system.dart';
 
 // شاشة المسابقات والاختبارات في «إصغاء»: عربية RTL كاملة.
 //
-// الأسئلة مولّدة من المصحف والأذكار المحلية فقط (انظر quiz.dart)،
+// الأسئلة مولّدة من المصحف والأذكار والأحاديث والتفسير المحلية فقط (انظر quiz.dart)،
 // والإجابة فورية مع شرح مصدره البيانات، والنتائج محلية على الجهاز
 // (أفضل نتائج المستخدم وتاريخ جلساته) بلا مقارنة مع أي شخص آخر.
 //
@@ -25,7 +27,9 @@ enum _QuizScope {
   all('الكل', null),
   quran('آيات', QuizQuestionType.quranTypes),
   surahs('سور', QuizQuestionType.surahTypes),
-  adhkar('أذكار', QuizQuestionType.adhkarTypes);
+  adhkar('أذكار', QuizQuestionType.adhkarTypes),
+  hadith('أحاديث', QuizQuestionType.hadithTypes),
+  meanings('معاني الآيات', QuizQuestionType.meaningTypes);
 
   const _QuizScope(this.label, this.types);
 
@@ -44,6 +48,8 @@ class QuizPage extends StatefulWidget {
     this.store,
     this.quranLoader,
     this.adhkarLoader,
+    this.hadithLoader,
+    this.tafsirLoader,
     this.seedFactory,
   });
 
@@ -53,6 +59,8 @@ class QuizPage extends StatefulWidget {
   /// قابلان للحقن في الاختبارات؛ الافتراضي التحميل من الـassets.
   final Future<QuranData> Function()? quranLoader;
   final Future<AdhkarData> Function()? adhkarLoader;
+  final Future<HadithData> Function()? hadithLoader;
+  final Future<TafsirData> Function()? tafsirLoader;
 
   /// بذرة توليد الأسئلة؛ الافتراضي من الوقت الحالي.
   final int Function()? seedFactory;
@@ -68,6 +76,8 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
   _Phase _phase = _Phase.loading;
   QuranData? _quran;
   AdhkarData? _adhkar;
+  HadithData? _hadith;
+  TafsirData? _tafsir;
   QuizHistory _history = QuizHistory();
 
   // إعدادات الجلسة.
@@ -144,13 +154,17 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
       final results = await Future.wait<Object>([
         (widget.quranLoader ?? QuranData.load)(),
         (widget.adhkarLoader ?? AdhkarData.load)(),
+        (widget.hadithLoader ?? HadithData.load)(),
+        (widget.tafsirLoader ?? TafsirData.load)(),
         _store.load(),
       ]);
       if (!mounted) return;
       setState(() {
         _quran = results[0] as QuranData;
         _adhkar = results[1] as AdhkarData;
-        _history = results[2] as QuizHistory;
+        _hadith = results[2] as HadithData;
+        _tafsir = results[3] as TafsirData;
+        _history = results[4] as QuizHistory;
         _phase = _Phase.setup;
       });
     } catch (_) {
@@ -163,6 +177,8 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
     final generator = QuizGenerator(
       quran: _quran!,
       adhkar: _adhkar!,
+      hadith: _hadith,
+      tafsir: _tafsir,
       seed: widget.seedFactory?.call() ?? DateTime.now().millisecondsSinceEpoch,
     );
     final questions = generator.generate(
@@ -311,7 +327,7 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
           const Icon(Icons.error_outline, size: 44),
           const SizedBox(height: DsSpacing.md),
           LiveRegionText(
-            'تعذّر تحميل المصحف والأذكار المحلية'.tr(context.language),
+            'تعذّر تحميل محتوى الاختبارات المحلي'.tr(context.language),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: DsSpacing.md),
@@ -339,7 +355,7 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
         SessionTipCard(
           id: 'quiz-intro',
           icon: Icons.quiz_outlined,
-          text: 'اختبر حفظك بأسئلة مولّدة من المصحف والأذكار المحلية فقط، مع شرح فوري ومصدر كل سؤال.'
+          text: 'اختبر حفظك بأسئلة مولّدة من المصحف والأذكار والأحاديث والتفسير المحلية فقط، مع شرح فوري ومصدر كل سؤال.'
               .tr(context.language),
         ),
         AccessibleHeading(
@@ -694,7 +710,9 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
             // UI language. Other options follow the UI direction.
             textDirection:
                 question.type == QuizQuestionType.ayahCompletion ||
-                    question.type == QuizQuestionType.dhikrCompletion
+                    question.type == QuizQuestionType.dhikrCompletion ||
+                    question.type == QuizQuestionType.hadithCompletion ||
+                    question.type == QuizQuestionType.ayahMeaning
                 ? TextDirection.rtl
                 : context.language.textDirection,
             style: theme.textTheme.bodyLarge?.copyWith(

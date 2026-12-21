@@ -5,13 +5,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'safe_prefs.dart';
 
 import 'adhkar.dart';
+import 'hadith.dart' hide normalizeArabic;
+import 'tafsir.dart';
 import 'quran_data.dart';
 import 'i18n.dart';
 
 // طبقة المسابقات والاختبارات في «إصغاء».
 //
 // كل الأسئلة مولّدة حتميًا (ببذرة) من البيانات المحلية القائمة فقط:
-// المصحف (QuranData) والأذكار (AdhkarData). لا أسئلة فقه أو فتاوى،
+// المصحف (QuranData) والأذكار (AdhkarData) والأحاديث (HadithData)
+// والتفسير الميسر (TafsirData). لا أسئلة فقه أو فتاوى،
 // ولا أي محتوى مخترع: كل إجابة وشرحها مأخوذان من نص الآية/الذكر أو
 // من بيانات السورة في المصحف المحلي، ويُذكر مصدر كل سؤال صراحة.
 //
@@ -48,7 +51,10 @@ enum QuizQuestionType {
   surahStartJuz('جزء بداية السورة'),
   surahAyahCount('عدد آيات السورة'),
   dhikrCompletion('إكمال ذكر'),
-  dhikrRepeat('عدد تكرار الذكر');
+  dhikrRepeat('عدد تكرار الذكر'),
+  hadithCompletion('إكمال حديث'),
+  hadithCollection('الحديث من أي مجموعة؟'),
+  ayahMeaning('معنى الآية');
 
   const QuizQuestionType(this.label);
 
@@ -72,6 +78,13 @@ enum QuizQuestionType {
     QuizQuestionType.dhikrCompletion,
     QuizQuestionType.dhikrRepeat,
   };
+
+  static const hadithTypes = {
+    QuizQuestionType.hadithCompletion,
+    QuizQuestionType.hadithCollection,
+  };
+
+  static const meaningTypes = {QuizQuestionType.ayahMeaning};
 }
 
 class QuizQuestion {
@@ -90,6 +103,7 @@ class QuizQuestion {
     this.ayahNumber,
     this.categoryId,
     this.dhikrId,
+    this.hadithId,
     this.promptLocalized,
     this.optionsLocalized,
     this.explanationLocalized,
@@ -123,6 +137,7 @@ class QuizQuestion {
   final int? ayahNumber;
   final String? categoryId;
   final String? dhikrId;
+  final String? hadithId;
 
   // Localized renderings of the interface chrome around the
   // question (prompt/explanation/source/options), built by the
@@ -158,11 +173,18 @@ class QuizQuestion {
 /// استدعاء [generate] مرة ثانية على نفس المولّد يكمل التسلسل فيعطي
 /// أسئلة مختلفة؛ أنشئ مولّدًا جديدًا بنفس البذرة لإعادة الإنتاج.
 class QuizGenerator {
-  QuizGenerator({required this.quran, required this.adhkar, required int seed})
-    : _rng = _Rng(seed);
+  QuizGenerator({
+    required this.quran,
+    required this.adhkar,
+    this.hadith,
+    this.tafsir,
+    required int seed,
+  }) : _rng = _Rng(seed);
 
   final QuranData quran;
   final AdhkarData adhkar;
+  final HadithData? hadith;
+  final TafsirData? tafsir;
   final _Rng _rng;
 
   // فهارس تُبنى مرة واحدة لكل نسخة بيانات وتُشارك بين الجلسات.
@@ -227,6 +249,10 @@ class QuizGenerator {
     // باختيار من قائمة فارغة، كما في مشتتات النطاق الضيق.
     if (QuizQuestionType.adhkarTypes.contains(type)) {
       if (_ai.entries.isEmpty) return null;
+    } else if (QuizQuestionType.hadithTypes.contains(type)) {
+      if (hadith == null || hadith!.totalCount < 4) return null;
+    } else if (type == QuizQuestionType.ayahMeaning) {
+      if (tafsir == null || _surahPool(difficulty).isEmpty) return null;
     } else if (_surahPool(difficulty).isEmpty) {
       return null;
     }
@@ -240,6 +266,9 @@ class QuizGenerator {
         QuizQuestionType.surahAyahCount => _surahAyahCount(difficulty),
         QuizQuestionType.dhikrCompletion => _dhikrCompletion(difficulty),
         QuizQuestionType.dhikrRepeat => _dhikrRepeat(difficulty),
+        QuizQuestionType.hadithCompletion => _hadithCompletion(difficulty),
+        QuizQuestionType.hadithCollection => _hadithCollection(difficulty),
+        QuizQuestionType.ayahMeaning => _ayahMeaning(difficulty),
       };
       if (question == null) continue;
       if (!usedSubjects.add(_subjectOf(question))) continue;
@@ -258,6 +287,9 @@ class QuizGenerator {
     QuizQuestionType.surahAyahCount => 'surah:${q.surahNumber}',
     QuizQuestionType.dhikrCompletion ||
     QuizQuestionType.dhikrRepeat => 'dhikr:${q.id.split(':').last}',
+    QuizQuestionType.hadithCompletion ||
+    QuizQuestionType.hadithCollection => 'hadith:${q.hadithId}',
+    QuizQuestionType.ayahMeaning => 'meaning:${q.surahNumber}:${q.ayahNumber}',
   };
 
   // ------------------------------------------------------------------
@@ -892,6 +924,212 @@ class QuizGenerator {
       dhikrId: entry.dhikr.id,
     );
   }
+
+  // ------------------------------------------------------------------
+  // أسئلة الأحاديث ومعاني الآيات
+  // ------------------------------------------------------------------
+
+  QuizQuestion? _hadithCompletion(QuizDifficulty difficulty) {
+    final data = hadith!;
+    final promptWordsCount = switch (difficulty) {
+      QuizDifficulty.easy => 14,
+      QuizDifficulty.medium => 10,
+      QuizDifficulty.hard => 7,
+    };
+    final item = _rng.pick(data.all);
+    final words = _textWords(item.displayText);
+    if (words.length < promptWordsCount + 6) return null;
+    final promptWords = words.sublist(0, promptWordsCount);
+    final tailWords = words.sublist(promptWordsCount);
+    final shownTail = tailWords.sublist(0, 8);
+    final correct = '${shownTail.join(' ')} …';
+    final promptNorm = _normalizedWords(promptWords.join(' '));
+    // لا سؤال ملتبس: بداية معروضة مشتركة مع حديث آخر وتكملة مختلفة.
+    for (final other in data.all) {
+      if (other.id == item.id) continue;
+      final otherWords = _normalizedWords(other.displayText);
+      if (!_startsWith(otherWords, promptNorm)) continue;
+      final otherTail = otherWords.sublist(promptNorm.length);
+      if (!_startsWith(otherTail, _normalizedWords(shownTail.join(' ')))) {
+        return null;
+      }
+    }
+    final distractors = <String>[];
+    final seen = {normalizeArabic(correct)};
+    for (var attempt = 0; attempt < 200 && distractors.length < 3; attempt++) {
+      final other = _rng.pick(data.all);
+      if (other.id == item.id) continue;
+      final otherWords = _textWords(other.displayText);
+      if (otherWords.length < 16) continue;
+      final start = difficulty == QuizDifficulty.hard
+          ? promptWordsCount
+          : _rng.nextInt(otherWords.length - 8);
+      if (start + 8 > otherWords.length) continue;
+      final tail = '${otherWords.sublist(start, start + 8).join(' ')} …';
+      if (!seen.add(normalizeArabic(tail))) continue;
+      distractors.add(tail);
+    }
+    if (distractors.length < 3) return null;
+    final (options, correctIndex) = _options(correct, distractors);
+    return QuizQuestion(
+      id: 'hadithCompletion:${item.id}',
+      type: QuizQuestionType.hadithCompletion,
+      difficulty: difficulty,
+      prompt: 'أكمل الحديث:',
+      quote: '${promptWords.join(' ')} …',
+      options: options,
+      correctIndex: correctIndex,
+      explanation:
+          'الحديث رقم ${item.number} من «${item.categoryTitle}»: '
+          '«${_excerpt(item.displayText, 45)}»',
+      source:
+          '${item.categoryTitle}، الحديث ${item.number} — ${data.attribution}',
+      promptLocalized: (language) => 'أكمل الحديث:'.tr(language),
+      explanationLocalized: (language) =>
+          'الحديث رقم {0} من «{1}»: «{2}»'.trf(language, [
+            item.number,
+            item.categoryTitle.tr(language),
+            _excerpt(item.displayText, 45),
+          ]),
+      sourceLocalized: (language) => '{0}، الحديث {1} — {2}'.trf(language, [
+        item.categoryTitle.tr(language),
+        item.number,
+        data.attribution,
+      ]),
+      points: difficulty.points,
+      categoryId: item.categoryId,
+      hadithId: item.id,
+    );
+  }
+
+  QuizQuestion? _hadithCollection(QuizDifficulty difficulty) {
+    final data = hadith!;
+    if (data.categories.length < 2) return null;
+    final item = _rng.pick(data.all);
+    final excerptWords = switch (difficulty) {
+      QuizDifficulty.easy => 20,
+      QuizDifficulty.medium => 14,
+      QuizDifficulty.hard => 9,
+    };
+    final words = _textWords(item.displayText);
+    if (words.length < excerptWords) return null;
+    final quote = '${words.sublist(0, excerptWords).join(' ')} …';
+    // بداية مشتركة بين المجموعتين تجعل النسبة ملتبسة.
+    final quoteNorm = _normalizedWords(quote.replaceAll('…', ''));
+    for (final other in data.all) {
+      if (other.categoryId == item.categoryId) continue;
+      if (_startsWith(_normalizedWords(other.displayText), quoteNorm)) {
+        return null;
+      }
+    }
+    final titles = [for (final c in data.categories) c.title];
+    final (options, correctIndex) = _options(item.categoryTitle, [
+      for (final title in titles)
+        if (title != item.categoryTitle) title,
+    ]);
+    return QuizQuestion(
+      id: 'hadithCollection:${item.id}',
+      type: QuizQuestionType.hadithCollection,
+      difficulty: difficulty,
+      prompt: 'هذا الحديث من أي مجموعة؟',
+      quote: quote,
+      options: options,
+      correctIndex: correctIndex,
+      explanation: 'هذا الحديث رقم ${item.number} من «${item.categoryTitle}».',
+      source:
+          '${item.categoryTitle}، الحديث ${item.number} — ${data.attribution}',
+      promptLocalized: (language) => 'هذا الحديث من أي مجموعة؟'.tr(language),
+      optionsLocalized: _optionsLocalized(
+        options,
+        (language, option) => option.tr(language),
+      ),
+      explanationLocalized: (language) => 'هذا الحديث رقم {0} من «{1}».'.trf(
+        language,
+        [item.number, item.categoryTitle.tr(language)],
+      ),
+      sourceLocalized: (language) => '{0}، الحديث {1} — {2}'.trf(language, [
+        item.categoryTitle.tr(language),
+        item.number,
+        data.attribution,
+      ]),
+      // مجموعتان محليتان فقط، فنقاطه نصف السؤال الرباعي كسؤال مكية/مدنية.
+      points: difficulty.points ~/ 2,
+      categoryId: item.categoryId,
+      hadithId: item.id,
+    );
+  }
+
+  QuizQuestion? _ayahMeaning(QuizDifficulty difficulty) {
+    final data = tafsir!;
+    final (surah, ayah) = _pickAyah(difficulty);
+    final ayahText = surah.verses[ayah - 1];
+    final ayahWords = _displayWords(ayahText);
+    final maxAyahWords = switch (difficulty) {
+      QuizDifficulty.easy => 18,
+      QuizDifficulty.medium => 26,
+      QuizDifficulty.hard => 40,
+    };
+    if (ayahWords.length < 3 || ayahWords.length > maxAyahWords) return null;
+    // آية مكررة بنصها قد يختلف تفسيرها بموضعها؛ لا لبس.
+    if (_qi.surahsContaining(ayahText).length > 1) return null;
+    final meaning = data.tafsirFor(surah.number, ayah);
+    if (meaning == null) return null;
+    final excerptWords = switch (difficulty) {
+      QuizDifficulty.easy => 22,
+      QuizDifficulty.medium => 18,
+      QuizDifficulty.hard => 14,
+    };
+    String excerptOf(String text) => _excerpt(text, excerptWords);
+    final correct = excerptOf(meaning);
+    final distractors = <String>[];
+    final seen = {normalizeArabic(correct)};
+    for (var attempt = 0; attempt < 240 && distractors.length < 3; attempt++) {
+      final Surah otherSurah;
+      final int otherAyah;
+      if (difficulty == QuizDifficulty.hard && attempt < 140) {
+        otherSurah = surah;
+        otherAyah = _rng.nextInt(surah.ayahCount) + 1;
+      } else {
+        (otherSurah, otherAyah) = _pickAyah(difficulty);
+      }
+      if (otherSurah.number == surah.number && otherAyah == ayah) continue;
+      final otherMeaning = data.tafsirFor(otherSurah.number, otherAyah);
+      if (otherMeaning == null) continue;
+      final excerpt = excerptOf(otherMeaning);
+      if (!seen.add(normalizeArabic(excerpt))) continue;
+      distractors.add(excerpt);
+    }
+    if (distractors.length < 3) return null;
+    final (options, correctIndex) = _options(correct, distractors);
+    return QuizQuestion(
+      id: 'ayahMeaning:${surah.number}:$ayah',
+      type: QuizQuestionType.ayahMeaning,
+      difficulty: difficulty,
+      prompt: 'ما معنى هذه الآية؟',
+      quote: ayahText,
+      options: options,
+      correctIndex: correctIndex,
+      explanation:
+          'معنى الآية $ayah من سورة ${surah.name} في التفسير الميسر: '
+          '«${_excerpt(meaning, 55)}»',
+      source: 'سورة ${surah.name}، الآية $ayah — ${data.source.attribution}',
+      promptLocalized: (language) => 'ما معنى هذه الآية؟'.tr(language),
+      explanationLocalized: (language) =>
+          'معنى الآية {0} من سورة {1} في التفسير الميسر: «{2}»'.trf(language, [
+            ayah,
+            _surahName(language, surah),
+            _excerpt(meaning, 55),
+          ]),
+      sourceLocalized: (language) => 'سورة {0}، الآية {1} — {2}'.trf(language, [
+        _surahName(language, surah),
+        ayah,
+        data.source.attribution,
+      ]),
+      points: difficulty.points,
+      surahNumber: surah.number,
+      ayahNumber: ayah,
+    );
+  }
 }
 
 // --------------------------------------------------------------------
@@ -1499,3 +1737,10 @@ String _textKey(String text) {
   }
   return hash.toRadixString(16);
 }
+
+/// كلمات نص حديث/تفسير كما هي بفواصل المسافات، بلا إسقاط رموز
+/// الترقيم والأرقام كما يفعل [_displayWords] المصمم لعلامات وقف المصحف.
+List<String> _textWords(String text) => [
+  for (final token in text.split(RegExp(r'\s+')))
+    if (token.isNotEmpty) token,
+];
