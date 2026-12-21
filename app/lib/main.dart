@@ -3075,7 +3075,13 @@ class _WirdSectionState extends State<_WirdSection> {
 
   Future<void> _reloadPlan() async {
     await _saveFuture;
-    final prefs = await SharedPreferences.getInstance();
+    final SharedPreferences prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {
+      // فشل قراءة التخزين لا يهدم القسم ولا يمحو الخطة المعروضة.
+      return;
+    }
     final raw = safePrefsString(prefs, _key);
     if (!mounted || raw == _planRaw) return;
     if (raw == null) {
@@ -3097,8 +3103,18 @@ class _WirdSectionState extends State<_WirdSection> {
   }
 
   Future<void> _load() async {
-    final data = await QuranData.load();
-    final prefs = await SharedPreferences.getInstance();
+    final QuranData data;
+    final SharedPreferences prefs;
+    try {
+      data = await QuranData.load();
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {
+      // فشل التخزين/البيانات لا يصعد استثناءً غير ملتقط يهدم
+      // الرئيسية؛ القسم يظهر بلا خطة قابلة لإعادة المحاولة
+      // بإعادة الفتح، وبقية الشاشة تعمل.
+      if (mounted) setState(() => _loaded = true);
+      return;
+    }
     _planRaw = safePrefsString(prefs, _key);
     var plan = WirdPlan.decode(_planRaw, index: WirdMushafIndex.fromData(data));
     if (plan == null) {
@@ -3657,11 +3673,21 @@ class _AppDrawerState extends State<AppDrawer> {
       'hadith' => const HadithPage(),
       'tajweed' => const TajweedPage(),
       'exams' => const QuizPage(),
-      'tafsir' => TafsirPage(
-        surah: 1,
-        ayah: 1,
-        surahName: context.language.surahName(1, 'الفاتحة', 'Al-Fatiha'),
-      ),
+      // التفسير من المجمع يفتح عند آخر موضع قراءة لا الفاتحة
+      // دائمًا؛ بلا موضع محفوظ يبدأ من الفاتحة.
+      'tafsir' => () {
+        final controller = LocalStateController.instance;
+        final position = controller.loaded
+            ? controller.state.lastPosition
+            : null;
+        return TafsirPage(
+          surah: position?.surah ?? 1,
+          ayah: position?.ayah ?? 1,
+          surahName: position == null || position.surah == 1
+              ? context.language.surahName(1, 'الفاتحة', 'Al-Fatiha')
+              : null,
+        );
+      }(),
       'family' => const family_ui.FamilyPage(),
       'localPlayer' => const LocalPlayerPage(),
       'kids' => KidsPage(
@@ -3720,7 +3746,11 @@ class _AppDrawerState extends State<AppDrawer> {
         ),
       ),
       'riwayat' => const RiwayatPage(),
-      'translation' => const TranslationPage(),
+      'translation' => TranslationPage(
+        initialSurah: LocalStateController.instance.loaded
+            ? (LocalStateController.instance.state.lastPosition?.surah ?? 1)
+            : 1,
+      ),
       'contentPacks' => const ContentPacksRoutePage(),
       'circles' => const CirclesPage(),
       'stats' => const StatsPage(),

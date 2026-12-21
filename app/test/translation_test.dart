@@ -747,12 +747,21 @@ void main() {
     tester,
   ) async {
     final data = loadFromFile();
+    final index = SurahIndex.parse(
+      File('assets/quran/surah_index.json').readAsStringSync(),
+    );
     await tester.pumpWidget(
-      MaterialApp(home: TranslationPage(initialSurah: 112, data: data)),
+      MaterialApp(
+        home: TranslationPage(
+          initialSurah: 112,
+          data: data,
+          surahIndex: () async => index,
+        ),
+      ),
     );
     await tester.pumpAndSettle();
-    // Default UI language is Arabic; the surah header localizes.
-    expect(find.textContaining('سورة ١١٢'), findsOneWidget);
+    // منتقي السورة يعرض اسمها لا رقمها وحده.
+    expect(find.textContaining('الإخلاص'), findsOneWidget);
     expect(
       find.textContaining(data.translationFor(112, 1)!.text),
       findsOneWidget,

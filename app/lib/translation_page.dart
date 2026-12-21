@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'content_packs.dart';
 import 'content_packs_page.dart';
 import 'pack_content.dart';
+import 'quran_data.dart';
 import 'translation.dart';
 import 'i18n.dart';
 import 'design_system.dart';
@@ -204,6 +205,7 @@ class TranslationPage extends StatefulWidget {
     this.data,
     this.dataLoader,
     this.packManager,
+    this.surahIndex,
   });
 
   final int initialSurah;
@@ -215,6 +217,11 @@ class TranslationPage extends StatefulWidget {
   /// مدير حزم لبوابة «نزّلها أولًا» (اختبارات)؛ الافتراضي
   /// المدير الإنتاجي المشترك.
   final ContentPackManager? packManager;
+
+  /// فهرس أسماء السور لمنتقي السورة؛ الافتراضي يُحمَّل كسولًا
+  /// من الأصل الخفيف. فشل تحميله لا يحجب الترجمة: يظهر
+  /// المنتقي برقم السورة وعدد آياتها كما قبل.
+  final Future<SurahIndex> Function()? surahIndex;
 
   @override
   State<TranslationPage> createState() => _TranslationPageState();
@@ -233,6 +240,15 @@ class _TranslationPageState extends State<TranslationPage> {
         _ => TranslationEdition.english,
       };
   late Future<TranslationData> _future = _load();
+  SurahIndex? _index;
+
+  @override
+  void initState() {
+    super.initState();
+    (widget.surahIndex ?? SurahIndex.load)().then((index) {
+      if (mounted) setState(() => _index = index);
+    }, onError: (_) {});
+  }
 
   Future<TranslationData> _load() =>
       widget.dataLoader?.call(_edition) ??
@@ -374,15 +390,19 @@ class _TranslationPageState extends State<TranslationPage> {
                                           DropdownMenuItem(
                                             value: n,
                                             child: Text(
-                                              'سورة {0} ({1} آية)'.trf(
-                                                context.language,
-                                                [
-                                                  context.digits(n),
-                                                  context.digits(
-                                                    data.ayahCount(n),
-                                                  ),
-                                                ],
-                                              ),
+                                              _index == null
+                                                  ? 'سورة {0} ({1} آية)'.trf(
+                                                      context.language,
+                                                      [
+                                                        context.digits(n),
+                                                        context.digits(
+                                                          data.ayahCount(n),
+                                                        ),
+                                                      ],
+                                                    )
+                                                  : '${context.digits(n)} — '
+                                                        '${context.language.surahName(n, _index!.surahs[n - 1].name, _index!.surahs[n - 1].englishName)}'
+                                                        ' (${context.digits(data.ayahCount(n))})',
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                           ),
