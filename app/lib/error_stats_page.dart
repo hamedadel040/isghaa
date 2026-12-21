@@ -16,6 +16,7 @@ import 'i18n.dart';
 import 'quran_data.dart';
 import 'tajweed.dart';
 import 'tajweed_page.dart';
+import 'design_system.dart';
 
 /// صفحة «إحصاءات ملحوظات التسميع» المحلية.
 ///
@@ -193,7 +194,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text('تعذّر تحميل البيانات المحلية.'.tr(context.language)),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                     FilledButton.tonal(
                       key: const ValueKey('errorStatsRetryLoad'),
                       onPressed: _load,
@@ -220,20 +221,20 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
       periodDays: _periodDays,
     );
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
         Text(
           'ملحوظاتك على جهازك فقط، لتتابع تقدمك بهدوء وتراجع درس كل نوع. لا مقارنة بأحد، وكل ملحوظة خطوة نحو إتقان أجمل.'
               .tr(context.language),
           style: theme.textTheme.bodyLarge?.copyWith(height: 1.6),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         if (log.isEmpty)
           _emptyCard(theme)
         else ...[
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: DsSpacing.sm,
+            runSpacing: DsSpacing.sm,
             children: [
               for (final (days, labelAr) in [
                 (30, 'آخر ٣٠ يومًا'),
@@ -247,10 +248,10 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
                 ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: DsSpacing.sm,
+            runSpacing: DsSpacing.sm,
             children: [
               Chip(
                 avatar: const Icon(Icons.flag_outlined, size: 16),
@@ -287,43 +288,43 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
                 ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
           _trendCard(theme, summary.trend),
           if (summary.totalNotes == 0) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: DsSpacing.lg),
             Text(
               'لا ملحوظات في هذه الفترة بعد.'.tr(context.language),
               style: theme.textTheme.bodyLarge,
             ),
           ] else ...[
-            const SizedBox(height: 20),
+            const SizedBox(height: DsSpacing.xl),
             _sectionTitle(theme, 'الأكثر تكرارًا'),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             for (final stat in summary.mostFrequent) ...[
               _typeCard(theme, stat, summary.byType.first.total),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             _sectionTitle(theme, 'التوزيع حسب النوع'),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             for (final stat in summary.byType) _typeRow(theme, stat),
-            const SizedBox(height: 20),
+            const SizedBox(height: DsSpacing.xl),
             _sectionTitle(theme, 'التوزيع حسب السورة'),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             for (final stat in summary.bySurah) _surahRow(theme, stat),
           ],
-          const SizedBox(height: 20),
+          const SizedBox(height: DsSpacing.xl),
           _sectionTitle(theme, 'آخر ٨ أسابيع'),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           for (final week in summary.weeks) _weekRow(theme, week, summary),
           if (summary.recent.isNotEmpty) ...[
-            const SizedBox(height: 20),
+            const SizedBox(height: DsSpacing.xl),
             _sectionTitle(theme, 'أحدث الملحوظات'),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             for (final record in summary.recent) _recordRow(theme, record),
           ],
         ],
-        const SizedBox(height: 20),
+        const SizedBox(height: DsSpacing.xl),
         FilledButton.tonalIcon(
           key: const ValueKey('errorStatsAddManual'),
           onPressed: _addManual,
@@ -332,7 +333,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
           label: Text('إضافة علامة يدوية'.tr(context.language)),
         ),
         if (!log.isEmpty) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           OutlinedButton.icon(
             key: const ValueKey('errorStatsClearAll'),
             onPressed: _confirmClear,
@@ -341,7 +342,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
             label: Text('حذف كل الملحوظات'.tr(context.language)),
           ),
         ],
-        const SizedBox(height: 20),
+        const SizedBox(height: DsSpacing.xl),
         Text(
           'حدود هذه الإحصاءات: ملحوظات التحليل مساعدة قد تصيب وقد تخطئ وليست حكمًا نهائيًا ولا قياسًا لدقة النموذج، والعرض على شيخ متقن هو الأصل. تُحفظ على جهازك فقط وتدخل نسختك الاحتياطية المشفرة ويشملها «حذف كل البيانات» في الإعدادات، ولا تُرسل لأي خادم. النوع غير المعروف بعد يظهر بتسمية عامة بلا درس، ويُحتفظ بأحدث {0} ملحوظة و{1} جلسة فقط.'
               .trf(context.language, [
@@ -353,7 +354,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Text(
           kAiNotSheikhDisclaimerAr.tr(context.language),
           style: theme.textTheme.bodySmall?.copyWith(
@@ -375,7 +376,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
 
   Widget _emptyCard(ThemeData theme) => Card(
     child: Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -397,7 +398,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Text(
             'ستظهر هنا ملحوظات تقارير تحليل حقيقية لرواية حفص بعد تسميعك، ويمكنك أيضًا إضافة علامة يدوية بنفسك. النتائج التجريبية لا تدخل هذه الإحصاءات.'
                 .tr(context.language),
@@ -436,14 +437,14 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
     return Card(
       color: theme.colorScheme.primaryContainer,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
                 Icon(icon, color: theme.colorScheme.onPrimaryContainer),
-                const SizedBox(width: 8),
+                const SizedBox(width: DsSpacing.sm),
                 Expanded(
                   child: Semantics(
                     header: true,
@@ -458,7 +459,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Semantics(
               liveRegion: true,
               child: Text(
@@ -470,7 +471,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
               ),
             ),
             if (trend.currentRate != null && trend.previousRate != null) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Text(
                 'آخر ٣٠ يومًا: {0} ملحوظة لكل ١٠٠ آية ({1} جلسة) · قبلها: {2} ({3} جلسة)'
                     .trf(context.language, [
@@ -520,12 +521,12 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             LinearProgressIndicator(
               value: maxTotal == 0 ? 0 : stat.total / maxTotal,
               minHeight: 8,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Text(
               _typeDetail(stat),
               style: theme.textTheme.bodyMedium?.copyWith(
@@ -604,7 +605,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
       (m, w) => w.totalNotes > m ? w.totalNotes : m,
     );
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: DsSpacing.xs),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -615,7 +616,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
                   '${_dateLabel(week.start)} – ${_dateLabel(week.end)}',
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: DsSpacing.sm),
               Flexible(
                 child: Text(
                   '{0} ملحوظة · {1} جلسة'.trf(context.language, [
@@ -627,7 +628,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: DsSpacing.xs),
           LinearProgressIndicator(
             value: maxNotes == 0 ? 0 : week.totalNotes / maxNotes,
             minHeight: 6,
@@ -761,7 +762,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
                       }
                     },
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   Text(
                     'السورة'.tr(context.language),
                     style: const TextStyle(fontWeight: FontWeight.w700),
@@ -785,7 +786,7 @@ class _ErrorStatsPageState extends State<ErrorStatsPage> {
                       }
                     },
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   TextField(
                     key: const ValueKey('errorStatsManualAyah'),
                     controller: ayahController,

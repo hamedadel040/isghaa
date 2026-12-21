@@ -20,6 +20,7 @@ import 'kids.dart';
 import 'kids_activities.dart';
 import 'quran_data.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم Material
 /// الحالي (نفس أسلوب صفحة «حول»).
@@ -314,7 +315,7 @@ class _KidsPageState extends State<KidsPage> {
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 22, color: p.text),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: DsSpacing.lg),
                 _bigButton(
                   p,
                   label: 'حاول مجددًا'.tr(context.language),
@@ -348,7 +349,7 @@ class _KidsPageState extends State<KidsPage> {
     String? error;
     return StatefulBuilder(
       builder: (context, setLocal) => ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(DsSpacing.xl),
         children: [
           Text(
             'إعداد ولي الأمر'.tr(context.language),
@@ -358,13 +359,13 @@ class _KidsPageState extends State<KidsPage> {
               color: p.text,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Text(
             'ملف شخصي محلي على هذا الجهاز فقط: بلا حساب وبلا محادثات وبلا إعلانات. الاسم المستعار والعمر التقريبي اختياريان.'
                 .tr(context.language),
             style: TextStyle(fontSize: 17, height: 1.6, color: p.muted),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: DsSpacing.xl),
           TextField(
             controller: nickname,
             style: const TextStyle(fontSize: 20),
@@ -434,7 +435,7 @@ class _KidsPageState extends State<KidsPage> {
             style: TextStyle(fontSize: 15, height: 1.6, color: p.muted),
           ),
           if (error != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             Text(
               error!,
               style: TextStyle(
@@ -589,7 +590,7 @@ class _KidsPageState extends State<KidsPage> {
         ? 'أهلًا بك'.tr(context.language)
         : 'أهلًا {0}'.trf(context.language, [profile.nickname]);
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(DsSpacing.xl),
       children: [
         Text(
           greeting,
@@ -603,7 +604,7 @@ class _KidsPageState extends State<KidsPage> {
         Row(
           children: [
             Icon(Icons.star, size: 40, color: p.accent),
-            const SizedBox(width: 8),
+            const SizedBox(width: DsSpacing.sm),
             Text(
               context.digits(profile.stars),
               style: TextStyle(
@@ -612,7 +613,7 @@ class _KidsPageState extends State<KidsPage> {
                 color: p.text,
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: DsSpacing.sm),
             Text(
               'نجمة تشجيع'.tr(context.language),
               style: TextStyle(fontSize: 20, color: p.muted),
@@ -690,7 +691,7 @@ class _KidsPageState extends State<KidsPage> {
                 ),
                 if (profile.completedSurahs.contains(surah.number))
                   Icon(Icons.star, size: 34, color: p.accent),
-                const SizedBox(width: 8),
+                const SizedBox(width: DsSpacing.sm),
                 Text(
                   '{0} آيات'.trf(context.language, [surah.ayahCount]),
                   style: TextStyle(fontSize: 19, color: p.muted),
@@ -714,7 +715,7 @@ class _KidsPageState extends State<KidsPage> {
   ) {
     final profile = state.profile!;
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(DsSpacing.xl),
       children: [
         Row(
           children: [
@@ -746,10 +747,10 @@ class _KidsPageState extends State<KidsPage> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         for (var ayah = 1; ayah <= surah.ayahCount; ayah++) ...[
           _ayahCard(p, state, data, surah, ayah),
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
         ],
       ],
     );
@@ -805,8 +806,8 @@ class _KidsPageState extends State<KidsPage> {
           ),
           const SizedBox(height: 14),
           Wrap(
-            spacing: 12,
-            runSpacing: 12,
+            spacing: DsSpacing.md,
+            runSpacing: DsSpacing.md,
             children: [
               _bigButton(
                 p,
@@ -865,7 +866,7 @@ class _KidsPageState extends State<KidsPage> {
                   textDirection: TextDirection.rtl,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
             ],
           ],
           if (feedback != null) ...[
@@ -992,7 +993,7 @@ class _KidsPageState extends State<KidsPage> {
   ) {
     final profile = state.profile!;
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(DsSpacing.xl),
       children: [
         Row(
           children: [
@@ -1031,7 +1032,7 @@ class _KidsPageState extends State<KidsPage> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         switch (kind) {
           KidsActivityKind.letterStart ||
           KidsActivityKind.wordFind ||
@@ -1066,7 +1067,7 @@ class _KidsPageState extends State<KidsPage> {
           ),
         ],
         if (_activityDone && kind != KidsActivityKind.dhikrCount) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
           _bigButton(
             p,
             label: 'نشاط آخر'.tr(context.language),
@@ -1179,7 +1180,7 @@ class _KidsPageState extends State<KidsPage> {
               ),
             ),
           ],
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           _sourceLine(p, activity.surahName, activity.ayah),
           const SizedBox(height: 18),
           if (memoryWaiting)
@@ -1217,7 +1218,7 @@ class _KidsPageState extends State<KidsPage> {
                   textDirection: TextDirection.rtl,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
             ],
             if (kind == KidsActivityKind.wordMemory && !_activityDone)
               _bigButton(
@@ -1275,13 +1276,13 @@ class _KidsPageState extends State<KidsPage> {
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           _sourceLine(p, activity.surahName, activity.ayah),
           const SizedBox(height: 18),
           Wrap(
             alignment: WrapAlignment.center,
-            spacing: 12,
-            runSpacing: 12,
+            spacing: DsSpacing.md,
+            runSpacing: DsSpacing.md,
             children: [
               for (final index in activity.shuffledIndices)
                 FilledButton(
@@ -1323,8 +1324,8 @@ class _KidsPageState extends State<KidsPage> {
           const SizedBox(height: 18),
           Wrap(
             alignment: WrapAlignment.center,
-            spacing: 12,
-            runSpacing: 12,
+            spacing: DsSpacing.md,
+            runSpacing: DsSpacing.md,
             children: [
               _bigButton(
                 p,
@@ -1376,7 +1377,7 @@ class _KidsPageState extends State<KidsPage> {
               color: p.text,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           _sourceLine(p, activity.surahName, 0),
           const SizedBox(height: 10),
           Semantics(
@@ -1445,13 +1446,13 @@ class _KidsPageState extends State<KidsPage> {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
           ],
           const SizedBox(height: 6),
           Wrap(
             alignment: WrapAlignment.center,
-            spacing: 12,
-            runSpacing: 12,
+            spacing: DsSpacing.md,
+            runSpacing: DsSpacing.md,
             children: [
               _bigButton(
                 p,
@@ -1500,7 +1501,7 @@ class _KidsPageState extends State<KidsPage> {
               color: p.text,
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
           for (final item in items) ...[
             _bigCard(
               p,
@@ -1524,7 +1525,7 @@ class _KidsPageState extends State<KidsPage> {
                       color: p.text,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DsSpacing.sm),
                   Text(
                     '{0} • {1} • ×{2}'.trf(context.language, [
                       item.categoryTitle.tr(context.language),
@@ -1559,7 +1560,7 @@ class _KidsPageState extends State<KidsPage> {
               color: p.text,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Text(
             '{0} • {1}'.trf(context.language, [
               open.categoryTitle.tr(context.language),
@@ -1582,7 +1583,7 @@ class _KidsPageState extends State<KidsPage> {
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
           FilledButton(
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(96),
@@ -1606,8 +1607,8 @@ class _KidsPageState extends State<KidsPage> {
           const SizedBox(height: 14),
           Wrap(
             alignment: WrapAlignment.center,
-            spacing: 12,
-            runSpacing: 12,
+            spacing: DsSpacing.md,
+            runSpacing: DsSpacing.md,
             children: [
               _bigButton(
                 p,
@@ -1834,7 +1835,7 @@ class _KidsPageState extends State<KidsPage> {
                       border: OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   TextField(
                     controller: age,
                     keyboardType: TextInputType.number,
@@ -1846,7 +1847,7 @@ class _KidsPageState extends State<KidsPage> {
                       border: OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   TextField(
                     controller: newPin,
                     keyboardType: TextInputType.number,
@@ -2082,10 +2083,10 @@ class _KidsPageState extends State<KidsPage> {
   Widget _bigCard(KidsPalette p, {required Widget child, VoidCallback? onTap}) {
     final card = Container(
       constraints: const BoxConstraints(minHeight: 88),
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(DsSpacing.xl),
       decoration: BoxDecoration(
         color: p.surface,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(DsRadius.xl),
       ),
       child: child,
     );
@@ -2096,7 +2097,7 @@ class _KidsPageState extends State<KidsPage> {
       child: MergeSemantics(
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(DsRadius.xl),
           child: card,
         ),
       ),

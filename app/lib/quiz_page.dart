@@ -8,6 +8,7 @@ import 'quran_data.dart';
 import 'quiz.dart';
 import 'session_tip.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 // شاشة المسابقات والاختبارات في «إصغاء»: عربية RTL كاملة.
 //
@@ -308,12 +309,12 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
         mainAxisSize: MainAxisSize.min,
         children: [
           const Icon(Icons.error_outline, size: 44),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           LiveRegionText(
             'تعذّر تحميل المصحف والأذكار المحلية'.tr(context.language),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           FilledButton(
             onPressed: _load,
             style: FilledButton.styleFrom(
@@ -333,7 +334,7 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
   Widget _buildSetup(BuildContext context) {
     final theme = Theme.of(context);
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
         SessionTipCard(
           id: 'quiz-intro',
@@ -345,9 +346,9 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
           'المستوى'.tr(context.language),
           style: theme.textTheme.titleMedium,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Wrap(
-          spacing: 8,
+          spacing: DsSpacing.sm,
           children: [
             for (final difficulty in QuizDifficulty.values)
               ChoiceChip(
@@ -362,14 +363,14 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
               ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         AccessibleHeading(
           'عدد الأسئلة'.tr(context.language),
           style: theme.textTheme.titleMedium,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Wrap(
-          spacing: 8,
+          spacing: DsSpacing.sm,
           children: [
             for (final count in [5, 10, 15, 20])
               ChoiceChip(
@@ -379,14 +380,14 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
               ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         AccessibleHeading(
           'نوع الأسئلة'.tr(context.language),
           style: theme.textTheme.titleMedium,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Wrap(
-          spacing: 8,
+          spacing: DsSpacing.sm,
           children: [
             for (final scope in _QuizScope.values)
               ChoiceChip(
@@ -396,7 +397,7 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
               ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text('مؤقت لكل سؤال'.tr(context.language)),
@@ -410,18 +411,12 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
           value: _timerEnabled,
           onChanged: (value) => setState(() => _timerEnabled = value),
         ),
-        const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            key: const Key('quiz-start'),
-            onPressed: _start,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(0, A11y.minTouchTarget),
-            ),
-            icon: const Icon(Icons.play_arrow),
-            label: Text('ابدأ المسابقة'.tr(context.language)),
-          ),
+        const SizedBox(height: DsSpacing.lg),
+        DsPrimaryButton(
+          key: const Key('quiz-start'),
+          label: 'ابدأ المسابقة'.tr(context.language),
+          icon: Icons.play_arrow,
+          onPressed: _start,
         ),
         if (!_history.isEmpty) ...[
           const SizedBox(height: 24),
@@ -437,7 +432,7 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
     final best = _history.best();
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -445,7 +440,7 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
               'نتائجك على هذا الجهاز'.tr(context.language),
               style: theme.textTheme.titleMedium,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             if (best != null)
               Text(
                 'أفضل نتيجة: {0} نقطة ({1} من {2} — المستوى {3})'.trf(
@@ -458,7 +453,7 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
                   ],
                 ),
               ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             for (final record in _history.recent(5))
               ListTile(
                 dense: true,
@@ -506,13 +501,13 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
     ];
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
         // Wrap لا Row: عند خط 200% على هاتف ضيق كانت الرقائق
         // تزحم عدّاد السؤال حتى الفيض.
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
@@ -542,7 +537,7 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Semantics(
           label: 'تقدم المسابقة'.tr(context.language),
           value:
@@ -552,22 +547,22 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
             value: (session.index + (outcome == null ? 0 : 1)) / session.total,
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: Chip(label: Text(question.type.labelFor(context.language))),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         Text(
           question.promptFor(context.language),
           textDirection: context.language.textDirection,
           style: theme.textTheme.titleLarge,
         ),
         if (question.quote != null) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(DsSpacing.xl),
               child: Text(
                 question.quote!,
                 textDirection: TextDirection.rtl,
@@ -580,20 +575,20 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
             ),
           ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         for (var i = 0; i < question.options.length; i++) ...[
           _buildOption(context, question, i, letters[i]),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
         ],
         if (outcome != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Card(
             key: const Key('quiz-feedback'),
             color: outcome.correct
                 ? theme.colorScheme.primaryContainer
                 : theme.colorScheme.surfaceContainerHighest,
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(DsSpacing.lg),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -604,7 +599,7 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
                             ? Icons.check_circle_outline
                             : Icons.info_outline,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: DsSpacing.sm),
                       Expanded(
                         child: LiveRegionText(
                           outcome.correct
@@ -626,12 +621,12 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DsSpacing.sm),
                   Text(
                     question.explanationFor(context.language),
                     textDirection: context.language.textDirection,
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: DsSpacing.xs),
                   Text(
                     'المصدر: {0}'.trf(context.language, [
                       question.sourceFor(context.language),
@@ -642,15 +637,13 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
               ),
             ),
           ),
-          const SizedBox(height: 16),
-          FilledButton(
+          const SizedBox(height: DsSpacing.lg),
+          DsPrimaryButton(
             key: const Key('quiz-next'),
+            label: session.index + 1 < session.total
+                ? 'السؤال التالي'.tr(context.language)
+                : 'عرض النتيجة'.tr(context.language),
             onPressed: _next,
-            child: Text(
-              session.index + 1 < session.total
-                  ? 'السؤال التالي'.tr(context.language)
-                  : 'عرض النتيجة'.tr(context.language),
-            ),
           ),
         ],
       ],
@@ -732,7 +725,7 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
 
     return ListView(
       key: const Key('quiz-result'),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
         Card(
           child: Padding(
@@ -740,12 +733,12 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
             child: Column(
               children: [
                 const Icon(Icons.emoji_events_outlined, size: 56),
-                const SizedBox(height: 12),
+                const SizedBox(height: DsSpacing.md),
                 AccessibleHeading(
                   'النتيجة'.tr(context.language),
                   style: theme.textTheme.titleLarge,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 LiveRegionText(
                   '{0} نقطة'.trf(context.language, [session.score]),
                   style: theme.textTheme.displaySmall,
@@ -762,7 +755,7 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
                   ),
                 ),
                 if (_isNewBest && _history.totalSessions > 1) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DsSpacing.sm),
                   Chip(
                     avatar: Icon(Icons.auto_awesome, size: 18),
                     label: Text(
@@ -772,7 +765,7 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
                     ),
                   ),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: DsSpacing.md),
                 Text(
                   // الرسالة عربية المصدر ولها ترجمتان في القاموس؛
                   // بلا .tr ظهرت عربية في واجهتَي en/id.
@@ -785,14 +778,14 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         FilledButton.icon(
           key: const Key('quiz-again'),
           onPressed: _start,
           icon: const Icon(Icons.replay),
           label: Text('جلسة جديدة بنفس الإعدادات'.tr(context.language)),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         OutlinedButton(
           onPressed: () => setState(() => _phase = _Phase.setup),
           child: Text('تغيير الإعدادات'.tr(context.language)),

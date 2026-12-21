@@ -250,7 +250,7 @@ class _ZakatPageState extends State<ZakatPage> {
 
   Widget _card(ZakatPalette p, {required Widget child}) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       decoration: BoxDecoration(
         color: p.surface,
         borderRadius: DsRadius.card,
@@ -375,7 +375,7 @@ class _ZakatPageState extends State<ZakatPage> {
               context.language,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           TextField(
             key: const ValueKey('zakat-currency-field'),
             controller: _currencyController,
@@ -390,12 +390,12 @@ class _ZakatPageState extends State<ZakatPage> {
               border: OutlineInputBorder(borderRadius: DsRadius.card),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
           Text(
             'النصاب: كيف تريد ضبطه؟'.tr(context.language),
             style: TextStyle(fontWeight: FontWeight.w700, color: p.text),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           SegmentedButton<_NisabMode>(
             segments: [
               ButtonSegment(
@@ -421,7 +421,7 @@ class _ZakatPageState extends State<ZakatPage> {
               });
             },
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           if (_mode == _NisabMode.directAmount)
             _amountField(
               p,
@@ -444,7 +444,7 @@ class _ZakatPageState extends State<ZakatPage> {
                 context.language,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             _amountField(
               p,
               key: const ValueKey('zakat-grams-field'),
@@ -457,19 +457,15 @@ class _ZakatPageState extends State<ZakatPage> {
                       ]),
             ),
           ],
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const ValueKey('zakat-calculate-button'),
-              onPressed: _calculate,
-              style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-              icon: const Icon(Icons.calculate_outlined),
-              label: Text('احسب التقدير (٢٫٥٪)'.tr(context.language)),
-            ),
+          const SizedBox(height: DsSpacing.lg),
+          DsPrimaryButton(
+            key: const ValueKey('zakat-calculate-button'),
+            label: 'احسب التقدير (٢٫٥٪)'.tr(context.language),
+            icon: Icons.calculate_outlined,
+            onPressed: _calculate,
           ),
           if (_error != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             Semantics(
               liveRegion: true,
               child: Row(
@@ -480,7 +476,7 @@ class _ZakatPageState extends State<ZakatPage> {
                     size: 20,
                     color: Theme.of(context).colorScheme.error,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: DsSpacing.sm),
                   Expanded(
                     child: Text(
                       _error!(context.language),
@@ -544,7 +540,7 @@ class _ZakatPageState extends State<ZakatPage> {
                     .tr(context.language),
                 style: TextStyle(fontWeight: FontWeight.w800, color: p.text),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Text(
                 'الزكاة التقديرية (٢٫٥٪ من {0}{1}): {2}{3}'.trf(
                   context.language,
@@ -557,7 +553,7 @@ class _ZakatPageState extends State<ZakatPage> {
                 ),
                 style: TextStyle(fontSize: 17, color: p.text, height: 1.6),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Text(
                 'المال: {0}{1} — النصاب المضبوط: {2}{3}'.trf(context.language, [
                   _localizedAmount(result.wealth),
@@ -573,7 +569,7 @@ class _ZakatPageState extends State<ZakatPage> {
                     .tr(context.language),
                 style: TextStyle(fontWeight: FontWeight.w800, color: p.text),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Text(
                 'المال: {0}{1} — النصاب المضبوط: {2}{3}'.trf(context.language, [
                   _localizedAmount(result.wealth),
@@ -584,7 +580,7 @@ class _ZakatPageState extends State<ZakatPage> {
                 style: TextStyle(color: p.text, height: 1.6),
               ),
             ],
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Text(
               'تذكير: تقدير مساعد لا فتوى؛ تحقق من حولان الحول وأنواع مالك الأخرى، وراجع عالمًا موثوقًا.'
                   .tr(context.language),
@@ -699,7 +695,7 @@ class _ZakatPageState extends State<ZakatPage> {
                 ),
                 const SizedBox(height: 10),
                 _bulletList(p, inheritanceShariaReviewChecklist),
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 Text(
                   'مراجعة تقنية:'.tr(context.language),
                   style: TextStyle(fontWeight: FontWeight.w800, color: p.text),

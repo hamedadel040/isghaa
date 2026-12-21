@@ -33,6 +33,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// تاريخ آخر تدقيق للكود بُنيت عليه هذه المسودة.
 const String kLegalDraftDate = '2026-12-20';
@@ -908,7 +909,7 @@ class _LegalPageState extends State<LegalPage> {
           }),
         ),
         body: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(DsSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -937,7 +938,7 @@ class _LegalPageState extends State<LegalPage> {
                 onSelectionChanged: (selected) =>
                     setState(() => _tab = selected.first),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: TextButton.icon(
@@ -949,10 +950,10 @@ class _LegalPageState extends State<LegalPage> {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(DsSpacing.md),
                 decoration: BoxDecoration(
                   color: scheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(DsRadius.sm),
                 ),
                 child: SelectableText(
                   switch (language) {
@@ -982,7 +983,7 @@ class _LegalPageState extends State<LegalPage> {
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
               for (final section in sections) ...[
                 Text(
                   section.titleForLanguage(language),

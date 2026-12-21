@@ -832,11 +832,11 @@ class _HomePageState extends State<HomePage> {
         // ورد اليوم هو الافتراضي كما في ختمة: بطاقة الورد أول
         // محتوى في الرئيسية، والمصحف يُفتح منها مباشرة.
         _WirdSection(palette: p),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         // توازن الرئيسية بلا حشر: سطر واحد للصلاة القادمة وأذكار
         // اليوم بعد الورد، ينقل لتبويب العبادة.
         _TodayWorshipCard(palette: p, onGo: widget.onGo),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         if (!_onboardingVisible) ...[
           Container(
             padding: const EdgeInsets.all(22),
@@ -860,7 +860,7 @@ class _HomePageState extends State<HomePage> {
                     fontSize: 14,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 Text(
                   s.homeIntentionBody,
                   style: TextStyle(
@@ -870,7 +870,7 @@ class _HomePageState extends State<HomePage> {
                     height: 1.35,
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: DsSpacing.lg),
                 FilledButton.icon(
                   onPressed: () => widget.onGo(2),
                   icon: const Icon(Icons.mic),
@@ -879,21 +879,21 @@ class _HomePageState extends State<HomePage> {
                     backgroundColor: p.accent,
                     foregroundColor: onColorFor(p.accent),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
+                      horizontal: DsSpacing.xl,
                       vertical: 14,
                     ),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(DsRadius.pill),
                     ),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
         ],
         _ContinueReadingCard(palette: p),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         SoftCard(
           palette: p,
           onTap: () => widget.onGo(3),
@@ -904,7 +904,7 @@ class _HomePageState extends State<HomePage> {
             value: s.homeHifzProgressValue,
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         SoftCard(
           palette: p,
           child: Column(
@@ -918,7 +918,7 @@ class _HomePageState extends State<HomePage> {
                   color: p.text,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Text(
                 s.homeReadinessBody,
                 style: TextStyle(color: p.muted, height: 1.6),
@@ -1062,9 +1062,9 @@ class _MiniStat extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(icon, color: palette.accent, size: 28),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         Text(title, style: TextStyle(color: palette.muted)),
-        const SizedBox(height: 4),
+        const SizedBox(height: DsSpacing.xs),
         Text(
           value,
           style: TextStyle(
@@ -2852,9 +2852,9 @@ class _WorshipPageState extends State<WorshipPage> {
             muted: p.muted,
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         const AdhkarView(),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         // عمود واحد عند عرض ضيق أو خط كبير: خليتان ضيقتان تجعلان
         // العنوان يلتف لأسطر كثيرة فيفيض أسفل الخلية مهما طالت،
         // وارتفاع الخلية ينمو مع مقياس الخط لا نسبة عرض ثابتة.
@@ -2909,7 +2909,7 @@ class _WorshipPageState extends State<WorshipPage> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(item.$3, color: p.accent, size: 30),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: DsSpacing.md),
                         Text(
                           item.$2,
                           style: TextStyle(
@@ -2925,7 +2925,7 @@ class _WorshipPageState extends State<WorshipPage> {
             );
           },
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         HijriCard(
           palette: HijriPalette(
             surface: p.surface,
@@ -2948,7 +2948,7 @@ class _WorshipPageState extends State<WorshipPage> {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         // الموقع والتنبيهات إعداد لا فعل يومي: مطوية كما في
         // ختمة، تُفتح عند الحاجة ولا تزاحم الصلاة والأذكار.
         ExpansionTile(
@@ -2977,7 +2977,7 @@ class _WorshipPageState extends State<WorshipPage> {
                 await _rescheduleNotifications();
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: DsSpacing.lg),
             NotificationSettingsCard(
               settings: _notifSettings,
               permissionGranted: _notifPermission,
@@ -3525,14 +3525,14 @@ class _MutashabihatSectionState extends State<_MutashabihatSection> {
                 : s.mutashabihatFor(_position!.surah, _position!.ayah),
             style: TextStyle(color: p.muted, height: 1.6),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           if (_matches == null) ...[
             if (_loadFailed) ...[
               LiveRegionText(
                 s.mushafLoadError,
                 style: TextStyle(color: p.muted, height: 1.6),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
             ],
             FilledButton(
               onPressed: _loading ? null : _load,
@@ -3695,7 +3695,7 @@ class _AppDrawerState extends State<AppDrawer> {
           title: Text(context.strings.drawerDevSettingsTitle),
         ),
         body: const SingleChildScrollView(
-          padding: EdgeInsets.all(16),
+          padding: EdgeInsets.all(DsSpacing.lg),
           child: DevEndpointSettingsView(),
         ),
       ),
@@ -3757,7 +3757,7 @@ class _AppDrawerState extends State<AppDrawer> {
     // قبل أول قسم فيها.
     final children = <Widget>[
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
+        padding: const EdgeInsets.symmetric(horizontal: DsSpacing.xs),
         child: AccessibleHeading(
           context.strings.drawerTitle,
           style: TextStyle(
@@ -3767,29 +3767,31 @@ class _AppDrawerState extends State<AppDrawer> {
           ),
         ),
       ),
-      const SizedBox(height: 4),
+      const SizedBox(height: DsSpacing.xs),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
+        padding: const EdgeInsets.symmetric(horizontal: DsSpacing.xs),
         child: Text(
           context.strings.drawerSubtitle,
           style: TextStyle(color: p.muted),
         ),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: DsSpacing.sm),
       const LanguageSwitcherTile(),
-      const SizedBox(height: 8),
+      const SizedBox(height: DsSpacing.sm),
       TextField(
         key: const ValueKey('drawerSearch'),
         onChanged: (value) => setState(() => _query = value),
         decoration: InputDecoration(
           prefixIcon: const Icon(Icons.search_outlined),
           hintText: 'بحث في أقسام المجمع'.tr(context.language),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(DsRadius.md),
+          ),
           isDense: true,
         ),
       ),
       if (_favorites.isNotEmpty && query.isEmpty) ...[
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: Text(
@@ -3803,8 +3805,8 @@ class _AppDrawerState extends State<AppDrawer> {
         ),
         const SizedBox(height: 6),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             for (final section in allSections.where(
               (s) => _favorites.contains(s.id),
@@ -3866,7 +3868,7 @@ class _AppDrawerState extends State<AppDrawer> {
           color: Colors.transparent,
           child: InkWell(
             key: ValueKey('drawerRow-${section.id}'),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(DsRadius.md),
             onTap: () {
               Navigator.of(context).pop();
               Navigator.of(context).push(
@@ -3881,7 +3883,10 @@ class _AppDrawerState extends State<AppDrawer> {
               );
             },
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              padding: const EdgeInsets.symmetric(
+                horizontal: DsSpacing.sm,
+                vertical: 10,
+              ),
               child: Row(
                 children: [
                   Icon(
@@ -3889,7 +3894,7 @@ class _AppDrawerState extends State<AppDrawer> {
                     color: p.accent,
                     size: 24,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: DsSpacing.md),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4089,7 +4094,7 @@ class VolunteerHubPage extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
           ],
         ],
       ),
@@ -4123,7 +4128,10 @@ class LiveRoomPage extends StatelessWidget {
           Container(
             // حد أدنى لا ارتفاع ثابت: عند 200% كان المحتوى يفيض عموديًا.
             constraints: const BoxConstraints(minHeight: 260),
-            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+            padding: const EdgeInsets.symmetric(
+              vertical: 24,
+              horizontal: DsSpacing.lg,
+            ),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(28),
               gradient: LinearGradient(
@@ -4155,7 +4163,7 @@ class LiveRoomPage extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  SizedBox(height: 4),
+                  SizedBox(height: DsSpacing.xs),
                   Text(
                     'لا شيخ معتمد متصل بعد'.tr(context.language),
                     style: TextStyle(
@@ -4239,7 +4247,7 @@ class _LiveControl extends StatelessWidget {
                 child: Icon(icon, size: 32, color: palette.muted),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Text(
               label,
               textAlign: TextAlign.center,
@@ -4314,7 +4322,7 @@ class RecordedLessonsPage extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
           ],
           FilledButton.icon(
             onPressed: null, // غير مفعّل بعد: لا فعل حقيقي خلف هذا الزر
@@ -4327,9 +4335,9 @@ class RecordedLessonsPage extends StatelessWidget {
             style: FilledButton.styleFrom(
               backgroundColor: p.primary,
               foregroundColor: onColorFor(p.primary),
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: DsSpacing.lg),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(DsRadius.pill),
               ),
             ),
           ),
@@ -4384,7 +4392,7 @@ class _VolunteerApplyPageState extends State<VolunteerApplyPage> {
               child: LinearProgressIndicator(
                 value: _done.length / _steps.length,
                 minHeight: 10,
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(DsRadius.pill),
                 color: ensureContrast(p.accent, p.surface),
                 backgroundColor: p.accent.withValues(alpha: 0.16),
               ),
@@ -4432,15 +4440,15 @@ class _VolunteerApplyPageState extends State<VolunteerApplyPage> {
             ),
             const SizedBox(height: 10),
           ],
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           FilledButton(
             onPressed: null, // غير مفعّل بعد: القائمة محلية ولا يُرسل طلب
             style: FilledButton.styleFrom(
               backgroundColor: p.primary,
               foregroundColor: onColorFor(p.primary),
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: DsSpacing.lg),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(DsRadius.pill),
               ),
             ),
             child: Text('إرسال الطلب غير مفعّل بعد'.tr(context.language)),
@@ -4512,7 +4520,7 @@ class VolunteerReviewPage extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
           ],
           SoftCard(
             palette: p,
@@ -4563,13 +4571,13 @@ class FamilyPage extends StatelessWidget {
                     color: p.text,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 Text(
                   'تقدمك محفوظ على جهازك. أنشئ حسابًا فقط إن أردت مزامنة بين أجهزتك ومتابعة عائلتك.'
                       .tr(context.language),
                   style: TextStyle(color: p.muted, height: 1.7),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: DsSpacing.lg),
                 FilledButton(
                   onPressed: null, // غير مفعّل بعد: لا فعل حقيقي خلف هذا الزر
                   style: FilledButton.styleFrom(
@@ -4577,7 +4585,7 @@ class FamilyPage extends StatelessWidget {
                     foregroundColor: onColorFor(p.primary),
                     padding: const EdgeInsets.symmetric(vertical: 15),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(DsRadius.pill),
                     ),
                   ),
                   child: Text(

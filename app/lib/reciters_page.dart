@@ -15,6 +15,7 @@ import 'audio_library.dart';
 import 'quran_data.dart';
 import 'reciters.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// ألوان بسيطة للويدجت، تُبنى من Palette التطبيق عند الربط،
 /// وإن لم تُمرَّر أُخذت من ثيم Material الحالي (نفس أسلوب صفحة حول).
@@ -74,7 +75,7 @@ class RecitersPage extends StatelessWidget {
         body: ListenableBuilder(
           listenable: manager,
           builder: (context, _) => ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(DsSpacing.lg),
             children: [
               if (!manager.downloadsEnabled) _PendingBanner(palette: p),
               Text(
@@ -84,7 +85,7 @@ class RecitersPage extends StatelessWidget {
                     ]),
                 style: TextStyle(color: p.muted, height: 1.6),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
               for (final profile in manager.profiles) ...[
                 _ReciterCard(
                   manager: manager,
@@ -101,7 +102,7 @@ class RecitersPage extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: DsSpacing.md),
               ],
               Text(
                 'المحفوظ على الجهاز الآن: {0} — سقف الكاش {1} يسري على غير المثبّت فقط، والمثبّت لا يُحذف تلقائيًا.'
@@ -165,7 +166,7 @@ class ReciterDetailPage extends StatelessWidget {
                             ]),
                         style: TextStyle(color: p.muted, height: 1.6),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: DsSpacing.sm),
                       LinearProgressIndicator(
                         value: manager.reciterProgress(profile.id),
                         color: p.primary,
@@ -183,8 +184,8 @@ class ReciterDetailPage extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
+                        spacing: DsSpacing.sm,
+                        runSpacing: DsSpacing.sm,
                         children: [
                           FilledButton.icon(
                             onPressed:
@@ -360,17 +361,17 @@ class _PendingBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(DsSpacing.md),
       decoration: BoxDecoration(
         color: palette.surface,
         border: Border.all(color: palette.accent),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(DsRadius.sm),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(Icons.info_outline, color: palette.accent),
-          const SizedBox(width: 8),
+          const SizedBox(width: DsSpacing.sm),
           Expanded(
             child: Text(
               kRecitersPendingMessage.tr(context.language),
@@ -403,14 +404,14 @@ class _ReciterCard extends StatelessWidget {
     return Card(
       color: palette.surface,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
                 Icon(Icons.record_voice_over, color: palette.primary),
-                const SizedBox(width: 8),
+                const SizedBox(width: DsSpacing.sm),
                 Expanded(
                   child: Text(
                     profile.nameFor(context.language),
@@ -430,7 +431,7 @@ class _ReciterCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: DsSpacing.xs),
             Text(
               '{0} • {1} • حجم حزمة مصحف كامل تقديري عند التفعيل'.trf(
                 context.language,
@@ -526,7 +527,7 @@ class _SurahTile extends StatelessWidget {
           if (state.isActive ||
               state.state == SurahDownloadState.paused ||
               state.state == SurahDownloadState.failed) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: DsSpacing.xs),
             LinearProgressIndicator(
               value: state.progress,
               color: palette.primary,

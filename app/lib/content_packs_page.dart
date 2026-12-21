@@ -31,6 +31,7 @@ import 'content_packs.dart';
 import 'pack_content.dart';
 import 'session_tip.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// رسالة المصدر الصريحة ما دام التنزيل مفعّلًا: من أين، وبأي
 /// تحقق، وماذا يرى المضيف، وأن المحتوى مضمّن حاليًا أيضًا.
@@ -170,7 +171,7 @@ class ContentPacksPage extends StatelessWidget {
               .where((p) => p.kind == PackKind.riwaya)
               .toList();
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(DsSpacing.lg),
             children: [
               SessionTipCard(
                 id: manager.downloadsEnabled
@@ -194,7 +195,7 @@ class ContentPacksPage extends StatelessWidget {
                       ),
               ),
               _UsageHeader(manager: manager),
-              const SizedBox(height: 16),
+              const SizedBox(height: DsSpacing.lg),
               _SectionTitle(
                 _t(
                   context,
@@ -205,7 +206,7 @@ class ContentPacksPage extends StatelessWidget {
               ),
               for (final pack in translations)
                 PackTile(manager: manager, pack: pack),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Text(
                 _t(
                   context,
@@ -216,7 +217,7 @@ class ContentPacksPage extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: scheme.onSurfaceVariant),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: DsSpacing.lg),
               _SectionTitle(
                 _t(
                   context,
@@ -227,7 +228,7 @@ class ContentPacksPage extends StatelessWidget {
               ),
               for (final pack in riwayat)
                 PackTile(manager: manager, pack: pack),
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
               Text(
                 _t(
                   context,
@@ -372,7 +373,9 @@ class _PackRequiredViewState extends State<PackRequiredView> {
         }
         final scheme = Theme.of(context).colorScheme;
         return SingleChildScrollView(
-          padding: widget.compact ? EdgeInsets.zero : const EdgeInsets.all(16),
+          padding: widget.compact
+              ? EdgeInsets.zero
+              : const EdgeInsets.all(DsSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -382,7 +385,7 @@ class _PackRequiredViewState extends State<PackRequiredView> {
                 size: widget.compact ? 28 : 40,
                 color: scheme.primary,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Text(
                 _t(
                   context,
@@ -392,10 +395,10 @@ class _PackRequiredViewState extends State<PackRequiredView> {
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
               PackTile(manager: manager, pack: pack),
               if (ready) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 FilledButton.icon(
                   onPressed: widget.onRetry,
                   icon: const Icon(Icons.menu_book_outlined),
@@ -647,7 +650,7 @@ class PackTile extends StatelessWidget {
         state.status == PackStatus.verifying;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(DsSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -659,7 +662,7 @@ class PackTile extends StatelessWidget {
                       : Icons.menu_book_outlined,
                   color: scheme.primary,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: DsSpacing.sm),
                 Expanded(
                   child: Text(
                     pack.titleForCode(context.language.code),
@@ -680,14 +683,14 @@ class PackTile extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: DsSpacing.xs),
             Text(_statusText(context, state)),
             Text(
               pack.sourceNoteForCode(context.language.code),
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
             if (busy) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               LinearProgressIndicator(
                 value: state.status == PackStatus.verifying
                     ? null
@@ -695,9 +698,9 @@ class PackTile extends StatelessWidget {
                 semanticsLabel: _statusText(context, state),
               ),
             ],
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Wrap(
-              spacing: 8,
+              spacing: DsSpacing.sm,
               children: [
                 if (busy)
                   OutlinedButton.icon(

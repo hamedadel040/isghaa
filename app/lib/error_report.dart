@@ -14,6 +14,7 @@ import 'mushaf_pages.dart' show quranFontFamily;
 import 'quran_data.dart';
 import 'tajweed.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// خطورة ملحوظة التسميع كما يرسلها النموذج (low|medium|high).
 ///
@@ -660,7 +661,7 @@ class _NoReportYet extends StatelessWidget {
     final theme = Theme.of(context);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -670,7 +671,7 @@ class _NoReportYet extends StatelessWidget {
                   Icons.hourglass_empty,
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: DsSpacing.sm),
                 Expanded(
                   child: Text(
                     'لا يوجد تقرير تحليل بعد. سمّع وسجّل، وسيظهر تقرير الملحوظات هنا بعد اكتمال التحليل.'
@@ -680,7 +681,7 @@ class _NoReportYet extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             const _Disclaimer(),
           ],
         ),
@@ -708,14 +709,14 @@ class _ReportBody extends StatelessWidget {
       children: [
         if (report.isExperimental) ...[
           _ExperimentalBanner(report: report),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
         ],
         Semantics(liveRegion: true, child: _SummaryCard(report: report)),
         for (final ayah in report.ayahs) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           _AyahCard(ayah: ayah),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         Semantics(
           header: true,
           child: Text(
@@ -727,7 +728,7 @@ class _ReportBody extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         if (!report.hasErrors)
           const _NoErrorsCard()
         else ...[
@@ -741,24 +742,24 @@ class _ReportBody extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           // مجمعة حسب نوع الخطأ حتى تُراجع كل قاعدة معًا.
           for (final group in report.groupsByType) ...[
             _ErrorGroupHeader(group: group),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             for (final error in group.errors) ...[
               _ErrorCard(
                 error: error,
                 lessonTitle: _lessonTitle(error, context.language),
                 onOpenLesson: onOpenLesson,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
             ],
-            const SizedBox(height: 4),
+            const SizedBox(height: DsSpacing.xs),
           ],
         ],
         if (report.warnings.isNotEmpty) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: DsSpacing.xs),
           for (final warning in report.warnings)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
@@ -776,7 +777,7 @@ class _ReportBody extends StatelessWidget {
               ),
             ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         const _Disclaimer(),
       ],
     );
@@ -806,7 +807,7 @@ class _ExperimentalBanner extends StatelessWidget {
     return Card(
       color: theme.colorScheme.tertiaryContainer,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(DsSpacing.md),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -814,7 +815,7 @@ class _ExperimentalBanner extends StatelessWidget {
               Icons.science_outlined,
               color: theme.colorScheme.onTertiaryContainer,
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: DsSpacing.sm),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -861,7 +862,7 @@ class _SummaryCard extends StatelessWidget {
     return Card(
       color: theme.colorScheme.primaryContainer,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -874,7 +875,7 @@ class _SummaryCard extends StatelessWidget {
                       : Icons.check_circle_outline,
                   color: theme.colorScheme.onPrimaryContainer,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: DsSpacing.sm),
                 Expanded(
                   child: Text(
                     report.summaryFor(context.language),
@@ -887,10 +888,10 @@ class _SummaryCard extends StatelessWidget {
               ],
             ),
             if (report.totalWordCount > 0) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: DsSpacing.sm,
+                runSpacing: DsSpacing.sm,
                 children: [
                   Chip(
                     avatar: const Icon(Icons.check, size: 16),
@@ -980,7 +981,7 @@ class _AyahCard extends StatelessWidget {
     final tokens = _tokens;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -991,7 +992,7 @@ class _AyahCard extends StatelessWidget {
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             if (ayah.words.isEmpty)
               Text(
                 'تعذّر عرض نص الآية من بيانات المصحف المحلية.'.tr(
@@ -1015,7 +1016,7 @@ class _AyahCard extends StatelessWidget {
                 textDirection: TextDirection.rtl,
               ),
             if (ayah.hasErrors) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Row(
                 children: [
                   Icon(
@@ -1051,7 +1052,7 @@ class _NoErrorsCard extends StatelessWidget {
     final theme = Theme.of(context);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1149,7 +1150,7 @@ class _ErrorCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(error.severity.icon, color: severityColor, size: 22),
-                const SizedBox(width: 8),
+                const SizedBox(width: DsSpacing.sm),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1172,7 +1173,7 @@ class _ErrorCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             // الشريحة في سطرها حتى لا تفيض البطاقة عند تكبير الخط
             // أو ضيق الشاشة؛ أيقونة ونص، لا لون وحده.
             Align(
@@ -1183,7 +1184,7 @@ class _ErrorCard extends StatelessWidget {
                 visualDensity: VisualDensity.compact,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Text(
               error.explanationFor(context.language),
               style: theme.textTheme.bodyLarge?.copyWith(height: 1.6),

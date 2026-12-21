@@ -34,6 +34,7 @@ import 'accessibility.dart' show LiveRegionText;
 import 'account_auth.dart';
 import 'i18n.dart';
 import 'progress_sync.dart';
+import 'design_system.dart';
 
 /// ألوان قسم المزامنة؛ تُبنى من Palette التطبيق عند الربط،
 /// وإلا من ثيم Material الحالي (نفس أسلوب قسم الحساب).
@@ -315,7 +316,7 @@ class _ProgressSyncSectionState extends State<ProgressSyncSection> {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             border: Border.all(color: p.muted.withValues(alpha: 0.45)),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(DsRadius.sm),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -339,13 +340,13 @@ class _ProgressSyncSectionState extends State<ProgressSyncSection> {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Text(
                 'تُزامَن فقط الآيات المحفوظة والإشارات المرجعية وآخر موضع قراءة وخطة الحفظ وإحصاءات نشاط يومية مجمّعة لحسابك، ولا تُزامَن العائلة أو إعدادات التطبيق أو الأذكار أو ملحوظات الأخطاء أو التسجيلات أو إشارات تسميع الذكاء الاصطناعي.'
                     .tr(lang),
                 style: TextStyle(color: p.muted, height: 1.6),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -385,7 +386,7 @@ class _ProgressSyncSectionState extends State<ProgressSyncSection> {
                 ],
               ),
               if (showLastSyncAt) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 Text(
                   'آخر مزامنة ناجحة: {0}'.trf(lang, [
                     formatSyncTime(sync.lastSyncAt!, lang),
@@ -395,7 +396,7 @@ class _ProgressSyncSectionState extends State<ProgressSyncSection> {
                 ),
               ],
               if (showOutcomeCounts) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 Text(
                   'رُفعت {0} علامة ونُزّلت {1} علامة.'.trf(lang, [
                     outcome.merge.pushedMarks,
@@ -406,7 +407,7 @@ class _ProgressSyncSectionState extends State<ProgressSyncSection> {
                 ),
                 if (outcome.merge.deletedLocally > 0 ||
                     outcome.merge.deletedRemotely > 0) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: DsSpacing.xs),
                   Text(
                     'حُذفت {0} علامة على هذا الجهاز و{1} على الخادم احترامًا لحذف صريح من أحد أجهزتك.'
                         .trf(lang, [
@@ -417,7 +418,7 @@ class _ProgressSyncSectionState extends State<ProgressSyncSection> {
                   ),
                 ],
                 if (outcome.localEditPreserved) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: DsSpacing.xs),
                   Text(
                     'غيّرت تقدمك أثناء المزامنة؛ حُفظ تعديلك على هذا الجهاز وسيُزامَن عند ضغطك الزر مجددًا.'
                         .tr(lang),
@@ -425,7 +426,7 @@ class _ProgressSyncSectionState extends State<ProgressSyncSection> {
                   ),
                 ],
                 if (outcome.extended case final extended?) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: DsSpacing.xs),
                   if (extended.hasFailure)
                     Text(
                       extended.firstError!.messageFor(lang),

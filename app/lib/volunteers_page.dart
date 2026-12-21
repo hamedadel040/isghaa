@@ -19,6 +19,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'volunteers.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم Material.
 class VolunteersPalette {
@@ -327,7 +328,7 @@ class _VolunteersPageState extends State<VolunteersPage> {
                       textAlign: TextAlign.center,
                       style: TextStyle(color: p.text, height: 1.7),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: DsSpacing.lg),
                     FilledButton(
                       key: const Key('volunteers-retry'),
                       onPressed: _load,
@@ -342,7 +343,7 @@ class _VolunteersPageState extends State<VolunteersPage> {
           : Directionality(
               textDirection: context.language.textDirection,
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(DsSpacing.lg),
                 children: [
                   _card(
                     p,
@@ -353,7 +354,7 @@ class _VolunteersPageState extends State<VolunteersPage> {
                     ),
                   ),
                   if (_noticeTemplate != null) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                     _card(
                       p,
                       child: Semantics(
@@ -366,7 +367,7 @@ class _VolunteersPageState extends State<VolunteersPage> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 20),
+                  const SizedBox(height: DsSpacing.xl),
                   _sectionTitle(
                     p,
                     'الجلسات وغرف الانتظار'.tr(context.language),
@@ -527,7 +528,7 @@ class _VolunteersPageState extends State<VolunteersPage> {
                                     ? Theme.of(context).colorScheme.error
                                     : p.accent,
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: DsSpacing.sm),
                               Expanded(
                                 child: Text(
                                   sheikh.displayName,
@@ -612,10 +613,10 @@ class _VolunteersPageState extends State<VolunteersPage> {
   );
 
   Widget _card(VolunteersPalette p, {required Widget child}) => Container(
-    padding: const EdgeInsets.all(16),
+    padding: const EdgeInsets.all(DsSpacing.lg),
     decoration: BoxDecoration(
       color: p.surface,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(DsRadius.lg),
     ),
     child: child,
   );
@@ -677,8 +678,8 @@ class _VolunteersPageState extends State<VolunteersPage> {
           ),
           const SizedBox(height: 10),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: DsSpacing.sm,
+            runSpacing: DsSpacing.sm,
             children: [
               FilledButton(
                 key: Key('open-session-${session.id}'),
@@ -756,9 +757,9 @@ class _VolunteersPageState extends State<VolunteersPage> {
               ]),
               style: TextStyle(color: p.muted, height: 1.6),
             ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Wrap(
-            spacing: 8,
+            spacing: DsSpacing.sm,
             children: [
               if (report.status == ReportStatus.newReport)
                 OutlinedButton(
@@ -1181,7 +1182,7 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
       body: Directionality(
         textDirection: context.language.textDirection,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(DsSpacing.lg),
           children: [
             Text(
               session.title,
@@ -1199,7 +1200,7 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
             ),
             const SizedBox(height: 10),
             Wrap(
-              spacing: 8,
+              spacing: DsSpacing.sm,
               children: [
                 Chip(label: Text(phase.labelFor(context.language))),
                 Chip(
@@ -1218,7 +1219,7 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
                   ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             FilledButton.icon(
               key: const Key('join-live-disabled'),
               onPressed: null,
@@ -1228,7 +1229,7 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
               ),
             ),
             if (_noticeTemplate != null) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
               Semantics(
                 liveRegion: true,
                 child: Text(
@@ -1238,7 +1239,7 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
                 ),
               ),
             ],
-            const SizedBox(height: 20),
+            const SizedBox(height: DsSpacing.xl),
             if (bookingClosedReason != null)
               Text(
                 bookingClosedReason.tr(context.language),
@@ -1333,7 +1334,7 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
                 child: Text('احجز محليًا'.tr(context.language)),
               ),
             ],
-            const SizedBox(height: 20),
+            const SizedBox(height: DsSpacing.xl),
             Text(
               'المشاركون المؤكدون'.tr(context.language),
               style: TextStyle(
@@ -1361,7 +1362,7 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
               for (final booking in waitlisted)
                 _bookingTile(p, session, booking),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: DsSpacing.lg),
             Text(
               session.recordingRequested
                   ? (state.canRecord(session.id, now: _now())
@@ -1379,7 +1380,7 @@ class _VolunteersSessionPageState extends State<VolunteersSessionPage> {
                   : 'التسجيل غير مطلوب لهذه الجلسة.'.tr(context.language),
               style: TextStyle(color: p.muted, height: 1.7),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Text(
               'أدوات الكتم والإخراج والحظر هنا إشراف محلي للتجربة؛ الخادم لاحقًا هو من يفرض الصلاحيات فعليًا. لا مراسلة خاصة بين الشيخ والمشاركين.'
                   .tr(context.language),

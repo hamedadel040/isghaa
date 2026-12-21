@@ -9,6 +9,7 @@ import 'session_tip.dart';
 import 'settings.dart'
     show MushafTextSettings, SettingsStore, SharedPrefsSettingsStore;
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// صفحة قراءة يدوية برواية ورش أو قالون أو الدوري: اختيار الرواية
 /// والسورة، وعرض آياتها بخط المجمع الخاص بها مع سطر الإسناد دائمًا.
@@ -115,10 +116,10 @@ class _RiwayatPageState extends State<RiwayatPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Wrap(
-              spacing: 8,
+              spacing: DsSpacing.sm,
               // عند خط كبير تلتف الرقائق لسطر ثانٍ؛ بلا تباعد
               // رأسي تلتصق أهداف اللمس ببعضها.
-              runSpacing: 8,
+              runSpacing: DsSpacing.sm,
               children: [
                 for (final riwaya in Riwaya.values)
                   ChoiceChip(
@@ -163,7 +164,7 @@ class _RiwayatPageState extends State<RiwayatPage> {
                             context.language,
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: DsSpacing.md),
                         FilledButton(
                           onPressed: () => setState(() {
                             _future = _load();
@@ -186,7 +187,9 @@ class _RiwayatPageState extends State<RiwayatPage> {
                 return Column(
                   children: [
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: DsSpacing.lg,
+                      ),
                       child: Row(
                         children: [
                           IconButton(
@@ -244,7 +247,7 @@ class _RiwayatPageState extends State<RiwayatPage> {
                         // Reset scroll when surah/riwaya changes instead of
                         // landing mid-surah at the previous offset.
                         key: ValueKey('${_riwaya.name}-$_surah'),
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(DsSpacing.lg),
                         itemCount: surah.ayahCount,
                         itemBuilder: (context, index) => Padding(
                           padding: EdgeInsets.only(bottom: _text.ayahSpacing),

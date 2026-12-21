@@ -20,6 +20,7 @@ import 'accessibility.dart' show LiveRegionText;
 import 'account_recovery.dart';
 import 'account_recovery_client.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 class PasswordResetPage extends StatefulWidget {
   const PasswordResetPage({super.key, required this.link, this.port});
@@ -83,7 +84,7 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
             Card(
               key: const ValueKey('password-reset-page'),
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(DsSpacing.lg),
                 child: ListenableBuilder(
                   listenable: _controller,
                   builder: (context, _) => _body(lang, scheme),
@@ -109,7 +110,7 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
               color: scheme.primary,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: DsSpacing.md),
           Expanded(
             child: LiveRegionText(
               'جارٍ التحقق من رابط الاستعادة…'.tr(lang),
@@ -138,7 +139,7 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
               style: const TextStyle(height: 1.6, fontWeight: FontWeight.w600),
             ),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
           FilledButton(
             key: const ValueKey('password-reset-done-close'),
             onPressed: () => Navigator.of(context).maybePop(),
@@ -199,7 +200,7 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
             border: const OutlineInputBorder(),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         TextField(
           key: const ValueKey('password-reset-confirm-password'),
           controller: _confirmationController,
@@ -228,7 +229,7 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
             ),
           ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         FilledButton.icon(
           key: const ValueKey('password-reset-complete-submit'),
           onPressed: canSubmit ? _submit : null,

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'i18n.dart';
 import 'mushaf_pages.dart' show quranFontFamily;
 import 'quran_data.dart';
+import 'design_system.dart';
 
 // المتشابهات المستخرجة آليًا من نص المصحف المحلي (Tanzil Uthmani،
 // assets/quran/quran.json عبر QuranData). لا نصوص مكتوبة يدويًا هنا:
@@ -441,7 +442,7 @@ class MutashabihatList extends StatelessWidget {
     final s = context.strings;
     if (matches.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         child: Text(
           emptyLabel ?? s.mutashabihatEmpty,
           style: theme.textTheme.bodyMedium,

@@ -13,6 +13,7 @@
 //   الجلسة وعدّاد مواقيت الصلاة دوريان ولا يستقران أبدًا.
 import 'dart:convert';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/i18n.dart';
@@ -123,26 +124,33 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       await pumpFrames(tester, 300);
-      await tapAndPump(tester, ayah2.first, milliseconds: 200);
-      // بالتسمية الدلالية لا بترتيب البناء: القائمة كسولة
-      // فالصفوف المبنية تتغير مع التمرير.
-      await tester.scrollUntilVisible(
-        find.bySemanticsLabel('إشارة مرجعية — سورة الكهف، الآية ٢'),
-        100,
-        scrollable: find.byType(Scrollable).last,
-      );
+      // الصفحة المتصلة فقرة واحدة: ننقر موضع مقطع الآية الثانية
+      // نفسه لا مركز الفقرة، فيفتح ورقة إجراءاتها.
+      Future<void> tapAyah2() async {
+        final paragraph = tester.renderObject<RenderParagraph>(ayah2.first);
+        final plain = tester.widget<Text>(ayah2.first).textSpan!.toPlainText();
+        final index = plain.indexOf(data.surah(18).verses[1].substring(0, 18));
+        final box = paragraph
+            .getBoxesForSelection(
+              TextSelection(baseOffset: index, extentOffset: index + 5),
+            )
+            .first;
+        await tester.tapAt(paragraph.localToGlobal(box.toRect().center));
+        await pumpFrames(tester, 800);
+      }
+
+      await tapAyah2();
       await tapAndPump(
         tester,
-        find.bySemanticsLabel('إشارة مرجعية — سورة الكهف، الآية ٢'),
+        find.byKey(const ValueKey('ayah-action-bookmark')),
         milliseconds: 200,
       );
-      expect(find.byIcon(Icons.bookmark), findsOneWidget);
+      await tapAyah2();
       await tapAndPump(
         tester,
-        find.bySemanticsLabel('حفظت هذه الآية — سورة الكهف، الآية ٢'),
+        find.byKey(const ValueKey('ayah-action-memorized')),
         milliseconds: 200,
       );
-      expect(find.byIcon(Icons.check_circle), findsOneWidget);
 
       // الحفظ وصل فعلًا إلى التخزين المحلي لا الذاكرة فقط.
       final persisted = await LocalStateController(SharedPrefsLocalStore())

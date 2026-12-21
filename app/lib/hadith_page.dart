@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'accessibility.dart';
 import 'hadith.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// ألوان بسيطة للويدجت، تُبنى من Palette التطبيق عند الربط،
 /// وإن لم تُمرَّر أُخذت من ثيم Material الحالي (نفس أسلوب بقية الصفحات).
@@ -215,10 +216,10 @@ class _HadithPageState extends State<HadithPage> {
             fillColor: p.surface,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             ChoiceChip(
               label: Text(
@@ -238,7 +239,7 @@ class _HadithPageState extends State<HadithPage> {
               ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         if (_query.trim().isNotEmpty || _categoryId != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -317,7 +318,7 @@ class HadithDetailPage extends StatelessWidget {
                     context.language,
                   ),
                 ),
-              const SizedBox(height: 16),
+              const SizedBox(height: DsSpacing.lg),
               _Attribution(palette: p, text: attribution),
             ],
           ),
@@ -416,14 +417,14 @@ class _Message extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(icon, size: 44, color: palette.muted),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             LiveRegionText(
               text,
               textAlign: TextAlign.center,
               style: TextStyle(color: palette.muted, height: 1.6),
             ),
             if (actionLabel != null && onAction != null) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
               FilledButton(
                 onPressed: onAction,
                 style: FilledButton.styleFrom(

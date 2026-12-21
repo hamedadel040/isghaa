@@ -25,6 +25,7 @@ import 'i18n.dart';
 import 'reciters.dart' show ReciterDownloadManager;
 import 'settings.dart';
 import 'settings_page.dart' show BackupPasswordDialog;
+import 'design_system.dart';
 
 class BackupRestorePage extends StatefulWidget {
   const BackupRestorePage({
@@ -522,13 +523,13 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : ListView(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(DsSpacing.lg),
                 children: [
                   Text(
                     'استرجع نسختك الاحتياطية أو نسخة ما قبل ترقية البيانات بمعاينة كاملة قبل أي استبدال. قبل كل استرجاع تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز وحده، فلا يضيع تقدمك إن فشل شيء أو غيّرت رأيك.'
                         .tr(_lang),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: DsSpacing.lg),
                   if (_backupError != null)
                     _banner(
                       scheme.errorContainer,
@@ -565,16 +566,16 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                               _load();
                             },
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: DsSpacing.lg),
                   ],
                   _sourceCard(scheme),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: DsSpacing.lg),
                   if (_parsed != null && _preview != null) ...[
                     _previewCard(scheme),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: DsSpacing.lg),
                   ],
                   _safetyCard(scheme),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: DsSpacing.lg),
                   _migrationCard(scheme),
                 ],
               ),
@@ -595,16 +596,16 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
         liveRegion: true,
         child: Container(
           key: ValueKey(key),
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(DsSpacing.md),
           decoration: BoxDecoration(
             color: background,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(DsRadius.sm),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(icon, color: foreground),
-              const SizedBox(width: 8),
+              const SizedBox(width: DsSpacing.sm),
               Expanded(
                 child: Text(text, style: TextStyle(color: foreground)),
               ),
@@ -619,7 +620,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
     return Card(
       color: scheme.surfaceContainerLowest,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -628,7 +629,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
               style: Theme.of(context).textTheme.titleMedium
                   ?.copyWith(fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             ...children,
           ],
         ),
@@ -639,8 +640,8 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
   Widget _sourceCard(ColorScheme scheme) {
     return _card(scheme, 'استرجاع من نسخة احتياطية', [
       Wrap(
-        spacing: 8,
-        runSpacing: 8,
+        spacing: DsSpacing.sm,
+        runSpacing: DsSpacing.sm,
         children: [
           FilledButton.icon(
             key: const ValueKey('manual-restore-pick-file'),
@@ -656,7 +657,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
           ),
         ],
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: DsSpacing.lg),
       TextField(
         key: const ValueKey('manual-restore-paste-field'),
         controller: _pasteController,
@@ -669,10 +670,10 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
           border: const OutlineInputBorder(),
         ),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: DsSpacing.sm),
       Wrap(
-        spacing: 8,
-        runSpacing: 8,
+        spacing: DsSpacing.sm,
+        runSpacing: DsSpacing.sm,
         children: [
           OutlinedButton.icon(
             key: const ValueKey('manual-restore-paste'),
@@ -695,7 +696,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
           ),
         ],
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: DsSpacing.sm),
       Text(
         'التحقق لا يكتب أي شيء: ملف تالف أو كلمة مرور خاطئة أو نسخة من إصدار أحدث تُرفض كليًا وتبقى بياناتك كما هي.'
             .tr(_lang),
@@ -730,7 +731,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: DsSpacing.xs),
           Text(
             items
                 .map((item) => item.titleForCode(_lang.code))
@@ -752,7 +753,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('نسخة بتاريخ {0}.'.trf(_lang, [_date(parsed.exportedAt)])),
-            const SizedBox(height: 4),
+            const SizedBox(height: DsSpacing.xs),
             Text(
               parsed.encrypted
                   ? 'نسخة مشفّرة بكلمة مرور، تحققنا من سلامتها وفككناها بنجاح.'
@@ -762,7 +763,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
               style: parsed.encrypted ? null : TextStyle(color: scheme.error),
             ),
             if (preview.downloadsCount > 0) ...[
-              const SizedBox(height: 4),
+              const SizedBox(height: DsSpacing.xs),
               Text(
                 preview.downloadsWillApply
                     ? 'فيها بيانات وصفية لتنزيلات {0} سورة (بلا ملفات صوت) ستُستعاد معها.'
@@ -772,7 +773,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
               ),
             ],
             if (status?.schemaState == LocalSchemaState.newerThanApp) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Text(
                 'تنبيه: بيانات هذا الجهاز من إصدار أحدث من التطبيق. الاسترجاع سيستبدلها ببيانات النسخة، ونسخة الأمان قبل الاسترجاع تحفظ الحالية للتراجع.'
                     .tr(_lang),
@@ -804,15 +805,15 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
               'بلا تغيير ({0})',
               preview.unchanged,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             Text(
               'قبل الاستبدال تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز، ويمكنك التراجع إليها بعد الاسترجاع من هذه الصفحة.'
                   .tr(_lang),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: DsSpacing.sm,
+              runSpacing: DsSpacing.sm,
               children: [
                 FilledButton.icon(
                   key: const ValueKey('manual-restore-apply'),
@@ -870,10 +871,10 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
             _safetyReasonLabel(safety.reason),
           ]),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             FilledButton.icon(
               key: const ValueKey('manual-restore-undo'),
@@ -936,13 +937,13 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       Text(_schemaStateText(status)),
       if (status.schemaState == LocalSchemaState.pendingUpgrade &&
           info != null) ...[
-        const SizedBox(height: 4),
+        const SizedBox(height: DsSpacing.xs),
         Text(
           'ملحوظة: استرجاع نسخة ما قبل الترقية الآن لا يوقف الترقية التلقائية عند فتح التطبيق التالي؛ ستُرقّى البيانات المسترجعة من جديد مع نسخة احتياطية قبلها.'
               .tr(_lang),
         ),
       ],
-      const SizedBox(height: 12),
+      const SizedBox(height: DsSpacing.md),
       if (status.migrationBackupCorrupt)
         Text(
           'توجد نسخة ما قبل ترقية على الجهاز لكنها تالفة ولا يمكن استرجاعها. بياناتك الحالية لا تتأثر بها.'
@@ -965,7 +966,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
               ]),
         ),
         if (info.unknownCount > 0) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: DsSpacing.xs),
           Text(
             'فيها {0} عناصر لا يعرفها هذا الإصدار من التطبيق؛ لن تُكتب عند الاسترجاع وستبقى النسخة محفوظة كما هي.'
                 .trf(_lang, [_lang.digits(info.unknownCount)]),
@@ -998,10 +999,10 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
             preview.unchanged,
           ),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             FilledButton.icon(
               key: const ValueKey('manual-restore-migration-apply'),

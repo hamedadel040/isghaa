@@ -201,7 +201,7 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
                 ),
                 if (c.current != null) ...[
                   _nowPlayingCard(p, c),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: DsSpacing.lg),
                 ],
                 Row(
                   children: [
@@ -234,7 +234,7 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
                   const SizedBox(height: 10),
                   Text(_notice!, style: TextStyle(color: p.muted)),
                 ],
-                const SizedBox(height: 20),
+                const SizedBox(height: DsSpacing.xl),
                 Text(
                   'ملفاتك المحلية ({0})'.trf(context.language, [
                     c.items.length,
@@ -268,7 +268,7 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
 
   Widget _emptyCard(LocalPlayerPalette p) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       decoration: BoxDecoration(color: p.surface, borderRadius: DsRadius.card),
       child: Text(
         'لا ملفات صوت محلية بعد. سجّل تلاوتك من قسم التسميع فتظهر هنا، أو اختر ملفات صوت من جهازك بالزر أعلاه.'
@@ -289,7 +289,7 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
           );
     final isError = c.phase == LocalPlayerPhase.error;
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       decoration: BoxDecoration(
         color: p.surface,
         borderRadius: DsRadius.card,
@@ -306,7 +306,7 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
               color: p.text,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: DsSpacing.xs),
           // حالة التشغيل/الخطأ تُعلن لقارئ الشاشة فور تغيّرها،
           // ولون الخطأ من الثيم (أحمر خام كان 3.1–3.7:1 في
           // الثيمات الفاتحة، تحت حد النص 4.5:1).
@@ -326,7 +326,7 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
               ),
             ),
           ],
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           // سلايدر بلا اسم: قارئ الشاشة كان يعلن نسبة مجردة.
           Semantics(
             label: 'موضع التشغيل'.tr(context.language),
@@ -413,7 +413,7 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Row(
             children: [
               Text(
@@ -423,7 +423,7 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
               const SizedBox(width: 10),
               Expanded(
                 child: Wrap(
-                  spacing: 8,
+                  spacing: DsSpacing.sm,
                   children: [
                     for (final rate in localPlayerRates)
                       ChoiceChip(
@@ -479,7 +479,10 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
           }
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: DsSpacing.md,
+          ),
           child: Row(
             children: [
               Icon(
@@ -493,7 +496,7 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
                 color: isCurrent ? p.accent : p.muted,
                 size: 28,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: DsSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

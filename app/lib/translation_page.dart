@@ -5,6 +5,7 @@ import 'content_packs_page.dart';
 import 'pack_content.dart';
 import 'translation.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// نمط نص طبعة بعينها: إن كان لها خط مدمج مخصص (الأردية:
 /// Nastaliq، البنغالية: Noto Sans Bengali) طُبِّق على نصها فقط
@@ -158,7 +159,7 @@ class _AyahTranslationViewState extends State<AyahTranslationView> {
                   height: 1.9,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
             ],
             editionText(
               translation.text,
@@ -169,7 +170,7 @@ class _AyahTranslationViewState extends State<AyahTranslationView> {
               ),
             ),
             if (translation.hasFootnotes) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               editionText(
                 translation.footnotes,
                 data.edition,
@@ -180,7 +181,7 @@ class _AyahTranslationViewState extends State<AyahTranslationView> {
                 ),
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             attributionText(
               data.source.attribution,
               style: Theme.of(context).textTheme.bodySmall,
@@ -350,7 +351,7 @@ class _TranslationPageState extends State<TranslationPage> {
                           children: [
                             Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
+                                horizontal: DsSpacing.lg,
                               ),
                               child: Row(
                                 children: [
@@ -414,7 +415,7 @@ class _TranslationPageState extends State<TranslationPage> {
                         // Reset scroll when surah/edition changes instead of
                         // landing mid-surah at the previous offset.
                         key: ValueKey('translation-${_edition.key}-$_surah'),
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(DsSpacing.lg),
                         itemCount: verses.length,
                         itemBuilder: (context, index) => Padding(
                           padding: const EdgeInsets.only(bottom: 12),
@@ -432,7 +433,7 @@ class _TranslationPageState extends State<TranslationPage> {
                               // Source footnotes are part of the content; the
                               // republication terms forbid deleting them.
                               if (verses[index].hasFootnotes) ...[
-                                const SizedBox(height: 4),
+                                const SizedBox(height: DsSpacing.xs),
                                 editionText(
                                   verses[index].footnotes,
                                   _edition,

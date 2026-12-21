@@ -4,6 +4,7 @@ import 'accessibility.dart';
 import 'quran_data.dart' show SurahIndex, SurahMeta;
 import 'tafsir.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// عرض تفسير آية واحدة: نص الآية (إن مُرِّر) ثم تفسيرها حرفيًا من
 /// «التفسير الميسر»، وسطر الإسناد أسفله دائمًا (شرط إعادة نشر
@@ -100,21 +101,21 @@ class _TafsirAyahViewState extends State<TafsirAyahView> {
     final theme = Theme.of(context);
     final text = loaded.tafsirFor(widget.surah, widget.ayah);
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (widget.showHeading)
             AccessibleHeading(_title, style: theme.textTheme.titleMedium),
           if (widget.ayahText != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             Text(
               widget.ayahText!,
               textDirection: TextDirection.rtl,
               style: theme.textTheme.titleLarge?.copyWith(height: 1.9),
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           if (text == null)
             _TafsirMessage('لا يوجد تفسير متاح لهذه الآية'.tr(context.language))
           else
@@ -123,7 +124,7 @@ class _TafsirAyahViewState extends State<TafsirAyahView> {
               textDirection: TextDirection.rtl,
               style: theme.textTheme.bodyLarge?.copyWith(height: 1.9),
             ),
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
           const Divider(),
           Text(
             loaded.source.attribution,
@@ -153,7 +154,7 @@ class _TafsirMessage extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(Icons.menu_book_outlined, size: 40),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             Text(message, textAlign: TextAlign.center),
           ],
         ),
@@ -307,8 +308,8 @@ class _TafsirPageState extends State<TafsirPage> {
                     SafeArea(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
+                          horizontal: DsSpacing.lg,
+                          vertical: DsSpacing.sm,
                         ),
                         child: LayoutBuilder(
                           builder: (context, constraints) {

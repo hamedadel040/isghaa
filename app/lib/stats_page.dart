@@ -18,6 +18,7 @@ import 'error_stats_page.dart';
 import 'progress_report_export.dart';
 import 'stats.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم
 /// Material الحالي (نفس أسلوب صفحتَي «العائلة» و«الزكاة»).
@@ -149,7 +150,7 @@ class _StatsPageState extends State<StatsPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text('تعذّر تحميل البيانات المحلية.'.tr(context.language)),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                     FilledButton.tonal(
                       key: const ValueKey('statsRetryLoad'),
                       onPressed: _load,
@@ -180,17 +181,17 @@ class _StatsPageState extends State<StatsPage> {
     Widget summaryCard(String title, String value, String detail) => Card(
       color: palette.surface,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(DsSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(title, style: TextStyle(color: palette.muted)),
-            const SizedBox(height: 4),
+            const SizedBox(height: DsSpacing.xs),
             Text(
               value,
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: DsSpacing.xs),
             Text(detail),
           ],
         ),
@@ -198,7 +199,7 @@ class _StatsPageState extends State<StatsPage> {
     );
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
         summaryCard(
           'المحفوظ إجمالًا'.tr(context.language),
@@ -221,7 +222,7 @@ class _StatsPageState extends State<StatsPage> {
           ]),
         ),
         if (snapshot.wirdTotalDays > 0) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           summaryCard(
             'خطة الورد (الختمة)'.tr(context.language),
             '{0} من {1} يومًا'.trf(context.language, [
@@ -233,7 +234,7 @@ class _StatsPageState extends State<StatsPage> {
             ]),
           ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         SegmentedButton<StatsPeriod>(
           segments: [
             ButtonSegment(
@@ -249,14 +250,14 @@ class _StatsPageState extends State<StatsPage> {
           onSelectionChanged: (selection) =>
               setState(() => _period = selection.first),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         Text(
           'تقرير {0}'.trf(context.language, [
             _period.labelFor(context.language),
           ]),
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         if (!data.hasDatedHistory)
           Text(
             'لا نشاط مؤرخًا بعد: ابدأ خطة حفظ أو سجّل جلسات، وستظهر هنا تقارير أسبوعية وشهرية من بياناتك المحلية.'
@@ -266,7 +267,7 @@ class _StatsPageState extends State<StatsPage> {
           Card(
             color: palette.surface,
             child: Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(DsSpacing.md),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -276,9 +277,9 @@ class _StatsPageState extends State<StatsPage> {
                     accentColor: palette.accent,
                     textColor: palette.muted,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DsSpacing.sm),
                   Wrap(
-                    spacing: 16,
+                    spacing: DsSpacing.lg,
                     children: [
                       _LegendDot(
                         color: palette.primary,
@@ -294,19 +295,19 @@ class _StatsPageState extends State<StatsPage> {
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           summaryCard(
             'آيات الفترة (حفظ + ورد + مراجعة)'.tr(context.language),
             '{0} آية'.trf(context.language, [report.totals.totalAyahs]),
             _deltaLabel(report.totalAyahsDelta),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           summaryCard(
             'حفظ جديد في الفترة'.tr(context.language),
             '{0} آية'.trf(context.language, [report.totals.memorizedAyahs]),
             _deltaLabel(report.memorizedDelta),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           summaryCard(
             'أيام النشاط'.tr(context.language),
             '{0} من {1} يومًا'.trf(context.language, [
@@ -316,7 +317,7 @@ class _StatsPageState extends State<StatsPage> {
             '${_deltaLabel(report.activeDaysDelta)}'
             '${streak > 0 ? ' — ${'سلسلة حالية: {0} يومًا متتاليًا'.trf(context.language, [streak])}' : ''}',
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           summaryCard(
             'جلسات ومراجعات الفترة'.tr(context.language),
             '{0} جلسة — {1} مراجعة'.trf(context.language, [
@@ -325,7 +326,7 @@ class _StatsPageState extends State<StatsPage> {
             ]),
             _deltaLabel(report.sessionsDelta),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             title: Text(
@@ -355,7 +356,7 @@ class _StatsPageState extends State<StatsPage> {
             ],
           ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         Card(
           color: palette.surface,
           child: ListTile(
@@ -371,7 +372,7 @@ class _StatsPageState extends State<StatsPage> {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         Text(
           'حدود البيانات: الآيات المحفوظة إجمالًا بلا تواريخ في الحفظ المحلي، فالسلسلة الزمنية تأتي من خطة الحفظ وسجل النشاط. المحفوظ السابق لإنشاء خطة الحفظ يظهر كله في يوم إنشائها. كل شيء يُحسب على جهازك فقط.'
               .tr(context.language),

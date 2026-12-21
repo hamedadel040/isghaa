@@ -38,6 +38,7 @@ import 'family_sync_page.dart';
 import 'i18n.dart';
 import 'progress_sync.dart';
 import 'progress_sync_page.dart';
+import 'design_system.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم
 /// Material الحالي (نفس أسلوب صفحات الأقسام الفرعية).
@@ -271,7 +272,7 @@ class _AccountSectionState extends State<AccountSection> {
           key: const ValueKey('account-section'),
           color: p.surface,
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(DsSpacing.lg),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -300,7 +301,7 @@ class _AccountSectionState extends State<AccountSection> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 Text(
                   'استخدامك كضيف كامل ومجاني دائمًا، وبياناتك على جهازك. الحساب اختياري فقط لمزامنة تقدمك عند ضغطك زر المزامنة بنفسك، ولا شيء في التطبيق محجوب خلفه.'
                       .tr(lang),
@@ -325,7 +326,7 @@ class _AccountSectionState extends State<AccountSection> {
                           color: p.primary,
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: DsSpacing.md),
                       Expanded(
                         child: LiveRegionText(
                           'جارٍ التحقق من جلسة محفوظة على هذا الجهاز…'.tr(lang),
@@ -341,7 +342,7 @@ class _AccountSectionState extends State<AccountSection> {
                   _signedIn(p, lang)
                 else
                   _form(p, lang),
-                const SizedBox(height: 16),
+                const SizedBox(height: DsSpacing.lg),
                 FamilySyncSection(
                   accountController: _controller,
                   familySyncController: _familySyncController,
@@ -353,7 +354,7 @@ class _AccountSectionState extends State<AccountSection> {
                     muted: p.muted,
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: DsSpacing.lg),
                 ProgressSyncSection(
                   accountController: _controller,
                   syncController: _syncController,
@@ -364,7 +365,7 @@ class _AccountSectionState extends State<AccountSection> {
                     muted: p.muted,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: DsSpacing.md),
                 Text(
                   _recoveryPort.isAvailable
                       ? 'حدود حالية صريحة: مزامنة التقدم بزر صريح فقط ولا مزامنة تلقائية، وعائلتك المحلية على هذا الجهاز لا تُرفع أبدًا، وعائلة الخادم بأفعال صريحة وموافقة مشاركة لكل طفل. تسجيل الخروج يمسح الجلسة من هذا الجهاز ولا يمسّ بياناتك المحلية.'
@@ -413,7 +414,7 @@ class _AccountSectionState extends State<AccountSection> {
               ? 'أنت مسجّل الدخول.'.tr(lang)
               : 'أنت مسجّل الدخول بـ{0}.'.trf(lang, [email]),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Text(
           'جلستك محفوظة في مخزن جهازك الآمن. عائلتك المحلية على هذا الجهاز لا تُرفع أبدًا، وتقدمك وعائلة الخادم لا يتحركان إلا بأفعالك الصريحة أدناه.'
               .tr(lang),
@@ -491,7 +492,7 @@ class _AccountSectionState extends State<AccountSection> {
             'حُذف حسابك. بياناتك المحلية على هذا الجهاز كما هي، واستخدامك كضيف كامل.'
                 .tr(lang),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
         ],
         if (_controller.hasSessionExpiredNotice) ...[
           _notice(
@@ -500,7 +501,7 @@ class _AccountSectionState extends State<AccountSection> {
             'انتهت جلستك؛ سجّل الدخول مجددًا متى شئت. بياناتك المحلية كما هي.'
                 .tr(lang),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
         ],
         if (awaiting) ...[
           _notice(
@@ -509,7 +510,7 @@ class _AccountSectionState extends State<AccountSection> {
             'أُنشئ حسابك. أكّد بريدك من رسالة التأكيد المرسلة إلى {0}، ثم سجّل الدخول هنا.'
                 .trf(lang, [_controller.pendingConfirmationEmail ?? '']),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
         ],
         SegmentedButton<bool>(
           segments: [
@@ -547,7 +548,7 @@ class _AccountSectionState extends State<AccountSection> {
             border: const OutlineInputBorder(),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         TextField(
           key: const ValueKey('account-password'),
           controller: _passwordController,
@@ -586,10 +587,10 @@ class _AccountSectionState extends State<AccountSection> {
           ),
         ),
         if (_controller.error != null) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           _errorText(p, lang),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         FilledButton.icon(
           key: const ValueKey('account-submit'),
           onPressed: busy ? null : _submit,
@@ -993,7 +994,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
             border: const OutlineInputBorder(),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         TextField(
           key: const ValueKey('account-delete-password'),
           controller: _passwordController,
@@ -1023,7 +1024,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
             border: const OutlineInputBorder(),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         CheckboxListTile(
           key: const ValueKey('account-delete-acknowledge'),
           contentPadding: EdgeInsets.zero,
@@ -1051,7 +1052,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
           ),
         ],
         if (_controller.error != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           LiveRegionText(
             _controller.error!.messageFor(lang),
             key: const ValueKey('account-delete-error'),

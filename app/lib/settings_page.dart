@@ -49,6 +49,7 @@ import 'notifications.dart';
 import 'prayer_times.dart';
 import 'reciters.dart';
 import 'settings.dart';
+import 'design_system.dart';
 
 /// ألوان بسيطة للصفحة، تُبنى من Palette التطبيق عند الربط، وإن لم
 /// تُمرَّر أُخذت من ثيم Material الحالي (نفس أسلوب بقية الصفحات).
@@ -372,7 +373,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   style: TextStyle(color: p.text, fontSize: 15),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: DsSpacing.md),
               Text(valueLabel, style: TextStyle(color: p.muted, fontSize: 13)),
             ],
           ),
@@ -460,12 +461,12 @@ class _SettingsPageState extends State<SettingsPage> {
           onChanged: (v) =>
               setState(() => _draftFocus = _draftFocus.copyWith(fontSize: v)),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(DsSpacing.lg),
           decoration: BoxDecoration(
             color: p.surface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(DsRadius.md),
             border: Border.all(color: p.muted.withValues(alpha: 0.25)),
           ),
           child: Column(
@@ -475,7 +476,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 _s.settingsPreviewLabel,
                 style: TextStyle(color: p.muted, fontSize: 12),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               for (var i = 0; i < kSettingsPreviewAyahs.length; i++) ...[
                 if (i > 0) SizedBox(height: draft.ayahSpacing),
                 Directionality(
@@ -570,10 +571,10 @@ class _SettingsPageState extends State<SettingsPage> {
           _s.settingsCalcMethod,
           style: TextStyle(color: p.text, fontSize: 15),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             for (final method in CalculationMethod.values)
               ChoiceChip(
@@ -588,14 +589,14 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         Text(
           _s.settingsAsrMadhab,
           style: TextStyle(color: p.text, fontSize: 15),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Wrap(
-          spacing: 8,
+          spacing: DsSpacing.sm,
           children: [
             for (final madhab in AsrMadhab.values)
               ChoiceChip(
@@ -609,7 +610,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
           title: Text(_s.worshipLocation),
@@ -633,7 +634,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         NotificationSettingsCard(
           settings: _effectiveNotif,
           permissionGranted: _notifPermission,
@@ -764,7 +765,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: DsSpacing.md),
               Text(
                 _s.fmt(_s.settingsCacheCapTemplate, {
                   'size': formatBytes(usage.capBytes),
@@ -773,11 +774,11 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           LinearProgressIndicator(
             value: usage.fractionOfCap,
             minHeight: 8,
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(DsRadius.pill),
           ),
           const SizedBox(height: 10),
           Text(
@@ -800,7 +801,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ].join('\n'),
             style: TextStyle(color: p.muted, fontSize: 14, height: 1.7),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           for (final profile in manager.profiles)
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -814,15 +815,15 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         Text(
           _s.settingsCacheCapLabel,
           style: TextStyle(color: p.text, fontSize: 15),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             for (final cap in AppSettings.cacheCapOptions)
               ChoiceChip(
@@ -834,7 +835,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
         if (usage != null) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           OutlinedButton.icon(
             key: const ValueKey('settings-clear-cache'),
             icon: const Icon(Icons.cleaning_services_outlined),
@@ -882,7 +883,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(_s.settingsBackupWarning),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   SelectableText(
                     json,
                     key: const ValueKey('settings-backup-json'),
@@ -1084,7 +1085,7 @@ class _SettingsPageState extends State<SettingsPage> {
           label: Text(_s.settingsBackupCreate),
           onPressed: _busy ? null : _exportBackup,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         OutlinedButton.icon(
           key: const ValueKey('settings-open-manual-restore'),
           icon: const Icon(Icons.history_outlined),
@@ -1116,7 +1117,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   await _refreshInventory();
                 },
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         TextField(
           key: const ValueKey('settings-import-field'),
           controller: _importController,
@@ -1130,10 +1131,10 @@ class _SettingsPageState extends State<SettingsPage> {
             errorText: _importError,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             OutlinedButton.icon(
               key: const ValueKey('settings-import-paste'),
@@ -1308,9 +1309,12 @@ class _SettingsPageState extends State<SettingsPage> {
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: DsSpacing.xs,
+        ),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(DsRadius.pill),
           border: Border.all(color: p.muted),
         ),
         child: Text(
@@ -1329,7 +1333,7 @@ class _SettingsPageState extends State<SettingsPage> {
       subtitle: _s.settingsPrivacySubtitle,
       children: [
         const LegalLinksCard(),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         if (inventory == null)
           const Center(child: CircularProgressIndicator())
         else ...[
@@ -1345,7 +1349,7 @@ class _SettingsPageState extends State<SettingsPage> {
             tilePadding: EdgeInsets.zero,
             title: Text(_s.settingsPrivacyDetails),
             children: [
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               for (final entry in inventory.entries)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -1483,7 +1487,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         OutlinedButton.icon(
           key: const ValueKey('settings-delete-all'),
           icon: const Icon(Icons.delete_forever_outlined),
@@ -1508,7 +1512,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return Card(
       color: p.surface,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1520,7 +1524,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 fontWeight: FontWeight.w800,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             ...children,
           ],
         ),
@@ -1582,7 +1586,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(_s.settingsLoadError),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                     FilledButton(
                       onPressed: () {
                         setState(() => _loaded = false);
@@ -1594,7 +1598,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               )
             : ListView(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(DsSpacing.lg),
                 children: [
                   Center(
                     child: ConstrainedBox(
@@ -1604,21 +1608,21 @@ class _SettingsPageState extends State<SettingsPage> {
                         children: [
                           _languageSection(p),
                           if (widget.onThemeModeNameChanged != null) ...[
-                            const SizedBox(height: 16),
+                            const SizedBox(height: DsSpacing.lg),
                             _themeSection(p),
                           ],
-                          const SizedBox(height: 16),
+                          const SizedBox(height: DsSpacing.lg),
                           _fontSection(p),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: DsSpacing.lg),
                           _prayerSection(p),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: DsSpacing.lg),
                           _backupSection(p),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: DsSpacing.lg),
                           _privacySection(p),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: DsSpacing.lg),
                           _cacheSection(p),
                           if (kSelfUpdateEnabled) ...[
-                            const SizedBox(height: 16),
+                            const SizedBox(height: DsSpacing.lg),
                             const AppUpdateCard(),
                           ],
                         ],
@@ -1668,7 +1672,7 @@ class _DeleteConfirmDialogState extends State<_DeleteConfirmDialog> {
               'word': s.settingsDeleteTypeWord,
             }),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           TextField(
             key: const ValueKey('settings-delete-all-type'),
             controller: _typed,
@@ -1765,7 +1769,7 @@ class BackupPasswordDialogState extends State<BackupPasswordDialog> {
                     : 'أدخل كلمة مرور هذه النسخة المشفّرة لاستعادتها. كلمة خاطئة أو ملف معدَّل يُرفض كليًا دون مساس ببياناتك.'
                           .tr(language),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
               TextField(
                 key: const ValueKey('settings-backup-password'),
                 controller: _password,
@@ -1778,7 +1782,7 @@ class BackupPasswordDialogState extends State<BackupPasswordDialog> {
                 onSubmitted: (_) => _submit(),
               ),
               if (widget.confirm) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: DsSpacing.md),
                 TextField(
                   key: const ValueKey('settings-backup-password-confirm'),
                   controller: _again,
@@ -1791,7 +1795,7 @@ class BackupPasswordDialogState extends State<BackupPasswordDialog> {
                 ),
               ],
               if (_error != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: DsSpacing.md),
                 Text(
                   _error!,
                   key: const ValueKey('settings-backup-password-error'),

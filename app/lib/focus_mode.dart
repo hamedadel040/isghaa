@@ -36,6 +36,7 @@ import 'package:material_ui/material_ui.dart';
 import 'accessibility.dart';
 import 'i18n.dart';
 import 'mushaf_pages.dart' show quranFontFamily;
+import 'design_system.dart';
 
 // ---------------------------------------------------------------------------
 // خط وضع التركيز
@@ -515,7 +516,7 @@ class _FocusReadingPageState extends State<FocusReadingPage> {
                           ),
                         ),
                       ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                     for (final ayah in _content.ayahs) ...[
                       if (ayah.heading != null)
                         Padding(
@@ -562,8 +563,8 @@ class _FocusReadingPageState extends State<FocusReadingPage> {
                 child: Wrap(
                   alignment: WrapAlignment.center,
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: DsSpacing.sm,
+                  runSpacing: DsSpacing.sm,
                   children: [
                     FilledButton.icon(
                       key: const ValueKey('focus-exit'),
@@ -699,7 +700,7 @@ class DoNotDisturbCard extends StatelessWidget {
           'عدم الإزعاج داخل إصغاء'.tr(language),
           style: theme.textTheme.titleSmall,
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: DsSpacing.xs),
         Text(
           'يكتم إشعارات إصغاء وحدها: التذكيرات الهادئة الذكية وتذكير الورد. لا يكتم إشعارات التطبيقات الأخرى ولا يفعّل وضع عدم إزعاج نظام التشغيل؛ ذلك من إعدادات جهازك.'
               .tr(language),
@@ -747,7 +748,7 @@ class DoNotDisturbCard extends StatelessWidget {
               ),
             ),
           Wrap(
-            spacing: 8,
+            spacing: DsSpacing.sm,
             children: [
               TextButton.icon(
                 key: const ValueKey('dnd-pick-start'),

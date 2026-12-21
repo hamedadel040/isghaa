@@ -331,15 +331,11 @@ void main() {
       expect(find.text('Surahs'), findsOneWidget);
       expect(find.text('Bookmarks'), findsOneWidget);
 
-      // Progress title/subtitle in English.
-      await tester.tap(find.text('Progress'));
+      // Progress title in English (subtitle removed in the
+      // reference-first redesign: tasks first, no explanation wall).
+      await tester.tap(find.text('Progress').last);
       await tester.pump(const Duration(milliseconds: 600));
-      expect(
-        find.text(
-          'Your journey is saved on your device — no account, no pressure.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Progress'), findsWidgets);
 
       await controller.setLanguage(AppLanguage.ar);
       await tester.pump(const Duration(milliseconds: 400));

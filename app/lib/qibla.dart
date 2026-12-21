@@ -25,6 +25,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// إحداثيات الكعبة المشرفة التقريبية (مكة المكرمة).
 const double kaabaLatitude = 21.4225;
@@ -358,7 +359,7 @@ class _QiblaPageState extends State<QiblaPage> {
         child: Scaffold(
           appBar: AppBar(title: Text('القبلة'.tr(context.language))),
           body: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(DsSpacing.lg),
             child: Text(
               'تعذّر حساب القبلة: الإحداثيات غير صالحة. اختر مدينة أو صحّح خطي العرض والطول.'
                   .tr(context.language),
@@ -386,7 +387,7 @@ class _QiblaPageState extends State<QiblaPage> {
                 : null;
             final heading = sensorHeading ?? _manualHeading;
             return SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(DsSpacing.lg),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -399,7 +400,7 @@ class _QiblaPageState extends State<QiblaPage> {
                       textAlign: TextAlign.center,
                       style: TextStyle(color: palette.muted, fontSize: 14),
                     ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DsSpacing.sm),
                   Text(
                     result.isBearingUndefined
                         ? 'أنت عند الكعبة أو نقطة مقابلتها أو أحد القطبين، فلا اتجاه واحدًا ذا معنى هنا.'
@@ -415,7 +416,7 @@ class _QiblaPageState extends State<QiblaPage> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: DsSpacing.xs),
                   Text(
                     'المسافة التقريبية إلى الكعبة: {0} كم'.trf(
                       context.language,
@@ -424,7 +425,7 @@ class _QiblaPageState extends State<QiblaPage> {
                     textAlign: TextAlign.center,
                     style: TextStyle(color: palette.muted, fontSize: 15),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: DsSpacing.xl),
                   Center(
                     child: SizedBox(
                       width: 280,
@@ -440,10 +441,10 @@ class _QiblaPageState extends State<QiblaPage> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: DsSpacing.lg),
                   _statusCard(palette, result, sensorHeading, heading),
                   if (sensorHeading == null) ...[
-                    const SizedBox(height: 16),
+                    const SizedBox(height: DsSpacing.lg),
                     Text(
                       'اتجاه أعلى الهاتف يدويًا (إن عرفته من بوصلة أخرى): {0}°'
                           .trf(context.language, [
@@ -465,7 +466,7 @@ class _QiblaPageState extends State<QiblaPage> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   Text(
                     'الحساب محلي على الجهاز باتجاه الدائرة العظمى إلى الكعبة، والدرجة من الشمال الحقيقي باتجاه عقارب الساعة. حساسات الهواتف تقيس الشمال المغناطيسي وقد تتأثر بالمعدن والمغناطيس القريب، فابعد الهاتف عنهما وعايِر البوصلة عند الحاجة.'
                         .tr(context.language),
@@ -526,16 +527,19 @@ class _QiblaPageState extends State<QiblaPage> {
       }
     }
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(
+        horizontal: DsSpacing.md,
+        vertical: 10,
+      ),
       decoration: BoxDecoration(
         color: palette.primary.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(DsRadius.sm),
         border: Border.all(color: palette.accent.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
           Icon(icon, color: palette.primary, size: 20),
-          const SizedBox(width: 8),
+          const SizedBox(width: DsSpacing.sm),
           Expanded(
             child: Text(
               message,

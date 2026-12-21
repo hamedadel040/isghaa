@@ -7,6 +7,7 @@ import 'quran_data.dart';
 import 'session_tip.dart';
 import 'tajweed.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 // واجهة دروس التجويد: قائمة دروس بمستويات، وشرح بأمثلة من المصحف
 // المحلي، وتمارين تفاعلية بإجابة فورية، وتقدم محلي.
@@ -95,12 +96,12 @@ class _TajweedPageState extends State<TajweedPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const Icon(Icons.error_outline, size: 44),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: DsSpacing.md),
                       LiveRegionText(
                         'تعذّر تحميل دروس التجويد'.tr(context.language),
                         textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: DsSpacing.md),
                       FilledButton(
                         onPressed: () => setState(() => _future = _load()),
                         style: FilledButton.styleFrom(
@@ -164,7 +165,7 @@ class _TajweedPageState extends State<TajweedPage> {
     final theme = Theme.of(context);
     final lessons = data.lessonsOf(_level);
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
         // الضروري فقط في كارت جلسة يختفي، والدروس هي الفعل
         // الرئيسي فتتقدم على بطاقة الإحصاءات الثانوية.
@@ -190,7 +191,7 @@ class _TajweedPageState extends State<TajweedPage> {
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: DsSpacing.md),
             Text(
               'أتممت {0} من {1} دروس'.trf(context.language, [
                 context.digits(progress.completedCount(data)),
@@ -199,9 +200,9 @@ class _TajweedPageState extends State<TajweedPage> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         Wrap(
-          spacing: 8,
+          spacing: DsSpacing.sm,
           children: [
             for (final level in TajweedLevel.values)
               ChoiceChip(
@@ -211,7 +212,7 @@ class _TajweedPageState extends State<TajweedPage> {
               ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         for (final lesson in lessons)
           Card(
             child: ListTile(
@@ -247,7 +248,7 @@ class _TajweedPageState extends State<TajweedPage> {
               onTap: () => setState(() => _openLessonId = lesson.id),
             ),
           ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Card(
           child: ListTile(
             key: const ValueKey('tajweedOpenErrorStats'),
@@ -267,8 +268,8 @@ class _TajweedPageState extends State<TajweedPage> {
             ),
           ),
         ),
-        const SizedBox(height: 16),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
+        const SizedBox(height: DsSpacing.lg),
         Text(data.attribution, style: theme.textTheme.bodySmall),
       ],
     );
@@ -316,7 +317,7 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
     final theme = Theme.of(context);
     final lesson = widget.lesson;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
         Row(
           children: [
@@ -345,13 +346,13 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
           ]),
           style: theme.textTheme.bodySmall,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Text(
           lesson.summary,
           textDirection: TextDirection.rtl,
           style: theme.textTheme.bodyMedium,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         for (final section in lesson.sections) ...[
           Semantics(
             header: true,
@@ -368,10 +369,10 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
             style: theme.textTheme.bodyLarge?.copyWith(height: 1.7),
           ),
           if (section.letters != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(DsSpacing.md),
                 child: Text(
                   'الحروف: {0}'.trf(context.language, [section.letters]),
                   textAlign: TextAlign.center,
@@ -388,15 +389,15 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
               focus: example.focus,
               note: example.note,
             ),
-          const SizedBox(height: 20),
+          const SizedBox(height: DsSpacing.xl),
         ],
         const Divider(),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         AccessibleHeading(
           'تمارين الدرس'.tr(context.language),
           style: theme.textTheme.titleMedium,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         if (!_quizStarted)
           FilledButton.icon(
             onPressed: () => setState(() => _quizStarted = true),
@@ -435,7 +436,7 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: DsSpacing.md),
             Text(
               'تمرين {0} من {1}'.trf(context.language, [
                 context.digits(_quiz.index + 1),
@@ -444,7 +445,7 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         Text(exercise.question, style: theme.textTheme.titleMedium),
         _ExampleCard(
           quran: widget.quran,
@@ -452,7 +453,7 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
           ayah: exercise.ayah,
           focus: exercise.focus,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         for (var i = 0; i < exercise.choices.length; i++)
           Card(
             color: result == null
@@ -500,7 +501,7 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
             ),
           ),
         if (result != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           LiveRegionText(
             result.isCorrect
                 ? 'إجابة صحيحة. '.tr(context.language)
@@ -512,7 +513,7 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
             ),
           ),
           Text(exercise.explanation, style: theme.textTheme.bodyMedium),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           if (!_quiz.finished)
             FilledButton(
               onPressed: () => setState(() => _quiz.next()),
@@ -530,7 +531,7 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
     final missed = _quiz.missedErrorTypes;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -543,7 +544,7 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
               textAlign: TextAlign.center,
             ),
             if (missed.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Text(
                 'راجع خاصة: {0}'.trf(context.language, [
                   missed
@@ -554,7 +555,7 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
                 textAlign: TextAlign.center,
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             OutlinedButton.icon(
               onPressed: () => setState(() {
                 _quiz.reset();
@@ -563,7 +564,7 @@ class _TajweedLessonViewState extends State<TajweedLessonView> {
               icon: const Icon(Icons.restart_alt),
               label: Text('إعادة التمارين'.tr(context.language)),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             FilledButton(
               onPressed: widget.onBack,
               child: Text('عودة لقائمة الدروس'.tr(context.language)),
@@ -629,7 +630,7 @@ class _ExampleCard extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: ayahStyle,
               ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Text(
               '${surahData.name} ${context.digits(ayah)}'
               '${note == null || note!.isEmpty ? '' : ' — $note'}',

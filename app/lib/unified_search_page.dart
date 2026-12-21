@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'session_tip.dart';
 import 'unified_search.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 class UnifiedSearchPage extends StatefulWidget {
   const UnifiedSearchPage({
@@ -199,7 +200,7 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const CircularProgressIndicator(),
-            const SizedBox(height: 16),
+            const SizedBox(height: DsSpacing.lg),
             Semantics(
               liveRegion: true,
               child: Text(
@@ -250,7 +251,10 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
       children: [
         if (index.failedSources.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            padding: const EdgeInsets.symmetric(
+              horizontal: DsSpacing.lg,
+              vertical: DsSpacing.xs,
+            ),
             child: Row(
               children: [
                 Icon(
@@ -258,7 +262,7 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
                   size: 18,
                   color: theme.colorScheme.error,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: DsSpacing.sm),
                 Expanded(
                   child: Text(
                     'تعذّر تحميل: {0} — البحث يعمل ببقية المصادر'.trf(
@@ -279,7 +283,10 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
           ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          padding: const EdgeInsets.symmetric(
+            horizontal: DsSpacing.lg,
+            vertical: DsSpacing.xs,
+          ),
           child: Row(
             children: [
               ChoiceChip(
@@ -301,7 +308,7 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
                 }),
               ),
               for (final source in SearchSource.values) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: DsSpacing.sm),
                 ChoiceChip(
                   label: Text(
                     hasQuery
@@ -332,7 +339,7 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
     final theme = Theme.of(context);
     if (!hasQuery) {
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         children: [
           SessionTipCard(
             id: 'search-intro',
@@ -401,7 +408,7 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
             itemBuilder: (context, i) {
               if (i == _outcome.hits.length) {
                 return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: const EdgeInsets.symmetric(vertical: DsSpacing.md),
                   child: OutlinedButton(
                     onPressed: () => setState(() {
                       _limit += _pageSize;
@@ -442,10 +449,10 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
             maxChildSize: 0.92,
             builder: (context, scrollController) => ListView(
               controller: scrollController,
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(DsSpacing.xl),
               children: [
                 Wrap(
-                  spacing: 8,
+                  spacing: DsSpacing.sm,
                   children: [
                     Chip(
                       avatar: Icon(_sourceIcon(hit.source), size: 18),
@@ -454,13 +461,13 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
                     Chip(label: Text(hit.kind.labelFor(context.language))),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: DsSpacing.md),
                 Text(
                   hit.title,
                   textDirection: TextDirection.rtl,
                   style: theme.textTheme.titleLarge,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: DsSpacing.xs),
                 // الموضع نص عربي دائمًا (جزء/صفحة/مرجع): فقرة RTL
                 // صريحة حتى لا يعيد بيدي واجهة LTR ترتيب أرقامه.
                 Text(
@@ -470,7 +477,7 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
                 ),
                 // زر التنقل قبل النص: نص كامل طويل قد يدفعه خارج الشاشة.
                 if (widget.onOpenHit != null) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   FilledButton.icon(
                     onPressed: () {
                       Navigator.of(sheetContext).pop();
@@ -480,14 +487,14 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
                     label: Text('فتح في موضعه'.tr(context.language)),
                   ),
                 ],
-                const SizedBox(height: 16),
+                const SizedBox(height: DsSpacing.lg),
                 SelectableText(
                   hit.entry.fullText,
                   textDirection: TextDirection.rtl,
                   style: theme.textTheme.bodyLarge?.copyWith(height: 1.9),
                 ),
                 if (hit.entry.attribution != null) ...[
-                  const SizedBox(height: 16),
+                  const SizedBox(height: DsSpacing.lg),
                   Text(
                     hit.entry.attribution!,
                     style: theme.textTheme.bodySmall,
@@ -528,7 +535,7 @@ class _HitCard extends StatelessWidget {
       child: MergeSemantics(
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(DsRadius.sm),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -547,7 +554,7 @@ class _HitCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: DsSpacing.sm),
                     Flexible(
                       child: Text(
                         hit.kind.labelFor(context.language),
@@ -557,7 +564,7 @@ class _HitCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 _HighlightedText(
                   text: hit.title,
                   terms: terms,
@@ -570,7 +577,7 @@ class _HitCard extends StatelessWidget {
                   textDirection: TextDirection.rtl,
                   style: theme.textTheme.bodySmall,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 _HighlightedText(
                   text: hit.snippet,
                   terms: terms,
@@ -678,7 +685,7 @@ class _Notice extends StatelessWidget {
       child: Row(
         children: [
           Icon(Icons.info_outline, size: 18, color: theme.colorScheme.primary),
-          const SizedBox(width: 8),
+          const SizedBox(width: DsSpacing.sm),
           Expanded(
             child: Semantics(
               liveRegion: true,
@@ -713,10 +720,10 @@ class _Message extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(icon, size: 48),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             Text(text, textAlign: TextAlign.center),
             if (actionLabel != null && onAction != null) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: DsSpacing.lg),
               FilledButton(onPressed: onAction, child: Text(actionLabel!)),
             ],
           ],

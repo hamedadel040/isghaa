@@ -25,6 +25,7 @@ import 'account_auth.dart';
 import 'family.dart';
 import 'family_sync.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// ألوان قسم مزامنة العائلة؛ من Palette التطبيق عند الربط وإلا
 /// من ثيم Material الحالي (نفس أسلوب قسمي الحساب والمزامنة).
@@ -261,13 +262,13 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Text(
               'عائلة مستقلة على الخادم لأولياء الأمور والأبناء المرتبطين بحسابات، بأفعال صريحة فقط. عائلتك المحلية على هذا الجهاز لا تُرفع أبدًا من هنا، وتقدم أي طفل لا يُشارك إلا بموافقة صريحة مسجلة يمكن إلغاؤها وحذف ملخصها في أي وقت.'
                   .tr(lang),
               style: TextStyle(color: p.muted, height: 1.6),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             if (_account.status == AccountStatus.notConfigured ||
                 !_sync.isConfigured)
               _notice(
@@ -293,7 +294,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                         color: p.primary,
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: DsSpacing.md),
                     Expanded(
                       child: LiveRegionText(
                         'جارٍ تنفيذ فعل العائلة على الخادم…'.tr(lang),
@@ -303,7 +304,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                   ],
                 ),
               if (_noticeSource != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 _notice(
                   p,
                   Icons.check_circle_outline,
@@ -311,7 +312,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                 ),
               ],
               if (_sync.lastError != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 _notice(
                   p,
                   Icons.error_outline,
@@ -320,7 +321,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
               ],
               if (visibleSnapshot != null &&
                   !visibleSnapshot.consentAvailable) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 _notice(
                   p,
                   Icons.shield_outlined,
@@ -328,7 +329,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                 ),
               ],
               if (_sync.snapshotStale && visibleSnapshot != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 _notice(
                   p,
                   Icons.warning_amber_outlined,
@@ -336,10 +337,10 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                       .tr(lang),
                 ),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: DsSpacing.sm,
+                runSpacing: DsSpacing.sm,
                 children: [
                   FilledButton.icon(
                     key: const ValueKey('family-sync-load'),
@@ -377,7 +378,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                 ],
               ),
               if (visibleSnapshot != null) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: DsSpacing.lg),
                 if (visibleSnapshot.families.isEmpty)
                   Text(
                     'لا عائلات خادمية لهذا الحساب بعد. أنشئ عائلة أو اقبل دعوة ولي أمر.'
@@ -396,10 +397,10 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
 
   Widget _notice(FamilySyncPalette p, IconData icon, String text) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(DsSpacing.md),
       decoration: BoxDecoration(
         color: p.surface,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(DsRadius.sm),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -461,10 +462,10 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Wrap(
-              spacing: 4,
-              runSpacing: 4,
+              spacing: DsSpacing.xs,
+              runSpacing: DsSpacing.xs,
               children: [
                 if (view.iAmGuardian) ...[
                   TextButton.icon(
@@ -543,7 +544,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
         ? 'طفل يديره ولي أمر (بلا حساب)'.tr(lang)
         : 'طفل مرتبط بحساب'.tr(lang);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: DsSpacing.sm),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -558,7 +559,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                       : Icons.child_care_outlined,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: DsSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -965,7 +966,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                         .tr(lang),
                     style: const TextStyle(height: 1.6),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   TextField(
                     key: const ValueKey('family-sync-family-name'),
                     controller: _familyNameController,
@@ -982,7 +983,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                     ),
                   ),
                   if (error != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: DsSpacing.sm),
                     LiveRegionText(
                       error!,
                       style: TextStyle(
@@ -1055,7 +1056,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                         .tr(lang),
                     style: const TextStyle(height: 1.6),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   TextField(
                     key: const ValueKey('family-sync-invite-code'),
                     controller: _codeController,
@@ -1073,7 +1074,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                     ),
                   ),
                   if (error != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: DsSpacing.sm),
                     LiveRegionText(
                       error!,
                       style: TextStyle(
@@ -1196,7 +1197,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                         .tr(lang),
                     style: const TextStyle(height: 1.6),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   TextField(
                     key: const ValueKey('family-sync-delete-name'),
                     controller: _confirmNameController,
@@ -1269,7 +1270,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                         .tr(lang),
                     style: const TextStyle(height: 1.6),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   TextField(
                     key: const ValueKey('family-sync-child-name'),
                     controller: _memberNameController,
@@ -1298,7 +1299,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                     ),
                   ),
                   if (error != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: DsSpacing.sm),
                     LiveRegionText(
                       error!,
                       style: TextStyle(
@@ -1386,7 +1387,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                         .tr(lang),
                     style: const TextStyle(height: 1.6),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   TextField(
                     controller: _memberNameController,
                     maxLength: kFamilyMemberNameMaxLength,
@@ -1400,7 +1401,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                     ),
                   ),
                   if (error != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: DsSpacing.sm),
                     LiveRegionText(
                       error!,
                       style: TextStyle(
@@ -1478,7 +1479,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                         .tr(lang),
                     style: const TextStyle(height: 1.6),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   RadioGroup<FamilyRole>(
                     groupValue: role,
                     onChanged: (value) =>
@@ -1502,7 +1503,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DsSpacing.sm),
                   DropdownButtonFormField<Duration>(
                     initialValue: validFor,
                     decoration: InputDecoration(
@@ -1574,7 +1575,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                       .tr(lang),
                   style: const TextStyle(height: 1.6),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: DsSpacing.md),
                 SelectableText(
                   code,
                   key: const ValueKey('family-sync-invite-code-shown'),
@@ -1736,7 +1737,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                         .tr(lang),
                     style: const TextStyle(height: 1.6),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   _numberField(
                     _memorizedController,
                     'آيات محفوظة (٠–٦٢٣٦)'.tr(lang),
@@ -1756,7 +1757,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                     enabled: !guardianControlledLocked,
                   ),
                   if (guardianControlledLocked) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: DsSpacing.sm),
                     Text(
                       'النقاط وهدف الورد يضبطهما ولي الأمر، فيبقيان كما هما على الخادم.'
                           .tr(lang),
@@ -1764,7 +1765,7 @@ class _FamilySyncSectionState extends State<FamilySyncSection> {
                     ),
                   ],
                   if (error != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: DsSpacing.sm),
                     LiveRegionText(
                       error!,
                       style: TextStyle(

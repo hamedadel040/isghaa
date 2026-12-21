@@ -15,6 +15,7 @@ import 'accessibility.dart';
 import 'knowledge.dart';
 import 'session_tip.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// ألوان بسيطة للويدجت، تُبنى من Palette التطبيق عند الربط،
 /// وإن لم تُمرَّر أُخذت من ثيم Material الحالي (نفس أسلوب بقية الصفحات).
@@ -273,7 +274,7 @@ class _KnowledgePageState extends State<KnowledgePage> {
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
       itemCount: data.sections.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      separatorBuilder: (_, _) => const SizedBox(height: DsSpacing.sm),
       itemBuilder: (context, index) {
         final section = data.sections[index];
         return Card(
@@ -339,7 +340,7 @@ class _KnowledgePageState extends State<KnowledgePage> {
           child: ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
             itemCount: results.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            separatorBuilder: (_, _) => const SizedBox(height: DsSpacing.sm),
             itemBuilder: (context, index) =>
                 _itemCard(p, data, results[index], number: null),
           ),
@@ -532,7 +533,8 @@ class _KnowledgeSectionPageState extends State<KnowledgeSectionPage> {
                   // ويبقى كاملًا في صفحة كل مدخل.
                   itemCount:
                       results.length + (section.attribution != null ? 1 : 0),
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: DsSpacing.sm),
                   itemBuilder: (context, index) {
                     if (index == results.length) {
                       return Padding(
@@ -633,7 +635,7 @@ class KnowledgeDetailPage extends StatelessWidget {
                   style: TextStyle(color: p.muted, height: 1.6),
                 ),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: DsSpacing.lg),
               // معاني الأسماء إنجليزية كما في المصدر: تُعرض LTR حتى لا
               // تنعكس علامات الترقيم وترتيب الجمل داخل صفحة RTL.
               Directionality(
@@ -665,7 +667,7 @@ class KnowledgeDetailPage extends StatelessWidget {
                     height: 1.6,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 Directionality(
                   textDirection: noteLatin
                       ? TextDirection.ltr
@@ -691,7 +693,7 @@ class KnowledgeDetailPage extends StatelessWidget {
                 ),
               // اسم القسم في شريط العنوان أصلًا؛ لا تكرار.
               if (attribution != null) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: DsSpacing.lg),
                 _AttributionText(text: attribution!, palette: p),
               ],
             ],
@@ -760,7 +762,7 @@ class _MetaRow extends StatelessWidget {
     );
     final valueStyle = TextStyle(color: palette.text, height: 1.6);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: DsSpacing.xs),
       child: isLargeText(context)
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -804,14 +806,14 @@ class _Message extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(icon, size: 44, color: palette.muted),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             LiveRegionText(
               text,
               textAlign: TextAlign.center,
               style: TextStyle(color: palette.muted, height: 1.7),
             ),
             if (actionLabel != null && onAction != null) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: DsSpacing.lg),
               FilledButton(
                 onPressed: onAction,
                 style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),

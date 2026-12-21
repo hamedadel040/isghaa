@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app_version.dart';
 import 'legal.dart';
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// ألوان بسيطة للويدجت، تُبنى من Palette التطبيق عند الربط،
 /// وإن لم تُمرَّر أُخذت من ثيم Material الحالي (نفس أسلوب مواقيت الصلاة).
@@ -62,7 +63,7 @@ class AboutPage extends StatelessWidget {
       child: Scaffold(
         appBar: AppBar(title: Text('حول / المصادر'.tr(context.language))),
         body: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(DsSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -93,9 +94,9 @@ class AboutPage extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: p.muted, fontSize: 13),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: DsSpacing.lg),
               const LegalLinksCard(),
-              const SizedBox(height: 12),
+              const SizedBox(height: DsSpacing.md),
               _section(
                 p,
                 icon: Icons.volunteer_activism_outlined,
@@ -253,7 +254,7 @@ class AboutPage extends StatelessWidget {
     final heading = Row(
       children: [
         Icon(icon, color: p.primary, size: 20),
-        const SizedBox(width: 8),
+        const SizedBox(width: DsSpacing.sm),
         Expanded(
           child: Semantics(
             header: true,
@@ -274,7 +275,7 @@ class AboutPage extends StatelessWidget {
       padding: EdgeInsets.all(expandable ? 0 : 14),
       decoration: BoxDecoration(
         color: p.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(DsRadius.md),
         border: Border.all(color: p.accent.withValues(alpha: 0.35)),
       ),
       child: expandable
@@ -289,7 +290,11 @@ class AboutPage extends StatelessWidget {
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [heading, const SizedBox(height: 8), content],
+              children: [
+                heading,
+                const SizedBox(height: DsSpacing.sm),
+                content,
+              ],
             ),
     );
   }

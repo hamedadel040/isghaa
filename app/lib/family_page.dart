@@ -27,6 +27,7 @@ import 'family.dart';
 import 'family_sync.dart';
 import 'i18n.dart';
 import 'progress_sync.dart';
+import 'design_system.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم Material
 /// الحالي (نفس أسلوب صفحتَي «الأطفال» و«حول»).
@@ -233,7 +234,7 @@ class _FamilyPageState extends State<FamilyPage> {
                                 color: palette.text,
                               ),
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: DsSpacing.lg),
                             FilledButton(
                               key: const ValueKey('family-load-retry'),
                               onPressed: () {
@@ -263,7 +264,7 @@ class _FamilyPageState extends State<FamilyPage> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                   ],
                   _dashboard(palette, state),
                   // Children with no registered guardian (possible
@@ -271,7 +272,7 @@ class _FamilyPageState extends State<FamilyPage> {
                   // point at the fix instead of presenting the
                   // dashboard as supervised.
                   if (state.children.isNotEmpty && state.guardians.isEmpty) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                     Card(
                       color: palette.surface,
                       child: ListTile(
@@ -286,12 +287,12 @@ class _FamilyPageState extends State<FamilyPage> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 20),
+                  const SizedBox(height: DsSpacing.xl),
                   Text(
                     'أولياء الأمور'.tr(context.language),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DsSpacing.sm),
                   if (state.guardians.isEmpty)
                     Text(
                       'لا يوجد ولي أمر بعد — أضف فردًا بدور «ولي أمر».'.tr(
@@ -300,12 +301,12 @@ class _FamilyPageState extends State<FamilyPage> {
                       style: TextStyle(color: palette.muted),
                     ),
                   for (final m in state.guardians) _memberTile(palette, m),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: DsSpacing.xl),
                   Text(
                     'الأبناء'.tr(context.language),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DsSpacing.sm),
                   if (state.children.isEmpty)
                     Text(
                       'لا يوجد أبناء بعد — أضف فردًا بدور «ابن/ابنة» لتتبّع تقدمه.'
@@ -348,7 +349,10 @@ class _FamilyPageState extends State<FamilyPage> {
       child: Card(
         color: palette.surface,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+          padding: const EdgeInsets.symmetric(
+            vertical: 14,
+            horizontal: DsSpacing.sm,
+          ),
           child: Column(
             children: [
               Icon(icon, color: palette.primary),
@@ -373,10 +377,7 @@ class _FamilyPageState extends State<FamilyPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'لوحة ولي الأمر'.tr(context.language),
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
+        DsSectionHeader(title: 'لوحة ولي الأمر'.tr(context.language)),
         const SizedBox(height: 10),
         Row(
           children: [
@@ -427,7 +428,7 @@ class _FamilyPageState extends State<FamilyPage> {
                         : Icons.child_care_outlined,
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: DsSpacing.md),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -470,7 +471,7 @@ class _FamilyPageState extends State<FamilyPage> {
                     p.points,
                   ]),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             LinearProgressIndicator(
               value: p.wirdFraction,
               color: palette.accent,
@@ -524,7 +525,7 @@ class _FamilyPageState extends State<FamilyPage> {
                     labelText: 'الاسم'.tr(context.language),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: DsSpacing.md),
                 DropdownButtonFormField<FamilyRole>(
                   initialValue: role,
                   decoration: InputDecoration(
@@ -540,7 +541,7 @@ class _FamilyPageState extends State<FamilyPage> {
                   onChanged: (value) =>
                       setDialogState(() => role = value ?? role),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: DsSpacing.md),
                 TextField(
                   controller: _ageController,
                   keyboardType: TextInputType.number,
@@ -553,7 +554,7 @@ class _FamilyPageState extends State<FamilyPage> {
                 // existing child does not re-ask.
                 if (role == FamilyRole.child &&
                     existing?.role != FamilyRole.child) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DsSpacing.sm),
                   CheckboxListTile(
                     key: const ValueKey('family-child-consent'),
                     contentPadding: EdgeInsets.zero,
@@ -568,7 +569,7 @@ class _FamilyPageState extends State<FamilyPage> {
                   ),
                 ],
                 if (error != null) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   LiveRegionText(
                     error!,
                     style: TextStyle(
@@ -837,7 +838,7 @@ class _FamilyPageState extends State<FamilyPage> {
                     'يُحفظ ملف مشفَّر بكلمة مرور بتشفير قياسي (Argon2id + ChaCha20-Poly1305) مع تحقق سلامة يرفض أي تعديل. التطبيق نفسه لم يُدقَّق أمنيًا من جهة خارجية بعد — احتفظ بالملف وكلمة المرور في مكان آمن، فبدون كلمة المرور لا يمكن استرجاع البيانات.'
                         .tr(context.language),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   TextField(
                     controller: _passwordController,
                     obscureText: true,
@@ -847,7 +848,7 @@ class _FamilyPageState extends State<FamilyPage> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   TextField(
                     controller: _passwordAgainController,
                     obscureText: true,
@@ -856,7 +857,7 @@ class _FamilyPageState extends State<FamilyPage> {
                     ),
                   ),
                   if (error != null) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                     LiveRegionText(
                       error!,
                       style: TextStyle(
@@ -865,9 +866,9 @@ class _FamilyPageState extends State<FamilyPage> {
                     ),
                   ],
                   if (exported != null) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                     Text('تم الحفظ في: {0}'.trf(context.language, [location])),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: DsSpacing.sm),
                     SelectableText(
                       exported!,
                       maxLines: 4,
@@ -960,7 +961,7 @@ class _FamilyPageState extends State<FamilyPage> {
                     'الصق نص ملف التصدير وأدخل كلمة مروره. يُتحقق من سلامة الملف أولًا؛ كلمة خاطئة أو ملف معدَّل يُرفض كليًا.'
                         .tr(context.language),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   TextField(
                     controller: _importTextController,
                     minLines: 3,
@@ -969,7 +970,7 @@ class _FamilyPageState extends State<FamilyPage> {
                       labelText: 'نص ملف التصدير'.tr(context.language),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   TextField(
                     controller: _importPasswordController,
                     obscureText: true,

@@ -26,6 +26,7 @@ import 'safe_prefs.dart';
 import 'hijri.dart';
 import 'i18n.dart';
 import 'session_tip.dart';
+import 'design_system.dart';
 
 /// ألوان بسيطة للويدجت، تُبنى من Palette التطبيق عند الربط،
 /// وإن لم تُمرَّر أُخذت من ثيم Material الحالي (نفس أسلوب بقية الصفحات).
@@ -203,16 +204,16 @@ class _HijriCardState extends State<HijriCard> with _MidnightRefresh {
           child: MergeSemantics(
             child: InkWell(
               onTap: onTap,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(DsRadius.sm),
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(DsSpacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
                         Icon(Icons.nightlight_round, color: p.accent, size: 28),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: DsSpacing.md),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -239,7 +240,7 @@ class _HijriCardState extends State<HijriCard> with _MidnightRefresh {
                           Icon(context.language.forwardChevron, color: p.muted),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                     if (todayOccasions.isNotEmpty)
                       Text(
                         s.fmt(s.hijriTodayTemplate, {
@@ -272,12 +273,12 @@ class _HijriCardState extends State<HijriCard> with _MidnightRefresh {
                         }),
                         style: TextStyle(color: p.text),
                       ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: DsSpacing.xs),
                     Text(
                       _ramadanLine(countdown, context.language),
                       style: TextStyle(color: p.text),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: DsSpacing.sm),
                     Text(
                       s.hijriCardNote,
                       style: TextStyle(
@@ -397,16 +398,16 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
       child: Scaffold(
         appBar: AppBar(title: Text('التقويم الهجري'.tr(context.language))),
         body: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(DsSpacing.lg),
           children: [
             Card(
               color: p.surface,
               child: Padding(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(DsSpacing.xl),
                 child: Column(
                   children: [
                     Icon(Icons.nightlight_round, color: p.accent, size: 40),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                     Text(
                       hijri.formatForCode(context.language.code),
                       textAlign: TextAlign.center,
@@ -416,12 +417,12 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                         fontWeight: FontWeight.w900,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: DsSpacing.xs),
                     Text(
                       formatGregorianForCode(today, context.language.code),
                       style: TextStyle(color: p.muted, fontSize: 15),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: DsSpacing.xs),
                     Text(
                       'اليوم {0} من {1} في {2}، والسنة {3} هـ {4} حسابيًا'.trf(
                         context.language,
@@ -442,11 +443,11 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             Card(
               color: p.surface,
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(DsSpacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -477,7 +478,7 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                     ),
                     if (next.occasion.noteForCode(context.language.code) !=
                         null) ...[
-                      const SizedBox(height: 4),
+                      const SizedBox(height: DsSpacing.xs),
                       Text(
                         next.occasion.noteForCode(context.language.code)!,
                         style: TextStyle(color: p.muted, fontSize: 13),
@@ -496,7 +497,7 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: DsSpacing.lg),
             _sectionTitle(p, 'مناسبات قادمة'.tr(context.language)),
             Card(
               color: p.surface,
@@ -547,7 +548,7 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: DsSpacing.lg),
             _sectionTitle(
               p,
               'ورد رمضان: ختمة على أيام الشهر'.tr(context.language),
@@ -565,7 +566,7 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
             ),
             if (!countdown.isRamadan) ...[
               Wrap(
-                spacing: 8,
+                spacing: DsSpacing.sm,
                 children: [
                   for (final days in const [29, 30])
                     ChoiceChip(
@@ -575,10 +576,10 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                     ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
             ],
             Wrap(
-              spacing: 8,
+              spacing: DsSpacing.sm,
               children: [
                 for (final khatmas in const [1, 2, 3])
                   ChoiceChip(
@@ -594,11 +595,11 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                   ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             Card(
               color: p.surface,
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(DsSpacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -621,7 +622,7 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                           ]),
                       style: TextStyle(color: p.text, height: 1.6),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: DsSpacing.sm),
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
                       title: Text(
@@ -674,8 +675,8 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.lg),
+            const SizedBox(height: DsSpacing.md),
             _sectionTitle(p, 'تصحيح الرؤية المحلية'.tr(context.language)),
             SessionTipCard(
               id: 'hijri-offset',
@@ -683,7 +684,7 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                   .tr(context.language),
             ),
             Wrap(
-              spacing: 8,
+              spacing: DsSpacing.sm,
               children: [
                 for (final value in const [-1, 0, 1])
                   ChoiceChip(
@@ -701,11 +702,11 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                   ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: DsSpacing.lg),
             Card(
               color: p.primary.withValues(alpha: 0.08),
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(DsSpacing.lg),
                 child: Text(
                   'تنبيه: هذا تقويم حسابي مدني يعمل على الجهاز بلا إنترنت، للتنظيم والتخطيط. قد يفرق يومًا عن تقويم أم القرى وعن رؤية الهلال في بلدك، وبدايات رمضان وشوال وذي الحجة تثبت بالرؤية وإعلان الجهة المختصة، لا بهذا الحساب. واليوم الهجري شرعًا يبدأ بالمغرب، بينما يبدّل هذا العرض المدني التاريخ عند منتصف الليل.'
                       .tr(context.language),

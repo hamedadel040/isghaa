@@ -34,6 +34,7 @@ import 'local_store.dart';
 import 'quran_data.dart';
 import 'riwayat.dart';
 import 'wird.dart';
+import 'design_system.dart';
 
 /// مفتاح «رأى الترحيب» المحلي.
 const String kOnboardingSeenKey = 'isghaa.onboarding.v1';
@@ -576,7 +577,7 @@ class _OnboardingCardState extends State<OnboardingCard> {
         ),
         const SizedBox(height: 6),
         Wrap(
-          spacing: 8,
+          spacing: DsSpacing.sm,
           children: [
             TextButton.icon(
               key: const ValueKey('onboardingSetup'),
@@ -616,20 +617,20 @@ class _OnboardingCardState extends State<OnboardingCard> {
           style: TextStyle(color: scheme.onSurfaceVariant),
         ),
         if (_step == 1) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Text(
             s.onboardingSetupIntro,
             style: TextStyle(color: scheme.onSurfaceVariant, height: 1.55),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
           Text(
             s.onboardingGoalTitle,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: DsSpacing.sm,
+            runSpacing: DsSpacing.sm,
             children: [
               for (final goal in OnboardingGoal.values)
                 ChoiceChip(
@@ -641,15 +642,15 @@ class _OnboardingCardState extends State<OnboardingCard> {
             ],
           ),
           if (_goal != OnboardingGoal.none) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: DsSpacing.lg),
             Text(
               s.onboardingLevelTitle,
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: DsSpacing.sm,
+              runSpacing: DsSpacing.sm,
               children: [
                 for (final level in OnboardingLevel.values)
                   ChoiceChip(
@@ -666,15 +667,15 @@ class _OnboardingCardState extends State<OnboardingCard> {
           ],
         ],
         if (_step == 2) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
           Text(
             s.tasmeeRiwaya,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: DsSpacing.sm,
+            runSpacing: DsSpacing.sm,
             children: [
               for (final riwaya in OnboardingRiwaya.values)
                 ChoiceChip(
@@ -685,22 +686,22 @@ class _OnboardingCardState extends State<OnboardingCard> {
                 ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           Text(
             s.onboardingRiwayaNote,
             style: TextStyle(color: scheme.onSurfaceVariant, height: 1.55),
           ),
         ],
         if (_step == 3) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
           Text(
             s.onboardingWirdTitle,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: DsSpacing.sm,
+            runSpacing: DsSpacing.sm,
             children: [
               for (final wird in OnboardingWird.values)
                 ChoiceChip(
@@ -712,10 +713,10 @@ class _OnboardingCardState extends State<OnboardingCard> {
             ],
           ),
         ],
-        const SizedBox(height: 20),
+        const SizedBox(height: DsSpacing.xl),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             FilledButton(
               key: const ValueKey('onboardingNext'),
@@ -771,7 +772,7 @@ class _OnboardingCardState extends State<OnboardingCard> {
             color: scheme.onSurface,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         if (allApplied)
           Text(
             s.onboardingDoneBody,
@@ -784,7 +785,7 @@ class _OnboardingCardState extends State<OnboardingCard> {
                 : s.onboardingApplyFailedNote,
             style: TextStyle(color: scheme.onSurfaceVariant, height: 1.55),
           ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         for (final line in summary)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
@@ -808,10 +809,10 @@ class _OnboardingCardState extends State<OnboardingCard> {
             style: TextStyle(color: scheme.onSurfaceVariant, height: 1.55),
           ),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             FilledButton.icon(
               key: const ValueKey('onboardingDoneStart'),

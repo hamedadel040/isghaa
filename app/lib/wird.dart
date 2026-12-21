@@ -8,6 +8,7 @@ import 'i18n.dart';
 
 import 'local_store.dart';
 import 'quran_data.dart';
+import 'design_system.dart';
 
 // الورد اليومي / خطة الختمة: وحدة محلية مستقلة بالكامل.
 // الحسابات نقية وقابلة للحفظ JSON؛ الربط بالحفظ المحلي والتنقّل
@@ -1015,12 +1016,12 @@ class _WirdPageState extends State<WirdPage> {
     final s = context.strings;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(DsSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(s.homeTodayWird, style: theme.textTheme.titleMedium),
-            const SizedBox(height: 12),
+            const SizedBox(height: DsSpacing.md),
             FilledButton(
               onPressed: _busy ? null : _openSetup,
               child: Text(s.wirdNewPlan),
@@ -1044,13 +1045,13 @@ class _WirdPageState extends State<WirdPage> {
     return ListView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
         // شرائح تلفّ بدل SegmentedButton: مقاطعه الثلاثة بعرض أدنى
         // ثابت تفيض عن البطاقة على عرض ضيق/خط كبير (مصفوفة الإجهاد).
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             for (final mode in WirdMode.values)
               ChoiceChip(
@@ -1074,9 +1075,9 @@ class _WirdPageState extends State<WirdPage> {
               ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         Wrap(
-          spacing: 8,
+          spacing: DsSpacing.sm,
           children: [
             for (final preset in _presets[_mode]!)
               ChoiceChip(
@@ -1086,7 +1087,7 @@ class _WirdPageState extends State<WirdPage> {
               ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -1117,7 +1118,7 @@ class _WirdPageState extends State<WirdPage> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         FilledButton(
           onPressed: _busy ? null : _createPlan,
           child: Text(s.wirdStart),
@@ -1143,7 +1144,7 @@ class _WirdPageState extends State<WirdPage> {
     return ListView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
         if (plan.isComplete)
           Card(
@@ -1152,7 +1153,7 @@ class _WirdPageState extends State<WirdPage> {
               child: Column(
                 children: [
                   const Icon(Icons.check_circle_outline, size: 48),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   Text(s.wirdComplete),
                 ],
               ),
@@ -1161,7 +1162,7 @@ class _WirdPageState extends State<WirdPage> {
         else
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(DsSpacing.lg),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1169,7 +1170,7 @@ class _WirdPageState extends State<WirdPage> {
                     s.fmt(s.wirdTodayTemplate, {'day': current!.dayIndex}),
                     style: theme.textTheme.titleMedium,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DsSpacing.sm),
                   Text(
                     s.juzLabel(
                       widget.data.juzOf(
@@ -1187,7 +1188,7 @@ class _WirdPageState extends State<WirdPage> {
                       'ayahs': current.ayahCount,
                     }),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DsSpacing.md),
                   Row(
                     children: [
                       Expanded(
@@ -1199,7 +1200,7 @@ class _WirdPageState extends State<WirdPage> {
                           label: Text(s.wirdRead),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: DsSpacing.md),
                       Expanded(
                         child: OutlinedButton(
                           onPressed: _busy ? null : _completeToday,
@@ -1212,10 +1213,10 @@ class _WirdPageState extends State<WirdPage> {
               ),
             ),
           ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(DsSpacing.lg),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1225,9 +1226,9 @@ class _WirdPageState extends State<WirdPage> {
                   }),
                   style: theme.textTheme.titleMedium,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 LinearProgressIndicator(value: plan.progressFraction),
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 Text(
                   s.fmt(s.wirdDaysDoneTemplate, {
                     'done': plan.completedDays,
@@ -1239,22 +1240,22 @@ class _WirdPageState extends State<WirdPage> {
             ),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         if (plan.previousDay != null)
           _dayTile(context, s.wirdPrevious, plan.previousDay!),
         if (plan.nextDay != null) _dayTile(context, s.wirdNext, plan.nextDay!),
         if (!plan.isComplete && behind > 0) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(DsSpacing.lg),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(s.fmt(s.wirdBehindTemplate, {'days': behind})),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DsSpacing.sm),
                   Wrap(
-                    spacing: 8,
+                    spacing: DsSpacing.sm,
                     children: [
                       OutlinedButton(
                         onPressed: _busy
@@ -1287,9 +1288,9 @@ class _WirdPageState extends State<WirdPage> {
             ),
           ),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         Wrap(
-          spacing: 8,
+          spacing: DsSpacing.sm,
           children: [
             if (plan.completedDays > 0)
               TextButton(

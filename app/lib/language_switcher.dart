@@ -10,6 +10,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'i18n.dart';
+import 'design_system.dart';
 
 /// Segmented العربية | English | Bahasa Indonesia switcher. Drop it in settings, the drawer,
 /// or the worship screen. Pass [controller] (defaults to the app-wide
@@ -68,7 +69,7 @@ class LanguageSwitcher extends StatelessWidget {
               fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
         ],
         Semantics(
           label: strings.language,

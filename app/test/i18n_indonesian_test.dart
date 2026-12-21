@@ -575,13 +575,22 @@ void main() {
       addTearDown(() => controller.setLanguage(AppLanguage.ar));
       await tester.runAsync(() => QuranData.load());
       await tester.pumpWidget(const MuaalemApp());
-      await tester.pump(const Duration(milliseconds: 400));
+      for (
+        var i = 0;
+        i < 40 && find.text('Selamat datang di Isghaa').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
 
-      expect(find.text('Selamat datang'), findsOneWidget);
+      // First-open welcome only (duplicate home greeting removed).
+      expect(find.text('Selamat datang di Isghaa'), findsOneWidget);
       expect(find.text('Beranda'), findsOneWidget);
       expect(find.text('أهلًا بك'), findsNothing);
       expect(
-        Directionality.of(tester.element(find.text('Selamat datang'))),
+        Directionality.of(
+          tester.element(find.text('Selamat datang di Isghaa')),
+        ),
         TextDirection.ltr,
       );
 
@@ -594,6 +603,8 @@ void main() {
       }
       expect(find.text('Hafs'), findsOneWidget);
       expect(find.text('Warsy'), findsOneWidget);
+      await tester.ensureVisible(find.text('Warsy'));
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.text('Warsy'));
       await tester.pump(const Duration(milliseconds: 400));
       // Hafs-only AI rule is stated in Indonesian, manual stays open.

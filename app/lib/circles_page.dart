@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'circles.dart';
 import 'i18n.dart';
 import 'session_tip.dart';
+import 'design_system.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم
 /// Material الحالي (نفس أسلوب صفحتَي «العائلة» و«الزكاة»).
@@ -221,9 +222,9 @@ class _CirclesPageState extends State<CirclesPage> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: DsSpacing.md),
                 Text('أيام الورد:'.tr(context.language)),
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -245,7 +246,7 @@ class _CirclesPageState extends State<CirclesPage> {
                   ],
                 ),
                 if (error != null) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DsSpacing.sm),
                   Text(
                     error!,
                     style: TextStyle(
@@ -330,7 +331,7 @@ class _CirclesPageState extends State<CirclesPage> {
                 ),
               ),
               if (error != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 Text(
                   error!,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -420,13 +421,13 @@ class _CirclesPageState extends State<CirclesPage> {
                 ),
               ),
               if (error != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 Text(
                   error!,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ],
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               SegmentedButton<CircleRole>(
                 segments: [
                   ButtonSegment(
@@ -515,7 +516,7 @@ class _CirclesPageState extends State<CirclesPage> {
                 ),
               ),
               if (error != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: DsSpacing.sm),
                 Text(
                   error!,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -637,7 +638,7 @@ class _CirclesPageState extends State<CirclesPage> {
                         key: const Key('circles-load-error'),
                         textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: DsSpacing.lg),
                       FilledButton(
                         key: const Key('circles-retry'),
                         onPressed: _load,
@@ -656,14 +657,14 @@ class _CirclesPageState extends State<CirclesPage> {
                     Card(
                       color: palette.surface,
                       child: Padding(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(DsSpacing.md),
                         child: Text(
                           _noticeTemplate!.trf(context.language, _noticeArgs),
                           style: TextStyle(color: palette.text),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                   ],
                   // الضروري مرة في الجلسة بدل جدار شرح ثابت قبل
                   // قائمة الحلقات (الفعل الرئيسي).
@@ -688,13 +689,13 @@ class _CirclesPageState extends State<CirclesPage> {
       return [
         const SizedBox(height: 48),
         Icon(Icons.groups_outlined, size: 56, color: palette.muted),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         Text(
           'لا حلقات بعد. أنشئ أول حلقة بزر «حلقة جديدة».'.tr(context.language),
           textAlign: TextAlign.center,
           style: TextStyle(color: palette.muted, height: 1.6),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: DsSpacing.xl),
         Center(
           child: FilledButton.icon(
             onPressed: () => _guarded(_createCircle),
@@ -726,7 +727,7 @@ class _CirclesPageState extends State<CirclesPage> {
             onTap: () => setState(() => _selectedCircleId = circle.id),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
       ],
     ];
   }
@@ -743,17 +744,17 @@ class _CirclesPageState extends State<CirclesPage> {
       return Card(
         color: palette.surface,
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(DsSpacing.md),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               LinearProgressIndicator(
                 value: progress.fraction,
                 color: palette.primary,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Text(
                 '{0} من {1} آية ({2}٪) — أتمّ الورد {3} من {4} تسجيلًا متوقعًا'
                     .trf(context.language, [
@@ -781,11 +782,11 @@ class _CirclesPageState extends State<CirclesPage> {
         Text(
           'اليوم ليس من أيام الورد المجدولة لهذه الحلقة.'.tr(context.language),
         ),
-      const SizedBox(height: 12),
+      const SizedBox(height: DsSpacing.md),
       progressCard('تقدم الحلقة اليوم'.tr(context.language), todayProgress),
-      const SizedBox(height: 8),
+      const SizedBox(height: DsSpacing.sm),
       progressCard('تقدم الحلقة آخر ٧ أيام'.tr(context.language), weekProgress),
-      const SizedBox(height: 16),
+      const SizedBox(height: DsSpacing.lg),
       Row(
         children: [
           Expanded(
@@ -822,7 +823,7 @@ class _CirclesPageState extends State<CirclesPage> {
               ]),
             ),
             trailing: Wrap(
-              spacing: 4,
+              spacing: DsSpacing.xs,
               children: [
                 IconButton(
                   tooltip: 'أنجز الورد كاملًا'.tr(context.language),
@@ -902,12 +903,12 @@ class _CirclesPageState extends State<CirclesPage> {
             ),
           ),
         ),
-      const SizedBox(height: 16),
+      const SizedBox(height: DsSpacing.lg),
       Text(
         'تقدم الأعضاء آخر ٧ أيام'.tr(context.language),
         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: DsSpacing.sm),
       // تقدم كل عضو بترتيب الأسماء، بلا أرقام مراكز ولا صدارة:
       // الورد الجماعي تشجيع متبادل لا ترتيب محرج.
       for (final progress in memberProgress)
@@ -923,7 +924,7 @@ class _CirclesPageState extends State<CirclesPage> {
             ]),
           ),
         ),
-      const SizedBox(height: 16),
+      const SizedBox(height: DsSpacing.lg),
       OutlinedButton.icon(
         onPressed: () => _guarded(() async {
           final confirmed = await _confirm(
