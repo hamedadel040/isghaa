@@ -387,64 +387,6 @@ void main() {
     ]);
   });
 
-  group('نفق التطوير: نسبة النتيجة وعددها', () {
-    test('نتيجة لا تصدي نطاق الطلب تُرفض غامضة بلا إعادة يدوية', () async {
-      final client = DevTunnelClient(
-        const DevEndpointSettings(
-          baseUrl: 'https://tunnel.example.invalid',
-          apiKey: 'test-key',
-        ),
-        httpClient: MockClient(
-          (_) async => http.Response(
-            jsonEncode({
-              'ok': true,
-              'surah': 2,
-              'ayah_start': 1,
-              'ayah_end': 7,
-              'riwaya': 'hafs',
-              'errors': <dynamic>[],
-              'error_count': 0,
-            }),
-            200,
-            headers: {'content-type': 'application/json'},
-          ),
-        ),
-      );
-      addTearDown(client.close);
-      await expectLater(
-        client.analyzeBytes(
-          bytes: const [1],
-          filename: 'a.wav',
-          surah: 1,
-          ayahStart: 1,
-          ayahEnd: 7,
-        ),
-        throwsA(
-          isA<AnalysisClientException>()
-              .having((e) => e.mayHaveReachedServer, 'mayHave', isTrue)
-              .having((e) => e.canRetryManually, 'canRetry', isFalse),
-        ),
-      );
-    });
-
-    test('error_count متناقض مع القائمة لا يكذّب العرض', () {
-      final result = DevAnalysisResult.fromJson({
-        'ok': true,
-        'surah': 1,
-        'ayah_start': 1,
-        'ayah_end': 1,
-        'riwaya': 'hafs',
-        'error_count': 0,
-        'errors': [
-          {'error_type': 'tajweed', 'speech_error_type': 'delete'},
-        ],
-        'advisory_ar': 'x' * 5000,
-      });
-      expect(result.errorCount, 1);
-      expect(result.advisoryAr.runes.length, lessThanOrEqualTo(1001));
-    });
-  });
-
   testWidgets('تقرير تحليل جلسة لا يظهر منسوبًا لجلسة جديدة بدأت أثناءه', (
     tester,
   ) async {

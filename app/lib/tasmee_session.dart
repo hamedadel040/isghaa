@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1002,19 +1001,21 @@ class TasmeeSessionView extends StatefulWidget {
   final RecordingController? recordingController;
   final AnalysisController? analysisController;
 
-  /// مخزن إعدادات نفق تطوير Kaggle؛ إن ضُبط عنوان ومفتاح فيه يستخدم
-  /// زر التحليل النفق المؤقت بدل الباك إند. قابل للحقن للاختبارات.
+  /// مخزن إعدادات خادم تجربة Kaggle؛ إن ضُبط عنوان ومفتاح فيه
+  /// يستخدم زر التحليل خادم التجربة المؤقت (الباك إند نفسه بعقده
+  /// الحالي) بدل عنوان البناء. قابل للحقن للاختبارات.
   final DevEndpointStore? devEndpointStore;
 
-  /// يبني عميل النفق من الإعدادات المحفوظة (MockClient في الاختبارات).
-  final DevTunnelClient Function(DevEndpointSettings settings)?
-  devClientFactory;
+  /// يبني عميل التجربة من الإعدادات المحفوظة (MockClient في
+  /// الاختبارات). الافتراضي [buildTrialAnalysisClient].
+  final AnalysisClient Function(DevEndpointSettings settings)? devClientFactory;
 
-  /// بوابة إصدار النفق: debug فقط افتراضيًا ([kDevTunnelEnabled]).
-  /// عند الإغلاق (profile/release) لا يُقرأ أي إعداد نفق محفوظ ولا
-  /// يُستخدم ولا يظهر في نص الزر، ويُمسح أي إعداد قديم من الجهاز؛
-  /// التحليل يذهب لمسار الباك إند وحده. seam للاختبارات فقط —
-  /// الإنتاج لا يمرّره.
+  /// بوابة بناء التجربة ([kDevTunnelEnabled]: debug أو نسخة تجربة
+  /// صريحة بالـdart-define). عند الإغلاق لا يُقرأ أي إعداد محفوظ
+  /// ولا يُستخدم ولا يظهر في نص الزر، ويُمسح أي إعداد قديم من
+  /// الجهاز؛ التحليل يذهب لمسار عنوان البناء وحده ويفشل مغلقًا
+  /// برسالة صادقة إن لم يُضبط. seam للاختبارات فقط — الإنتاج لا
+  /// يمرّره.
   final bool devTunnelEnabled;
 
   /// مخزن إعدادات الإخفاء التدريجي المحلي؛ قابل للحقن للاختبارات.
@@ -1048,14 +1049,14 @@ class TasmeeSessionView extends StatefulWidget {
 
   /// يُستدعى بنتيجة تحليل الباك إند المكتملة لتغذية خطة الحفظ
   /// المتكيفة (المنسّق في main يحفظ الخطة)، ويرجع سبب الأثر أو
-  /// عدمه لرسالة رحيمة. نتائج نفق التطوير لا تمرّ هنا أبدًا:
-  /// مصدرها تجريبي مؤقت فلا تؤثر في الحمل.
+  /// عدمه لرسالة رحيمة. نتائج خادم التجربة المؤقت لا تمرّ هنا
+  /// أبدًا: مصدرها يدخله المستخدم فلا يؤثر في الحمل.
   final Future<AiPlanFeedback> Function(AnalysisJob job)? onAiAnalysisResult;
 
   /// مخزن إحصاءات ملحوظات التسميع المحلية؛ قابل للحقن
   /// للاختبارات. نتيجة باك إند مكتملة حقيقية لحفص تُسجَّل فيه
   /// مرة واحدة (error_stats.dart يرفض التجريبي وغير حفص
-  /// والمكرر)؛ نتائج نفق التطوير لا تمرّ هنا أبدًا.
+  /// والمكرر)؛ نتائج خادم التجربة المؤقت لا تمرّ هنا أبدًا.
   final ErrorStatsStore? errorStatsStore;
 
   @override
@@ -1160,20 +1161,25 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
   String? _recorderMessage;
   bool _recorderBusy = false;
 
-  /// إعدادات نفق التطوير المضبوطة محليًا إن وجدت؛ وجودها يحوّل زر
-  /// التحليل إلى النفق المؤقت ويُعلن ذلك في نص الزر نفسه.
-  DevEndpointSettings? _devSettings;
-  bool _devBusy = false;
+  /// إعدادات خادم التجربة المضبوطة محليًا إن وجدت؛ وجودها يحوّل
+  /// زر التحليل إلى الخادم المؤقت ويُعلن ذلك في نص الزر نفسه.
+  DevEndpointSettings? _trialSettings;
 
-  /// تحليل بدأ ولم ينتهِ (يشمل قراءة إعدادات النفق قبل ضبط
-  /// [_devBusy]/مرحلة المتحكم): ضغطة ثانية في هذه النافذة كانت
-  /// تبني عميل نفق ثانيًا وترفع التسجيل نفسه مرتين، لأن حماية
-  /// single-flight داخل عميل يُبنى كل ضغطة لا ترى الضغطة الأخرى.
+  /// متحكم تحليل خادم التجربة، يُبنى من الإعدادات المحفوظة ويبقى
+  /// حيًا ما دامت ثابتة (حالة المهمة/idempotency/الهوية عبر
+  /// الضغطات). غيابه = مسار عنوان البناء وحده.
+  AnalysisController? _trialController;
+  DevEndpointSettings? _trialControllerSettings;
+
+  /// المتحكم الفعلي للتحليل والعرض: التجربة إن ضُبطت، وإلا
+  /// متحكم عنوان البناء المحقون.
+  AnalysisController? get _analysisController =>
+      _trialController ?? widget.analysisController;
+
+  /// تحليل بدأ ولم ينتهِ (يشمل قراءة إعدادات التجربة قبل ضبط
+  /// مرحلة المتحكم): ضغطة ثانية في هذه النافذة كانت ترفع
+  /// التسجيل نفسه مرتين.
   bool _analyzeInFlight = false;
-  DevAnalysisResult? _devResult;
-  String? _devError;
-  AnalysisClientException? _devException;
-  AnalysisRetryNotice? _devRetryNotice;
 
   /// آخر نتيجة باك إند عولجت لخطة الحفظ ورسالتها؛ برقم المهمة
   /// حتى لا تُعالج النتيجة نفسها مرتين عند إعادة البناء/الضغط.
@@ -1183,11 +1189,6 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
   /// آخر مهمة سُجّلت ملحوظاتها في الإحصاءات المحلية؛ برقم
   /// المهمة حتى لا تُسجَّل النتيجة نفسها مرتين.
   String? _errorStatsJobId;
-
-  /// مسار تسجيل نتيجته عبر النفق غامضة قد تكون وصلت الخادم؛
-  /// يُعطَّل زر التحليل له حتى تسجيل جديد/حذف، لأن عميل نفق
-  /// جديدًا يُبنى كل ضغطة فلا تكفي حماية داخل العميل وحده.
-  String? _devAmbiguousRecordingPath;
 
   /// نص السورة المختارة بعدّ الرواية المختارة، أو null إن كان
   /// نص رواية يدوية لم يُحمَّل بعد (أو فشل تحميله): عندها لا
@@ -1344,7 +1345,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
       // بعدّها؛ لا يبدأ التسميع قبل وصوله.
       _selectRiwaya(_riwaya, touched: false);
     }
-    _loadDevSettings();
+    _loadTrialSettings();
     _loadHidingSettings();
     _loadSessionSnapshot();
   }
@@ -1590,18 +1591,38 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     session.toggleReveal(index);
   }
 
-  Future<DevEndpointSettings?> _loadDevSettings() async {
+  /// يزامن متحكم التجربة مع الإعدادات: يُبنى مرة واحدة ما دامت
+  /// ثابتة، ويُستبدل عند تغيّرها، ويُغلق عند مسحها. أثناء تحليل
+  /// جارٍ لا استبدال: نتيجته تخص الخادم الذي بدأ عليه.
+  void _syncTrialController(DevEndpointSettings? settings) {
+    if (settings == _trialControllerSettings) return;
+    if (_trialController?.isBusy ?? false) return;
+    _trialController?.removeListener(_onControllerChanged);
+    _trialController?.dispose();
+    _trialController = null;
+    _trialControllerSettings = settings;
+    if (settings != null) {
+      _trialController = AnalysisController(
+        widget.devClientFactory?.call(settings) ??
+            buildTrialAnalysisClient(settings),
+      )..addListener(_onControllerChanged);
+    }
+  }
+
+  Future<DevEndpointSettings?> _loadTrialSettings() async {
     if (!widget.devTunnelEnabled) {
-      // خارج debug النفق غير موجود: امسح أي عنوان/مفتاح قديم من
-      // نسخة debug على هذا الجهاز، ولا تقرأه ولا تستخدمه أبدًا.
+      // خارج بوابة التجربة الخادم المؤقت غير موجود: امسح أي
+      // عنوان/مفتاح قديم من نسخة تجربة/debug على هذا الجهاز،
+      // ولا تقرأه ولا تستخدمه أبدًا.
       try {
         await (widget.devEndpointStore ?? const SharedPrefsDevEndpointStore())
             .clear();
       } catch (_) {
-        // فشل المسح لا يفعّل النفق؛ يبقى مسار الباك إند هو المستخدم.
+        // فشل المسح لا يفعّل التجربة؛ يبقى مسار عنوان البناء وحده.
       }
-      if (mounted && _devSettings != null) {
-        setState(() => _devSettings = null);
+      _syncTrialController(null);
+      if (mounted && _trialSettings != null) {
+        setState(() => _trialSettings = null);
       }
       return null;
     }
@@ -1610,26 +1631,20 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           await (widget.devEndpointStore ?? const SharedPrefsDevEndpointStore())
               .load();
       final configured = settings.isConfigured ? settings : null;
-      if (mounted && configured != _devSettings) {
-        setState(() => _devSettings = configured);
+      _syncTrialController(configured);
+      if (mounted && configured != _trialSettings) {
+        setState(() => _trialSettings = configured);
       }
       return configured;
     } catch (_) {
       // تعذّر قراءة الإعدادات المحلية لا يعطّل التسميع؛ يبقى مسار
-      // الباك إند هو المستخدم.
+      // عنوان البناء هو المستخدم، ويفشل مغلقًا برسالة صادقة إن
+      // لم يكن مضبوطًا.
       return null;
     }
   }
 
-  void _clearDevOutcome({bool clearAmbiguous = false}) {
-    _devResult = null;
-    _devError = null;
-    _devException = null;
-    _devRetryNotice = null;
-    if (clearAmbiguous) _devAmbiguousRecordingPath = null;
-  }
-
-  /// زر «حلّل تلاوتي»: نفق التطوير إن ضُبط محليًا، وإلا الباك إند.
+  /// زر «حلّل تلاوتي»: خادم التجربة إن ضُبط محليًا، وإلا عنوان البناء.
   /// تُقرأ الإعدادات لحظة الضغط حتى لا يعمل الزر بعنوان قديم.
   Future<void> _analyze(
     RecordingController controller,
@@ -1658,133 +1673,55 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     RecordingController controller,
     TasmeeSession session,
   ) async {
-    final settings = await _loadDevSettings();
+    // تُقرأ الإعدادات لحظة الضغط حتى لا يعمل الزر بعنوان قديم.
+    final trialSettings = await _loadTrialSettings();
     if (!mounted) return;
-    if (settings == null) {
-      final job = await widget.analysisController?.analyzeRecording(
-        filePath: controller.recordingPath!,
-        surah: session.surahNumber,
-        ayahStart: session.fromAyah,
-        ayahEnd: session.toAyah,
-      );
-      // ملحوظات نتيجة باك إند مكتملة تُسجَّل في إحصاءات
-      // المستخدم المحلية مرة واحدة، مستقلًا عن خطة الحفظ.
-      // التجريبي وغير حفص والمكرر يرفضها error_stats.dart،
-      // وفشل الحفظ المحلي لا يعطّل عرض النتيجة.
-      if (job != null &&
-          job.status == AnalysisJobStatus.succeeded &&
-          job.jobId != _errorStatsJobId) {
-        try {
-          final outcome = await recordAnalysisJobToStore(
-            widget.errorStatsStore ?? SharedPrefsErrorStatsStore(),
-            job,
-            now: DateTime.now(),
-          );
-          // الرسالة تظهر فقط عند تسجيل فعلي؛ المرفوض (تجريبي/
-          // غير حفص/مكرر) لا يدّعي حفظًا لم يحدث.
-          if (outcome.recorded) {
-            _errorStatsJobId = job.jobId;
-            if (mounted) setState(() {});
-          }
-        } catch (_) {
-          // الإحصاءات تحسين محلي؛ النتيجة نفسها معروضة أصلًا.
-        }
-      }
-      // نتيجة مكتملة جديدة تغذي خطة الحفظ المتكيفة مرة واحدة؛
-      // غير المؤكد والتجريبي يُستبعدان في hifz_ai_signal.dart.
-      if (job != null &&
-          job.status == AnalysisJobStatus.succeeded &&
-          job.jobId != _aiPlanJobId &&
-          widget.onAiAnalysisResult != null) {
-        _aiPlanJobId = job.jobId;
-        final feedback = await widget.onAiAnalysisResult!(job);
-        if (mounted) setState(() => _aiPlanFeedback = feedback);
-      }
+    final analysis = _analysisController;
+    if (analysis == null) return;
+    final job = await analysis.analyzeRecording(
+      filePath: controller.recordingPath!,
+      surah: session.surahNumber,
+      ayahStart: session.fromAyah,
+      ayahEnd: session.toAyah,
+    );
+    if (trialSettings != null) {
+      // نتيجة خادم تجربة مؤقت يدخله المستخدم: تُعرض كاملة، لكنها
+      // لا تغذّي خطة الحفظ ولا إحصاءات الأخطاء، فلا يسمّم خادم
+      // شاذ أو وهمي بيانات المستخدم المحلية.
       return;
     }
-    setState(() {
-      _devBusy = true;
-      _clearDevOutcome();
-    });
-    final client =
-        widget.devClientFactory?.call(settings) ?? DevTunnelClient(settings);
-    try {
-      final result = await client.analyzeRecording(
-        filePath: controller.recordingPath!,
-        surah: session.surahNumber,
-        ayahStart: session.fromAyah,
-        ayahEnd: session.toAyah,
-        onRetry: (notice) {
-          if (mounted) setState(() => _devRetryNotice = notice);
-        },
-      );
-      if (!mounted) return;
-      setState(() {
-        _devResult = result;
-        _devRetryNotice = null;
-      });
-    } on AnalysisClientException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _devException = e;
-        _devRetryNotice = null;
-        if (e.mayHaveReachedServer && !e.canRetryManually) {
-          _devAmbiguousRecordingPath = controller.recordingPath;
+    // ملحوظات نتيجة باك إند مكتملة تُسجَّل في إحصاءات
+    // المستخدم المحلية مرة واحدة، مستقلًا عن خطة الحفظ.
+    // التجريبي وغير حفص والمكرر يرفضها error_stats.dart،
+    // وفشل الحفظ المحلي لا يعطّل عرض النتيجة.
+    if (job != null &&
+        job.status == AnalysisJobStatus.succeeded &&
+        job.jobId != _errorStatsJobId) {
+      try {
+        final outcome = await recordAnalysisJobToStore(
+          widget.errorStatsStore ?? SharedPrefsErrorStatsStore(),
+          job,
+          now: DateTime.now(),
+        );
+        // الرسالة تظهر فقط عند تسجيل فعلي؛ المرفوض (تجريبي/
+        // غير حفص/مكرر) لا يدّعي حفظًا لم يحدث.
+        if (outcome.recorded) {
+          _errorStatsJobId = job.jobId;
+          if (mounted) setState(() {});
         }
-      });
-    } on ArgumentError catch (e) {
-      if (!mounted) return;
-      final rawAr = e.message?.toString() ?? 'طلب تحليل غير صالح.';
-      final isFile =
-          rawAr.contains('حجم الصوت') ||
-          rawAr.contains('ملف الصوت فارغ') ||
-          rawAr.contains('ملف الصوت تالف') ||
-          rawAr.contains('ملف الصوت قصير');
-      final kind = isFile
-          ? AnalysisErrorKind.invalidFile
-          : AnalysisErrorKind.invalidRequest;
-      final rawEn = localizedValidationMessageEn(rawAr);
-      final rawId = localizedValidationMessageId(rawAr);
-      setState(() {
-        _devRetryNotice = null;
-        _devException = AnalysisClientException(
-          code: isFile ? 'DEV_INVALID_FILE' : 'DEV_INVALID_REQUEST',
-          kind: kind,
-          messageAr: '$rawAr ${analysisErrorGuidanceAr(kind: kind)}',
-          messageEn:
-              '${rawEn.isEmpty ? 'The analysis request is invalid.' : rawEn} '
-              '${analysisErrorGuidanceEn(kind: kind)}',
-          messageId:
-              '${rawId.isEmpty ? 'Permintaan analisis tidak valid.' : rawId} '
-              '${analysisErrorGuidanceId(kind: kind)}',
-        );
-      });
-    } on FileSystemException {
-      if (!mounted) return;
-      setState(() {
-        _devRetryNotice = null;
-        _devException = const AnalysisClientException(
-          code: 'DEV_RECORDING_NOT_FOUND',
-          kind: AnalysisErrorKind.invalidFile,
-          messageAr:
-              'لم يُعثر على ملف التسجيل على الجهاز، فلا يوجد ما يُرفع. '
-              'سجّل مجددًا؛ إعادة المحاولة كما هي لن تنجح.',
-          messageEn:
-              'The recording file was not found on this device, so '
-              'there is nothing to upload. Record again; retrying '
-              'unchanged will not work.',
-          messageId:
-              'Berkas rekaman tidak ditemukan di perangkat ini, jadi '
-              'tidak ada yang diunggah. Rekam lagi; mencoba lagi apa '
-              'adanya tidak akan berhasil.',
-        );
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _devError = context.strings.tasmeeDevError);
-    } finally {
-      client.close();
-      if (mounted) setState(() => _devBusy = false);
+      } catch (_) {
+        // الإحصاءات تحسين محلي؛ النتيجة نفسها معروضة أصلًا.
+      }
+    }
+    // نتيجة مكتملة جديدة تغذي خطة الحفظ المتكيفة مرة واحدة؛
+    // غير المؤكد والتجريبي يُستبعدان في hifz_ai_signal.dart.
+    if (job != null &&
+        job.status == AnalysisJobStatus.succeeded &&
+        job.jobId != _aiPlanJobId &&
+        widget.onAiAnalysisResult != null) {
+      _aiPlanJobId = job.jobId;
+      final feedback = await widget.onAiAnalysisResult!(job);
+      if (mounted) setState(() => _aiPlanFeedback = feedback);
     }
   }
 
@@ -1861,6 +1798,8 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     WidgetsBinding.instance.removeObserver(this);
     widget.recordingController?.removeListener(_onControllerChanged);
     widget.analysisController?.removeListener(_onControllerChanged);
+    _trialController?.removeListener(_onControllerChanged);
+    _trialController?.dispose();
     _ticker?.cancel();
     _session?.removeListener(_persistSnapshot);
     _session?.dispose();
@@ -1905,12 +1844,10 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
       _recorderMessage = null;
       _lastRevealedWord = null;
       _lastRevealedAyahIndex = null;
-      // نتيجة تحليل جلسة سابقة لا تصف هذه الجلسة.
-      _clearDevOutcome();
       _aiPlanFeedback = null;
       _phase = _Phase.session;
     });
-    widget.analysisController?.reset();
+    _analysisController?.reset();
     _syncTicker();
     _persistSnapshot();
   }
@@ -2469,7 +2406,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             'riwaya': session.riwaya.labelForLanguage(context.language),
             'suffix': !session.riwaya.aiCorrectionAvailable
                 ? s.tasmeeManualSuffix
-                : _devSettings != null
+                : _trialSettings != null
                 ? s.tasmeeDevTunnelSuffix
                 : s.tasmeeExperimentalSuffix,
           }),
@@ -2993,17 +2930,13 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
   }) {
     final theme = Theme.of(context);
     final s = context.strings;
-    final analysis = widget.analysisController;
+    final analysis = _analysisController;
     final session = _session;
     final ambiguousSubmission =
-        _devAmbiguousRecordingPath != null &&
-            _devAmbiguousRecordingPath == controller.recordingPath ||
-        (analysis?.phase == AnalysisPhase.error &&
-            (analysis?.error?.mayHaveReachedServer ?? false) &&
-            !(analysis?.error?.canRetryManually ?? true));
-    final canRetry =
-        (_devException?.canRetryManually ?? false) ||
-        (analysis?.canRetryManually ?? false);
+        analysis?.phase == AnalysisPhase.error &&
+        (analysis?.error?.mayHaveReachedServer ?? false) &&
+        !(analysis?.error?.canRetryManually ?? true);
+    final canRetry = analysis?.canRetryManually ?? false;
     // نتيجة تحليل تخص جلسة التسجيل التي بدأ فيها وحده: إنهاء
     // الجلسة وبدء أخرى أثناء المتابعة كان يعرض تقرير التسجيل
     // القديم منسوبًا لسورة/نطاق الجلسة الجديدة وكلماتها.
@@ -3023,7 +2956,6 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             onPressed:
                 controller.isBusy ||
                     _analyzeInFlight ||
-                    _devBusy ||
                     (analysis?.isBusy ?? false)
                 ? null
                 : () async {
@@ -3053,8 +2985,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                         return;
                       }
                       // نتيجة تحليل سابقة لا تصف تسجيلًا جديدًا.
-                      _clearDevOutcome(clearAmbiguous: true);
-                      widget.analysisController?.reset();
+                      _analysisController?.reset();
                     }
                     if (mounted) setState(() {});
                   },
@@ -3109,7 +3040,6 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                         // يقدّم فشلًا كأنه إلغاء تمّ.
                         if (cancelled || !controller.hasLiveRecording) {
                           _lastRecordingPath = null;
-                          _clearDevOutcome(clearAmbiguous: true);
                           analysis?.reset();
                         }
                         if (mounted) setState(() {});
@@ -3147,7 +3077,6 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                         !controller.hasRecording) {
                       _lastRecordingPath = null;
                       _recordingRangeKey = null;
-                      _clearDevOutcome(clearAmbiguous: true);
                       analysis?.reset();
                     }
                     if (mounted) setState(() {});
@@ -3190,7 +3119,6 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                 key: const ValueKey('tasmeeDeleteRecording'),
                 onPressed:
                     _analyzeInFlight ||
-                        _devBusy ||
                         controller.isBusy ||
                         (analysis?.isBusy ?? false)
                     ? null
@@ -3205,7 +3133,6 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                         if (deleted || !controller.hasRecording) {
                           _lastRecordingPath = null;
                           _recordingRangeKey = null;
-                          _clearDevOutcome(clearAmbiguous: true);
                           analysis?.reset();
                         }
                         if (mounted) setState(() {});
@@ -3219,7 +3146,6 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                   onPressed:
                       analysis.isBusy ||
                           _analyzeInFlight ||
-                          _devBusy ||
                           ambiguousSubmission ||
                           _recordingRangeKey != _rangeKey(session) ||
                           !session.riwaya.aiCorrectionAvailable
@@ -3234,7 +3160,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                   label: Text(
                     canRetry
                         ? s.commonRetry
-                        : _devSettings != null
+                        : _trialSettings != null
                         ? s.tasmeeAnalyzeMineDev
                         : s.tasmeeAnalyzeMine,
                   ),
@@ -3263,14 +3189,6 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
               ),
             ),
           ],
-        ],
-        if (outcomeForThisSession &&
-            (_devBusy ||
-                _devError != null ||
-                _devException != null ||
-                _devResult != null)) ...[
-          const SizedBox(height: 16),
-          _buildDevOutcome(context),
         ],
         if (outcomeForThisSession &&
             analysis != null &&
@@ -3389,155 +3307,6 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     );
   }
 
-  /// بطاقة نتيجة نفق التطوير: ملخص رحيم، ملحوظات بأسماء عربية،
-  /// وإشعار الذكاء الاصطناعي الإلزامي مع كل نتيجة.
-  Widget _buildDevOutcome(BuildContext context) {
-    final theme = Theme.of(context);
-    final s = context.strings;
-    final result = _devResult;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.science_outlined, color: theme.colorScheme.tertiary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    s.tasmeeDevResultTitle,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            if (_devBusy) ...[
-              const LinearProgressIndicator(minHeight: 6),
-              const SizedBox(height: 10),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  _devRetryNotice?.messageFor(context.language) ??
-                      s.tasmeeDevAnalyzing,
-                  style: TextStyle(height: 1.6),
-                ),
-              ),
-            ] else if (_devError != null || _devException != null)
-              Semantics(
-                liveRegion: true,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.error_outline, color: theme.colorScheme.error),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _devException?.messageFor(context.language) ??
-                            _devError!,
-                        style: TextStyle(
-                          color: theme.colorScheme.error,
-                          height: 1.6,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else if (result != null) ...[
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  result.errorCount == 0
-                      ? s.tasmeeDevNoErrors
-                      : s.fmt(s.tasmeeDevErrorsTemplate, {
-                          'count': context.digits(result.errorCount),
-                        }),
-                  style: theme.textTheme.bodyLarge?.copyWith(height: 1.6),
-                ),
-              ),
-              for (final error in result.errors) ...[
-                const SizedBox(height: 10),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.flag_outlined,
-                      size: 20,
-                      color: theme.colorScheme.error,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            error.labelFor(context.language),
-                            style: const TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                          if (error.expectedPhonemes.isNotEmpty ||
-                              error.predictedPhonemes.isNotEmpty)
-                            Text(
-                              s.fmt(s.tasmeeExpectedHeardTemplate, {
-                                'expected': error.expectedPhonemes,
-                                'heard': error.predictedPhonemes,
-                              }),
-                              style: TextStyle(
-                                color: theme.colorScheme.onSurfaceVariant,
-                                height: 1.6,
-                              ),
-                            ),
-                          if (error.expectedLength != error.predictedLength)
-                            Text(
-                              s.fmt(s.tasmeeExpectedLengthTemplate, {
-                                'expected': context.digits(
-                                  error.expectedLength,
-                                ),
-                                'heard': context.digits(error.predictedLength),
-                              }),
-                              style: TextStyle(
-                                color: theme.colorScheme.onSurfaceVariant,
-                                height: 1.6,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.person_outline,
-                    size: 18,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      result.advisoryFor(context.language),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        height: 1.6,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
   // --- مرحلة الملخص ---
 
   Widget _buildSummary(BuildContext context, TasmeeSummary summary) {
@@ -3623,12 +3392,8 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
         if (widget.recordingController != null &&
             (widget.recordingController!.hasRecording ||
                 widget.recordingController!.hasInvalidRecordingFile ||
-                (widget.analysisController?.phase ?? AnalysisPhase.idle) !=
-                    AnalysisPhase.idle ||
-                _devBusy ||
-                _devResult != null ||
-                _devError != null ||
-                _devException != null)) ...[
+                (_analysisController?.phase ?? AnalysisPhase.idle) !=
+                    AnalysisPhase.idle)) ...[
           const SizedBox(height: 16),
           _buildControllerControls(
             context,

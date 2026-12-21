@@ -68,7 +68,10 @@ void main() {
     test('drawer sections: same stable ids/order, translated titles', () {
       final ar = AppStrings.ar.drawerSections;
       final en = AppStrings.en.drawerSections;
-      expect(ar.length, 25);
+      // 19 قسمًا حيًّا + قسم التطوير (debug): حُذف المكرر/الميت
+      // (مسابقات=اختبارات، نسخة=إعدادات، فتاوى مؤجلة، قراء
+      // معطّلون، مركز معلم قيد البناء) — تبسيط 2026-12-21.
+      expect(ar.length, 20);
       expect([for (final s in ar) s.id], [for (final s in en) s.id]);
       expect(ar.first.id, 'unifiedSearch');
       expect(ar.last.id, 'about');

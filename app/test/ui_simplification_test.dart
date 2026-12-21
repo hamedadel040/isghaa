@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/// تبسيط الواجهة (تقييم 2026-12-21، مسار 1): أول شاشة بلا جدار
+/// نص وزر التسميع هو الأساسي، ودرج «المجمع» مجمّع في أربع
+/// مجموعات واضحة بصفوف مدمجة، وبلا مداخل مكررة أو ميتة
+/// (المسابقات=الاختبارات، النسخة=الإعدادات، الفتاوى المؤجلة،
+/// القراء المعطّلون، مركز المعلم قيد البناء).
+library;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:muaalem_app/i18n.dart';
+import 'package:muaalem_app/main.dart';
+import 'package:muaalem_app/mushaf_pages.dart';
+import 'package:muaalem_app/onboarding.dart';
+import 'package:muaalem_app/quran_data.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  group('درج المجمع: مجمّع وبلا مكرر/ميت', () {
+    test('الأقسام الحية فقط، في أربع مجموعات مرتبة، باللغات الثلاث', () {
+      for (final s in [AppStrings.ar, AppStrings.en, AppStrings.id]) {
+        final release = s.drawerSectionsFor(includeDev: false);
+        expect(release.length, 19, reason: s.appLanguage.name);
+        final ids = [for (final section in release) section.id];
+        // المكرر والميت خارج الدرج.
+        for (final dead in [
+          'competitions', // = exams، نفس الصفحة
+          'backup', // = settings، نفس الصفحة
+          'fatwa', // مؤجل حتى اتفاق رسمي
+          'reciters', // صوت معطّل حتى التراخيص
+          'liveTeacher', // مركز قيد البناء؛ جلسات المتطوعين باقية
+        ]) {
+          expect(ids, isNot(contains(dead)), reason: dead);
+        }
+        expect(ids.where((id) => id == 'exams').length, 1);
+        expect(ids, contains('volunteers'));
+        // أربع مجموعات، كل قسم في مجموعته، بترتيب متصل لا يتكرر.
+        final groups = <String>[];
+        for (final section in release) {
+          expect(section.group.trim(), isNotEmpty, reason: section.id);
+          if (groups.isEmpty || groups.last != section.group) {
+            expect(
+              groups,
+              isNot(contains(section.group)),
+              reason: 'مجموعة غير متصلة: ${section.group}',
+            );
+            groups.add(section.group);
+          }
+        }
+        expect(groups, [
+          s.drawerGroupLearn,
+          s.drawerGroupPractice,
+          s.drawerGroupFamily,
+          s.drawerGroupApp,
+        ]);
+        // عنوان الإعدادات يقول إن النسخة الاحتياطية داخله.
+        final settings = release.singleWhere((e) => e.id == 'settings');
+        expect(settings.title, s.drawerSettingsTitle);
+      }
+      expect(AppStrings.ar.drawerSettingsTitle, 'الإعدادات والنسخة الاحتياطية');
+      expect(AppStrings.ar.drawerGroupLearn, 'اقرأ وتعلّم');
+      expect(AppStrings.ar.drawerGroupPractice, 'مارس وتابع');
+      expect(AppStrings.ar.drawerGroupFamily, 'العائلة والمجتمع');
+      expect(AppStrings.ar.drawerGroupApp, 'التطبيق وجهازي');
+    });
+
+    testWidgets('الدرج يعرض عناوين المجموعات وصفوفًا مدمجة', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await LanguageController.instance.setLanguage(AppLanguage.ar);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: AppDrawer(palette: Palette.dawn)),
+        ),
+      );
+      await tester.pump();
+      // أول مجموعة وأقسامها ظاهرة بلا تمرير، والميت غائب.
+      expect(find.text('اقرأ وتعلّم'), findsOneWidget);
+      expect(find.text('البحث الموحد'), findsOneWidget);
+      expect(find.text('التفسير'), findsOneWidget);
+      expect(find.text('الفتاوى'), findsNothing);
+      expect(find.text('المسابقات'), findsNothing);
+      expect(find.text('مكتبة القراء'), findsNothing);
+      // صف مدمج: أقل بكثير من بطاقة ~110dp القديمة.
+      final row = find.byKey(const ValueKey('drawerRow-unifiedSearch'));
+      expect(row, findsOneWidget);
+      expect(tester.getSize(row).height, lessThanOrEqualTo(72));
+      // بقية المجموعات أسفل التمرير: سحب يدوي محدود (لا
+      // scrollUntilVisible الذي يعلق مع درج داخل جسم الشاشة).
+      for (var i = 0; i < 4; i++) {
+        await tester.drag(find.byType(ListView), const Offset(0, -500));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      expect(find.text('التطبيق وجهازي'), findsOneWidget);
+      expect(find.text('الإعدادات والنسخة الاحتياطية'), findsOneWidget);
+      expect(find.text('النسخة الاحتياطية'), findsNothing);
+    });
+  });
+
+  group('أول شاشة: بلا جدار نص', () {
+    testWidgets('سطر واحد وزر تسميع أساسي مملوء', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await LanguageController.instance.setLanguage(AppLanguage.ar);
+      var started = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                OnboardingCard(
+                  onStartTasmee: () => started = true,
+                  store: MemoryOnboardingStore(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final s = AppStrings.ar;
+      expect(find.text(s.onboardingTitle), findsOneWidget);
+      expect(find.text(s.onboardingFreeGuest), findsOneWidget);
+      // فقرات الشرح القديمة غائبة من بوابة الدخول.
+      expect(find.text(s.onboardingHow), findsNothing);
+      expect(find.text(s.onboardingHafsOnly), findsNothing);
+      expect(find.text(s.onboardingAudio), findsNothing);
+      // التسميع هو الفعل الأساسي المملوء؛ الإعداد ثانوي نصي.
+      final start = find.byKey(const ValueKey('onboardingStart'));
+      expect(tester.widget(start), isA<FilledButton>());
+      final setup = find.byKey(const ValueKey('onboardingSetup'));
+      expect(tester.widget(setup), isA<TextButton>());
+      expect(find.byKey(const ValueKey('onboardingSkip')), findsOneWidget);
+      // البطاقة كلها قصيرة: أقل من ربع شاشة هاتف، لا 60% منها.
+      final card = find.byKey(const ValueKey('onboardingCard'));
+      // خط بيئة الاختبار أعرض من خط الجهاز؛ الحد هنا يثبت
+      // أنها ليست ~60% كما كانت، لا قياس جهاز.
+      expect(tester.getSize(card).height, lessThan(844 * 0.42));
+      await tester.tap(start);
+      await tester.pump();
+      expect(started, isTrue);
+    });
+  });
+
+  group('المصحف: الصفحات افتراضيًا كالمصحف الورقي', () {
+    testWidgets('يفتح على الصفحات وزر الإكمال، والفهارس ثانوية', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      await LanguageController.instance.setLanguage(AppLanguage.ar);
+      await tester.runAsync(QuranData.load);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AppLanguageScope(
+            language: AppLanguage.ar,
+            child: LocalizedDirectionality(
+              language: AppLanguage.ar,
+              child: Scaffold(body: MushafPage(palette: Palette.dawn)),
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      // الافتراضي: الصفحات (زر بدء/إكمال + شبكة صفحات)، لا فهرس سور.
+      expect(find.byKey(const ValueKey('mushafContinuePage')), findsOneWidget);
+      expect(find.text('ابدأ القراءة من صفحة ١'), findsOneWidget);
+      expect(find.text('الفهرس'), findsNothing);
+      // ترتيب التبويبات: الصفحات أولًا ثم السور/الأجزاء/الإشارات.
+      final pagesX = tester.getCenter(find.text('الصفحات')).dx;
+      final surahsX = tester.getCenter(find.text('السور')).dx;
+      expect(pagesX, greaterThan(surahsX)); // RTL: الأول أقصى اليمين
+      // زر الإكمال يفتح قارئ الصفحة ١.
+      await tester.tap(find.byKey(const ValueKey('mushafContinuePage')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('صفحة ١ من ٦٠٤'), findsOneWidget);
+    });
+
+    testWidgets('تقليب بالسحب: يمينًا للتالية ويسارًا للسابقة في العربية', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      await LanguageController.instance.setLanguage(AppLanguage.ar);
+      final data = (await tester.runAsync(QuranData.load))!;
+      expect(data.pageCount, 604);
+      await tester.pumpWidget(
+        MaterialApp(home: MushafPageReaderPage(data: data, initialPage: 10)),
+      );
+      await tester.pump();
+      expect(find.text('صفحة ١٠ من ٦٠٤'), findsOneWidget);
+      await tester.fling(
+        find.byKey(const ValueKey('mushafPageSwipe')),
+        const Offset(400, 0),
+        1200,
+      );
+      await tester.pump();
+      expect(find.text('صفحة ١١ من ٦٠٤'), findsOneWidget);
+      await tester.fling(
+        find.byKey(const ValueKey('mushafPageSwipe')),
+        const Offset(-400, 0),
+        1200,
+      );
+      await tester.pump();
+      expect(find.text('صفحة ١٠ من ٦٠٤'), findsOneWidget);
+    });
+  });
+}

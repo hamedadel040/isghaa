@@ -4,21 +4,44 @@ Status as of the release-security layer (2026-12-19). Nothing here is a
 store submission; signing identities are placeholders until the owner
 creates them. No secrets live in this repo.
 
-## Dev tunnel is debug-only
+## Trial analysis endpoint is build-gated (fail-closed by default)
 
-The temporary Kaggle dev tunnel (`lib/dev_endpoint.dart`) is gated by
-`kDevTunnelEnabled = kDebugMode`:
+Entering a temporary trial analysis server (the Kaggle tunnel,
+`lib/dev_endpoint.dart`) is gated by `kDevTunnelEnabled` in
+`lib/trial_gate.dart`:
 
-- Profile/release: no drawer section, no settings screen (route also
-  gated in `main.dart`), the tasmee analyze button never reads or uses
-  a saved tunnel address/key, the tunnel client refuses to construct,
-  and any address/key left on the device by a debug install is wiped
-  automatically instead of staying as a sleeping secret.
-- The privacy inventory in settings does not list the dev entries
-  outside debug. They remain in the local-data registry so backups
-  always exclude them and delete-all always removes them.
-- Even in debug the tunnel address must be https and redirects are not
-  followed.
+```dart
+kDevTunnelEnabled = kDebugMode || kTrialEndpointEntryEnabled
+// kTrialEndpointEntryEnabled =
+//   bool.fromEnvironment('ISGHAA_TRIAL_ENDPOINT_ENTRY')
+```
+
+- Ordinary/store builds pass no dart-define, so the gate is closed:
+  no drawer section, no settings screen (route also gated in
+  `main.dart`), the tasmee analyze button never reads a saved trial
+  address/key, the trial client refuses to construct, and any
+  address/key left on the device by a debug/trial install is wiped
+  automatically instead of staying as a sleeping secret. With no
+  endpoint entered there is no network at all and the app says so
+  honestly; manual tasmee keeps working.
+- Only the release **trial** workflow
+  (`.github/workflows/android-release-apk.yml`) passes
+  `--dart-define=ISGHAA_TRIAL_ENDPOINT_ENTRY=true`, so the signed
+  trial APK shows «إعدادات تجربة التحليل» in the drawer. No server
+  address or key is baked in: the user runs the Kaggle notebook
+  themselves and pastes the printed URL + key. Store/production
+  builds must never pass this define.
+- The trial server speaks the real backend contract (v3:
+  register → analyze 202 → poll) behind an `X-API-Key` gate; the
+  app sends the gate key plus its own trial-only device identity
+  (separate secure-storage slot from production). The address must
+  be https, redirects are not followed, the key lives in platform
+  secure storage, trial results never feed the hifz plan or error
+  statistics, and a fake model is labelled as such in the UI.
+- The privacy inventory in settings lists the trial entries only
+  in debug/trial builds. They remain in the local-data registry so
+  backups always exclude them and delete-all always removes them
+  (address, gate key, and trial device identity).
 
 ## Backend endpoint
 

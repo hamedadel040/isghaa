@@ -435,7 +435,11 @@ void main() {
       expect(requests, 0);
       expect(controller.phase, AnalysisPhase.error);
       expect(controller.error?.code, 'SERVICE_NOT_CONFIGURED');
-      expect(controller.messageAr, contains('غير مفعّلة في هذه النسخة'));
+      expect(controller.messageAr, contains('غير مفعّلة بعد'));
+      // بيئة الاختبار debug = بوابة تجربة مفتوحة: الرسالة تدلّ على
+      // مكان إدخال خادم التجربة بدل إغلاق الباب، وبلا لوم الاتصال.
+      expect(controller.messageAr, contains('إعدادات تجربة التحليل'));
+      expect(controller.messageAr, contains('لم يُرفع'));
       expect(controller.messageAr, isNot(contains('تحقق من اتصالك')));
     });
   });

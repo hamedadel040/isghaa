@@ -104,9 +104,10 @@ cuda|cuda:N` و`ISGHAA_MODEL_DTYPE=auto` تختار الدقة الآمنة لل
 فيه (بناء واحد فقط) — وقياس زمن/ذاكرة/تزامن وbatching على
 الكارت المرشح بـ`scripts/benchmark_muaalem.py --device cuda`،
 ثم تحديد عدد النسخ لكل كارت من القياس. أي رقم سعة GPU قبل
-ذلك تخمين لا يُبنى عليه إنفاق. نفق Kaggle المؤقت (`kaggle/` +
-`app/lib/dev_endpoint.dart`) مسار تطوير debug-only بعقد مختلف،
-وليس باك إند إنتاجيًا ولا يُبنى عليه تشغيل.
+ذلك تخمين لا يُبنى عليه إنفاق. خادم تجربة Kaggle المؤقت
+(`kaggle/` + `app/lib/dev_endpoint.dart`) يشغّل هذا الباك إند نفسه
+بعقد v3 خلف بوابة مفتاح، لكنه مسار تجربة/تطوير مؤقت يموت مع
+الجلسة، وليس باك إند إنتاجيًا ولا يُبنى عليه تشغيل.
 
 ## 3. النشر خطوة بخطوة (قالب مقترح — لا ملفات جاهزة في المستودع)
 
@@ -366,8 +367,10 @@ flutter build ipa --release \
   (`BACKEND_NOT_CONFIGURED`) ولا يُرفع صوت لعنوان تطوير — سلوك
   مقصود، لكنه يعني أن بناءً نسي العلم يصل المستخدمين بلا تحليل.
   تحقق من العلم في كل بناء متجر.
-- نفق Kaggle debug-only (`kDevTunnelEnabled = kDebugMode`) ولا
-  يظهر ولا يُقرأ في release، وأي إعداد قديم على الجهاز يُمسح ذاتيًا.
+- إدخال خادم تجربة Kaggle خلف بوابة بناء (`trial_gate.dart`:
+  debug أو علم نسخة التجربة وحده) ولا يظهر ولا يُقرأ في النسخة
+  العادية، وأي إعداد قديم على الجهاز يُمسح ذاتيًا. لا تمرّر
+  `ISGHAA_TRIAL_ENDPOINT_ENTRY` في بناء متجر/إنتاج أبدًا.
 - التوقيع placeholders حاليًا: Android يسقط لمفاتيح debug بلا
   `android/key.properties` (بناء غير قابل للنشر)، وiOS بلا
   `DEVELOPMENT_TEAM`. `applicationId` وbundle id placeholders

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// اختبارات طبقة أمان الإصدار: نفق التطوير debug فقط (لا يظهر ولا
-// يعمل في profile/release)، وعميل الباك إند يفشل مغلقًا بلا عنوان
-// https مضبوط، وإعدادات منصات release (cleartext/ATS/النسخ
-// الاحتياطي/التوقيع placeholder) كما هي موثقة في docs/release.md.
+// اختبارات طبقة أمان الإصدار: إدخال خادم تجربة التحليل خلف بوابة
+// بناء صريحة (debug أو dart-define نسخة التجربة فقط؛ النسخة
+// العادية لا تراه ولا تقرأ إعداده وتمسح القديم)، وعميل الباك إند
+// يفشل مغلقًا بلا عنوان https مضبوط، وإعدادات منصات release
+// (cleartext/ATS/النسخ الاحتياطي/التوقيع placeholder) كما هي
+// موثقة في docs/release.md.
 //
-// بيئة الاختبار debug، لذلك تُحاكى release عبر seams صريحة
-// (enabled/includeDev = false) لا يمرّرها كود الإنتاج أبدًا؛
-// الافتراضي في كل واجهة هو kDebugMode الثابت وقت الترجمة.
+// بيئة الاختبار debug بلا dart-define التجربة، لذلك تُحاكى النسخة
+// العادية عبر seams صريحة (enabled/includeDev = false) لا يمرّرها
+// كود الإنتاج أبدًا؛ الافتراضي في كل واجهة هو kDevTunnelEnabled
+// الثابت وقت الترجمة (trial_gate.dart).
 import 'dart:convert';
 import 'dart:io';
 
@@ -36,12 +39,31 @@ void main() {
     quranData = await QuranData.load();
   });
 
-  group('بوابة النفق: debug فقط', () {
-    test('kDevTunnelEnabled هي kDebugMode نفسها', () {
-      expect(kDevTunnelEnabled, kDebugMode);
+  group('بوابة خادم التجربة: debug أو نسخة تجربة صريحة فقط', () {
+    test('البوابة = debug أو علم التجربة، والعلم غائب افتراضيًا', () {
+      expect(kDevTunnelEnabled, kDebugMode || kTrialEndpointEntryEnabled);
+      // بلا --dart-define=ISGHAA_TRIAL_ENDPOINT_ENTRY=true لا تجربة:
+      // هذا هو الافتراضي المغلق لأي بناء عادي.
+      expect(kTrialEndpointEntryEnabled, isFalse);
     });
 
-    test('الدرج بلا قسم تطوير خارج debug، في اللغتين', () {
+    test('علم التجربة في workflow الـrelease trial وحده', () {
+      String workflow(String name) =>
+          File('../.github/workflows/$name').readAsStringSync();
+      expect(
+        workflow('android-release-apk.yml'),
+        contains('--dart-define=ISGHAA_TRIAL_ENDPOINT_ENTRY=true'),
+      );
+      for (final name in ['android-apk.yml', 'ci.yml']) {
+        expect(
+          workflow(name),
+          isNot(contains('ISGHAA_TRIAL_ENDPOINT_ENTRY')),
+          reason: name,
+        );
+      }
+    });
+
+    test('الدرج بلا قسم تجربة في النسخة العادية، في اللغتين', () {
       for (final strings in [AppStrings.ar, AppStrings.en]) {
         final release = strings.drawerSectionsFor(includeDev: false);
         expect(release.map((s) => s.id), isNot(contains('devSettings')));
@@ -55,7 +77,9 @@ void main() {
       }
     });
 
-    testWidgets('شاشة إعدادات النفق خاملة تمامًا خارج debug', (tester) async {
+    testWidgets('شاشة إعدادات التجربة خاملة تمامًا خارج البوابة', (
+      tester,
+    ) async {
       final store = MemoryDevEndpointStore(_settings);
       await tester.pumpWidget(
         MaterialApp(
@@ -65,9 +89,9 @@ void main() {
         ),
       );
       await tester.pump();
-      // لا حقول ولا نص نفق ولا عنوان/مفتاح محفوظ يظهر.
+      // لا حقول ولا نص تجربة ولا عنوان/مفتاح محفوظ يظهر.
       expect(find.byType(TextField), findsNothing);
-      expect(find.textContaining('نفق'), findsNothing);
+      expect(find.textContaining('خادم تجربة'), findsNothing);
       expect(find.textContaining('tunnel.example'), findsNothing);
       expect(find.textContaining('test-dev-key'), findsNothing);
       // ولم يُحفظ/يُمسح شيء من الويدجت الخامل.
@@ -76,28 +100,35 @@ void main() {
       expect(store.current.isConfigured, isTrue);
     });
 
-    test('loadDevTunnelClient خارج debug: null ومسح الإعداد القديم', () async {
+    test('loadTrialAnalysisClient خارج البوابة: null ومسح القديم', () async {
       final store = MemoryDevEndpointStore(_settings);
-      final client = await loadDevTunnelClient(store: store, enabled: false);
+      final client = await loadTrialAnalysisClient(
+        store: store,
+        enabled: false,
+      );
       expect(client, isNull);
       expect(store.clearCount, 1);
       expect(store.current.isConfigured, isFalse);
     });
 
-    test('بناء عميل النفق خارج debug مرفوض قبل أي طلب', () {
+    test('بناء عميل التجربة خارج البوابة مرفوض قبل أي طلب', () {
       var requests = 0;
       final mock = MockClient((_) async {
         requests++;
         return http.Response('{}', 200);
       });
       expect(
-        () => DevTunnelClient(_settings, httpClient: mock, enabled: false),
+        () => buildTrialAnalysisClient(
+          _settings,
+          httpClient: mock,
+          enabled: false,
+        ),
         throwsStateError,
       );
       expect(requests, 0);
     });
 
-    test('مخزن SharedPreferences خارج debug: يمسح ولا يقرأ ولا يكتب', () async {
+    test('المخزن خارج البوابة: يمسح ولا يقرأ ولا يكتب', () async {
       SharedPreferences.setMockInitialValues({
         'isghaa.dev_endpoint.base_url.v1': 'https://tunnel.example.invalid',
         'isghaa.dev_endpoint.api_key.v1': 'test-dev-key-not-real',
@@ -115,7 +146,7 @@ void main() {
     });
 
     test(
-      'جرد الخصوصية خارج debug بلا إدخالي النفق، والنسخ يستثنيهما',
+      'جرد الخصوصية في النسخة العادية بلا إدخالي التجربة، والنسخ يستثنيهما',
       () async {
         SharedPreferences.setMockInitialValues({
           'isghaa.dev_endpoint.base_url.v1': 'https://tunnel.example.invalid',
@@ -132,7 +163,7 @@ void main() {
           isNot(contains('isghaa.dev_endpoint.api_key.v1')),
         );
         expect(release.unknownKeys, isEmpty);
-        // في debug يظهران في الجرد (شفافية للمطوّر).
+        // في بناء التجربة يظهران في الجرد (شفافية للمستخدم).
         final debug = inventoryLocalData(prefs, includeDevSecrets: true);
         expect(
           debug.entries.map((e) => e.item.key),
@@ -147,7 +178,7 @@ void main() {
       },
     );
 
-    testWidgets('التسميع خارج debug: يمسح إعداد النفق ولا يعرضه', (
+    testWidgets('التسميع خارج البوابة: يمسح إعداد التجربة ولا يعرضه', (
       tester,
     ) async {
       final data = quranData;
@@ -171,11 +202,11 @@ void main() {
       // الإعداد القديم مُسح بدل قراءته/استخدامه.
       expect(store.clearCount, greaterThanOrEqualTo(1));
       expect(store.current.isConfigured, isFalse);
-      expect(find.textContaining('نفق'), findsNothing);
+      expect(find.textContaining('خادم تجربة'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('tasmeeStartSession')));
       await tester.pump();
-      expect(find.textContaining('نفق تطوير'), findsNothing);
+      expect(find.textContaining('خادم تجربة'), findsNothing);
       expect(find.textContaining('Kaggle'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
@@ -307,8 +338,7 @@ void main() {
     });
 
     test('APK تجربة release: split وتوقيع ثابت وversionCode متزايد', () {
-      final workflow =
-          read('../.github/workflows/android-release-apk.yml');
+      final workflow = read('../.github/workflows/android-release-apk.yml');
       // بناء release مقسّم لكل معمارية (AOT) لا universal debug.
       expect(workflow, contains('flutter build apk --release'));
       expect(workflow, contains('--split-per-abi'));

@@ -32,6 +32,15 @@
 # later will again require an uninstall (export an in-app backup
 # first). See app/docs/release.md.
 #
+# Trial analysis server entry: this workflow — and only this
+# workflow — passes --dart-define=ISGHAA_TRIAL_ENDPOINT_ENTRY=true,
+# which unhides the in-app «إعدادات تجربة التحليل» drawer section so
+# the tester can paste the temporary Kaggle tunnel URL + key
+# (kaggle/muaalem-api-tunnel.ipynb runs the real backend). No
+# endpoint or key is baked in: without user entry the build has no
+# analysis server, makes no network request, and says so honestly.
+# Ordinary/store builds must NOT pass this define.
+#
 # Supply chain: every action is pinned to a full commit SHA (version
 # in the trailing comment), matching ci.yml / android-apk.yml.
 # Runner image pinned. Flutter version matches local development
@@ -165,7 +174,8 @@ jobs:
                "(+1000 per ABI index from --split-per-abi)"
           flutter build apk --release --split-per-abi \
             --build-name=1.0.0 \
-            --build-number="$build_number"
+            --build-number="$build_number" \
+            --dart-define=ISGHAA_TRIAL_ENDPOINT_ENTRY=true
       - name: Verify signatures, sizes and checksums
         run: |
           cd app/build/app/outputs/flutter-apk
@@ -210,6 +220,12 @@ jobs:
             echo "local data. First move from the old debug APK still"
             echo "needs an uninstall (different certificate): export an"
             echo "in-app backup first, then restore after installing."
+            echo ""
+            echo "AI analysis: no server is baked in. Run the Kaggle"
+            echo "trial notebook (kaggle/muaalem-api-tunnel.ipynb), then"
+            echo "in the app open the drawer -> trial analysis settings"
+            echo "and paste the printed URL + key. Without that entry"
+            echo "nothing is uploaded and the app says so."
             echo ""
             echo "Sideload trial build — not a store release."
           } >> "$GITHUB_STEP_SUMMARY"

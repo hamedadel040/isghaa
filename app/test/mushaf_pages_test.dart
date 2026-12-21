@@ -236,9 +236,7 @@ void main() {
       // الرفض كان نصًا بصريًا فقط: قارئ الشاشة لا يسمع أن
       // القفزة رُفضت ولا لماذا.
       expect(
-        tester.getSemantics(
-          find.bySemanticsLabel('أدخل رقم صفحة بين ١ و٦٠٤.'),
-        ),
+        tester.getSemantics(find.bySemanticsLabel('أدخل رقم صفحة بين ١ و٦٠٤.')),
         matchesSemantics(
           label: 'أدخل رقم صفحة بين ١ و٦٠٤.',
           isLiveRegion: true,
@@ -248,7 +246,9 @@ void main() {
     });
   });
 
-  testWidgets('pages tab: grid + jump opens the reader', (tester) async {
+  testWidgets('pages tab: continue button + grid opens the reader', (
+    tester,
+  ) async {
     final data = (await tester.runAsync(QuranData.load))!;
     final positions = <(int, int)>[];
     await tester.pumpWidget(
@@ -264,12 +264,14 @@ void main() {
     );
     await tester.pump();
     expect(find.text('١'), findsOneWidget);
-    expect(find.textContaining('٦٠٤ صفحة'), findsOneWidget);
+    // فعل رئيسي واحد: إكمال/بدء القراءة؛ لا نص مقدمة ولا حقل قفز
+    // هنا (القفز داخل القارئ) — تبسيط 2026-12-21.
+    expect(find.byKey(const ValueKey('mushafContinuePage')), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
 
-    await tester.enterText(find.byType(TextField), '100');
-    await tester.tap(find.text('افتح'));
+    await tester.tap(find.byKey(const ValueKey('mushafContinuePage')));
     await tester.pumpAndSettle();
-    expect(find.text('صفحة ١٠٠ من ٦٠٤'), findsOneWidget);
-    expect(positions, [(4, 135)]);
+    expect(find.text('صفحة ١ من ٦٠٤'), findsOneWidget);
+    expect(positions, [(1, 1)]);
   });
 }

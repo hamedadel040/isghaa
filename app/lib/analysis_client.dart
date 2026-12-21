@@ -33,8 +33,9 @@
 //   (لا إعادة تلقائية للشبكة حتى لا يُرفع الصوت مرارًا بلا داعٍ)،
 //   وحتى لو فُقد المفتاح بإعادة تشغيل التطبيق فبصمة المحتوى
 //   وحدها تستعيد المهمة. single-flight العميل للرفع المتزامن
-//   المطابق باقٍ كحماية أولى. حدّ صريح: نفق التطوير
-//   (dev_endpoint.dart) لا يدعم ذلك خادميًا ويحتفظ بحظره المؤقت.
+//   المطابق باقٍ كحماية أولى. خادم التجربة المؤقت (نفق Kaggle،
+//   dev_endpoint.dart) يشغّل الباك إند نفسه بهذا العقد حرفيًا،
+//   فلا مسار تحليل ثانٍ ولا عقد موازٍ.
 // - أخطاء موحدة: {detail:{code,message_ar,message_en}}.
 // - نتيجة النموذج الوهمي موسومة is_fake=true في البيانات نفسها؛
 //   [AnalysisReport.isExperimental] يعكسها ولا تُعرض كتصحيح حقيقي.
@@ -60,6 +61,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'device_identity.dart';
+import 'trial_gate.dart';
 import 'i18n.dart';
 import 'wav_audio.dart';
 
@@ -80,7 +82,7 @@ const String kDefaultAnalysisBaseUrl = String.fromEnvironment(
 /// تحويلها ميكروثانية فتصبح سالبة: إرشاد «بعد قليل» وإعادة
 /// تلقائية فورية بدل انتظار طويل لا يُعاد ضمن سقف السياسة.
 /// السقف هنا يحفظ المعنى (انتظار أطول من أي إعادة تلقائية)
-/// بلا فيض، ويشترك فيه عميل الإنتاج ونفق التطوير.
+/// بلا فيض، ويشترك فيه عميل الإنتاج وخادم التجربة.
 Duration? parseRetryAfterHeader(String? value, {required DateTime now}) {
   const cap = Duration(days: 366);
   final raw = value?.trim() ?? '';
@@ -687,6 +689,8 @@ class BackendHealth {
     required this.dailyQuotaMinutes,
     required this.deviceAuthEnabled,
     this.idempotencySupported = false,
+    this.modelReady,
+    this.warmupState = '',
   });
 
   factory BackendHealth.fromJson(Map<String, dynamic> json) => BackendHealth(
@@ -701,6 +705,10 @@ class BackendHealth {
     dailyQuotaMinutes: _asDouble(json['daily_quota_minutes']),
     deviceAuthEnabled: json['device_auth_enabled'] == true,
     idempotencySupported: json['idempotency_supported'] == true,
+    modelReady: json['model_ready'] is bool
+        ? json['model_ready'] as bool
+        : null,
+    warmupState: _asString(json['warmup_state']),
   );
 
   final String status;
@@ -722,6 +730,15 @@ class BackendHealth {
   /// الخادم يحترم Idempotency-Key: إعادة رفع التسجيل نفسه تعيد
   /// المهمة الأصلية بلا خصم حصة ثانٍ. غيابه = باك إند قديم.
   final bool idempotencySupported;
+
+  /// الموديل جاهز للتحليل فعلًا (اكتمل warmup)، أو null إن لم
+  /// يعلنه الخادم (باك إند قديم): غيابه لا يعني الجاهزية ولا عدمها.
+  /// خادم التجربة يرد على /health أثناء تحميل الأوزان، فهذا ما
+  /// يفرّق «حي» عن «جاهز» في اختبار الاتصال.
+  final bool? modelReady;
+
+  /// pending | ready | failed | disabled كما يعلنها الخادم، أو فارغ.
+  final String warmupState;
 
   bool get isExperimental => isFakeModel;
 }
@@ -854,7 +871,7 @@ String _waitHintEn(Duration? retryAfter) {
 }
 
 /// إرشاد موحد يلحق برسالة الخطأ: هل التسجيل محفوظ؟ وهل يعيد
-/// المستخدم المحاولة؟ مشترك بين الباك إند ونفق التطوير.
+/// المستخدم المحاولة؟ مشترك بين الباك إند وخادم التجربة.
 String analysisErrorGuidanceAr({
   required AnalysisErrorKind kind,
   Duration? retryAfter,
@@ -1321,6 +1338,7 @@ class AnalysisClient {
     required this.baseUrl,
     http.Client? httpClient,
     this.apiToken,
+    this.trialApiKey,
     this.clientId,
     this.deviceTokenStore,
     this.requestTimeout = const Duration(seconds: 30),
@@ -1365,6 +1383,14 @@ class AnalysisClient {
 
   /// توكن الباك إند إن كان مضبوطًا خادميًا (لا يُضمَّن سر إنتاجي في التطبيق).
   final String? apiToken;
+
+  /// مفتاح بوابة خادم التجربة المؤقت (نفق Kaggle): يُرسل
+  /// `X-API-Key` مع كل طلب — الصحة والتسجيل والتحليل والمتابعة —
+  /// لأن البوابة تحرس كل المسارات. ليس مصادقة باك إند: هوية
+  /// الجهاز تبقى هي المصادقة داخلها. يُدخله المستخدم محليًا في
+  /// نسخة التجربة فقط (dev_endpoint.dart)، ولا يُطبع أبدًا ويُحجب
+  /// من أي نص خادمي يصل الواجهة. غيابه = عميل إنتاج عادي حرفيًا.
+  final String? trialApiKey;
 
   /// مفتاح الحصة اليومية (X-Client-Id) للمسار القديم فقط: مع توكن
   /// جهاز لا يُرسل أصلًا (الخادم يتجاهله، وإرساله ربط زائد).
@@ -1432,16 +1458,20 @@ class AnalysisClient {
   /// قبل إرسال أي صوت أو توكن. seam للاختبارات لمحاكاة release.
   final bool allowInsecureHttp;
 
-  /// يتحقق أن العنوان مضبوط وآمن لهذه النسخة، قبل أي طلب شبكة.
-  void _ensureConfigured() {
+  /// هل العنوان مضبوط وآمن لهذه النسخة؟ بلا عنوان لا شبكة أصلًا:
+  /// الواجهة تعرض رسالة صادقة بدل محاولة اتصال محكومة بالفشل.
+  bool get isConfigured {
     final scheme = baseUrl.scheme.toLowerCase();
-    final ok =
-        baseUrl.host.isNotEmpty &&
+    return baseUrl.host.isNotEmpty &&
         baseUrl.userInfo.isEmpty &&
         !baseUrl.hasQuery &&
         !baseUrl.hasFragment &&
         (scheme == 'https' || (allowInsecureHttp && scheme == 'http'));
-    if (!ok) {
+  }
+
+  /// يتحقق أن العنوان مضبوط وآمن لهذه النسخة، قبل أي طلب شبكة.
+  void _ensureConfigured() {
+    if (!isConfigured) {
       throw const AnalysisClientException(
         code: 'BACKEND_NOT_CONFIGURED',
         kind: AnalysisErrorKind.notConfigured,
@@ -1464,14 +1494,22 @@ class AnalysisClient {
     return Uri.parse('$base$path');
   }
 
+  /// ترويسة بوابة التجربة وحدها، للطلبات بلا مصادقة باك إند
+  /// (الصحة/التسجيل): البوابة تحرسها أيضًا.
+  Map<String, String> get _trialHeaders => {
+    if (trialApiKey != null && trialApiKey!.isNotEmpty)
+      'X-API-Key': trialApiKey!,
+  };
+
   Map<String, String> _headers(String? deviceToken) {
     if (deviceToken != null && deviceToken.isNotEmpty) {
-      return {'Authorization': 'Bearer $deviceToken'};
+      return {'Authorization': 'Bearer $deviceToken', ..._trialHeaders};
     }
     return {
       if (apiToken != null && apiToken!.isNotEmpty)
         'Authorization': 'Bearer $apiToken',
       if (clientId != null && clientId!.isNotEmpty) 'X-Client-Id': clientId!,
+      ..._trialHeaders,
     };
   }
 
@@ -2128,7 +2166,9 @@ class AnalysisClient {
   Future<DeviceIdentity> _registerDevice() async {
     final request = http.Request('POST', _uri('/v1/devices/register'))
       ..followRedirects = false
-      ..headers['Accept'] = 'application/json';
+      ..headers['Accept'] = 'application/json'
+      // التسجيل نفسه خلف بوابة التجربة، وإلا سكّ أي عابر هويات.
+      ..headers.addAll(_trialHeaders);
     final response = await _send(request, isRegistration: true);
     final json = _decodeOrThrow(
       response,
@@ -2178,7 +2218,7 @@ class AnalysisClient {
     // فلا يحوّله 307/308 لمضيف آخر.
     final request = http.Request('GET', uri)
       ..followRedirects = false
-      ..headers.addAll(withAuth ? _headers(deviceToken) : const {});
+      ..headers.addAll(withAuth ? _headers(deviceToken) : _trialHeaders);
     final response = await _send(
       request,
       isSafeRead: true,
@@ -2690,7 +2730,7 @@ class AnalysisClient {
 
   String _stripSecrets(String text) {
     var cleaned = text;
-    for (final secret in [_identity?.token, apiToken]) {
+    for (final secret in [_identity?.token, apiToken, trialApiKey]) {
       if (secret != null && secret.isNotEmpty) {
         cleaned = cleaned.replaceAll(secret, '(محذوف)');
       }
@@ -2751,9 +2791,17 @@ enum AnalysisPhase {
 /// if (analysis.report?.isExperimental ?? false) { /* وسم تجريبي */ }
 /// ```
 class AnalysisController extends ChangeNotifier {
-  AnalysisController(this.client);
+  AnalysisController(
+    this.client, {
+    this.trialEntryAvailable = kDevTunnelEnabled,
+  });
 
   final AnalysisClient client;
+
+  /// هل يستطيع المستخدم إدخال خادم تجربة بنفسه في هذه النسخة؟
+  /// يغيّر رسالة «غير مضبوط» فقط لتدلّه على مكان الإدخال بدل
+  /// إغلاق الباب؛ لا يفتح أي شبكة بذاته.
+  final bool trialEntryAvailable;
 
   AnalysisPhase _phase = AnalysisPhase.idle;
   AnalysisSubmission? _submission;
@@ -2895,18 +2943,34 @@ class AnalysisController extends ChangeNotifier {
       _error = AnalysisClientException(
         code: 'SERVICE_NOT_CONFIGURED',
         kind: AnalysisErrorKind.invalidRequest,
-        messageAr:
-            'خدمة تحليل التلاوة غير مفعّلة في هذه النسخة بعد؛ '
-            'تسجيلك محفوظ على جهازك ولم يُرفع. التسميع اليدوي '
-            'يعمل كاملًا.',
-        messageEn:
-            'Recitation analysis is not enabled in this build yet; '
-            'your recording is saved on your device and was not '
-            'uploaded. Manual tasmee works fully.',
-        messageId:
-            'Analisis bacaan belum diaktifkan di versi ini; '
-            'rekaman Anda tersimpan di perangkat dan tidak '
-            'diunggah. Tasmi manual berfungsi penuh.',
+        messageAr: trialEntryAvailable
+            ? 'خدمة تحليل التلاوة غير مفعّلة بعد؛ تسجيلك محفوظ على '
+                  'جهازك ولم يُرفع. إن كنت تشغّل خادم تجربة Kaggle '
+                  'فأدخل رابطه ومفتاحه من «إعدادات تجربة التحليل» في '
+                  'الدرج، ثم حلّل من جديد. التسميع اليدوي يعمل كاملًا.'
+            : 'خدمة تحليل التلاوة غير مفعّلة في هذه النسخة بعد؛ '
+                  'تسجيلك محفوظ على جهازك ولم يُرفع. التسميع اليدوي '
+                  'يعمل كاملًا.',
+        messageEn: trialEntryAvailable
+            ? 'Recitation analysis is not enabled yet; your recording '
+                  'is saved on your device and was not uploaded. If '
+                  'you are running a Kaggle trial server, enter its '
+                  'address and key under “Trial analysis settings” in '
+                  'the drawer, then analyze again. Manual tasmee '
+                  'works fully.'
+            : 'Recitation analysis is not enabled in this build yet; '
+                  'your recording is saved on your device and was not '
+                  'uploaded. Manual tasmee works fully.',
+        messageId: trialEntryAvailable
+            ? 'Analisis bacaan belum diaktifkan; rekaman Anda '
+                  'tersimpan di perangkat dan tidak diunggah. Jika '
+                  'Anda menjalankan server uji Kaggle, masukkan '
+                  'alamat dan kuncinya di “Pengaturan analisis uji” '
+                  'pada laci, lalu analisis lagi. Tasmi manual '
+                  'berfungsi penuh.'
+            : 'Analisis bacaan belum diaktifkan di versi ini; '
+                  'rekaman Anda tersimpan di perangkat dan tidak '
+                  'diunggah. Tasmi manual berfungsi penuh.',
       );
       _set(AnalysisPhase.error);
       return null;
@@ -3113,12 +3177,6 @@ String localizedValidationMessageEn(String messageAr) {
     return 'The range end (${end.group(1)}) exceeds the surah\'s ayahs '
         '(${end.group(2)}).';
   }
-  final size = RegExp(r'^حجم الصوت يتجاوز حد نفق التطوير \((\d+)MB\)؛.*$')
-      .firstMatch(messageAr);
-  if (size != null) {
-    return 'The audio exceeds the development tunnel limit (${size.group(1)}MB); '
-        'split the recitation at pauses into shorter clips.';
-  }
   final known = messageAr.tr(AppLanguage.en);
   return known == messageAr ? '' : known;
 }
@@ -3135,13 +3193,6 @@ String localizedValidationMessageId(String messageAr) {
   if (end != null) {
     return 'Akhir rentang (${end.group(1)}) melebihi ayat surah '
         '(${end.group(2)}).';
-  }
-  final size = RegExp(r'^حجم الصوت يتجاوز حد نفق التطوير \((\d+)MB\)؛.*$')
-      .firstMatch(messageAr);
-  if (size != null) {
-    return 'Audio melebihi batas terowongan pengembangan '
-        '(${size.group(1)}MB); bagi bacaan di jeda menjadi klip '
-        'yang lebih pendek.';
   }
   final known = messageAr.tr(AppLanguage.id);
   return known == messageAr ? '' : known;

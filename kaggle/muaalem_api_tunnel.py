@@ -1,51 +1,61 @@
 #!/usr/bin/env python3
-"""Temporary dev API for Quran Muaalem inside a Kaggle session.
+"""Temporary trial tunnel: the REAL Isghaa backend inside a Kaggle session.
 
-Loads obadx/muaalem-model-v3_2 on GPU (float16 on T4) and serves a small
-FastAPI app:
+This launcher does not reimplement the API. It runs the project's own
+backend (``backend/app``, contract v3 in ``backend/docs/api-contract.md``)
+with the real Quran Muaalem model, behind one extra gate, and exposes it
+through a free Cloudflare quick tunnel:
 
-    GET  /health    -> status, device, dtype (no auth, rate-limited)
-    POST /analyze   -> multipart: file=<audio>, surah, ayah_start,
-                       ayah_end, riwaya=hafs; header X-API-Key required.
-                       Returns model errors as JSON.
+    GET  /health              backend health (model_ready, is_fake_model…)
+    GET  /ready               readiness after model warmup
+    POST /v1/devices/register anonymous device identity -> 201
+    POST /v1/analyze          multipart file+surah+ayah_start+ayah_end
+                              +riwaya=hafs -> 202 job (queue/quota/
+                              idempotency exactly as production)
+    GET  /v1/jobs/{job_id}    queued -> running -> succeeded | failed
 
-Every other route (including FastAPI docs/OpenAPI, which are disabled)
-requires the API key. Then opens a free Cloudflare quick tunnel
-(cloudflared, no account), prints the public URL and the API key
-(exactly once), and keeps the session alive.
+Every route additionally requires the per-session ``X-API-Key`` printed
+once in the banner. The gate exists because device registration is
+anonymous by design: without it, anyone who learns the tunnel URL could
+mint identities and burn the session's GPU quota. The app's trial
+settings send the key on every request; the device token stays the
+backend's own auth inside. Metrics/admin are disabled, docs/OpenAPI
+stay off, the server binds 127.0.0.1 only (sole ingress is cloudflared),
+and ``ISGHAA_TRUSTED_PROXY_IPS=127.0.0.1`` lets the backend's per-IP
+rate limits see the real client through Cloudflare's appended
+X-Forwarded-For (walked from the right, spoofed entries ignored — see
+backend/app/client_ip.py).
+
+Backend code source, in order:
+  1. ``ISGHAA_BACKEND_DIR`` if set (a directory containing ``app/main.py``);
+  2. ``../backend`` next to this script (running inside a repo checkout,
+     e.g. the local contract test);
+  3. a shallow clone of the public repo into the Kaggle working dir
+     (``ISGHAA_REPO_URL`` / ``ISGHAA_REPO_REF``, default the public
+     GitHub repo at ``main``; the resolved commit is logged). Pin
+     ``ISGHAA_REPO_REF`` to a commit for a reproducible session.
+
+Model: ``obadx/muaalem-model-v3_2`` downloaded from Hugging Face by the
+backend runner (``ISGHAA_MODEL_PATH`` is the HF id), device/dtype
+``auto`` (T4 -> float16; bfloat16 on a T4 died in LayerNorm on
+2026-12-18, the backend's compute selection knows this). A fresh
+``ISGHAA_DEVICE_TOKEN_SECRET`` is generated per session and never
+printed. ``MUAALEM_TUNNEL_FAKE_MODEL=1`` switches to the backend's
+labelled fake model for a local contract test only — the banner says
+FAKE in that case, and results carry ``is_fake=true``; never use it to
+judge recitation.
 
 TEMPORARY BY DESIGN: the tunnel URL is random per run and dies the
 moment the Kaggle session ends (12 h max, idle timeout, or quota).
-This is a development bridge only, never production hosting, and using
-Kaggle as a permanent server would violate its terms. Audio is decoded
-in memory and never stored; the multipart spool file is closed (and so
-deleted) in a finally block on every path.
-
-Hardening (dev tunnel is still a public URL while it lives):
-  - auth checked in ASGI middleware before the request body is read,
-    constant-time byte comparison, failed-auth rate limiting;
-  - token-bucket rate limits per client and globally (429);
-  - request-body byte cap enforced while streaming, before multipart
-    parsing can spool an unbounded upload to disk (413);
-  - strict input validation: surah/ayah against the real ayah counts,
-    capped ayah range, Hafs only, audio magic-byte sniffing (zip and
-    other non-audio containers rejected before ffmpeg runs);
-  - decoded-audio caps: ffmpeg -t + output bound, duration/silence/
-    finiteness checks, bounded inference concurrency with queue
-    timeout (503 when busy instead of unbounded queueing);
-  - generic client errors with an error id; tracebacks and internal
-    details stay in the server log only;
-  - security headers on every response, no CORS unless an explicit
-    origin allowlist is configured, docs/OpenAPI disabled;
-  - the API key is printed exactly once (banner), never in the curl
-    example or tunnel-restart logs.
+Development/trial bridge only, never production hosting; using Kaggle
+as a permanent server would violate its terms. Close the session when
+done so the weekly GPU quota is not burned. Audio handling, deletion,
+quota, and error envelopes are the backend's own (audio is deleted
+after analysis; nothing is stored long-term).
 """
-# NOTE: no `from __future__ import annotations` here. FastAPI/pydantic
-# must resolve the endpoint annotations (UploadFile etc., imported
-# locally in build_app after ensure_deps installs fastapi) at runtime;
-# stringified annotations cannot see those locals and every /analyze
-# request fails with a pydantic "not fully defined" error.
-import io
+# NOTE: no `from __future__ import annotations` here, matching the
+# backend modules this launcher imports after ensure_deps() installs
+# fastapi: endpoint annotations must resolve at runtime.
 import ipaddress
 import json
 import math
@@ -58,10 +68,8 @@ import subprocess
 import sys
 import threading
 import time
-import traceback
+import urllib.error
 import urllib.request
-import wave as wavemod
-from dataclasses import asdict, is_dataclass
 from pathlib import Path
 
 
@@ -89,6 +97,13 @@ else:
         log("WARNING: ignoring malformed MUAALEM_MODEL_ID; using default.")
     MODEL_ID = "obadx/muaalem-model-v3_2"
 PORT = _env_int("MUAALEM_API_PORT", 8000, 1, 65535)
+FAKE_MODEL = os.environ.get("MUAALEM_TUNNEL_FAKE_MODEL", "").strip() in (
+    "1", "true", "yes", "on",
+)
+REPO_URL = os.environ.get(
+    "ISGHAA_REPO_URL", "https://github.com/hamedadel040/isghaa.git"
+).strip()
+REPO_REF = os.environ.get("ISGHAA_REPO_REF", "main").strip() or "main"
 
 
 def _load_api_key() -> str:
@@ -102,47 +117,6 @@ def _load_api_key() -> str:
 
 
 API_KEY = _load_api_key()
-SR = 16000
-MAX_UPLOAD_BYTES = 25 * 1024 * 1024
-MAX_AUDIO_SECONDS = 180
-MIN_AUDIO_SECONDS = 0.3
-MAX_AYAHS_PER_REQUEST = _env_int("MUAALEM_MAX_AYAHS", 60, 1, 286)
-MAX_CONCURRENT_ANALYZE = _env_int("MUAALEM_MAX_CONCURRENT", 2, 1, 8)
-QUEUE_TIMEOUT_SECONDS = _env_int("MUAALEM_QUEUE_TIMEOUT", 10, 1, 120)
-FFMPEG_TIMEOUT_SECONDS = 30
-MAX_ERRORS_RETURNED = 1000
-# Multipart framing overhead allowed on top of the file cap.
-BODY_OVERHEAD_BYTES = 128 * 1024
-
-# Ayah counts per surah (standard Kufan counting, basmala excluded).
-AYAH_COUNTS = (
-    7, 286, 200, 176, 120, 165, 206, 75, 129, 109,
-    123, 111, 43, 52, 99, 128, 111, 110, 98, 135,
-    112, 78, 118, 64, 77, 227, 93, 88, 69, 60,
-    34, 30, 73, 54, 45, 83, 182, 88, 75, 85,
-    54, 53, 89, 59, 37, 35, 38, 29, 18, 45,
-    60, 49, 62, 55, 78, 96, 29, 22, 24, 13,
-    14, 11, 11, 18, 12, 12, 30, 52, 52, 44,
-    28, 28, 20, 56, 40, 31, 50, 40, 46, 42,
-    29, 19, 36, 25, 22, 17, 19, 26, 30, 20,
-    15, 21, 11, 8, 8, 19, 5, 8, 8, 11,
-    11, 8, 3, 9, 5, 4, 7, 3, 6, 3,
-    5, 4, 5, 6,
-)
-assert len(AYAH_COUNTS) == 114 and sum(AYAH_COUNTS) == 6236
-
-AI_ADVISORY_AR = (
-    "هذا المعلّم القرآني نموذج ذكاء اصطناعي قد يخطئ؛ فهو للإعانة فقط "
-    "ولا يُعتمد عليه، وليس بديلاً عن معلّمٍ مُتقِنٍ مُجاز؛ لأنّ القرآن "
-    "لا يُؤخذ إلا بالمشافهة."
-)
-AI_ADVISORY_EN = (
-    "This Quranic Teacher is an artificial-intelligence model that may "
-    "make mistakes. It is intended for assistance only and must not be "
-    "relied upon. It is not a replacement for a proficient, authorized "
-    "teacher, because the Quran is only received through oral "
-    "transmission (mushafahah)."
-)
 
 
 # ---------------------------------------------------------------- deps
@@ -151,8 +125,10 @@ AI_ADVISORY_EN = (
 # pip pulled transformers 5.20.2, which broke AutoFeatureExtractor /
 # GenerationMixin imports and the model never loaded. torch is NOT
 # reinstalled: Kaggle's CUDA build already satisfies >=2.7.0.
+# API_DEPS matches backend/requirements.txt floors (multipart >=0.0.18
+# is the CVE-2024-53981 fix the backend requires).
 API_DEPS = ["fastapi>=0.110,<1.0", "uvicorn>=0.29,<1.0",
-            "python-multipart>=0.0.9"]
+            "python-multipart>=0.0.18"]
 PINNED_DEPS = [
     "transformers==4.55.4",
     "numpy==2.2.6",
@@ -188,6 +164,12 @@ def _installed_version(dist: str) -> str | None:
 
 
 def _deps_satisfied() -> bool:
+    if FAKE_MODEL:
+        # Local contract test: only the backend runtime is needed.
+        return all(
+            _installed_version(d) is not None
+            for d in ("fastapi", "uvicorn", "multipart")
+        )
     if _installed_version("transformers") not in ("4.55.4", "4.57.6"):
         return False
     if _installed_version("quran-muaalem") is None:
@@ -205,12 +187,15 @@ def _pip_install(specs: list[str], extra: list[str] | None = None):
 
 
 def _verify_imports() -> bool:
-    code = (
-        "from transformers import AutoFeatureExtractor, AutoModel\n"
-        "from transformers.generation import GenerationMixin\n"
-        "import numpy, quran_muaalem, fastapi, uvicorn\n"
-        "print('imports OK')\n"
-    )
+    if FAKE_MODEL:
+        code = "import fastapi, uvicorn, multipart\nprint('imports OK')\n"
+    else:
+        code = (
+            "from transformers import AutoFeatureExtractor, AutoModel\n"
+            "from transformers.generation import GenerationMixin\n"
+            "import numpy, quran_muaalem, fastapi, uvicorn\n"
+            "print('imports OK')\n"
+        )
     result = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True
     )
@@ -222,7 +207,7 @@ def _verify_imports() -> bool:
 
 
 def ensure_deps():
-    if "transformers" in sys.modules:
+    if "transformers" in sys.modules and not FAKE_MODEL:
         loaded = getattr(sys.modules["transformers"], "__version__", "?")
         if loaded not in ("4.55.4", "4.57.6"):
             log(
@@ -232,6 +217,11 @@ def ensure_deps():
             )
     if _deps_satisfied() and _verify_imports():
         log("Pinned deps already satisfied.")
+        return
+    if FAKE_MODEL:
+        _pip_install(API_DEPS)
+        if not _verify_imports():
+            raise RuntimeError("backend runtime deps failed import check")
         return
     try:
         _pip_install(PINNED_DEPS)
@@ -256,257 +246,122 @@ def ensure_deps():
         )
 
 
-# ---------------------------------------------------------------- model
-def pick_device_dtype():
-    """GPU float16 on pre-Ampere (T4, Kaggle), bfloat16 on Ampere+,
-    float32 on CPU. Measured 2026-12-18: bfloat16 on T4 died in
-    LayerNorm ('expected scalar type Float but found BFloat16')."""
-    import torch
-
-    if not torch.cuda.is_available():
-        log("WARNING: no GPU visible; falling back to CPU (slow). "
-            "Enable Settings > Accelerator > GPU T4 x2 and Internet.")
-        return "cpu", torch.float32
-    override = os.environ.get("MUAALEM_GPU_DTYPE", "").strip().lower()
-    if override in ("float16", "fp16", "half"):
-        return "cuda", torch.float16
-    if override in ("bfloat16", "bf16"):
-        return "cuda", torch.bfloat16
-    if override in ("float32", "fp32"):
-        return "cuda", torch.float32
-    major, _minor = torch.cuda.get_device_capability(0)
-    return "cuda", (torch.bfloat16 if major >= 8 else torch.float16)
+# ---------------------------------------------------------------- backend
+def _is_backend_dir(path: Path) -> bool:
+    return (path / "app" / "main.py").is_file() and (
+        path / "app" / "config.py"
+    ).is_file()
 
 
-class Engine:
-    """Resident model + Hafs reference phonetizer. One inference at a
-    time (single GPU); extra requests queue on the lock. The API layer
-    additionally bounds how many requests may wait (see build_app)."""
+def _working_dir() -> Path:
+    kaggle = Path("/kaggle/working")
+    return kaggle if kaggle.is_dir() else Path.cwd()
 
-    def __init__(self):
-        self.device = "cpu"
-        self.dtype_name = "float32"
-        self.model = None
-        self.load_seconds = None
-        self.lock = threading.Lock()
 
-    def load(self):
-        import torch
-        from quran_muaalem import Muaalem
-
-        self.device, dtype = pick_device_dtype()
-        self.dtype_name = str(dtype).replace("torch.", "")
-        log(f"Loading {MODEL_ID} on {self.device} ({self.dtype_name}) ...")
-        t0 = time.perf_counter()
-        try:
-            self.model = Muaalem(
-                model_name_or_path=MODEL_ID, device=self.device, dtype=dtype
+def resolve_backend_dir() -> Path:
+    """Locate (or clone) the backend code; never a reimplementation."""
+    override = os.environ.get("ISGHAA_BACKEND_DIR", "").strip()
+    if override:
+        path = Path(override).expanduser()
+        if not _is_backend_dir(path):
+            raise RuntimeError(
+                "ISGHAA_BACKEND_DIR does not contain app/main.py; "
+                "point it at the repo's backend/ directory."
             )
-        except Exception as exc:  # noqa: BLE001
-            if self.device != "cuda" or dtype == torch.float32:
-                raise
-            log(f"GPU load failed in {self.dtype_name} ({exc!r}); "
-                "retrying float32.")
-            self.dtype_name = "float32"
-            self.model = Muaalem(
-                model_name_or_path=MODEL_ID, device=self.device,
-                dtype=torch.float32,
-            )
-        self.load_seconds = round(time.perf_counter() - t0, 2)
-        log(f"Model loaded in {self.load_seconds}s "
-            f"({self.device}, {self.dtype_name}).")
-
-    def analyze(self, wave, surah: int, ayah_start: int, ayah_end: int) -> dict:
-        from quran_transcript import (
-            Aya,
-            MoshafAttributes,
-            explain_error,
-            quran_phonetizer,
-        )
-
-        uthmani = " ".join(
-            Aya(sura_idx=surah, aya_idx=ayah).get().uthmani
-            for ayah in range(ayah_start, ayah_end + 1)
-        )
-        moshaf = MoshafAttributes(
-            rewaya="hafs",
-            madd_monfasel_len=2,
-            madd_mottasel_len=4,
-            madd_mottasel_waqf=4,
-            madd_aared_len=2,
-        )
-        reference = quran_phonetizer(
-            uthmani, moshaf, remove_spaces=True, sura_idx=surah
-        )
-        with self.lock:
-            t0 = time.perf_counter()
-            outs = self.model([wave], [reference], sampling_rate=SR)
-            latency_ms = round((time.perf_counter() - t0) * 1000)
-        if not outs:
-            raise RuntimeError("model returned no output")
-        out = outs[0]
-        errors = explain_error(
-            uthmani, reference.phonemes, out.phonemes.text, reference.mappings
-        )
-        error_dicts = [
-            json_safe(asdict(e) if is_dataclass(e) else dict(e))
-            for e in (errors or [])
-        ]
-        result = {
-            "latency_ms": latency_ms,
-            "predicted_phonemes": out.phonemes.text,
-            "reference_phonemes": reference.phonemes,
-            "errors": error_dicts[:MAX_ERRORS_RETURNED],
-            "error_count": len(error_dicts),
-            "sifat_count": len(out.sifat or []),
-        }
-        if len(error_dicts) > MAX_ERRORS_RETURNED:
-            result["errors_truncated"] = True
-        return result
-
-
-def json_safe(value):
-    """Recursively convert dataclasses/dicts/lists/objects to JSON-safe.
-    Unknown objects become a type name only, never a repr (a repr could
-    carry memory addresses or filesystem paths into the response)."""
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if is_dataclass(value):
-        return json_safe(asdict(value))
-    if isinstance(value, dict):
-        return {str(k): json_safe(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [json_safe(v) for v in value]
-    return type(value).__name__
-
-
-# ---------------------------------------------------------------- audio
-_ASF_GUID = bytes.fromhex("3026b2758e66cf11a6d900aa0062ce6c")
-
-
-def sniff_audio_format(data: bytes) -> str | None:
-    """Identify audio containers by magic bytes. Anything else (zip,
-    gzip, PDF, executables, plain text, ...) returns None and is
-    rejected before ffmpeg ever sees it, so archive/decompression
-    payloads cannot reach the decoder. The client-supplied filename
-    and Content-Type are never trusted."""
-    if len(data) < 4:
-        return None
-    head = data[:16]
-    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
-        return "wav"
-    if head[:3] == b"ID3" or head[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
-        return "mp3"
-    if head[:2] in (b"\xff\xf1", b"\xff\xf9"):
-        return "aac-adts"
-    if head[:4] == b"OggS":
-        return "ogg"
-    if head[:4] == b"fLaC":
-        return "flac"
-    if head[4:8] == b"ftyp":
-        return "mp4"  # m4a / mp4 / 3gp audio
-    if head[:4] == b"\x1a\x45\xdf\xa3":
-        return "webm"
-    if head[:4] == b"FORM" and head[8:12] in (b"AIFF", b"AIFC"):
-        return "aiff"
-    if head[:4] == b"caff":
-        return "caf"
-    if head[:5] == b"#!AMR":
-        return "amr"
-    if head[:16] == _ASF_GUID:
-        return "wma"
-    return None
-
-
-def decode_audio(data: bytes, max_seconds: int = MAX_AUDIO_SECONDS,
-                 ffmpeg_bin: str = "ffmpeg"):
-    """Decode uploaded audio to 16 kHz mono float32 numpy array.
-
-    ffmpeg first (authoritative for wav/mp3/m4a/opus/...), with the
-    decoded output hard-capped by -t so a small, highly compressed
-    file cannot expand into unbounded PCM in memory; stdlib WAV
-    fallback with linear resampling if ffmpeg is unavailable.
-    Raises ValueError with a generic message on undecodable input;
-    decoder diagnostics go to the server log only."""
-    import numpy as np
-
-    max_samples = (max_seconds + 1) * SR
-    if shutil.which(ffmpeg_bin) or os.path.sep in ffmpeg_bin:
-        try:
-            proc = subprocess.Popen(
-                [ffmpeg_bin, "-nostdin", "-v", "error", "-threads", "1",
-                 "-i", "pipe:0", "-map", "0:a:0", "-vn", "-sn", "-dn",
-                 "-ac", "1", "-ar", str(SR), "-t", str(max_seconds + 1),
-                 "-f", "f32le", "pipe:1"],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-            try:
-                stdout, stderr = proc.communicate(
-                    input=data, timeout=FFMPEG_TIMEOUT_SECONDS
-                )
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.communicate()
-                raise ValueError("audio decoding timed out") from None
-            if proc.returncode == 0 and stdout:
-                wave = np.frombuffer(stdout, dtype=np.float32).copy()
-                return wave[:max_samples]
-            log("ffmpeg decode failed:",
-                stderr.decode("utf-8", "replace")[:300])
-        except ValueError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            # ffmpeg missing/unrunnable: fall through to the WAV path.
-            log("ffmpeg unavailable, trying wav fallback:", repr(exc))
-
-    if sniff_audio_format(data) != "wav":
-        raise ValueError("could not decode audio")
+        log("Backend code: ISGHAA_BACKEND_DIR =", path)
+        return path
+    # Running inside a repo checkout (local contract test): the script
+    # lives in kaggle/, the backend in ../backend. In the notebook the
+    # cell has no __file__ in the repo, so this simply does not match.
     try:
-        with wavemod.open(io.BytesIO(data)) as wf:
-            rate, channels, width = (
-                wf.getframerate(), wf.getnchannels(), wf.getsampwidth()
+        sibling = Path(__file__).resolve().parent.parent / "backend"
+    except NameError:
+        sibling = None
+    if sibling is not None and _is_backend_dir(sibling):
+        log("Backend code: repo checkout at", sibling)
+        return sibling
+    dest = _working_dir() / "isghaa"
+    backend = dest / "backend"
+    if _is_backend_dir(backend) and (dest / ".git").is_dir():
+        log("Backend code: existing clone at", dest, "; updating ref", REPO_REF)
+        subprocess.check_call(
+            ["git", "-C", str(dest), "fetch", "--depth", "1", "origin", REPO_REF]
+        )
+        subprocess.check_call(
+            ["git", "-C", str(dest), "checkout", "--force", "FETCH_HEAD"]
+        )
+    else:
+        if dest.exists() and any(dest.iterdir()):
+            raise RuntimeError(
+                f"{dest} exists but is not an isghaa clone; remove it or "
+                "set ISGHAA_BACKEND_DIR."
             )
-            if not (4000 <= rate <= 192000) or not (1 <= channels <= 8):
-                raise ValueError("unsupported wav parameters")
-            # Read at most max_seconds+1 of audio, however long the
-            # header claims the file is.
-            frames = wf.readframes(min(wf.getnframes(), (max_seconds + 1) * rate))
-        if width == 1:  # 8-bit WAV is unsigned
-            audio = (np.frombuffer(frames, dtype=np.uint8).astype("float32")
-                     - 128.0) / 128.0
-        elif width == 2:
-            audio = (np.frombuffer(frames, dtype="<i2").astype("float32")
-                     / 32768.0)
-        elif width == 3:  # 24-bit little-endian
-            raw = np.frombuffer(frames, dtype=np.uint8).reshape(-1, 3)
-            vals = (raw[:, 0].astype("int32") | (raw[:, 1].astype("int32") << 8)
-                    | (raw[:, 2].astype("int32") << 16))
-            vals = np.where(vals >= 1 << 23, vals - (1 << 24), vals)
-            audio = vals.astype("float32") / float(1 << 23)
-        elif width == 4:
-            audio = (np.frombuffer(frames, dtype="<i4").astype("float32")
-                     / float(1 << 31))
-        else:
-            raise ValueError("unsupported wav sample width")
-        if channels > 1:
-            usable = (len(audio) // channels) * channels
-            audio = audio[:usable].reshape(-1, channels).mean(axis=1)
-        if rate != SR and len(audio):
-            n_out = int(round(len(audio) * SR / rate))
-            audio = np.interp(
-                np.linspace(0, len(audio) - 1, n_out),
-                np.arange(len(audio)), audio,
-            ).astype("float32")
-        return audio[:max_samples]
-    except ValueError:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        log("wav fallback decode error:", repr(exc))
-        raise ValueError("could not decode audio") from None
+        log(f"Cloning backend code: {REPO_URL} @ {REPO_REF} -> {dest}")
+        subprocess.check_call(
+            ["git", "clone", "--depth", "1", "--branch", REPO_REF,
+             REPO_URL, str(dest)]
+        )
+    if not _is_backend_dir(backend):
+        raise RuntimeError(
+            "cloned repo has no backend/app/main.py; wrong repo or ref?"
+        )
+    commit = subprocess.run(
+        ["git", "-C", str(dest), "rev-parse", "HEAD"],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    log("Backend commit:", commit or "(unknown)", "ref:", REPO_REF)
+    return backend
 
 
-# ---------------------------------------------------------------- guard
+def configure_backend_env(backend_dir: Path) -> None:
+    """Session-scoped backend settings. setdefault throughout: an
+    operator-provided value always wins, except the device-token
+    secret, which is generated fresh per session when unset and is
+    never printed (it mints device identities; the printed trial key
+    is a separate, lower-value gate credential)."""
+    tmp_dir = _working_dir() / "isghaa-tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    defaults = {
+        "ISGHAA_MODEL_BACKEND": "fake" if FAKE_MODEL else "muaalem",
+        "ISGHAA_MODEL_PATH": MODEL_ID,
+        "ISGHAA_MODEL_DEVICE": "auto",
+        "ISGHAA_MODEL_DTYPE": "auto",
+        "ISGHAA_MODEL_WARMUP": "1",
+        # One resident model on one card: serialize analyses, the
+        # backend queue holds the rest fairly instead of two forwards
+        # fighting over VRAM.
+        "ISGHAA_MAX_CONCURRENCY": "1",
+        # No metrics/admin surface through a public tunnel.
+        "ISGHAA_METRICS_ENABLED": "0",
+        # cloudflared is the sole ingress and appends the real client
+        # to X-Forwarded-For; the backend walks it from the right.
+        "ISGHAA_TRUSTED_PROXY_IPS": "127.0.0.1",
+        # Dedicated per-instance audio spool: startup sweep is exact.
+        "ISGHAA_TMP_DIR": str(tmp_dir),
+    }
+    for name, value in defaults.items():
+        os.environ.setdefault(name, value)
+    if not os.environ.get("ISGHAA_DEVICE_TOKEN_SECRET"):
+        os.environ["ISGHAA_DEVICE_TOKEN_SECRET"] = secrets.token_hex(32)
+    # The legacy shared token must not silently become a second,
+    # weaker auth path in the tunnel: device identity is the contract.
+    if os.environ.get("ISGHAA_API_TOKEN"):
+        log("WARNING: ISGHAA_API_TOKEN is set; the legacy shared-token "
+            "path will also be accepted by the backend. Unset it for "
+            "the pure device-identity contract.")
+    log(
+        "Backend env: model_backend=%s model=%s concurrency=%s "
+        "metrics=off tmp=%s"
+        % (
+            os.environ["ISGHAA_MODEL_BACKEND"],
+            MODEL_ID if not FAKE_MODEL else "(fake, labelled)",
+            os.environ["ISGHAA_MAX_CONCURRENCY"],
+            tmp_dir,
+        )
+    )
+
+
+# ---------------------------------------------------------------- gate
 class TokenBucketLimiter:
     """Per-key token bucket. Capacity = per-minute budget (burst),
     refill = budget/60 per second. State is pruned so a flood of
@@ -543,11 +398,12 @@ class TokenBucketLimiter:
 
 
 def _client_id(scope) -> str:
-    """Client identity for rate limiting. The server binds 127.0.0.1
-    only, so the sole ingress is cloudflared; Cloudflare's edge sets
-    CF-Connecting-IP and overwrites any client-supplied value, which
-    makes it usable here. X-Forwarded-For is not trusted. Falls back
-    to the socket peer (local health checks, tests)."""
+    """Client identity for gate rate limiting. The server binds
+    127.0.0.1 only, so the sole ingress is cloudflared; Cloudflare's
+    edge sets CF-Connecting-IP and overwrites any client-supplied
+    value, which makes it usable here. X-Forwarded-For is not trusted
+    at this layer (the backend applies its own trusted-proxy walk).
+    Falls back to the socket peer (local health checks, tests)."""
     for name, value in scope.get("headers", []):
         if name == b"cf-connecting-ip":
             try:
@@ -569,34 +425,34 @@ async def _send_json(send, status: int, payload: dict,
     await send({"type": "http.response.body", "body": body})
 
 
-class _BodyTooLarge(Exception):
-    pass
+def _error_envelope(code: str, message_ar: str, message_en: str) -> dict:
+    """The backend's uniform error shape, so the app parses gate
+    rejections exactly like backend rejections. The code is
+    deliberately NOT ``UNAUTHORIZED``: that code tells the app the
+    device token was rejected and triggers a re-registration, which
+    cannot fix a wrong trial key."""
+    return {"detail": {"code": code, "message_ar": message_ar,
+                       "message_en": message_en}}
 
 
-class GuardMiddleware:
-    """Auth + rate limiting + streaming body cap, enforced before the
-    app (and its multipart parser) sees the request:
+class TrialGateMiddleware:
+    """X-API-Key gate in front of the whole backend, checked before
+    the request body is read (the inner app never sees an ungated
+    request, so no upload is spooled for a wrong key). Failed auth is
+    rate limited per client and globally; the comparison is
+    constant-time on bytes, so non-ASCII keys cannot raise."""
 
-    - GET/HEAD /health: no auth, generous per-client rate limit.
-    - Everything else: X-API-Key required (constant-time compare on
-      bytes, so non-ASCII keys cannot raise). Failures are rate
-      limited per client and globally (429), otherwise 401.
-    - POST /analyze: per-client and global rate limits, Content-Length
-      pre-check, and a byte-counting receive wrapper so chunked or
-      lying clients still cannot spool more than the cap to disk.
-    """
-
-    def __init__(self, app, *, api_key: str, max_body_bytes: int,
-                 analyze_per_min: int, analyze_global_per_min: int,
-                 auth_fail_per_min: int, health_per_min: int):
+    def __init__(self, app, *, api_key: str,
+                 auth_fail_per_min: int | None = None):
         self.app = app
         self._key = api_key.encode()
-        self.max_body_bytes = max_body_bytes
-        self.analyze_limiter = TokenBucketLimiter(analyze_per_min)
-        self.analyze_global = TokenBucketLimiter(analyze_global_per_min)
-        self.auth_fail_limiter = TokenBucketLimiter(auth_fail_per_min)
-        self.auth_fail_global = TokenBucketLimiter(auth_fail_per_min * 30)
-        self.health_limiter = TokenBucketLimiter(health_per_min)
+        per_min = (
+            auth_fail_per_min
+            if auth_fail_per_min is not None
+            else _env_int("MUAALEM_RATE_AUTH_FAIL_PER_MIN", 10, 1, 600)
+        )
+        self.auth_fail_limiter = TokenBucketLimiter(per_min)
+        self.auth_fail_global = TokenBucketLimiter(per_min * 30)
 
     def _key_ok(self, scope) -> bool:
         for name, value in scope.get("headers", []):
@@ -609,109 +465,43 @@ class GuardMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        path, method = scope.get("path", ""), scope.get("method", "")
-        client = _client_id(scope)
-
-        if path == "/health" and method in ("GET", "HEAD"):
-            ok, retry = self.health_limiter.allow(client)
-            if not ok:
-                await self._too_many(send, retry)
-                return
+        if self._key_ok(scope):
             await self.app(scope, receive, send)
             return
-
-        if not self._key_ok(scope):
-            ok_client, retry_client = self.auth_fail_limiter.allow(client)
-            ok_global, retry_global = self.auth_fail_global.allow("global")
-            if not (ok_client and ok_global):
-                await self._too_many(send, max(retry_client, retry_global))
-            else:
-                await _send_json(send, 401, {"detail": "invalid API key"},
-                                 [(b"connection", b"close")])
+        client = _client_id(scope)
+        ok_client, retry_client = self.auth_fail_limiter.allow(client)
+        ok_global, retry_global = self.auth_fail_global.allow("global")
+        if not (ok_client and ok_global):
+            retry = max(1, math.ceil(max(retry_client, retry_global)))
+            await _send_json(
+                send, 429,
+                _error_envelope(
+                    "TRIAL_RATE_LIMITED",
+                    "محاولات كثيرة بمفتاح غير صحيح؛ انتظر قليلًا ثم أعد المحاولة.",
+                    "Too many attempts with a wrong key; wait a little "
+                    "and try again.",
+                ),
+                [(b"retry-after", str(retry).encode()),
+                 (b"connection", b"close")],
+            )
             return
-
-        if path == "/analyze" and method == "POST":
-            for name, value in scope.get("headers", []):
-                if name == b"content-length":
-                    try:
-                        declared = int(value)
-                    except ValueError:
-                        await _send_json(send, 400,
-                                         {"detail": "invalid Content-Length"})
-                        return
-                    if declared > self.max_body_bytes:
-                        await _send_json(
-                            send, 413,
-                            {"detail": "audio too large (25MB max)"},
-                            [(b"connection", b"close")])
-                        return
-                    break
-            ok_client, retry_client = self.analyze_limiter.allow(client)
-            ok_global, retry_global = self.analyze_global.allow("global")
-            if not (ok_client and ok_global):
-                await self._too_many(send, max(retry_client, retry_global))
-                return
-            state = {"too_large": False}
-            receive = self._capped_receive(receive, state)
-            response_started = False
-            swallowing = False
-
-            async def tracking_send(message):
-                nonlocal response_started, swallowing
-                if swallowing:
-                    return  # drop the app's parse-error response
-                if (state["too_large"]
-                        and message["type"] == "http.response.start"):
-                    # Starlette's multipart parser converts a receive
-                    # failure into a generic 400; the real cause is the
-                    # body cap, so answer 413 instead.
-                    swallowing = True
-                    response_started = True
-                    await _send_json(
-                        send, 413,
-                        {"detail": "audio too large (25MB max)"},
-                        [(b"connection", b"close")])
-                    return
-                if message["type"] == "http.response.start":
-                    response_started = True
-                await send(message)
-
-            try:
-                await self.app(scope, receive, tracking_send)
-            except _BodyTooLarge:
-                if response_started:
-                    raise
-                await _send_json(send, 413,
-                                 {"detail": "audio too large (25MB max)"},
-                                 [(b"connection", b"close")])
-            return
-
-        await self.app(scope, receive, send)
-
-    async def _too_many(self, send, retry_after: float):
         await _send_json(
-            send, 429, {"detail": "rate limit exceeded; retry later"},
-            [(b"retry-after", str(max(1, math.ceil(retry_after))).encode()),
-             (b"connection", b"close")])
-
-    def _capped_receive(self, receive, state: dict):
-        seen = 0
-
-        async def capped():
-            nonlocal seen
-            message = await receive()
-            if message["type"] == "http.request":
-                seen += len(message.get("body", b""))
-                if seen > self.max_body_bytes:
-                    state["too_large"] = True
-                    raise _BodyTooLarge
-            return message
-
-        return capped
+            send, 401,
+            _error_envelope(
+                "TRIAL_KEY_REJECTED",
+                "رفض خادم التجربة المفتاح. تأكد أنك نسخت مفتاح جلسة "
+                "Kaggle الحالية نفسها؛ كل جلسة جديدة لها عنوان ومفتاح جديدان.",
+                "The trial server rejected the key. Make sure you copied "
+                "the key from the current Kaggle session; each new "
+                "session has a new address and key.",
+            ),
+            [(b"connection", b"close")],
+        )
 
 
 class SecurityHeadersMiddleware:
-    """Security headers on every response, including guard errors."""
+    """Security headers on every response, including gate errors.
+    The backend sets its own; this fills any gap on gate responses."""
 
     _HEADERS = [
         (b"x-content-type-options", b"nosniff"),
@@ -722,7 +512,7 @@ class SecurityHeadersMiddleware:
          b"default-src 'none'; frame-ancestors 'none'"),
         (b"cross-origin-resource-policy", b"same-origin"),
         (b"permissions-policy",
-         b"camera=(), microphone=(), geolocation=()"),
+         b"camera=(), microphone=(), geolocation()"),
     ]
 
     def __init__(self, app):
@@ -746,238 +536,31 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
-# ---------------------------------------------------------------- API
-def _cors_origins_from_env() -> list[str]:
-    raw = os.environ.get("MUAALEM_CORS_ORIGINS", "").strip()
-    if not raw:
-        return []
-    origins = [o.strip() for o in raw.split(",") if o.strip()]
-    if "*" in origins or any(
-            not o.startswith(("http://", "https://")) for o in origins):
-        log("WARNING: ignoring MUAALEM_CORS_ORIGINS (wildcard or "
-            "malformed origin); CORS stays disabled.")
-        return []
-    return origins
+def build_app(backend_dir: Path | None = None, *,
+              api_key: str | None = None,
+              auth_fail_per_min: int | None = None):
+    """The real backend app, gated. Imported lazily: backend code and
+    fastapi only exist after ensure_deps()/resolve_backend_dir()."""
+    backend_dir = backend_dir or resolve_backend_dir()
+    configure_backend_env(backend_dir)
+    sys.path.insert(0, str(backend_dir))
+    # A stale `app` package from another checkout must not shadow the
+    # resolved backend (notebook re-runs in one kernel).
+    for name in [n for n in sys.modules
+                 if n == "app" or n.startswith("app.")]:
+        module_file = getattr(sys.modules[name], "__file__", "") or ""
+        if not module_file.startswith(str(backend_dir)):
+            del sys.modules[name]
+    from app.config import Settings
+    from app.main import create_app
 
-
-def build_app(engine, *, api_key: str | None = None,
-              max_upload_bytes: int = MAX_UPLOAD_BYTES,
-              max_audio_seconds: int = MAX_AUDIO_SECONDS,
-              max_ayahs: int = MAX_AYAHS_PER_REQUEST,
-              max_concurrent: int = MAX_CONCURRENT_ANALYZE,
-              queue_timeout: float = QUEUE_TIMEOUT_SECONDS,
-              analyze_per_min: int | None = None,
-              analyze_global_per_min: int | None = None,
-              auth_fail_per_min: int | None = None,
-              health_per_min: int | None = None,
-              cors_origins: list[str] | None = None):
-    from fastapi import (FastAPI, File, Form, Header, HTTPException,
-                         Request, UploadFile)
-    from fastapi.exceptions import RequestValidationError
-    from fastapi.middleware.cors import CORSMiddleware
-    from fastapi.responses import JSONResponse
-    from starlette.exceptions import HTTPException as StarletteHTTPException
-
-    key = api_key if api_key is not None else API_KEY
-    # Docs/OpenAPI disabled: no unauthenticated route inventory.
-    app = FastAPI(title="Isghaa Muaalem dev API (temporary Kaggle tunnel)",
-                  docs_url=None, redoc_url=None, openapi_url=None)
-    slots = threading.BoundedSemaphore(max_concurrent)
-
-    @app.exception_handler(RequestValidationError)
-    async def _validation_handler(_request: Request, _exc):
-        # Never echo submitted values back (FastAPI's default includes
-        # the offending input in the response body).
-        return JSONResponse(status_code=422,
-                            content={"detail": "invalid request parameters"})
-
-    @app.exception_handler(StarletteHTTPException)
-    async def _http_handler(_request: Request, exc):
-        detail = exc.detail if isinstance(exc.detail, str) else "error"
-        if exc.status_code == 404:
-            detail = "not found"
-        elif exc.status_code == 405:
-            detail = "method not allowed"
-        return JSONResponse(status_code=exc.status_code,
-                            content={"detail": detail},
-                            headers=getattr(exc, "headers", None))
-
-    @app.get("/health")
-    def health():
-        return {
-            "ok": True,
-            "ready": getattr(engine, "model", None) is not None,
-            "model": MODEL_ID,
-            "device": engine.device,
-            "dtype": engine.dtype_name,
-            "load_seconds": engine.load_seconds,
-            "temporary": True,
-            "note": "Dev tunnel inside a Kaggle session; dies with it.",
-        }
-
-    @app.post("/analyze")
-    def analyze(
-        file: UploadFile = File(...),
-        surah: int = Form(...),
-        ayah_start: int = Form(...),
-        ayah_end: int = Form(...),
-        riwaya: str = Form("hafs"),
-        x_api_key: str | None = Header(default=None),
-    ):
-        try:
-            return _analyze(file, surah, ayah_start, ayah_end, riwaya,
-                            x_api_key)
-        finally:
-            # Close the multipart spool file on every path (success,
-            # validation error, auth failure) so any on-disk temp copy
-            # of the audio is deleted immediately, never left to GC.
-            try:
-                file.file.close()
-            except Exception:  # noqa: BLE001
-                pass
-
-    def _analyze(file, surah, ayah_start, ayah_end, riwaya, x_api_key):
-        # Defense in depth: the guard middleware already authenticated
-        # before the body was read; re-check here in case the app is
-        # ever mounted without it.
-        if (not x_api_key
-                or not secrets.compare_digest(x_api_key.encode(),
-                                              key.encode())):
-            raise HTTPException(status_code=401, detail="invalid API key")
-        if riwaya.strip().lower() != "hafs":
-            raise HTTPException(
-                status_code=422,
-                detail="AI correction supports Hafs only for now",
-            )
-        if not 1 <= surah <= 114:
-            raise HTTPException(status_code=422, detail="invalid surah")
-        if not 1 <= ayah_start <= ayah_end <= AYAH_COUNTS[surah - 1]:
-            raise HTTPException(
-                status_code=422,
-                detail=f"invalid ayah range for surah {surah} "
-                       f"(1..{AYAH_COUNTS[surah - 1]})",
-            )
-        if ayah_end - ayah_start + 1 > max_ayahs:
-            raise HTTPException(
-                status_code=422,
-                detail=f"too many ayahs in one request (max {max_ayahs}); "
-                       "split the recitation into shorter segments",
-            )
-        try:
-            # Chunked read with a hard cap; the filename and declared
-            # content type are ignored entirely.
-            chunks, total = [], 0
-            while True:
-                chunk = file.file.read(1024 * 1024)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > max_upload_bytes:
-                    raise HTTPException(
-                        status_code=413,
-                        detail="audio too large (25MB max)")
-                chunks.append(chunk)
-            data = b"".join(chunks)
-            if not data:
-                raise HTTPException(status_code=422,
-                                    detail="empty audio upload")
-            if sniff_audio_format(data) is None:
-                raise HTTPException(
-                    status_code=422,
-                    detail="unsupported or invalid audio format")
-            try:
-                wave = decode_audio(data, max_seconds=max_audio_seconds)
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from None
-            finally:
-                data = b""  # drop the upload; nothing is stored
-            seconds = len(wave) / SR
-            if seconds < MIN_AUDIO_SECONDS:
-                raise HTTPException(status_code=422, detail="audio too short")
-            if seconds > max_audio_seconds:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"audio too long (max {max_audio_seconds}s); "
-                           "send shorter segments split at pauses",
-                )
-            import numpy as np
-
-            if not np.isfinite(wave).all():
-                raise HTTPException(status_code=422,
-                                    detail="invalid audio samples")
-            if float(abs(wave).max(initial=0.0)) < 1e-4:
-                raise HTTPException(status_code=422,
-                                    detail="audio is silent")
-            wave = np.clip(wave, -1.0, 1.0)
-            if not slots.acquire(timeout=queue_timeout):
-                raise HTTPException(
-                    status_code=503,
-                    detail="analysis busy; retry shortly",
-                    headers={"Retry-After": "5"},
-                )
-            try:
-                result = engine.analyze(wave, surah, ayah_start, ayah_end)
-            finally:
-                slots.release()
-        except HTTPException:
-            raise
-        except Exception:  # noqa: BLE001
-            # Full traceback to the server log only; the client gets a
-            # generic message plus an id to quote when reporting.
-            error_id = secrets.token_hex(4)
-            log(f"analyze failed (error_id={error_id}):")
-            traceback.print_exc()
-            raise HTTPException(
-                status_code=500,
-                detail=f"model analysis failed (error_id={error_id})",
-            ) from None
-        return {
-            "ok": True,
-            "model": MODEL_ID,
-            "device": engine.device,
-            "dtype": engine.dtype_name,
-            "surah": surah,
-            "ayah_start": ayah_start,
-            "ayah_end": ayah_end,
-            "riwaya": "hafs",
-            "audio_seconds": round(seconds, 2),
-            **result,
-            "advisory_ar": AI_ADVISORY_AR,
-            "advisory_en": AI_ADVISORY_EN,
-        }
-
-    # Middleware order: last added is outermost. Guard first (innermost
-    # of the three), then security headers wrap its error responses,
-    # then CORS (only if an explicit allowlist is configured) so
-    # preflight requests are answered before auth.
-    app.add_middleware(
-        GuardMiddleware,
-        api_key=key,
-        max_body_bytes=max_upload_bytes + BODY_OVERHEAD_BYTES,
-        analyze_per_min=(analyze_per_min if analyze_per_min is not None
-                         else _env_int("MUAALEM_RATE_ANALYZE_PER_MIN",
-                                       20, 1, 600)),
-        analyze_global_per_min=(
-            analyze_global_per_min if analyze_global_per_min is not None
-            else _env_int("MUAALEM_RATE_ANALYZE_GLOBAL_PER_MIN", 60, 1, 3600)),
-        auth_fail_per_min=(auth_fail_per_min if auth_fail_per_min is not None
-                           else _env_int("MUAALEM_RATE_AUTH_FAIL_PER_MIN",
-                                         10, 1, 600)),
-        health_per_min=(health_per_min if health_per_min is not None
-                        else _env_int("MUAALEM_RATE_HEALTH_PER_MIN",
-                                      120, 1, 3600)),
+    backend_app = create_app(Settings.from_env())
+    gated = TrialGateMiddleware(
+        backend_app,
+        api_key=api_key if api_key is not None else API_KEY,
+        auth_fail_per_min=auth_fail_per_min,
     )
-    app.add_middleware(SecurityHeadersMiddleware)
-    origins = cors_origins if cors_origins is not None else _cors_origins_from_env()
-    if origins:
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=origins,
-            allow_credentials=False,
-            allow_methods=["GET", "POST"],
-            allow_headers=["X-API-Key", "Content-Type"],
-        )
-    return app
+    return SecurityHeadersMiddleware(gated)
 
 
 # ---------------------------------------------------------------- tunnel
@@ -1008,9 +591,7 @@ def ensure_cloudflared() -> str:
     )
     if arch is None:
         raise RuntimeError(f"unsupported architecture: {platform.machine()}")
-    dest = Path("/kaggle/working/cloudflared")
-    if not dest.parent.is_dir():
-        dest = Path("cloudflared")
+    dest = _working_dir() / "cloudflared"
     if _cloudflared_ok(dest):
         return str(dest)
     url = (
@@ -1070,76 +651,143 @@ def start_tunnel(port: int) -> tuple[subprocess.Popen, str | None]:
     return proc, url_holder.get("url")
 
 
-def wait_for_health(port: int, timeout: float = 60) -> bool:
+def _local_get(port: int, path: str, api_key: str, timeout: float = 3):
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        headers={"X-API-Key": api_key},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read().decode() or "{}")
+    except urllib.error.HTTPError as exc:
+        # /ready answers 503 while warming/failed; the body still
+        # carries warmup_state, which the watcher needs.
+        try:
+            return exc.code, json.loads(exc.read().decode() or "{}")
+        except Exception:  # noqa: BLE001
+            return exc.code, {}
+
+
+def wait_for_health(port: int, api_key: str, timeout: float = 120) -> bool:
+    """Liveness only: /health answers while the model still loads.
+    Readiness is watched separately so the banner (URL + key) can be
+    copied while weights download; the app's connection test reports
+    'model still loading' honestly in the meantime."""
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
-            with urllib.request.urlopen(
-                f"http://127.0.0.1:{port}/health", timeout=3
-            ) as resp:
-                if resp.status == 200:
-                    return True
+            status, _body = _local_get(port, "/health", api_key)
+            if status == 200:
+                return True
         except Exception:  # noqa: BLE001
             time.sleep(1)
     return False
 
 
+def watch_readiness(port: int, api_key: str, stop: threading.Event):
+    """Log once when warmup finishes (or fails), so the notebook
+    output says plainly when analysis will actually run."""
+    while not stop.is_set():
+        try:
+            status, body = _local_get(port, "/ready", api_key)
+            if status == 200 and body.get("model_ready"):
+                compute = body.get("compute") or {}
+                log(
+                    "MODEL READY: backend=%s fake=%s device=%s dtype=%s. "
+                    "Analysis is live through the tunnel."
+                    % (
+                        body.get("model_backend"),
+                        body.get("is_fake_model"),
+                        compute.get("device"),
+                        compute.get("dtype"),
+                    )
+                )
+                return
+            if body.get("warmup_state") == "failed":
+                log("MODEL WARMUP FAILED: /ready reports warmup_state="
+                    "failed; analysis will refuse with MODEL_NOT_READY. "
+                    "Check the log above, fix the cause, restart the "
+                    "session.")
+                return
+        except Exception:  # noqa: BLE001
+            pass
+        stop.wait(5)
+
+
 def print_banner(public_url: str | None, api_key: str):
     """Print the connection banner. The API key appears exactly once;
-    the curl example uses a placeholder so the key is not repeated
-    into notebook outputs/logs."""
+    curl examples use a placeholder so the key is not repeated into
+    notebook outputs/logs."""
     print("\n" + "=" * 64, flush=True)
+    if FAKE_MODEL:
+        print("WARNING: FAKE MODEL MODE (MUAALEM_TUNNEL_FAKE_MODEL=1). "
+              "Results are labelled is_fake=true and say nothing about "
+              "recitation. Local contract test only.", flush=True)
     if public_url:
-        print("PUBLIC DEV API URL:", public_url, flush=True)
+        print("PUBLIC TRIAL API URL:", public_url, flush=True)
     else:
         print("WARNING: tunnel URL not detected yet; watch "
               "[cloudflared] lines above for the trycloudflare URL.",
               flush=True)
     print("API KEY (X-API-Key header):", api_key, flush=True)
-    print("Health:  GET  /health", flush=True)
-    print("Analyze: POST /analyze  multipart file + surah + ayah_start "
-          "+ ayah_end", flush=True)
+    print("In the app: drawer -> «إعدادات تجربة التحليل» -> paste the "
+          "URL and key -> save -> «اختبار الاتصال», then analyze from "
+          "tasmee. The model may still be loading; the connection "
+          "test says so until MODEL READY appears here.", flush=True)
+    print("Backend contract: GET /health, GET /ready, "
+          "POST /v1/devices/register, POST /v1/analyze (202 job), "
+          "GET /v1/jobs/{id}. Hafs only.", flush=True)
     if public_url:
         print(
             "Example (replace YOUR_API_KEY with the key above):\n"
-            f'  curl {public_url}/health\n'
-            '  curl -H "X-API-Key: YOUR_API_KEY" '
-            "-F file=@recitation.wav -F surah=1 -F ayah_start=1 "
-            f"-F ayah_end=7 {public_url}/analyze",
+            f'  curl -H "X-API-Key: YOUR_API_KEY" {public_url}/health\n'
+            f'  curl -X POST -H "X-API-Key: YOUR_API_KEY" '
+            f"{public_url}/v1/devices/register\n"
+            "  # then POST /v1/analyze with BOTH headers:\n"
+            '  #   -H "X-API-Key: YOUR_API_KEY" '
+            '-H "Authorization: Bearer DEVICE_TOKEN"\n'
+            "  #   -F file=@recitation.wav -F surah=1 "
+            "-F ayah_start=1 -F ayah_end=7 -F riwaya=hafs",
             flush=True,
         )
     print("TEMPORARY: this URL/key die when the Kaggle session ends "
-          "(max 12h, idle timeout, or GPU quota). Dev only.",
-          flush=True)
+          "(max 12h, idle timeout, or GPU quota). Trial/dev only, "
+          "never production. Close the session when done so the "
+          "weekly GPU quota is not burned.", flush=True)
     print("=" * 64 + "\n", flush=True)
 
 
 def main():
     ensure_deps()
-    engine = Engine()
-    engine.load()
+    backend_dir = resolve_backend_dir()
+    app = build_app(backend_dir, api_key=API_KEY)
 
     import uvicorn
 
-    app = build_app(engine, api_key=API_KEY)
     server = uvicorn.Server(
         uvicorn.Config(
             app,
             host="127.0.0.1",  # localhost only; ingress is cloudflared
             port=PORT,
             log_level="info",
-            access_log=False,
+            access_log=False,  # job ids/tokens stay out of access logs
             server_header=False,
             limit_concurrency=32,
             timeout_keep_alive=5,
-            proxy_headers=False,  # do not trust X-Forwarded-* headers
+            proxy_headers=False,  # backend does its own trusted-proxy walk
         )
     )
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
-    if not wait_for_health(PORT):
-        raise RuntimeError("local API did not become healthy; see log above")
-    log(f"Local API healthy on http://127.0.0.1:{PORT}")
+    if not wait_for_health(PORT, API_KEY):
+        raise RuntimeError("local backend did not become healthy; see log above")
+    log(f"Local backend healthy on http://127.0.0.1:{PORT} "
+        "(model warmup continues in the background)")
+
+    stop = threading.Event()
+    threading.Thread(
+        target=watch_readiness, args=(PORT, API_KEY, stop), daemon=True
+    ).start()
 
     tunnel_proc, public_url = start_tunnel(PORT)
     print_banner(public_url, API_KEY)
@@ -1150,7 +798,7 @@ def main():
     try:
         while True:
             if not thread.is_alive():
-                raise RuntimeError("API server thread died; see log above")
+                raise RuntimeError("backend server thread died; see log above")
             if tunnel_proc.poll() is not None:
                 log("WARNING: cloudflared exited; tunnel is down. "
                     f"Restarting in {restart_delay}s for a new URL "
@@ -1159,12 +807,13 @@ def main():
                 restart_delay = min(restart_delay * 2, 300)
                 tunnel_proc, public_url = start_tunnel(PORT)
                 if public_url:
-                    log("NEW PUBLIC DEV API URL:", public_url)
+                    log("NEW PUBLIC TRIAL API URL:", public_url)
                     restart_delay = 15
             time.sleep(15)
     except KeyboardInterrupt:
-        log("Stopping dev API tunnel.")
+        log("Stopping trial API tunnel.")
     finally:
+        stop.set()
         if tunnel_proc.poll() is None:
             tunnel_proc.terminate()
         server.should_exit = True

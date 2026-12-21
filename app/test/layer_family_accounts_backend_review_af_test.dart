@@ -11,6 +11,7 @@ import 'package:http/testing.dart';
 import 'package:muaalem_app/account_auth.dart';
 import 'package:muaalem_app/analysis_client.dart';
 import 'package:muaalem_app/dev_endpoint.dart';
+import 'package:muaalem_app/device_identity.dart';
 
 void main() {
   group('safeMultipartFilename', () {
@@ -42,32 +43,48 @@ void main() {
     });
   });
 
-  test('نفق التطوير ينقّي اسم الملف كعميل الإنتاج', () async {
+  test('عميل خادم التجربة ينقّي اسم الملف ويرسل مفتاح البوابة', () async {
     late http.BaseRequest seen;
-    final client = DevTunnelClient(
+    final client = buildTrialAnalysisClient(
       const DevEndpointSettings(
         baseUrl: 'https://tunnel.example.invalid',
-        apiKey: 'test-key',
+        apiKey: 'test-trial-key-not-real',
       ),
       httpClient: MockClient((request) async {
         seen = request;
         return http.Response(
           jsonEncode({
-            'ok': true,
-            'surah': 1,
-            'ayah_start': 1,
-            'ayah_end': 1,
-            'riwaya': 'hafs',
-            'errors': <dynamic>[],
-            'error_count': 0,
+            'job_id': 'job-1',
+            'status': 'queued',
+            'priority': 'normal',
+            'over_quota': false,
+            'queue_position': 1,
+            'poll_url': '/v1/jobs/job-1',
+            'idempotent_replay': false,
+            'quota': {
+              'daily_limit_minutes': 30.0,
+              'used_minutes': 0.5,
+              'remaining_minutes': 29.5,
+              'over_quota': false,
+              'quota_day': '2026-12-21',
+            },
+            'message_ar': 'استُلم',
+            'message_en': 'queued',
           }),
-          200,
+          202,
           headers: {'content-type': 'application/json'},
         );
       }),
+      deviceTokenStore: MemoryDeviceTokenStore(
+        DeviceIdentity(
+          deviceId: 'a' * 32,
+          token: 'v1.test-token',
+          expiresAt: DateTime.now().add(const Duration(days: 1)),
+        ),
+      ),
     );
     addTearDown(client.close);
-    await client.analyzeBytes(
+    await client.submitBytes(
       bytes: const [1],
       filename: '/tmp/\u0000\u001f"',
       surah: 1,
@@ -77,6 +94,8 @@ void main() {
     final body = (seen as http.Request).body;
     expect(body, contains('filename="recitation.wav"'));
     expect(body, isNot(contains('\u0000')));
+    expect(seen.headers['x-api-key'], 'test-trial-key-not-real');
+    expect(seen.headers['authorization'], 'Bearer v1.test-token');
   });
 
   test('انتهاء جلسة ضخم يُرفض FormatException لا انهيارًا', () {

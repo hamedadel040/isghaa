@@ -11,7 +11,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:muaalem_app/analysis_client.dart';
 import 'package:muaalem_app/circles.dart';
 import 'package:muaalem_app/content_packs.dart';
-import 'package:muaalem_app/dev_endpoint.dart';
 import 'package:muaalem_app/error_report.dart';
 import 'package:muaalem_app/family.dart';
 import 'package:muaalem_app/i18n.dart';
@@ -199,27 +198,22 @@ void main() {
     });
 
     test('speech-error حذف is Omission, not the Delete button', () {
-      DevRecitationError error(String kind) => DevRecitationError(
-        uthmaniPos: const [],
-        phPos: const [],
-        errorType: 'normal',
-        speechErrorType: kind,
-        expectedPhonemes: '',
-        predictedPhonemes: '',
-        expectedLength: 0,
-        predictedLength: 0,
-        expectedTashkeel: null,
-        predictedTashkeel: null,
-        raw: const {},
+      // تسميات أخطاء التلاوة تأتي الآن من رسائل الباك إند نفسه
+      // (message_en) في تقرير التحليل، لا من عميل نفق قديم؛ و«حذف»
+      // في واجهة التطبيق زرّ حذف، فلا تخلط الترجمة بينهما.
+      const omission = RecitationErrorReport(
+        ayah: 1,
+        type: 'delete',
+        severity: 'high',
+        messageAr: 'حذف حرف',
+        messageEn: 'Omission of a letter',
+        wordIndex: 0,
+        isFake: false,
       );
-      expect(error('delete').labelFor(AppLanguage.en), startsWith('Omission'));
-      expect(error('insert').labelFor(AppLanguage.en), startsWith('Addition'));
-      expect(
-        error('replace').labelFor(AppLanguage.en),
-        startsWith('Substitution'),
-      );
-      expect(error('delete').labelFor(AppLanguage.ar), startsWith('حذف'));
+      expect(omission.messageEn, startsWith('Omission'));
       expect(kEnglishUi['حذف'], 'Delete');
+      expect(kEnglishUi['زيادة'], 'Addition');
+      expect(kEnglishUi['إبدال'], 'Substitution');
     });
   });
 

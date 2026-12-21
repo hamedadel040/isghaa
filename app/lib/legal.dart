@@ -17,7 +17,7 @@
 ///   البيانات»؛ لا يُحذف تلقائيًا بعد التحليل.
 /// - سجلّ ملحوظات التسميع الشخصي (error_stats.dart) محلي فقط:
 ///   من تقارير تحليل حقيقية لحفص أو علامات يدوية، والتجريبي
-///   ونفق التطوير لا يدخلانه، ولا يُرسل لأي خادم.
+///   وخادم تجربة التحليل لا يدخلانه، ولا يُرسل لأي خادم.
 /// - عند طلب التحليل يُرفع الصوت + نطاق الآيات (+ معرّف حصة اختياري
 ///   إن ضُبط) إلى خدمة التحليل؛ الباك إند الحالي يكتب الصوت ملفًا
 ///   مؤقتًا ويحذفه بعد انتهاء المهمة/الرفض، لكن نتيجة المهمة
@@ -314,11 +314,16 @@ const List<LegalSection> kPrivacySections = [
         'موقعك ولا تقدمك ولا بيانات عائلتك مع طلب التحليل. '
         'عنوان خدمة التحليل الافتراضي في الكود محلي للتطوير في '
         'debug فقط؛ لا خدمة إنتاج مضبوطة بعد، وبناء الإصدار '
-        'بلا عنوان مضبوط يرفض الرفع محليًا. نفق التطوير المؤقت '
-        'في debug فقط: إن أدخلت عنوانه ومفتاحه بنفسك يُحفظان '
-        'على جهازك فقط (ولا يدخلان النسخة الاحتياطية) ويُرسل '
-        'الصوت ونطاق الآيات ومفتاحك ومفتاح منع تكرار (النفق الحالي يتجاهله) إلى العنوان الذي اخترته، واختبار الاتصال بضغطتك يتصل به بلا مفتاح ولا صوت فيكشف عنوان IP كأي طلب شبكة؛ في بناء الإصدار لا '
-        'شاشة نفق وأي بقايا debug تُمسح تلقائيًا.',
+        'بلا عنوان مضبوط يرفض الرفع محليًا. خادم تجربة التحليل '
+        'المؤقت يوجد في debug ونسخة التجربة فقط: إن أدخلت عنوانه '
+        'ومفتاحه بنفسك يُحفظان على جهازك فقط (المفتاح في مخزن '
+        'المنصة الآمن، ولا يدخلان النسخة الاحتياطية) ويُرسل '
+        'الصوت ونطاق الآيات ومفتاح البوابة وهوية جهاز تجربة '
+        'منفصلة ومفتاح منع تكرار إلى العنوان الذي اخترته، '
+        'واختبار الاتصال بضغطتك يتصل به بمفتاح البوابة وبلا صوت '
+        'فيكشف عنوان IP كأي طلب شبكة؛ في النسخة العادية لا شاشة '
+        'تجربة وأي بقايا تجربة تُمسح تلقائيًا، وبلا إدخال لا '
+        'يُرسل شيء.',
     titleEn: 'What is sent when you request analysis',
     bodyEn:
         'No audio is uploaded unless you request analysis '
@@ -346,14 +351,20 @@ const List<LegalSection> kPrivacySections = [
         'development one in debug only; no production service '
         'is configured yet, and a release build with no '
         'configured address refuses upload locally. The '
-        'temporary development tunnel exists in debug only: if '
-        'you enter its address and key yourself they are stored '
-        'only on your device (never in backups) and audio, ayah range, your key, and an anti-duplicate key (which the current tunnel ignores) go '
-        'to the address you chose; the connection test, at your tap, contacts it with no key and no audio, revealing your IP as any network request does; release builds have no '
-        'tunnel screen and any debug leftovers are wiped '
-        'automatically.',
+        'temporary trial analysis server exists in debug and '
+        'trial builds only: if you enter its address and key '
+        'yourself they are stored only on your device (the key '
+        'in platform secure storage, never in backups) and '
+        'audio, ayah range, the gate key, a separate trial '
+        'device identity, and an anti-duplicate key go to the '
+        'address you chose; the connection test, at your tap, '
+        'contacts it with the gate key and no audio, revealing '
+        'your IP as any network request does; ordinary builds '
+        'have no trial screen, any trial leftovers are wiped '
+        'automatically, and with nothing entered nothing is '
+        'sent.',
     titleId: 'Apa yang dikirim saat Anda meminta analisis',
-    bodyId: 'Tidak ada audio yang diunggah kecuali Anda sendiri meminta analisis. Kemudian aplikasi mengirim: berkas rekaman, rentang surah dan ayat serta riwayat (hanya Hafs untuk koreksi AI), durasi audio bila diperlukan, kunci antiduplikat acak yang hanya disimpan dalam memori aplikasi (Idempotency-Key); server hanya menyimpan hash-nya, beserta hash sidik jari rekaman dan identitas, selama 24 jam secara bawaan agar unggahan ulang mengembalikan pekerjaan asli Anda tanpa biaya kuota kedua, dan — hanya pada analisis pertama Anda — identitas perangkat anonim yang didaftarkan ke layanan analisis: pengenal acak yang dibuat server tanpa akun dan tanpa data pribadi, yang tokennya disimpan di penyimpanan aman perangkat Anda dan dilampirkan pada permintaan analisis untuk kuota harian dan kepemilikan pekerjaan. Tidak ada yang didaftarkan saat Anda sekadar membuka aplikasi atau tanpa analisis, dan X-Client-Id lama tidak dikirim bersama token perangkat. Nama berkas yang diunggah berasal dari nama berkas rekaman lokal (stempel waktu). Lokasi, kemajuan, dan data keluarga Anda tidak dikirim bersama permintaan analisis. Alamat analisis bawaan dalam kode adalah alamat pengembangan lokal hanya dalam debug; belum ada layanan produksi yang dikonfigurasi, dan build rilis tanpa alamat yang dikonfigurasi menolak unggahan secara lokal. Terowongan pengembangan sementara hanya ada dalam debug: jika Anda sendiri memasukkan alamat dan kuncinya, keduanya hanya tersimpan di perangkat Anda (tidak pernah dalam cadangan) dan audio, rentang ayat, kunci Anda, dan kunci antiduplikat (yang diabaikan terowongan saat ini) pergi ke alamat yang Anda pilih; uji koneksi, atas ketukan Anda, menghubunginya tanpa kunci dan tanpa audio, mengungkapkan IP Anda sebagaimana permintaan jaringan mana pun; build rilis tidak memiliki layar terowongan dan sisa debug apa pun dihapus otomatis.',
+    bodyId: 'Tidak ada audio yang diunggah kecuali Anda sendiri meminta analisis. Kemudian aplikasi mengirim: berkas rekaman, rentang surah dan ayat serta riwayat (hanya Hafs untuk koreksi AI), durasi audio bila diperlukan, kunci antiduplikat acak yang hanya disimpan dalam memori aplikasi (Idempotency-Key); server hanya menyimpan hash-nya, beserta hash sidik jari rekaman dan identitas, selama 24 jam secara bawaan agar unggahan ulang mengembalikan pekerjaan asli Anda tanpa biaya kuota kedua, dan — hanya pada analisis pertama Anda — identitas perangkat anonim yang didaftarkan ke layanan analisis: pengenal acak yang dibuat server tanpa akun dan tanpa data pribadi, yang tokennya disimpan di penyimpanan aman perangkat Anda dan dilampirkan pada permintaan analisis untuk kuota harian dan kepemilikan pekerjaan. Tidak ada yang didaftarkan saat Anda sekadar membuka aplikasi atau tanpa analisis, dan X-Client-Id lama tidak dikirim bersama token perangkat. Nama berkas yang diunggah berasal dari nama berkas rekaman lokal (stempel waktu). Lokasi, kemajuan, dan data keluarga Anda tidak dikirim bersama permintaan analisis. Alamat analisis bawaan dalam kode adalah alamat pengembangan lokal hanya dalam debug; belum ada layanan produksi yang dikonfigurasi, dan build rilis tanpa alamat yang dikonfigurasi menolak unggahan secara lokal. Server analisis uji coba sementara hanya ada dalam build debug dan uji coba: jika Anda sendiri memasukkan alamat dan kuncinya, keduanya hanya tersimpan di perangkat Anda (kunci di penyimpanan aman platform, tidak pernah dalam cadangan) dan audio, rentang ayat, kunci gerbang, identitas perangkat uji coba terpisah, dan kunci antiduplikat pergi ke alamat yang Anda pilih; uji koneksi, atas ketukan Anda, menghubunginya dengan kunci gerbang dan tanpa audio, mengungkapkan IP Anda sebagaimana permintaan jaringan mana pun; build biasa tidak memiliki layar uji coba, sisa uji coba apa pun dihapus otomatis, dan tanpa masukan tidak ada yang dikirim.',
   ),
   LegalSection(
     titleAr: 'ماذا يفعل الباك إند الحالي بالصوت',
@@ -518,7 +529,7 @@ const List<LegalSection> kPrivacySections = [
         'ملف مشفّر بكلمة مرور تختارها بتشفير قياسي (Argon2id + '
         'XChaCha20-Poly1305، صيغة v2) يشمل بياناتك المحلية '
         'المعروفة (ومنها الموقع والعائلة والأطفال) ولا يشمل '
-        'أبدًا عنوان/مفتاح نفق التطوير ولا توكن هوية الجهاز '
+        'أبدًا عنوان/مفتاح خادم التجربة ولا توكن هوية الجهاز '
         'ولا ملفات الصوت نفسها ولا حزم المحتوى ومانيفستها؛ '
         'نسيان كلمة المرور يعني تعذّر الاستعادة نهائيًا، فاحفظ '
         'الملف وكلمة المرور منفصلين. النسخ القديمة غير المشفّرة '
@@ -544,7 +555,7 @@ const List<LegalSection> kPrivacySections = [
         '(Argon2id + ChaCha20-Poly1305). Any file you share '
         'yourself leaves the app\'s control.',
     titleId: 'Cadangan dan ekspor ada di tangan Anda',
-    bodyId: 'Cadangan lokal yang Anda buat di Pengaturan adalah berkas terenkripsi dengan kata sandi pilihan Anda, menggunakan enkripsi standar (Argon2id + XChaCha20-Poly1305, format v2), berisi data lokal Anda yang dikenal (termasuk lokasi, keluarga, dan data anak), tidak pernah alamat/kunci terowongan pengembangan, tidak pernah token identitas perangkat, dan tidak pernah berkas audio itu sendiri, dan tidak pernah paket konten atau manifesnya; melupakan kata sandi membuat pemulihan mustahil, jadi simpan berkas dan kata sandi terpisah. Cadangan lama tanpa enkripsi (v1) diimpor hanya untuk migrasi, dengan peringatan, dan tidak pernah dibuat lagi. Ekspor keluarga terpisah dan terlindungi kata sandi dengan enkripsi standar (Argon2id + ChaCha20-Poly1305). Berkas apa pun yang Anda bagikan sendiri keluar dari kendali aplikasi.',
+    bodyId: 'Cadangan lokal yang Anda buat di Pengaturan adalah berkas terenkripsi dengan kata sandi pilihan Anda, menggunakan enkripsi standar (Argon2id + XChaCha20-Poly1305, format v2), berisi data lokal Anda yang dikenal (termasuk lokasi, keluarga, dan data anak), tidak pernah alamat/kunci server uji coba, tidak pernah token identitas perangkat, dan tidak pernah berkas audio itu sendiri, dan tidak pernah paket konten atau manifesnya; melupakan kata sandi membuat pemulihan mustahil, jadi simpan berkas dan kata sandi terpisah. Cadangan lama tanpa enkripsi (v1) diimpor hanya untuk migrasi, dengan peringatan, dan tidak pernah dibuat lagi. Ekspor keluarga terpisah dan terlindungi kata sandi dengan enkripsi standar (Argon2id + ChaCha20-Poly1305). Berkas apa pun yang Anda bagikan sendiri keluar dari kendali aplikasi.',
   ),
   LegalSection(
     titleAr: 'الحذف والتحكم',

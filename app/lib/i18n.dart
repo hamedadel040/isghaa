@@ -13,7 +13,8 @@
 //   about reading position/bookmarks, not UI prefs).
 // * No account, no network: language choice never leaves the device.
 
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'trial_gate.dart';
+
 import 'package:flutter/services.dart'
     show TextEditingValue, TextInputFormatter;
 import 'package:material_ui/material_ui.dart';
@@ -368,6 +369,8 @@ class AppStrings {
     required this.mushafTabJuz,
     required this.mushafTabBookmarks,
     required this.mushafTabPages,
+    required this.mushafContinuePageTemplate,
+    required this.mushafStartFirstPage,
     required this.mushafIndex,
     required this.mushafNoBookmarks,
     required this.mushafBookmarkTooltip,
@@ -672,11 +675,6 @@ class AppStrings {
     required this.tasmeeAyahHidden,
     required this.tasmeeAyahHiddenHint,
     required this.tasmeeDeleteRecording,
-    required this.tasmeeDevAnalyzing,
-    required this.tasmeeDevError,
-    required this.tasmeeDevErrorsTemplate,
-    required this.tasmeeDevNoErrors,
-    required this.tasmeeDevResultTitle,
     required this.tasmeeDevTunnelSuffix,
     required this.tasmeeExpectedHeardTemplate,
     required this.tasmeeExpectedLengthTemplate,
@@ -749,6 +747,10 @@ class AppStrings {
     required this.tasmeeSurah,
     required this.tasmeeSurahOptionTemplate,
     required this.tasmeeToAyah,
+    required this.drawerGroupLearn,
+    required this.drawerGroupPractice,
+    required this.drawerGroupFamily,
+    required this.drawerGroupApp,
     required this.drawerUnifiedSearchTitle,
     required this.drawerUnifiedSearchSubtitle,
     required this.drawerHadithTitle,
@@ -905,6 +907,8 @@ class AppStrings {
   final String mushafTabJuz;
   final String mushafTabBookmarks;
   final String mushafTabPages;
+  final String mushafContinuePageTemplate;
+  final String mushafStartFirstPage;
   final String mushafIndex;
   final String mushafNoBookmarks;
   final String mushafBookmarkTooltip;
@@ -1209,11 +1213,6 @@ class AppStrings {
   final String tasmeeAyahHidden;
   final String tasmeeAyahHiddenHint;
   final String tasmeeDeleteRecording;
-  final String tasmeeDevAnalyzing;
-  final String tasmeeDevError;
-  final String tasmeeDevErrorsTemplate;
-  final String tasmeeDevNoErrors;
-  final String tasmeeDevResultTitle;
   final String tasmeeDevTunnelSuffix;
   final String tasmeeExpectedHeardTemplate;
   final String tasmeeExpectedLengthTemplate;
@@ -1290,6 +1289,10 @@ class AppStrings {
   final String tasmeeSurah;
   final String tasmeeSurahOptionTemplate;
   final String tasmeeToAyah;
+  final String drawerGroupLearn;
+  final String drawerGroupPractice;
+  final String drawerGroupFamily;
+  final String drawerGroupApp;
   final String drawerUnifiedSearchTitle;
   final String drawerUnifiedSearchSubtitle;
   final String drawerHadithTitle;
@@ -1441,6 +1444,8 @@ class AppStrings {
     'mushafTabBookmarks': mushafTabBookmarks,
     'mushafTabJuz': mushafTabJuz,
     'mushafTabPages': mushafTabPages,
+    'mushafContinuePageTemplate': mushafContinuePageTemplate,
+    'mushafStartFirstPage': mushafStartFirstPage,
     'mushafIndex': mushafIndex,
     'mushafNoBookmarks': mushafNoBookmarks,
     'mushafBookmarkTooltip': mushafBookmarkTooltip,
@@ -1747,11 +1752,6 @@ class AppStrings {
     'tasmeeAyahHidden': tasmeeAyahHidden,
     'tasmeeAyahHiddenHint': tasmeeAyahHiddenHint,
     'tasmeeDeleteRecording': tasmeeDeleteRecording,
-    'tasmeeDevAnalyzing': tasmeeDevAnalyzing,
-    'tasmeeDevError': tasmeeDevError,
-    'tasmeeDevErrorsTemplate': tasmeeDevErrorsTemplate,
-    'tasmeeDevNoErrors': tasmeeDevNoErrors,
-    'tasmeeDevResultTitle': tasmeeDevResultTitle,
     'tasmeeDevTunnelSuffix': tasmeeDevTunnelSuffix,
     'tasmeeExpectedHeardTemplate': tasmeeExpectedHeardTemplate,
     'tasmeeExpectedLengthTemplate': tasmeeExpectedLengthTemplate,
@@ -1824,6 +1824,10 @@ class AppStrings {
     'tasmeeSurah': tasmeeSurah,
     'tasmeeSurahOptionTemplate': tasmeeSurahOptionTemplate,
     'tasmeeToAyah': tasmeeToAyah,
+    'drawerGroupLearn': drawerGroupLearn,
+    'drawerGroupPractice': drawerGroupPractice,
+    'drawerGroupFamily': drawerGroupFamily,
+    'drawerGroupApp': drawerGroupApp,
     'drawerUnifiedSearchTitle': drawerUnifiedSearchTitle,
     'drawerUnifiedSearchSubtitle': drawerUnifiedSearchSubtitle,
     'drawerHadithTitle': drawerHadithTitle,
@@ -1905,7 +1909,7 @@ class AppStrings {
     'drawerContentPacksSubtitle': drawerContentPacksSubtitle,
   };
 
-  static const int keyCount = 528;
+  static const int keyCount = 529;
 
   static AppStrings of(AppLanguage language) => switch (language) {
     AppLanguage.ar => AppStrings.ar,
@@ -2010,90 +2014,156 @@ class AppStrings {
     {'count': _digits(count), 'total': _digits(total)},
   );
 
-  /// Drawer sections in AppDrawer order, each with a stable [id] for
-  /// routing. Route on the id, never on the translated title (the current
-  /// main.dart compares Arabic titles — that breaks the moment the UI
-  /// language changes).
-  List<({String id, String title, String subtitle})> get drawerSections =>
-      drawerSectionsFor();
+  /// Drawer sections in AppDrawer order, grouped under four clear
+  /// headings ([group] is the localized heading), each with a stable
+  /// [id] for routing. Route on the id, never on the translated
+  /// title.
+  ///
+  /// UI simplification (evaluation 2026-12-21): duplicate and dead
+  /// entries are NOT listed — competitions (= quizzes, same page),
+  /// backup (= the settings page, now titled settings & backup),
+  /// fatwa (deferred until an official agreement), reciters (audio
+  /// disabled until licensing completes), and the teacher hub
+  /// (mostly not-built pages; its one real part, volunteer
+  /// sessions, stays listed, and the hub remains reachable from
+  /// Worship). Their strings stay defined so the honest-wording
+  /// guards keep covering them and re-adding an entry later is one
+  /// line here.
+  List<({String id, String group, String title, String subtitle})>
+  get drawerSections => drawerSectionsFor();
 
-  /// Drawer sections; the dev-tunnel settings section exists in debug
-  /// builds only, so release/profile users never see it. [includeDev]
-  /// is a test seam simulating release inside a debug test run;
+  /// Drawer sections; the trial-server settings section exists only
+  /// in debug or explicit trial builds (trial_gate.dart), so ordinary
+  /// release users never see it. [includeDev] is a test seam
+  /// simulating an ordinary release inside a debug test run;
   /// production code never passes it.
-  List<({String id, String title, String subtitle})> drawerSectionsFor({
-    bool includeDev = kDebugMode,
-  }) => [
+  List<({String id, String group, String title, String subtitle})>
+  drawerSectionsFor({bool includeDev = kDevTunnelEnabled}) => [
+    // اقرأ وتعلّم
     (
       id: 'unifiedSearch',
+      group: drawerGroupLearn,
       title: drawerUnifiedSearchTitle,
       subtitle: drawerUnifiedSearchSubtitle,
     ),
-    (id: 'hadith', title: drawerHadithTitle, subtitle: drawerHadithSubtitle),
-    (id: 'fatwa', title: drawerFatwaTitle, subtitle: drawerFatwaSubtitle),
-    (id: 'tajweed', title: drawerTajweedTitle, subtitle: drawerTajweedSubtitle),
     (
-      id: 'liveTeacher',
-      title: drawerLiveTeacherTitle,
-      subtitle: drawerLiveTeacherSubtitle,
+      id: 'tafsir',
+      group: drawerGroupLearn,
+      title: drawerTafsirTitle,
+      subtitle: drawerTafsirSubtitle,
     ),
     (
-      id: 'volunteers',
-      title: drawerVolunteersTitle,
-      subtitle: drawerVolunteersSubtitle,
+      id: 'translation',
+      group: drawerGroupLearn,
+      title: drawerTranslationTitle,
+      subtitle: drawerTranslationSubtitle,
     ),
     (
-      id: 'reciters',
-      title: drawerRecitersTitle,
-      subtitle: drawerRecitersSubtitle,
+      id: 'riwayat',
+      group: drawerGroupLearn,
+      title: drawerRiwayatTitle,
+      subtitle: drawerRiwayatSubtitle,
+    ),
+    (
+      id: 'tajweed',
+      group: drawerGroupLearn,
+      title: drawerTajweedTitle,
+      subtitle: drawerTajweedSubtitle,
+    ),
+    (
+      id: 'hadith',
+      group: drawerGroupLearn,
+      title: drawerHadithTitle,
+      subtitle: drawerHadithSubtitle,
+    ),
+    (
+      id: 'knowledge',
+      group: drawerGroupLearn,
+      title: drawerKnowledgeTitle,
+      subtitle: drawerKnowledgeSubtitle,
+    ),
+    // مارس وتابع
+    (
+      id: 'exams',
+      group: drawerGroupPractice,
+      title: drawerExamsTitle,
+      subtitle: drawerExamsSubtitle,
     ),
     (
       id: 'localPlayer',
+      group: drawerGroupPractice,
       title: drawerLocalPlayerTitle,
       subtitle: drawerLocalPlayerSubtitle,
     ),
     (
-      id: 'competitions',
-      title: drawerCompetitionsTitle,
-      subtitle: drawerCompetitionsSubtitle,
+      id: 'hijri',
+      group: drawerGroupPractice,
+      title: drawerHijriTitle,
+      subtitle: drawerHijriSubtitle,
     ),
-    (id: 'exams', title: drawerExamsTitle, subtitle: drawerExamsSubtitle),
-    (id: 'tafsir', title: drawerTafsirTitle, subtitle: drawerTafsirSubtitle),
-    (id: 'kids', title: drawerKidsTitle, subtitle: drawerKidsSubtitle),
-    (id: 'family', title: drawerFamilyTitle, subtitle: drawerFamilySubtitle),
     (
-      id: 'knowledge',
-      title: drawerKnowledgeTitle,
-      subtitle: drawerKnowledgeSubtitle,
+      id: 'zakat',
+      group: drawerGroupPractice,
+      title: drawerZakatTitle,
+      subtitle: drawerZakatSubtitle,
     ),
-    (id: 'hijri', title: drawerHijriTitle, subtitle: drawerHijriSubtitle),
-    (id: 'zakat', title: drawerZakatTitle, subtitle: drawerZakatSubtitle),
-    (id: 'backup', title: drawerBackupTitle, subtitle: drawerBackupSubtitle),
+    (
+      id: 'stats',
+      group: drawerGroupPractice,
+      title: drawerStatsTitle,
+      subtitle: drawerStatsSubtitle,
+    ),
+    // العائلة والمجتمع
+    (
+      id: 'kids',
+      group: drawerGroupFamily,
+      title: drawerKidsTitle,
+      subtitle: drawerKidsSubtitle,
+    ),
+    (
+      id: 'family',
+      group: drawerGroupFamily,
+      title: drawerFamilyTitle,
+      subtitle: drawerFamilySubtitle,
+    ),
+    (
+      id: 'circles',
+      group: drawerGroupFamily,
+      title: drawerCirclesTitle,
+      subtitle: drawerCirclesSubtitle,
+    ),
+    (
+      id: 'volunteers',
+      group: drawerGroupFamily,
+      title: drawerVolunteersTitle,
+      subtitle: drawerVolunteersSubtitle,
+    ),
+    // التطبيق وجهازي
+    (
+      id: 'contentPacks',
+      group: drawerGroupApp,
+      title: drawerContentPacksTitle,
+      subtitle: drawerContentPacksSubtitle,
+    ),
     (
       id: 'settings',
+      group: drawerGroupApp,
       title: drawerSettingsTitle,
       subtitle: drawerSettingsSubtitle,
     ),
     if (includeDev)
       (
         id: 'devSettings',
+        group: drawerGroupApp,
         title: drawerDevSettingsTitle,
         subtitle: drawerDevSettingsSubtitle,
       ),
-    (id: 'riwayat', title: drawerRiwayatTitle, subtitle: drawerRiwayatSubtitle),
     (
-      id: 'translation',
-      title: drawerTranslationTitle,
-      subtitle: drawerTranslationSubtitle,
+      id: 'about',
+      group: drawerGroupApp,
+      title: drawerAboutTitle,
+      subtitle: drawerAboutSubtitle,
     ),
-    (
-      id: 'contentPacks',
-      title: drawerContentPacksTitle,
-      subtitle: drawerContentPacksSubtitle,
-    ),
-    (id: 'circles', title: drawerCirclesTitle, subtitle: drawerCirclesSubtitle),
-    (id: 'stats', title: drawerStatsTitle, subtitle: drawerStatsSubtitle),
-    (id: 'about', title: drawerAboutTitle, subtitle: drawerAboutSubtitle),
   ];
 
   static const AppStrings ar = AppStrings(
@@ -2157,8 +2227,7 @@ class AppStrings {
     homeReadinessBody:
         'نطاق قصير تسمّعه بهدوء خير من حمل كبير. الراحة أيضًا تقدم.',
     mushafTitle: 'المصحف',
-    mushafSubtitle:
-        'القرآن كاملًا على جهازك: ١١٤ سورة و٦٢٣٦ آية، برواية حفص، بدون إنترنت.',
+    mushafSubtitle: 'صفحات المصحف من ١ إلى ٦٠٤، برواية حفص.',
     mushafLoading: 'جارٍ تحميل المصحف من جهازك…',
     mushafLoadError: 'تعذّر تحميل بيانات المصحف المحلية.',
     mushafSearchHint: 'ابحث بسورة أو كلمات من آية، بدون تشكيل',
@@ -2168,6 +2237,8 @@ class AppStrings {
     mushafTabJuz: 'الأجزاء',
     mushafTabBookmarks: 'الإشارات',
     mushafTabPages: 'الصفحات',
+    mushafContinuePageTemplate: 'أكمل القراءة من صفحة {page}',
+    mushafStartFirstPage: 'ابدأ القراءة من صفحة ١',
     mushafIndex: 'الفهرس',
     mushafNoBookmarks: 'لا إشارات مرجعية بعد. افتح أي سورة واضغط الإشارة المرجعية بجوار الآية.',
     mushafBookmarkTooltip: 'إشارة مرجعية',
@@ -2291,7 +2362,7 @@ class AppStrings {
     settingsBackupSubtitle: 'كل حالتك المحلية في ملف واحد مشفّر بكلمة مرور (Argon2id + XChaCha20-Poly1305)، بلا حساب وبلا خادم. الاستعادة تتحقق من الإصدار والسلامة وترفض أي ملف تالف أو كلمة خاطئة؛ النسخ القديمة غير المشفّرة تُقبل للترحيل مع تحذير.',
     settingsBackupCreate: 'إنشاء نسخة احتياطية',
     settingsBackupYourCopy: 'نسختك الاحتياطية',
-    settingsBackupWarning: 'هذه النسخة مشفّرة بكلمة مرورك وتحمل تقدمك وبيانات عائلتك وموقعك المختار وبصمة قفل وضع الأطفال؛ بدون كلمة المرور لا يمكن استعادتها أبدًا، فاحفظ الملف وكلمة المرور في مكانين آمنين منفصلين. لا تشمل مفتاح نفق التطوير ولا ملفات الصوت.',
+    settingsBackupWarning: 'هذه النسخة مشفّرة بكلمة مرورك وتحمل تقدمك وبيانات عائلتك وموقعك المختار وبصمة قفل وضع الأطفال؛ بدون كلمة المرور لا يمكن استعادتها أبدًا، فاحفظ الملف وكلمة المرور في مكانين آمنين منفصلين. لا تشمل مفتاح خادم التجربة ولا ملفات الصوت.',
     settingsBackupSaveFile: 'حفظ ملفًا',
     settingsBackupCopied: 'نُسخت النسخة الاحتياطية.',
     settingsBackupSavedTemplate: 'حُفظت النسخة في: {path}',
@@ -2485,7 +2556,7 @@ class AppStrings {
     wirdUnitPages: 'صفحة كل يوم',
     tasmeeAiHafsOnlyNote: 'التحليل الذكي لحفص فقط حاليًا؛ تسجيلك محفوظ على جهازك والتسميع يدوي لهذه الرواية.',
     tasmeeAnalyzeMine: 'حلّل تلاوتي',
-    tasmeeAnalyzeMineDev: 'حلّل تلاوتي (نفق تطوير مؤقت)',
+    tasmeeAnalyzeMineDev: 'حلّل تلاوتي (خادم تجربة مؤقت)',
     tasmeeAudioDeleted: 'حُذف صوتك من الخادم بعد التحليل.',
     tasmeeAiPlanExperimental: 'هذه نتيجة تجريبية، فلم تؤثر في خطة حفظك.',
     tasmeeAiPlanNotRecorded: 'لم تُسجَّل هذه النتيجة في خطة حفظك (لا خطة بعد، أو التكييف متوقف، أو اليوم راحة، أو سُجّلت إشارة اليوم). حملك كما هو.',
@@ -2494,12 +2565,7 @@ class AppStrings {
     tasmeeAyahHidden: 'آية مخفية',
     tasmeeAyahHiddenHint: 'الآية مخفية. سمّعها من حفظك، ثم اكشفها للمراجعة.',
     tasmeeDeleteRecording: 'حذف التسجيل',
-    tasmeeDevAnalyzing: 'جارٍ تحليل تلاوتك عبر نفق التطوير… قد يستغرق ذلك قليلًا بحسب جلسة Kaggle.',
-    tasmeeDevError: 'تعذّر التحليل عبر نفق التطوير. تسجيلك محفوظ على جهازك، ويمكنك إعادة المحاولة أو تحديث العنوان والمفتاح من إعدادات التطوير.',
-    tasmeeDevErrorsTemplate: 'أتممت التسميع، بارك الله فيك. رصد النموذج {count} ملحوظة للمراجعة بهدوء أسفل، وكل ملحوظة خطوة نحو إتقان أجمل.',
-    tasmeeDevNoErrors: 'أتممت التسميع، بارك الله فيك. لم يرصد النموذج ملحوظات على هذه الآيات في هذا التحليل.',
-    tasmeeDevResultTitle: 'نتيجة نفق التطوير (مؤقت)',
-    tasmeeDevTunnelSuffix: ' — التحليل عبر نفق التطوير المؤقت',
+    tasmeeDevTunnelSuffix: ' — التحليل عبر خادم تجربة مؤقت',
     tasmeeExpectedHeardTemplate: 'المتوقع: {expected} — المسموع: {heard}',
     tasmeeExpectedLengthTemplate:
         'طول الصوت المتوقع {expected}، والمسموع {heard}.',
@@ -2577,6 +2643,10 @@ class AppStrings {
     tasmeeSurah: 'السورة',
     tasmeeSurahOptionTemplate: '{number}. {name} ({count} آية)',
     tasmeeToAyah: 'إلى آية',
+    drawerGroupLearn: 'اقرأ وتعلّم',
+    drawerGroupPractice: 'مارس وتابع',
+    drawerGroupFamily: 'العائلة والمجتمع',
+    drawerGroupApp: 'التطبيق وجهازي',
     drawerUnifiedSearchTitle: 'البحث الموحد',
     drawerUnifiedSearchSubtitle: 'مصحف وحديث وتفسير وأذكار ومعرفة',
     drawerHadithTitle: 'الأحاديث',
@@ -2597,7 +2667,7 @@ class AppStrings {
     drawerCompetitionsSubtitle: 'تنافس شريف اختياري بلا إحراج',
     drawerExamsTitle: 'الاختبارات',
     drawerExamsSubtitle: 'أسئلة من المصحف والأذكار المحلية',
-    drawerTafsirTitle: 'التفسير والترجمات',
+    drawerTafsirTitle: 'التفسير',
     drawerTafsirSubtitle: 'التفسير الميسر محليًا، واضغط مطولًا على أي آية',
     drawerKidsTitle: 'وضع الأطفال',
     drawerKidsSubtitle: 'حفظ مبسط بأهداف لمس كبيرة',
@@ -2611,17 +2681,17 @@ class AppStrings {
     drawerZakatSubtitle: 'تقدير زكاة مال بسيط، والميراث موثّق بلا حاسبة',
     drawerBackupTitle: 'النسخة الاحتياطية',
     drawerBackupSubtitle: 'تصدير تقدمك مشفرًا',
-    drawerSettingsTitle: 'الإعدادات',
-    drawerSettingsSubtitle: 'خط وكاش ونسخ احتياطي وخصوصية',
-    drawerDevSettingsTitle: 'إعدادات التطوير',
-    drawerDevSettingsSubtitle: 'نفق Kaggle المؤقت لاختبار النموذج الحقيقي',
+    drawerSettingsTitle: 'الإعدادات والنسخة الاحتياطية',
+    drawerSettingsSubtitle: 'نسخة احتياطية مشفرة، خط، وخصوصية',
+    drawerDevSettingsTitle: 'إعدادات تجربة التحليل',
+    drawerDevSettingsSubtitle: 'خادم Kaggle المؤقت لاختبار النموذج الحقيقي',
     drawerAboutTitle: 'عن المشروع',
     drawerAboutSubtitle: 'مجاني بالكامل بلا إعلانات بلا اشتراكات',
     drawerRiwayatTitle: 'الروايات',
     drawerRiwayatSubtitle:
         'ورش وقالون والدوري قراءة يدوية، والتصحيح الذكي لحفص فقط',
     drawerTranslationTitle: 'ترجمة المعاني',
-    drawerTranslationSubtitle: 'ترجمة إنجليزية وإندونيسية وتركية وأردية وبنغالية وفرنسية وإسبانية وصينية ويابانية وروسية وبرتغالية آيةً آية مع الحواشي والإسناد',
+    drawerTranslationSubtitle: 'معاني القرآن بلغات كثيرة، آيةً آية',
     drawerCirclesTitle: 'حلقات الحفظ',
     drawerCirclesSubtitle: 'حلقات جماعية محلية وورد مشترك على هذا الجهاز',
     drawerStatsTitle: 'الإحصاءات',
@@ -2629,7 +2699,8 @@ class AppStrings {
     drawerContentPacksTitle: 'حزم المحتوى',
     drawerContentPacksSubtitle: 'ترجمات وروايات اختيارية: أحجامها وإدارتها',
     onboardingTitle: 'أهلًا بك في إصغاء',
-    onboardingFreeGuest: 'مجاني بالكامل وبلا حساب ولا إعلانات: استخدمه ضيفًا، وتقدّمك محفوظ على جهازك.',
+    onboardingFreeGuest:
+        'مجاني بالكامل، بلا حساب ولا إعلانات. تقدّمك على جهازك.',
     onboardingHow: 'لأول تسميع: اختر السورة ونطاق الآيات، سمّع والآيات مخفية، ثم سجّل وحلّل إن أردت.',
     onboardingHafsOnly: 'التصحيح الذكي لحفص فقط حاليًا؛ باقي الروايات قراءة وحفظ يدوي حتى لا يُحسب اختلافها الصحيح خطأ.',
     onboardingAudio: 'عند طلب التحليل تُرفع نسخة من تسجيلك وتُحذف من الخادم بعد انتهاء المهمة؛ أما ملف جهازك فيبقى حتى تحذفه بنفسك.',
@@ -2721,7 +2792,7 @@ class AppStrings {
     homeReadinessTitle: 'Today\'s step',
     homeReadinessBody: 'A short range recited calmly beats a heavy load. Rest is progress too.',
     mushafTitle: 'Mushaf',
-    mushafSubtitle: 'The complete Quran on your device: 114 surahs and 6,236 ayahs, Hafs riwaya, offline.',
+    mushafSubtitle: 'Mushaf pages 1 to 604, Hafs riwaya.',
     mushafLoading: 'Loading the mushaf from your device…',
     mushafLoadError: 'Could not load the local mushaf data.',
     mushafSearchHint: 'Search by surah or ayah words, without diacritics',
@@ -2731,6 +2802,8 @@ class AppStrings {
     mushafTabJuz: 'Juz',
     mushafTabBookmarks: 'Bookmarks',
     mushafTabPages: 'Pages',
+    mushafContinuePageTemplate: 'Continue reading from page {page}',
+    mushafStartFirstPage: 'Start reading from page 1',
     mushafIndex: 'Index',
     mushafNoBookmarks:
         'No bookmarks yet. Open any surah and tap the bookmark beside an ayah.',
@@ -2854,7 +2927,7 @@ class AppStrings {
     settingsBackupSubtitle: 'All your local state in one password-encrypted file (Argon2id + XChaCha20-Poly1305), with no account and no server. Restore checks the version and integrity and rejects any corrupt file or wrong password; old unencrypted backups are accepted for migration with a warning.',
     settingsBackupCreate: 'Create a backup',
     settingsBackupYourCopy: 'Your backup',
-    settingsBackupWarning: 'This backup is encrypted with your password and contains your progress, family data, chosen location, and the kids-mode lock fingerprint; without the password it can never be restored, so keep the file and the password in separate safe places. It does not include the development tunnel key or audio files.',
+    settingsBackupWarning: 'This backup is encrypted with your password and contains your progress, family data, chosen location, and the kids-mode lock fingerprint; without the password it can never be restored, so keep the file and the password in separate safe places. It does not include the trial server key or audio files.',
     settingsBackupSaveFile: 'Save as file',
     settingsBackupCopied: 'Backup copied.',
     settingsBackupSavedTemplate: 'Backup saved to: {path}',
@@ -3051,8 +3124,7 @@ class AppStrings {
     wirdUnitPages: 'pages every day',
     tasmeeAiHafsOnlyNote: 'AI analysis is Hafs-only for now; your recording is saved on your device and tasmee is manual for this riwaya.',
     tasmeeAnalyzeMine: 'Analyze my recitation',
-    tasmeeAnalyzeMineDev:
-        'Analyze my recitation (temporary development tunnel)',
+    tasmeeAnalyzeMineDev: 'Analyze my recitation (temporary trial server)',
     tasmeeAudioDeleted:
         'Your audio was deleted from the server after analysis.',
     tasmeeAiPlanExperimental:
@@ -3064,12 +3136,7 @@ class AppStrings {
     tasmeeAyahHiddenHint:
         'The ayah is hidden. Recite it from memory, then reveal it to check.',
     tasmeeDeleteRecording: 'Delete the recording',
-    tasmeeDevAnalyzing: 'Analyzing your recitation via the development tunnel… this may take a little while depending on the Kaggle session.',
-    tasmeeDevError: 'Analysis via the development tunnel failed. Your recording is saved on your device; you can retry or update the address and key in developer settings.',
-    tasmeeDevErrorsTemplate: 'You completed the tasmee, may Allah bless you. The model found {count} notes to review calmly below; every note is a step toward finer mastery.',
-    tasmeeDevNoErrors: 'You completed the tasmee, may Allah bless you. The model found no notes on these ayahs in this analysis.',
-    tasmeeDevResultTitle: 'Development tunnel result (temporary)',
-    tasmeeDevTunnelSuffix: ' — analysis via the temporary development tunnel',
+    tasmeeDevTunnelSuffix: ' — analysis via a temporary trial server',
     tasmeeExpectedHeardTemplate: 'Expected: {expected} — heard: {heard}',
     tasmeeExpectedLengthTemplate:
         'Expected audio length {expected}, heard {heard}.',
@@ -3146,6 +3213,10 @@ class AppStrings {
     tasmeeSurah: 'Surah',
     tasmeeSurahOptionTemplate: '{number}. {name} ({count} ayahs)',
     tasmeeToAyah: 'To ayah',
+    drawerGroupLearn: 'Read & learn',
+    drawerGroupPractice: 'Practice & track',
+    drawerGroupFamily: 'Family & community',
+    drawerGroupApp: 'App & my device',
     drawerUnifiedSearchTitle: 'Unified search',
     drawerUnifiedSearchSubtitle:
         'Mushaf, hadith, tafsir, adhkar, and knowledge',
@@ -3170,7 +3241,7 @@ class AppStrings {
         'Optional, honourable competition with no embarrassment',
     drawerExamsTitle: 'Quizzes',
     drawerExamsSubtitle: 'Questions from the local mushaf and adhkar',
-    drawerTafsirTitle: 'Tafsir & translations',
+    drawerTafsirTitle: 'Tafsir',
     drawerTafsirSubtitle: 'Tafsir al-Muyassar locally; long-press any ayah',
     drawerKidsTitle: 'Kids mode',
     drawerKidsSubtitle: 'Simple memorization with large touch targets',
@@ -3187,11 +3258,11 @@ class AppStrings {
         'A simple zakat estimate; inheritance documented, no calculator',
     drawerBackupTitle: 'Backup',
     drawerBackupSubtitle: 'Export your progress encrypted',
-    drawerSettingsTitle: 'Settings',
-    drawerSettingsSubtitle: 'Font, cache, backup, and privacy',
-    drawerDevSettingsTitle: 'Developer settings',
+    drawerSettingsTitle: 'Settings & backup',
+    drawerSettingsSubtitle: 'Encrypted backup, font, and privacy',
+    drawerDevSettingsTitle: 'Trial analysis settings',
     drawerDevSettingsSubtitle:
-        'Temporary Kaggle tunnel for testing the real model',
+        'Temporary Kaggle server for testing the real model',
     drawerAboutTitle: 'About the project',
     drawerAboutSubtitle: 'Fully free, no ads, no subscriptions',
     drawerRiwayatTitle: 'Riwayat',
@@ -3199,9 +3270,7 @@ class AppStrings {
         'Warsh, Qalun and al-Duri for manual reading; AI correction '
         'is Hafs-only',
     drawerTranslationTitle: 'Translation of meanings',
-    drawerTranslationSubtitle:
-        'English, Indonesian, Turkish, Urdu, Bengali, French, Spanish, Chinese, Japanese, Russian and Portuguese translations '
-        'ayah by ayah, with footnotes and attribution',
+    drawerTranslationSubtitle: 'Quran meanings in many languages, ayah by ayah',
     drawerCirclesTitle: 'Memorization circles',
     drawerCirclesSubtitle:
         'Local group circles and a shared wird on this device',
@@ -3212,7 +3281,7 @@ class AppStrings {
     drawerContentPacksSubtitle:
         'Optional translations and riwayat: sizes and management',
     onboardingTitle: 'Welcome to Isghaa',
-    onboardingFreeGuest: 'Completely free, with no account and no ads: use it as a guest, and your progress stays on your device.',
+    onboardingFreeGuest: 'Completely free, no account, no ads. Your progress stays on your device.',
     onboardingHow: 'For your first tasmee: choose a surah and ayah range, recite with the ayahs hidden, then record and analyze if you wish.',
     onboardingHafsOnly: 'AI correction is Hafs-only for now; other riwayat are for reading and manual memorization, so a correct riwaya difference is never marked wrong.',
     onboardingAudio: 'When you request analysis, a copy of your recording is uploaded and deleted from the server after the job ends; the file on your device stays until you delete it yourself.',
@@ -3308,7 +3377,7 @@ class AppStrings {
     homeReadinessTitle: 'Langkah hari ini',
     homeReadinessBody: 'Rentang pendek yang disetorkan dengan tenang lebih baik daripada beban yang berat. Istirahat juga kemajuan.',
     mushafTitle: 'Mushaf',
-    mushafSubtitle: 'Al-Qur\'an lengkap di perangkat Anda: 114 surah dan 6.236 ayat, riwayat Hafs, tanpa internet.',
+    mushafSubtitle: 'Halaman mushaf 1 sampai 604, riwayat Hafs.',
     mushafLoading: 'Memuat mushaf dari perangkat Anda…',
     mushafLoadError: 'Data mushaf lokal tidak dapat dimuat.',
     mushafSearchHint:
@@ -3319,6 +3388,8 @@ class AppStrings {
     mushafTabJuz: 'Juz',
     mushafTabBookmarks: 'Penanda',
     mushafTabPages: 'Halaman',
+    mushafContinuePageTemplate: 'Lanjutkan membaca dari halaman {page}',
+    mushafStartFirstPage: 'Mulai membaca dari halaman 1',
     mushafIndex: 'Daftar isi',
     mushafNoBookmarks: 'Belum ada penanda. Buka surah mana pun dan ketuk penanda di samping ayat.',
     mushafBookmarkTooltip: 'Penanda',
@@ -3450,7 +3521,7 @@ class AppStrings {
     settingsBackupSubtitle: 'Seluruh keadaan lokal Anda dalam satu berkas terenkripsi kata sandi (Argon2id + XChaCha20-Poly1305), tanpa akun dan tanpa server. Pemulihan memeriksa versi dan integritas serta menolak berkas rusak atau kata sandi salah; cadangan lama tanpa enkripsi diterima untuk migrasi dengan peringatan.',
     settingsBackupCreate: 'Buat cadangan',
     settingsBackupYourCopy: 'Cadangan Anda',
-    settingsBackupWarning: 'Cadangan ini terenkripsi dengan kata sandi Anda dan berisi kemajuan, data keluarga, lokasi pilihan, dan sidik jari kunci mode anak; tanpa kata sandi ia tidak akan pernah dapat dipulihkan, jadi simpan berkas dan kata sandi di tempat aman yang terpisah. Cadangan ini tidak mencakup kunci terowongan pengembangan atau berkas audio.',
+    settingsBackupWarning: 'Cadangan ini terenkripsi dengan kata sandi Anda dan berisi kemajuan, data keluarga, lokasi pilihan, dan sidik jari kunci mode anak; tanpa kata sandi ia tidak akan pernah dapat dipulihkan, jadi simpan berkas dan kata sandi di tempat aman yang terpisah. Cadangan ini tidak mencakup kunci server uji coba atau berkas audio.',
     settingsBackupSaveFile: 'Simpan sebagai berkas',
     settingsBackupCopied: 'Cadangan disalin.',
     settingsBackupSavedTemplate: 'Cadangan tersimpan di: {path}',
@@ -3645,8 +3716,7 @@ class AppStrings {
     wirdUnitPages: 'halaman setiap hari',
     tasmeeAiHafsOnlyNote: 'Analisis AI untuk saat ini hanya untuk riwayat Hafs; rekaman Anda tersimpan di perangkat dan setoran untuk riwayat ini manual.',
     tasmeeAnalyzeMine: 'Analisis bacaan saya',
-    tasmeeAnalyzeMineDev:
-        'Analisis bacaan saya (terowongan pengembangan sementara)',
+    tasmeeAnalyzeMineDev: 'Analisis bacaan saya (server uji sementara)',
     tasmeeAudioDeleted: 'Audio Anda dihapus dari server setelah analisis.',
     tasmeeAiPlanExperimental:
         'Ini hasil percobaan, jadi tidak memengaruhi rencana hafalan Anda.',
@@ -3656,13 +3726,7 @@ class AppStrings {
     tasmeeAyahHidden: 'Ayat tersembunyi',
     tasmeeAyahHiddenHint: 'Ayat disembunyikan. Bacalah dari hafalan, lalu tampilkan untuk memeriksa.',
     tasmeeDeleteRecording: 'Hapus rekaman',
-    tasmeeDevAnalyzing: 'Menganalisis bacaan Anda melalui terowongan pengembangan… ini mungkin memakan sedikit waktu tergantung sesi Kaggle.',
-    tasmeeDevError: 'Analisis melalui terowongan pengembangan gagal. Rekaman Anda tersimpan di perangkat; Anda dapat mencoba lagi atau memperbarui alamat dan kunci di pengaturan pengembang.',
-    tasmeeDevErrorsTemplate: 'Anda menyelesaikan setoran, semoga Allah memberkahi Anda. Model menemukan {count} catatan untuk ditinjau dengan tenang di bawah; setiap catatan adalah langkah menuju penguasaan yang lebih halus.',
-    tasmeeDevNoErrors: 'Anda menyelesaikan setoran, semoga Allah memberkahi Anda. Model tidak menemukan catatan pada ayat-ayat ini dalam analisis ini.',
-    tasmeeDevResultTitle: 'Hasil terowongan pengembangan (sementara)',
-    tasmeeDevTunnelSuffix:
-        ' — analisis melalui terowongan pengembangan sementara',
+    tasmeeDevTunnelSuffix: ' — analisis melalui server uji sementara',
     tasmeeExpectedHeardTemplate: 'Diharapkan: {expected} — terdengar: {heard}',
     tasmeeExpectedLengthTemplate:
         'Panjang audio yang diharapkan {expected}, terdengar {heard}.',
@@ -3739,6 +3803,10 @@ class AppStrings {
     tasmeeSurah: 'Surah',
     tasmeeSurahOptionTemplate: '{number}. {name} ({count} ayat)',
     tasmeeToAyah: 'Sampai ayat',
+    drawerGroupLearn: 'Baca & belajar',
+    drawerGroupPractice: 'Berlatih & pantau',
+    drawerGroupFamily: 'Keluarga & komunitas',
+    drawerGroupApp: 'Aplikasi & perangkat saya',
     drawerUnifiedSearchTitle: 'Pencarian terpadu',
     drawerUnifiedSearchSubtitle:
         'Mushaf, hadis, tafsir, zikir, dan pengetahuan',
@@ -3765,7 +3833,7 @@ class AppStrings {
         'Kompetisi opsional yang terhormat tanpa rasa malu',
     drawerExamsTitle: 'Kuis',
     drawerExamsSubtitle: 'Soal dari mushaf dan zikir lokal',
-    drawerTafsirTitle: 'Tafsir & terjemahan',
+    drawerTafsirTitle: 'Tafsir',
     drawerTafsirSubtitle:
         'Tafsir al-Muyassar secara lokal; tekan lama ayat mana pun',
     drawerKidsTitle: 'Mode anak',
@@ -3783,18 +3851,19 @@ class AppStrings {
         'Perkiraan zakat sederhana; waris terdokumentasi, tanpa kalkulator',
     drawerBackupTitle: 'Cadangan',
     drawerBackupSubtitle: 'Ekspor kemajuan Anda terenkripsi',
-    drawerSettingsTitle: 'Pengaturan',
-    drawerSettingsSubtitle: 'Huruf, tembolok, cadangan, dan privasi',
-    drawerDevSettingsTitle: 'Pengaturan pengembang',
+    drawerSettingsTitle: 'Pengaturan & cadangan',
+    drawerSettingsSubtitle: 'Cadangan terenkripsi, huruf, dan privasi',
+    drawerDevSettingsTitle: 'Pengaturan analisis uji',
     drawerDevSettingsSubtitle:
-        'Terowongan Kaggle sementara untuk menguji model sebenarnya',
+        'Server Kaggle sementara untuk menguji model sebenarnya',
     drawerAboutTitle: 'Tentang proyek',
     drawerAboutSubtitle: 'Sepenuhnya gratis, tanpa iklan, tanpa langganan',
     drawerRiwayatTitle: 'Riwayat',
     drawerRiwayatSubtitle:
         'Warsy, Qalun, dan ad-Duri untuk membaca manual; koreksi AI hanya Hafs',
     drawerTranslationTitle: 'Terjemahan makna',
-    drawerTranslationSubtitle: 'Terjemahan Inggris, Indonesia, Turki, Urdu, Bengali, Prancis, Spanyol, Cina, Jepang, Rusia, dan Portugis ayat demi ayat, dengan catatan kaki dan atribusi',
+    drawerTranslationSubtitle:
+        'Makna Al-Qur\'an dalam banyak bahasa, ayat demi ayat',
     drawerCirclesTitle: 'Halaqah hafalan',
     drawerCirclesSubtitle:
         'Halaqah kelompok lokal dan wirid bersama di perangkat ini',
@@ -3805,7 +3874,7 @@ class AppStrings {
     drawerContentPacksSubtitle:
         'Terjemahan dan riwayat opsional: ukuran dan pengelolaan',
     onboardingTitle: 'Selamat datang di Isghaa',
-    onboardingFreeGuest: 'Sepenuhnya gratis, tanpa akun dan tanpa iklan: gunakan sebagai tamu, dan kemajuan Anda tetap di perangkat.',
+    onboardingFreeGuest: 'Sepenuhnya gratis, tanpa akun dan tanpa iklan. Kemajuan Anda tetap di perangkat.',
     onboardingHow: 'Untuk setoran pertama Anda: pilih surah dan rentang ayat, bacalah dengan ayat disembunyikan, lalu rekam dan analisis jika Anda mau.',
     onboardingHafsOnly: 'Koreksi AI untuk saat ini hanya untuk riwayat Hafs; riwayat lain untuk membaca dan menghafal manual, agar perbedaan riwayat yang benar tidak pernah dianggap salah.',
     onboardingAudio: 'Saat Anda meminta analisis, salinan rekaman Anda diunggah dan dihapus dari server setelah pekerjaan berakhir; berkas di perangkat Anda tetap ada sampai Anda menghapusnya sendiri.',
@@ -4764,7 +4833,6 @@ const Map<String, String> kEnglishUi = {
   'تعذّر الاستئناف. ({0})': 'Could not resume. ({0})',
   'تعذّر التشغيل': 'Could not play',
   'تعذّر التقديم/التأخير. ({0})': 'Could not seek. ({0})',
-  'تعذّر الوصول إلى نفق التطوير. غالبًا انتهت جلسة Kaggle فمات الرابط؛ شغّل جلسة جديدة وحدّث العنوان والمفتاح. تسجيلك محفوظ على جهازك.': 'Could not reach the development tunnel. The Kaggle session has probably ended and the link died; start a new session and update the URL and key. Your recording is saved on your device.',
   'تعذّر بدء التسجيل: {0}': 'Could not start recording: {0}',
   'تعذّر تشغيل «{0}». قد يكون الملف تالفًا أو بترميز لا يدعمه جهازك. ({1})': 'Could not play “{0}”. The file may be corrupted or in a codec your device does not support. ({1})',
   'تعذّر تشغيل التسجيل: {0}': 'Could not play the recording: {0}',
@@ -4872,7 +4940,6 @@ const Map<String, String> kEnglishUi = {
   'يُبنى مرة واحدة على جهازك من المصادر المحلية، ويمكنك كتابة ما تبحث عنه الآن وستظهر النتائج فور جهوزيته.': 'It is built once on your device from the local sources. You can type what you are looking for now and results will appear as soon as it is ready.',
   'جارٍ تحليل تلاوتك': 'Analyzing your recitation',
   'جارٍ تحليل تلاوتك…': 'Analyzing your recitation…',
-  'جارٍ تحميل إعدادات نفق التطوير': 'Loading development tunnel settings',
   'جارٍ تحميل بيانات المعرفة': 'Loading knowledge data',
   'جارٍ تشغيل «{0}».': 'Playing “{0}”.',
   'جارٍ تشغيل تسجيلك…': 'Playing your recording…',
@@ -4909,7 +4976,6 @@ const Map<String, String> kEnglishUi = {
   'حجز ملغي': 'Canceled booking',
   'حجم التسجيل خارج الحد المسموح للرفع.':
       'The recording size is outside the allowed upload limit.',
-  'حجم الصوت يتجاوز حد نفق التطوير ({0}MB)؛ قسّم التلاوة عند الوقفات إلى مقاطع أقصر.': 'The audio size exceeds the development tunnel limit ({0}MB); split the recitation at pauses into shorter segments.',
   'حدث خطأ غير متوقع.': 'An unexpected error occurred.',
   'حدث خطأ في خادم التحليل ({0}).':
       'An error occurred in the analysis server ({0}).',
@@ -4990,14 +5056,9 @@ const Map<String, String> kEnglishUi = {
       'The analysis server response is larger than the allowed limit.',
   'رد غير مفهوم من خادم التحليل.':
       'Unparseable response from the analysis server.',
-  'رد غير مفهوم من نفق التطوير.':
-      'Unparseable response from the development tunnel.',
-  'رد نفق التطوير أكبر من الحد المسموح؛ أوقفت قراءته.': 'The development tunnel response is larger than the allowed limit; reading it was stopped.',
   'رسم أعمدة النشاط. {0}': 'Activity bar chart. {0}',
   'رفض النفق المفتاح (401). تأكد أنك نسخت مفتاح جلسة Kaggle الحالية نفسها؛ كل جلسة جديدة لها عنوان ومفتاح جديدان.': 'The tunnel rejected the key (401). Make sure you copied the key of the current Kaggle session itself; every new session has a new URL and key.',
   'رفض بعد المراجعة': 'Dismiss after review',
-  'رفض نفق التطوير الطلب ({0})':
-      'The development tunnel rejected the request ({0})',
   'رقم الحديث': 'Hadith number',
   'رقم السورة بين ١ و١١٤': 'Surah number between 1 and 114',
   'رقم سري جديد (اتركه فارغًا للإبقاء)': 'New PIN (leave empty to keep)',
@@ -5174,7 +5235,6 @@ const Map<String, String> kEnglishUi = {
   'لا مدخلات بعد': 'No entries yet',
   'لا مدخلات في هذا القسم بعد.': 'No entries in this section yet.',
   'لا مشاركين بعد.': 'No participants yet.',
-  'لا مفتاح محفوظ لنفق التطوير. أدخل العنوان والمفتاح من إعدادات نفق التطوير أولًا.': 'No saved development tunnel key. Enter the URL and key from the development tunnel settings first.',
   'لا ملحوظات في هذا التقرير. أحسنت، وواصل التسميع والمراجعة؛ فالإتقان يثبت بالتكرار والعرض على شيخ متقن.': 'No notes in this report. Well done — keep up the tasmee and review; mastery is consolidated by repetition and presenting to a qualified sheikh.',
   'لا ملفات شخصية للشيوخ بعد.': 'No sheikh profiles yet.',
   'لا ملفات صوت محلية بعد. سجّل تلاوتك من قسم التسميع فتظهر هنا، أو اختر ملفات صوت من جهازك بالزر أعلاه.': 'No local audio files yet. Record your recitation from the tasmee section and it will appear here, or choose audio files from your device with the button above.',
@@ -5357,7 +5417,6 @@ const Map<String, String> kEnglishUi = {
   'نص ملف التصدير': 'Export file text',
   'نصوص روايات ورش وقالون عن نافع والدوري عن أبي عمرو وخطوطها من مجمع الملك فهد لطباعة المصحف الشريف (KFGQPC)، بيانات الرسم العثماني: ورش وقالون الإصدار 0.10 والدوري الإصدار 0.09، منقولة حرفيًا دون أي تعديل. شروط المجمع: الاستخدام والنسخ والتوزيع مجانًا، دون بيع النص أو الخط أو تعديلهما، مع الإسناد. تبقى بشروط المجمع ولا تنتقل إلى AGPL. القراءة بها يدوية، والتصحيح بالذكاء الاصطناعي لحفص فقط حاليًا.': 'The texts of the Warsh and Qalun riwayat from Nafi\' and al-Duri from Abu \'Amr, and their fonts, are from the King Fahd Glorious Quran Printing Complex (KFGQPC), Uthmani script data: Warsh and Qalun version 0.10 and al-Duri version 0.09, reproduced verbatim without any modification. The Complex\'s terms: free use, copying, and distribution, without selling or modifying the text or font, with attribution. They remain under the Complex\'s terms and do not transfer to AGPL. Reading with them is manual, and AI correction is currently for Hafs only.',
   'نطاق آيات غير صالح: {0}–{1}': 'Invalid ayah range: {0}–{1}',
-  'نفق تطوير Kaggle (مؤقت)': 'Kaggle development tunnel (temporary)',
   'نقاط': 'Points',
   'نهاية النطاق ({0}) تتجاوز آيات السورة ({1}).':
       'Range end ({0}) exceeds the surah ayahs ({1}).',
@@ -5398,7 +5457,7 @@ const Map<String, String> kEnglishUi = {
   'ولي الأمر يوافق على التسجيل': 'Parent consents to recording',
   'يبدأ غير موثق؛ الاعتماد من اللجنة':
       'Starts unverified; accreditation is by the committee',
-  'يمكنك الإملاء بزر الميكروفون في لوحة مفاتيح جهازك إن وُجد؛ التطبيق نفسه لا يسجّل صوتك ولا يتعرّف عليه، لكن إملاء لوحة المفاتيح خدمة جهازك وقد يعالج الصوت خارج الجهاز بحسب إعداداتها.': 'You can dictate with the microphone button on your device keyboard if it has one; the app itself does not record your voice or recognize it, but keyboard dictation is your device\'s service and may process audio off-device depending on its settings.',
+  'الإملاء من لوحة مفاتيح جهازك؛ التطبيق لا يسجّل صوتك.': 'Dictation is your device keyboard\'s; the app does not record your voice.',
   'يحتاج ولي أمر حاضرًا وشيخًا موثقًا بالكامل وجلسة غير خاصة.': 'Needs a parent present, a fully verified sheikh, and a non-private session.',
   'يحسب فقط: مالًا نقديًا مدّخرًا بلغ النصاب الذي ضبطته، بنسبة ٢٫٥٪.': 'It calculates only: saved cash money that reached the nisab you set, at 2.5%.',
   'يدك مرفوعة': 'Your hand is raised',
@@ -5886,6 +5945,23 @@ const Map<String, String> kEnglishUi = {
   'الأربعون النووية': 'The Forty Nawawi',
   'الأربعون القدسية': 'The Forty Qudsi',
   'هذا التسجيل من جلسة سابقة، فلا يُحلَّل على نطاق هذه الجلسة. يمكنك تشغيله أو حذفه، وسجّل من جديد لهذه الجلسة.': 'This recording is from a previous session, so it will not be analyzed against this session’s range. You can play or delete it, and record again for this session.',
+  'حُفظ العنوان والمفتاح على هذا الجهاز فقط. اختبر الاتصال للتأكد أن الخادم حي والنموذج جاهز.': 'Address and key saved on this device only. Test the connection to make sure the server is alive and the model is ready.',
+  'صحّح العنوان والمفتاح أولًا ثم اختبر الاتصال.':
+      'Fix the address and key first, then test the connection.',
+  'تعذّر بناء عميل التجربة من العنوان المدخل.':
+      'Could not build the trial client from the entered address.',
+  'رد الخادم لكنه غير جاهز بعد. انتظر اكتمال تحميل النموذج في جلسة Kaggle ثم أعد الاختبار.': 'The server responded but is not ready yet. Wait for the model to finish loading in the Kaggle session, then test again.',
+  'تنبيه: هذا الخادم يعمل بنموذج وهمي تجريبي موسوم، لا بالنموذج الحقيقي؛ نتائجه لا تصف تلاوتك.': 'Warning: this server runs a labelled fake test model, not the real model; its results do not describe your recitation.',
+  'الخادم حي والمفتاح صحيح، لكن تسجيل هوية الجهاز غير مفعّل عليه؛ التحليل سيرفض حتى يُضبط سر الجهاز في الجلسة.': 'The server is alive and the key is correct, but device-identity registration is not enabled on it; analysis will be refused until the device secret is set in the session.',
+  'الخادم حي والمفتاح صحيح، والنموذج ما زال يُحمَّل في جلسة Kaggle. انتظر ظهور MODEL READY هناك ثم أعد الاختبار.': 'The server is alive and the key is correct, and the model is still loading in the Kaggle session. Wait for MODEL READY there, then test again.',
+  'متصل: خادم التجربة حي والنموذج {0} جاهز. هذا خادم مؤقت يموت بانتهاء جلسة Kaggle؛ حلّل الآن من التسميع، واقفل الجلسة عند الانتهاء.': 'Connected: the trial server is alive and model {0} is ready. This is a temporary server that dies when the Kaggle session ends; analyze now from tasmee, and close the session when done.',
+  'تعذّر اختبار الاتصال بالخادم؛ تأكد من العنوان وأن جلسة Kaggle ما زالت تعمل.': 'Could not test the connection to the server; check the address and that the Kaggle session is still running.',
+  'جارٍ تحميل إعدادات خادم التجربة': 'Loading trial server settings',
+  'خادم تجربة التحليل (Kaggle، مؤقت)':
+      'Trial analysis server (Kaggle, temporary)',
+  'هذه نسخة تجربة: تحليل التلاوة بالذكاء الاصطناعي يعمل فقط إن شغّلت جلسة Kaggle بنفسك ولصقت هنا الرابط والمفتاح اللذين تطبعها الجلسة. بلا ذلك لا يُرفع تسجيلك لأي مكان، والتسميع اليدوي يعمل كاملًا. العنوان والمفتاح يُحفظان على هذا الجهاز فقط (المفتاح في مخزن المنصة الآمن)، ولا يُرسلان إلا إلى هذا العنوان، ويموتان بانتهاء الجلسة فتتغير قيمتاهما كل جلسة جديدة. بعد الحفظ يستخدم زر «حلّل تلاوتي» في التسميع هذا الخادم. التحليل لحفص فقط، والتطبيق نفسه مجاني بالكامل بلا إعلانات.': 'This is a trial build: AI recitation analysis works only if you run a Kaggle session yourself and paste here the address and key it prints. Without that, your recording is not uploaded anywhere, and manual tasmee works fully. The address and key are stored on this device only (the key in platform secure storage), sent only to this address, and die when the session ends, so both change every new session. After saving, the “Analyze my recitation” button in tasmee uses this server. Analysis is Hafs-only, and the app itself is completely free with no ads.',
+  'عنوان خادم التجربة (https)': 'Trial server address (https)',
+  'مفتاح خادم التجربة (X-API-Key)': 'Trial server key (X-API-Key)',
 };
 
 /// Indonesian renderings keyed by the same exact Arabic source text
@@ -6588,7 +6664,6 @@ const Map<String, String> kIndonesianUi = {
   'تعذّر الاستئناف. ({0})': 'Tidak dapat melanjutkan. ({0})',
   'تعذّر التشغيل': 'Tidak dapat memutar',
   'تعذّر التقديم/التأخير. ({0})': 'Tidak dapat berpindah posisi putar. ({0})',
-  'تعذّر الوصول إلى نفق التطوير. غالبًا انتهت جلسة Kaggle فمات الرابط؛ شغّل جلسة جديدة وحدّث العنوان والمفتاح. تسجيلك محفوظ على جهازك.': 'Tidak dapat menjangkau terowongan pengembangan. Sesi Kaggle mungkin telah berakhir dan tautannya tidak lagi aktif; mulai sesi baru dan perbarui URL serta kuncinya. Rekaman Anda tersimpan di perangkat.',
   'تعذّر بدء التسجيل: {0}': 'Tidak dapat memulai perekaman: {0}',
   'تعذّر تشغيل «{0}». قد يكون الملف تالفًا أو بترميز لا يدعمه جهازك. ({1})': 'Tidak dapat memutar “{0}”. Berkas mungkin rusak atau dalam codec yang tidak didukung perangkat Anda. ({1})',
   'تعذّر تشغيل التسجيل: {0}': 'Tidak dapat memutar rekaman: {0}',
@@ -6696,7 +6771,6 @@ const Map<String, String> kIndonesianUi = {
   'يُبنى مرة واحدة على جهازك من المصادر المحلية، ويمكنك كتابة ما تبحث عنه الآن وستظهر النتائج فور جهوزيته.': 'Dibangun sekali di perangkat Anda dari sumber lokal. Anda dapat mengetik yang dicari sekarang dan hasil akan muncul segera setelah siap.',
   'جارٍ تحليل تلاوتك': 'Menganalisis bacaan Anda',
   'جارٍ تحليل تلاوتك…': 'Menganalisis bacaan Anda…',
-  'جارٍ تحميل إعدادات نفق التطوير': 'Memuat pengaturan terowongan pengembangan',
   'جارٍ تحميل بيانات المعرفة': 'Memuat data pengetahuan',
   'جارٍ تشغيل «{0}».': 'Memutar “{0}”.',
   'جارٍ تشغيل تسجيلك…': 'Memutar rekaman Anda…',
@@ -6734,7 +6808,6 @@ const Map<String, String> kIndonesianUi = {
   'حجز ملغي': 'Pemesanan dibatalkan',
   'حجم التسجيل خارج الحد المسموح للرفع.':
       'Ukuran rekaman di luar batas unggah yang diizinkan.',
-  'حجم الصوت يتجاوز حد نفق التطوير ({0}MB)؛ قسّم التلاوة عند الوقفات إلى مقاطع أقصر.': 'Ukuran audio melebihi batas terowongan pengembangan ({0}MB); bagi bacaan pada jeda menjadi segmen yang lebih pendek.',
   'حدث خطأ غير متوقع.': 'Terjadi kesalahan tak terduga.',
   'حدث خطأ في خادم التحليل ({0}).':
       'Terjadi kesalahan di server analisis ({0}).',
@@ -6815,14 +6888,9 @@ const Map<String, String> kIndonesianUi = {
       'Respons server analisis lebih besar dari batas yang diizinkan.',
   'رد غير مفهوم من خادم التحليل.':
       'Respons dari server analisis tidak dapat diuraikan.',
-  'رد غير مفهوم من نفق التطوير.':
-      'Respons dari terowongan pengembangan tidak dapat diuraikan.',
-  'رد نفق التطوير أكبر من الحد المسموح؛ أوقفت قراءته.': 'Respons terowongan pengembangan lebih besar dari batas yang diizinkan; pembacaannya dihentikan.',
   'رسم أعمدة النشاط. {0}': 'Grafik batang aktivitas. {0}',
   'رفض النفق المفتاح (401). تأكد أنك نسخت مفتاح جلسة Kaggle الحالية نفسها؛ كل جلسة جديدة لها عنوان ومفتاح جديدان.': 'Terowongan menolak kunci (401). Pastikan Anda menyalin kunci sesi Kaggle saat ini itu sendiri; setiap sesi baru memiliki URL dan kunci baru.',
   'رفض بعد المراجعة': 'Tutup setelah peninjauan',
-  'رفض نفق التطوير الطلب ({0})':
-      'Terowongan pengembangan menolak permintaan ({0})',
   'رقم الحديث': 'Nomor hadis',
   'رقم السورة بين ١ و١١٤': 'Nomor surah antara 1 dan 114',
   'رقم سري جديد (اتركه فارغًا للإبقاء)':
@@ -7005,7 +7073,6 @@ const Map<String, String> kIndonesianUi = {
   'لا مدخلات بعد': 'Belum ada entri',
   'لا مدخلات في هذا القسم بعد.': 'Belum ada entri dalam bagian ini.',
   'لا مشاركين بعد.': 'Belum ada peserta.',
-  'لا مفتاح محفوظ لنفق التطوير. أدخل العنوان والمفتاح من إعدادات نفق التطوير أولًا.': 'Tidak ada kunci terowongan pengembangan tersimpan. Masukkan URL dan kunci dari pengaturan terowongan pengembangan terlebih dahulu.',
   'لا ملحوظات في هذا التقرير. أحسنت، وواصل التسميع والمراجعة؛ فالإتقان يثبت بالتكرار والعرض على شيخ متقن.': 'Tidak ada catatan dalam laporan ini. Bagus sekali — teruskan setoran dan ulangan; penguasaan dimantapkan dengan pengulangan dan menyetor kepada syaikh yang ahli.',
   'لا ملفات شخصية للشيوخ بعد.': 'Belum ada profil syaikh.',
   'لا ملفات صوت محلية بعد. سجّل تلاوتك من قسم التسميع فتظهر هنا، أو اختر ملفات صوت من جهازك بالزر أعلاه.': 'Belum ada berkas audio lokal. Rekam bacaan Anda dari bagian setoran dan ia akan muncul di sini, atau pilih berkas audio dari perangkat Anda dengan tombol di atas.',
@@ -7189,7 +7256,6 @@ const Map<String, String> kIndonesianUi = {
   'نص ملف التصدير': 'Teks berkas ekspor',
   'نصوص روايات ورش وقالون عن نافع والدوري عن أبي عمرو وخطوطها من مجمع الملك فهد لطباعة المصحف الشريف (KFGQPC)، بيانات الرسم العثماني: ورش وقالون الإصدار 0.10 والدوري الإصدار 0.09، منقولة حرفيًا دون أي تعديل. شروط المجمع: الاستخدام والنسخ والتوزيع مجانًا، دون بيع النص أو الخط أو تعديلهما، مع الإسناد. تبقى بشروط المجمع ولا تنتقل إلى AGPL. القراءة بها يدوية، والتصحيح بالذكاء الاصطناعي لحفص فقط حاليًا.': 'Teks riwayat Warsy dan Qalun dari Nafi\' serta ad-Duri dari Abu \'Amr, dan hurufnya, berasal dari Kompleks Percetakan Al-Qur\'an Raja Fahd (KFGQPC), data rasm Utsmani: Warsy dan Qalun versi 0.10 dan ad-Duri versi 0.09, direproduksi apa adanya tanpa perubahan apa pun. Ketentuan Kompleks: penggunaan, penyalinan, dan distribusi gratis, tanpa menjual atau mengubah teks atau huruf, dengan atribusi. Keduanya tetap di bawah ketentuan Kompleks dan tidak berpindah ke AGPL. Membaca dengannya manual, dan koreksi AI saat ini hanya untuk Hafs.',
   'نطاق آيات غير صالح: {0}–{1}': 'Rentang ayat tidak valid: {0}–{1}',
-  'نفق تطوير Kaggle (مؤقت)': 'Terowongan pengembangan Kaggle (sementara)',
   'نقاط': 'Poin',
   'نهاية النطاق ({0}) تتجاوز آيات السورة ({1}).':
       'Akhir rentang ({0}) melebihi ayat surah ({1}).',
@@ -7229,7 +7295,7 @@ const Map<String, String> kIndonesianUi = {
   'ولي الأمر يوافق على التسجيل': 'Orang tua menyetujui perekaman',
   'يبدأ غير موثق؛ الاعتماد من اللجنة':
       'Dimulai belum terverifikasi; akreditasi oleh panitia',
-  'يمكنك الإملاء بزر الميكروفون في لوحة مفاتيح جهازك إن وُجد؛ التطبيق نفسه لا يسجّل صوتك ولا يتعرّف عليه، لكن إملاء لوحة المفاتيح خدمة جهازك وقد يعالج الصوت خارج الجهاز بحسب إعداداتها.': 'Anda dapat mendikte dengan tombol mikrofon pada papan ketik perangkat Anda jika ada; aplikasi itu sendiri tidak merekam suara Anda atau mengenalinya, tetapi dikte papan ketik adalah layanan perangkat Anda dan mungkin memproses audio di luar perangkat tergantung pengaturannya.',
+  'الإملاء من لوحة مفاتيح جهازك؛ التطبيق لا يسجّل صوتك.': 'Dikte dari papan ketik perangkat Anda; aplikasi tidak merekam suara Anda.',
   'يحتاج ولي أمر حاضرًا وشيخًا موثقًا بالكامل وجلسة غير خاصة.': 'Memerlukan orang tua yang hadir, syaikh terverifikasi penuh, dan sesi yang tidak pribadi.',
   'يحسب فقط: مالًا نقديًا مدّخرًا بلغ النصاب الذي ضبطته، بنسبة ٢٫٥٪.': 'Ia hanya menghitung: uang tunai simpanan yang mencapai nisab yang Anda tetapkan, sebesar 2,5%.',
   'يدك مرفوعة': 'Tangan Anda terangkat',
@@ -7712,6 +7778,23 @@ const Map<String, String> kIndonesianUi = {
   'الأربعون النووية': 'Arbain Nawawi',
   'الأربعون القدسية': 'Arbain Qudsi',
   'هذا التسجيل من جلسة سابقة، فلا يُحلَّل على نطاق هذه الجلسة. يمكنك تشغيله أو حذفه، وسجّل من جديد لهذه الجلسة.': 'Rekaman ini dari sesi sebelumnya, jadi tidak akan dianalisis terhadap rentang sesi ini. Anda dapat memutar atau menghapusnya, dan merekam lagi untuk sesi ini.',
+  'حُفظ العنوان والمفتاح على هذا الجهاز فقط. اختبر الاتصال للتأكد أن الخادم حي والنموذج جاهز.': 'Alamat dan kunci disimpan di perangkat ini saja. Uji koneksi untuk memastikan server aktif dan model siap.',
+  'صحّح العنوان والمفتاح أولًا ثم اختبر الاتصال.':
+      'Perbaiki alamat dan kunci terlebih dahulu, lalu uji koneksi.',
+  'تعذّر بناء عميل التجربة من العنوان المدخل.':
+      'Tidak dapat membuat klien uji dari alamat yang dimasukkan.',
+  'رد الخادم لكنه غير جاهز بعد. انتظر اكتمال تحميل النموذج في جلسة Kaggle ثم أعد الاختبار.': 'Server merespons tetapi belum siap. Tunggu model selesai dimuat di sesi Kaggle, lalu uji lagi.',
+  'تنبيه: هذا الخادم يعمل بنموذج وهمي تجريبي موسوم، لا بالنموذج الحقيقي؛ نتائجه لا تصف تلاوتك.': 'Peringatan: server ini menjalankan model uji palsu berlabel, bukan model sebenarnya; hasilnya tidak menggambarkan bacaan Anda.',
+  'الخادم حي والمفتاح صحيح، لكن تسجيل هوية الجهاز غير مفعّل عليه؛ التحليل سيرفض حتى يُضبط سر الجهاز في الجلسة.': 'Server aktif dan kunci benar, tetapi pendaftaran identitas perangkat tidak diaktifkan di server; analisis akan ditolak sampai rahasia perangkat diatur di sesi.',
+  'الخادم حي والمفتاح صحيح، والنموذج ما زال يُحمَّل في جلسة Kaggle. انتظر ظهور MODEL READY هناك ثم أعد الاختبار.': 'Server aktif dan kunci benar, dan model masih dimuat di sesi Kaggle. Tunggu MODEL READY di sana, lalu uji lagi.',
+  'متصل: خادم التجربة حي والنموذج {0} جاهز. هذا خادم مؤقت يموت بانتهاء جلسة Kaggle؛ حلّل الآن من التسميع، واقفل الجلسة عند الانتهاء.': 'Terhubung: server uji aktif dan model {0} siap. Ini server sementara yang mati saat sesi Kaggle berakhir; analisis sekarang dari setoran, dan tutup sesi saat selesai.',
+  'تعذّر اختبار الاتصال بالخادم؛ تأكد من العنوان وأن جلسة Kaggle ما زالت تعمل.': 'Tidak dapat menguji koneksi ke server; periksa alamat dan pastikan sesi Kaggle masih berjalan.',
+  'جارٍ تحميل إعدادات خادم التجربة': 'Memuat pengaturan server uji',
+  'خادم تجربة التحليل (Kaggle، مؤقت)':
+      'Server analisis uji (Kaggle, sementara)',
+  'هذه نسخة تجربة: تحليل التلاوة بالذكاء الاصطناعي يعمل فقط إن شغّلت جلسة Kaggle بنفسك ولصقت هنا الرابط والمفتاح اللذين تطبعها الجلسة. بلا ذلك لا يُرفع تسجيلك لأي مكان، والتسميع اليدوي يعمل كاملًا. العنوان والمفتاح يُحفظان على هذا الجهاز فقط (المفتاح في مخزن المنصة الآمن)، ولا يُرسلان إلا إلى هذا العنوان، ويموتان بانتهاء الجلسة فتتغير قيمتاهما كل جلسة جديدة. بعد الحفظ يستخدم زر «حلّل تلاوتي» في التسميع هذا الخادم. التحليل لحفص فقط، والتطبيق نفسه مجاني بالكامل بلا إعلانات.': 'Ini versi uji: analisis bacaan dengan AI hanya bekerja jika Anda menjalankan sesi Kaggle sendiri dan menempelkan di sini alamat dan kunci yang dicetak sesi tersebut. Tanpa itu, rekaman Anda tidak diunggah ke mana pun, dan setoran manual berfungsi penuh. Alamat dan kunci disimpan di perangkat ini saja (kunci di penyimpanan aman platform), dikirim hanya ke alamat ini, dan mati saat sesi berakhir sehingga keduanya berubah setiap sesi baru. Setelah disimpan, tombol “Analisis bacaan saya” di setoran menggunakan server ini. Analisis hanya untuk riwayat Hafs, dan aplikasinya sendiri sepenuhnya gratis tanpa iklan.',
+  'عنوان خادم التجربة (https)': 'Alamat server uji (https)',
+  'مفتاح خادم التجربة (X-API-Key)': 'Kunci server uji (X-API-Key)',
 };
 
 extension LocalizedSourceText on String {

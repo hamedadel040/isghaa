@@ -208,12 +208,31 @@ abstract interface class DeviceTokenStore {
 /// Android KeyStore (AES-GCM بمفتاح ملفوف RSA-OAEP افتراضيًا)
 /// وiOS Keychain. قيمة واحدة JSON تحت مفتاح مخصص، فلا تختلط
 /// بحالة التطبيق العامة ولا تدخل النسخ الاحتياطي/التصدير.
+/// مفتاح هوية جهاز خادم التجربة المؤقت في المخزن الآمن: خانة
+/// منفصلة عن هوية الإنتاج حتى لا يُقدَّم توكن سكّه خادم تجربة
+/// يدخله المستخدم لخادم الإنتاج أو العكس.
+const String kTrialDeviceIdentityStorageKey = 'isghaa.trial_device_identity.v1';
+
+/// مفتاح بوابة خادم التجربة (X-API-Key) في المخزن الآمن؛ يكتبه
+/// dev_endpoint.dart، ويُمسح هنا مع «حذف كل البيانات».
+const String kTrialEndpointApiKeyStorageKey =
+    'isghaa.trial_endpoint_api_key.v1';
+
 class SecureDeviceTokenStore implements DeviceTokenStore {
-  const SecureDeviceTokenStore([this._storage = const FlutterSecureStorage()]);
+  const SecureDeviceTokenStore([
+    this._storage = const FlutterSecureStorage(),
+    this._key = _defaultKey,
+  ]);
+
+  /// مخزن هوية خادم التجربة المؤقت (خانة منفصلة، انظر أعلاه).
+  const SecureDeviceTokenStore.trial([
+    FlutterSecureStorage storage = const FlutterSecureStorage(),
+  ]) : this(storage, kTrialDeviceIdentityStorageKey);
 
   final FlutterSecureStorage _storage;
+  final String _key;
 
-  static const _key = 'isghaa.device_identity.v1';
+  static const _defaultKey = 'isghaa.device_identity.v1';
 
   @override
   Future<DeviceIdentity?> load() async {
@@ -230,6 +249,13 @@ class SecureDeviceTokenStore implements DeviceTokenStore {
   @override
   Future<void> clear() async {
     await _storage.delete(key: _key);
+    if (_key == _defaultKey) {
+      // مسار «حذف كل البيانات» يمرّ بالمخزن الافتراضي وحده: امسح
+      // معه هوية خادم التجربة ومفتاح بوابته حتى لا يبقى سر تجربة
+      // حيًا بعد حذف كل شيء.
+      await _storage.delete(key: kTrialDeviceIdentityStorageKey);
+      await _storage.delete(key: kTrialEndpointApiKeyStorageKey);
+    }
     _bumpDeviceIdentityEpoch();
   }
 }

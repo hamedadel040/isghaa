@@ -1,350 +1,195 @@
-"""Local hardening tests for the Kaggle dev tunnel API (fake engine).
+"""Contract tests for the Kaggle trial tunnel launcher.
 
-Run:  python -m pytest kaggle/tests -q
-Needs fastapi/httpx/pytest/numpy; ffmpeg used if present (the WAV
-fallback path is tested explicitly too).
+The tunnel now runs the project's real backend (contract v3) behind a
+per-session X-API-Key gate. These tests pin: the gate on EVERY route
+(including /health and device registration), the backend contract
+end-to-end with the labelled fake model (register -> 202 -> poll ->
+contract_version 3 result, is_fake=true), Hafs-only rejection, the
+legacy synchronous /analyze being gone, metrics/docs staying closed,
+failed-auth rate limiting, banner key-once, and notebook/script parity.
+
+Run: python -m pytest kaggle/tests -q
 """
-import asyncio
-import io
-import threading
+import json
+import os
 from pathlib import Path
-from types import SimpleNamespace
-
-import httpx
-import pytest
-from fastapi import HTTPException
 
 import muaalem_api_tunnel as tunnel
-from conftest import TEST_KEY, make_wav, post_analyze
+from conftest import (
+    BACKEND_DIR,
+    TEST_KEY,
+    gate_headers,
+    post_analyze,
+    register_device,
+    wait_for_job,
+)
 
-SECRET_PATH = "/kaggle/working/secret-internal-path/model.bin"
-
-
-# --------------------------------------------------------------- health
-def test_health_ok_with_security_headers(client):
-    r = client.get("/health")
-    assert r.status_code == 200
-    body = r.json()
-    assert body["ok"] is True and body["ready"] is True
-    assert body["temporary"] is True
-    assert r.headers["x-content-type-options"] == "nosniff"
-    assert r.headers["x-frame-options"] == "DENY"
-    assert r.headers["cache-control"] == "no-store"
-    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
-    assert "server" not in r.headers
+KAGGLE_DIR = Path(__file__).resolve().parent.parent
 
 
-def test_docs_and_openapi_not_exposed(client):
-    for path in ("/docs", "/redoc", "/openapi.json"):
-        assert client.get(path).status_code == 401  # no key
-        r = client.get(path, headers={"X-API-Key": TEST_KEY})
-        assert r.status_code == 404  # disabled even with key
+# ------------------------------------------------------------------ gate
+def test_health_requires_gate_key_with_backend_envelope(client):
+    for headers in ({}, gate_headers("wrong-key")):
+        r = client.get("/health", headers=headers)
+        assert r.status_code == 401
+        detail = r.json()["detail"]
+        # Not UNAUTHORIZED: that code makes the app re-register its
+        # device identity, which cannot fix a wrong trial key.
+        assert detail["code"] == "TRIAL_KEY_REJECTED"
+        assert detail["message_ar"] and detail["message_en"]
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert r.headers["cache-control"] == "no-store"
+        assert "server" not in r.headers
 
 
-def test_unknown_route_requires_key_then_generic_404(client):
-    assert client.get("/admin").status_code == 401
-    r = client.get("/admin", headers={"X-API-Key": TEST_KEY})
-    assert r.status_code == 404
-    assert r.json() == {"detail": "not found"}
+def test_non_ascii_gate_key_401_not_500(client):
+    r = client.get("/health", headers={b"X-API-Key": b"k\xe9y-\xff\xfe"})
+    assert r.status_code == 401
 
 
-# ----------------------------------------------------------------- auth
-def test_analyze_without_key_401(client):
-    assert post_analyze(client, key=None).status_code == 401
-
-
-def test_analyze_wrong_key_401(client):
-    assert post_analyze(client, key="wrong-key").status_code == 401
-
-
-def test_analyze_non_ascii_key_401_not_500(client):
-    # Raw non-ASCII bytes in the header: byte comparison must not raise
-    # (str compare_digest would TypeError on non-ASCII).
-    assert post_analyze(client, key=b"k\xe9y-\xff\xfe").status_code == 401
-
-
-def test_analyze_success_contract(client, engine):
-    r = post_analyze(client)
-    assert r.status_code == 200
-    body = r.json()
-    assert body["ok"] is True
-    assert body["surah"] == 1 and body["ayah_end"] == 7
-    assert body["riwaya"] == "hafs"
-    assert body["error_count"] == 0
-    assert body["advisory_ar"] and body["advisory_en"]
-    assert engine.calls and engine.calls[0][1:] == (1, 1, 7)
-
-
-def test_filename_traversal_ignored(client):
-    r = post_analyze(client, filename="../../evil.wav")
-    assert r.status_code == 200
-    assert not Path("evil.wav").exists()
-
-
-# ------------------------------------------------------------ validation
-@pytest.mark.parametrize("fields", [
-    {"riwaya": "warsh"},
-    {"surah": 0}, {"surah": 115},
-    {"ayah_start": 0}, {"ayah_start": 5, "ayah_end": 3},
-    {"ayah_end": 8},                      # Al-Fatiha has 7 ayahs
-    {"surah": 2, "ayah_start": 1, "ayah_end": 287},   # Al-Baqarah: 286
-    {"surah": 2, "ayah_start": 1, "ayah_end": 61},    # over range cap
-])
-def test_invalid_inputs_422(client, fields):
-    assert post_analyze(client, **fields).status_code == 422
-
-
-def test_boundary_ayah_accepted(client):
-    r = post_analyze(client, surah=2, ayah_start=286, ayah_end=286)
-    assert r.status_code == 200
-
-
-def test_validation_error_does_not_echo_input(client):
-    r = client.post(
-        "/analyze",
-        files={"file": ("rec.wav", make_wav(), "audio/wav")},
-        data={"surah": "SECRETVALUE", "ayah_start": 1, "ayah_end": 7},
-        headers={"X-API-Key": TEST_KEY},
-    )
-    assert r.status_code == 422
-    assert "SECRETVALUE" not in r.text
-
-
-@pytest.mark.parametrize("data", [
-    b"",                                            # empty
-    b"PK\x03\x04" + b"\x00" * 100,                  # zip
-    b"\x1f\x8b" + b"\x00" * 100,                    # gzip
-    b"%PDF-1.7 not audio at all",                   # pdf
-    b"plain text, definitely not audio",            # text
-    b"RIFF\x24\x00\x00\x00WAVEgarbagegarbage",      # wav magic, corrupt
-])
-def test_non_audio_or_corrupt_422_no_leak(client, data):
-    r = post_analyze(client, data=data)
-    assert r.status_code == 422
-    assert "Traceback" not in r.text and SECRET_PATH not in r.text
-    assert "ffmpeg" not in r.text.lower()
-
-
-def test_silent_and_too_short_422(client):
-    assert post_analyze(client, data=make_wav(amplitude=0.0)).status_code == 422
-    assert post_analyze(client, data=make_wav(seconds=0.1)).status_code == 422
-
-
-def test_too_long_422(make_client):
-    client, _ = make_client(max_audio_seconds=1)
-    assert post_analyze(client, data=make_wav(seconds=2.0)).status_code == 422
-
-
-# ---------------------------------------------------------------- limits
-def test_oversize_upload_413(make_client):
-    client, _ = make_client(max_upload_bytes=10_000)
-    assert post_analyze(client).status_code == 413  # 1s wav is ~32KB
-
-
-def test_chunked_body_cap_413(make_client):
-    """No Content-Length: the streaming byte cap must still stop the
-    upload before multipart parsing spools it all to disk."""
-    _, app = make_client(max_upload_bytes=10_000)
-    boundary = "----testboundary"
-    body = (
-        f"--{boundary}\r\nContent-Disposition: form-data; "
-        f'name="file"; filename="rec.wav"\r\n'
-        "Content-Type: audio/wav\r\n\r\n"
-    ).encode() + make_wav(seconds=6.0) + (  # > cap incl. 128KB overhead
-        f"\r\n--{boundary}\r\nContent-Disposition: form-data; "
-        f'name="surah"\r\n\r\n1\r\n--{boundary}--\r\n'
-    ).encode()
-
-    async def gen():
-        for i in range(0, len(body), 4096):
-            yield body[i:i + 4096]
-
-    async def run():
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport,
-                                     base_url="http://test") as ac:
-            return await ac.post(
-                "/analyze", content=gen(),
-                headers={"X-API-Key": TEST_KEY,
-                         "Content-Type":
-                             f"multipart/form-data; boundary={boundary}"})
-
-    r = asyncio.run(run())
-    assert r.status_code == 413
-
-
-def test_analyze_rate_limit_429(make_client):
-    client, _ = make_client(analyze_per_min=3, analyze_global_per_min=1000)
-    for _ in range(3):
-        assert post_analyze(client).status_code == 200
-    r = post_analyze(client)
-    assert r.status_code == 429
-    assert int(r.headers["retry-after"]) >= 1
+def test_register_requires_gate_key(client):
+    # Anonymous registration is exactly what the gate protects:
+    # without it anyone with the URL could mint identities.
+    assert client.post("/v1/devices/register").status_code == 401
 
 
 def test_failed_auth_rate_limit_429_then_correct_key_works(make_client):
-    client, _ = make_client(auth_fail_per_min=3)
-    for _ in range(3):
-        assert post_analyze(client, key="wrong").status_code == 401
-    assert post_analyze(client, key="wrong").status_code == 429
-    assert post_analyze(client).status_code == 200
+    test_client, _app = make_client(auth_fail_per_min=2)
+    with test_client as client:
+        assert client.get("/health").status_code == 401
+        assert client.get("/health").status_code == 401
+        limited = client.get("/health")
+        assert limited.status_code == 429
+        assert limited.json()["detail"]["code"] == "TRIAL_RATE_LIMITED"
+        assert int(limited.headers["retry-after"]) >= 1
+        # The correct key is never locked out by failed attempts.
+        ok = client.get("/health", headers=gate_headers())
+        assert ok.status_code == 200
 
 
-def test_health_rate_limit_429(make_client):
-    client, _ = make_client(health_per_min=2)
-    assert client.get("/health").status_code == 200
-    assert client.get("/health").status_code == 200
-    assert client.get("/health").status_code == 429
+# ------------------------------------------------------- backend contract
+def test_health_and_ready_are_backend_shaped(client):
+    health = client.get("/health", headers=gate_headers())
+    assert health.status_code == 200
+    body = health.json()
+    assert body["status"] == "ok"
+    assert body["model_backend"] == "fake"
+    assert body["is_fake_model"] is True  # labelled, never disguised
+    assert body["device_auth_enabled"] is True
+    assert body["idempotency_supported"] is True
+    assert body["model_ready"] is True
+    assert body["warmup_state"] == "ready"
+    assert body["max_concurrency"] == 1  # one model, one card
+
+    ready = client.get("/ready", headers=gate_headers())
+    assert ready.status_code == 200
+    assert ready.json()["status"] == "ready"
 
 
-def test_concurrency_bound_503(make_client, engine):
-    entered, release = threading.Event(), threading.Event()
+def test_full_contract_register_analyze_poll(client):
+    device = register_device(client)
+    assert device["token_type"] == "device"
+    token = device["device_token"]
 
-    def blocking_analyze(wave, surah, a, b):
-        entered.set()
-        release.wait(timeout=10)
-        return {"latency_ms": 1, "predicted_phonemes": "x",
-                "reference_phonemes": "x", "errors": [],
-                "error_count": 0, "sifat_count": 0}
+    accepted = post_analyze(client, token)
+    assert accepted.status_code == 202, accepted.text
+    body = accepted.json()
+    assert body["status"] == "queued"
+    assert body["poll_url"] == f"/v1/jobs/{body['job_id']}"
+    assert body["quota"]["daily_limit_minutes"] == 30.0
+    assert body["idempotent_replay"] is False
 
-    engine.analyze = blocking_analyze
-    client, _ = make_client(max_concurrent=1, queue_timeout=0.2)
-    results = {}
-    t = threading.Thread(
-        target=lambda: results.setdefault("first", post_analyze(client)))
-    t.start()
-    assert entered.wait(timeout=10)
-    r = post_analyze(client)
-    assert r.status_code == 503
-    assert r.headers.get("retry-after") == "5"
-    release.set()
-    t.join(timeout=10)
-    assert results["first"].status_code == 200
+    job = wait_for_job(client, body["poll_url"], token)
+    assert job["status"] == "succeeded"
+    assert job["audio_deleted"] is True
+    assert job["request"]["riwaya"] == "hafs"
+    result = job["result"]
+    assert result["contract_version"] == 3
+    assert result["is_fake"] is True  # fake model, always labelled
+    assert result["summary"]["range_ayah_count"] == 7
 
 
-# ------------------------------------------------------------- error leak
-def test_model_failure_500_generic_no_traceback(make_client, engine):
-    def boom(wave, surah, a, b):
-        raise RuntimeError(f"CUDA error loading {SECRET_PATH}")
-
-    engine.analyze = boom
-    client, _ = make_client()
-    r = post_analyze(client)
-    assert r.status_code == 500
-    assert "error_id=" in r.json()["detail"]
-    assert "Traceback" not in r.text
-    assert SECRET_PATH not in r.text
-    assert "CUDA" not in r.text
-    assert r.headers["x-content-type-options"] == "nosniff"
+def test_analyze_without_device_token_is_backend_401(client):
+    # Gate key alone is not backend auth.
+    r = post_analyze(client, token=None)
+    assert r.status_code == 401
+    assert r.json()["detail"]["code"] != "TRIAL_KEY_REJECTED"
 
 
-# ------------------------------------------------------------------ CORS
-def test_cors_disabled_by_default(client):
-    r = client.get("/health", headers={"Origin": "https://evil.example"})
-    assert "access-control-allow-origin" not in r.headers
+def test_non_hafs_rejected_422(client):
+    token = register_device(client)["device_token"]
+    r = post_analyze(client, token, riwaya="warsh")
+    assert r.status_code == 422
+    assert r.json()["detail"]["code"] == "RIWAYA_NOT_SUPPORTED_FOR_AI"
 
 
-def test_cors_allowlist(make_client):
-    client, _ = make_client(cors_origins=["https://app.example"])
-    ok = client.get("/health", headers={"Origin": "https://app.example"})
-    assert ok.headers.get("access-control-allow-origin") == \
-        "https://app.example"
-    bad = client.get("/health", headers={"Origin": "https://evil.example"})
-    assert "access-control-allow-origin" not in bad.headers
-    preflight = client.options(
-        "/analyze",
-        headers={"Origin": "https://app.example",
-                 "Access-Control-Request-Method": "POST",
-                 "Access-Control-Request-Headers": "x-api-key"})
-    assert preflight.status_code == 200
+def test_legacy_synchronous_analyze_is_gone(client):
+    # The pre-2026-12-21 tunnel contract must not silently live on.
+    assert client.post("/analyze", headers=gate_headers()).status_code == 404
+    assert client.post("/analyze").status_code == 401  # gate first
 
 
-# ------------------------------------------------------- spool file close
-def test_spool_closed_on_validation_error_and_success(make_client):
-    _, app = make_client()
-    endpoint = next(r.endpoint for r in app.routes
-                    if getattr(r, "path", "") == "/analyze")
-
-    class TrackingBytesIO(io.BytesIO):
-        pass
-
-    bad = TrackingBytesIO(make_wav())
-    with pytest.raises(HTTPException) as exc:
-        endpoint(file=SimpleNamespace(file=bad), surah=999, ayah_start=1,
-                 ayah_end=1, riwaya="hafs", x_api_key=TEST_KEY)
-    assert exc.value.status_code == 422
-    assert bad.closed
-
-    good = TrackingBytesIO(make_wav())
-    out = endpoint(file=SimpleNamespace(file=good), surah=1, ayah_start=1,
-                   ayah_end=7, riwaya="hafs", x_api_key=TEST_KEY)
-    assert out["ok"] is True
-    assert good.closed
+def test_docs_and_metrics_closed_even_with_key(client):
+    for path in ("/docs", "/redoc", "/openapi.json", "/metrics",
+                 "/admin/monitor", "/admin/monitor.json"):
+        r = client.get(path, headers=gate_headers())
+        assert r.status_code == 404, path
 
 
-# ------------------------------------------------------------ audio units
-@pytest.mark.parametrize("data,expected", [
-    (b"RIFF\x00\x00\x00\x00WAVE", "wav"),
-    (b"ID3\x03\x00", "mp3"),
-    (b"OggS\x00", "ogg"),
-    (b"fLaC\x00", "flac"),
-    (b"\x00\x00\x00\x18ftypM4A ", "mp4"),
-    (b"\x1a\x45\xdf\xa3\x00", "webm"),
-    (b"PK\x03\x04rest", None),
-    (b"\x1f\x8brest", None),
-    (b"MZ\x90\x00rest", None),
-    (b"", None),
-])
-def test_sniff_audio_format(data, expected):
-    assert tunnel.sniff_audio_format(data) == expected
+# ---------------------------------------------------------------- launcher
+def test_resolve_backend_dir_finds_repo_checkout(monkeypatch):
+    monkeypatch.delenv("ISGHAA_BACKEND_DIR", raising=False)
+    assert tunnel.resolve_backend_dir() == BACKEND_DIR
 
 
-def test_decode_caps_decoded_duration():
-    wave = tunnel.decode_audio(make_wav(seconds=10.0), max_seconds=2)
-    assert len(wave) <= 3 * tunnel.SR  # -t max+1 hard cap
+def test_configure_env_generates_unprinted_device_secret(
+        tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(tunnel, "FAKE_MODEL", False)
+    for name in list(os.environ):
+        if name.startswith("ISGHAA_"):
+            monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+    tunnel.configure_backend_env(BACKEND_DIR)
+    secret = os.environ["ISGHAA_DEVICE_TOKEN_SECRET"]
+    assert len(secret) >= 32
+    assert secret not in capsys.readouterr().out
+    assert os.environ["ISGHAA_MODEL_BACKEND"] == "muaalem"
+    assert os.environ["ISGHAA_MODEL_PATH"] == "obadx/muaalem-model-v3_2"
+    assert os.environ["ISGHAA_METRICS_ENABLED"] == "0"
+    assert os.environ["ISGHAA_MAX_CONCURRENCY"] == "1"
+    assert os.environ["ISGHAA_TRUSTED_PROXY_IPS"] == "127.0.0.1"
 
 
-def test_decode_wav_fallback_stereo_8k():
-    data = make_wav(seconds=1.0, rate=8000, channels=2)
-    wave = tunnel.decode_audio(data, ffmpeg_bin="/nonexistent/ffmpeg")
-    assert abs(len(wave) - 16000) < 100
-    assert float(abs(wave).max()) <= 1.0
-    assert float(abs(wave).max()) > 0.1  # not peak-normalized to silence
-
-
-def test_decode_wav_fallback_8bit_unsigned():
-    data = make_wav(seconds=1.0, width=1, amplitude=0.9)
-    wave = tunnel.decode_audio(data, ffmpeg_bin="/nonexistent/ffmpeg")
-    assert abs(float(wave.mean())) < 0.05  # unsigned offset handled
-    assert float(abs(wave).max()) > 0.5
-
-
-def test_ayah_counts_table():
-    assert len(tunnel.AYAH_COUNTS) == 114
-    assert sum(tunnel.AYAH_COUNTS) == 6236
-    assert tunnel.AYAH_COUNTS[0] == 7
-    assert tunnel.AYAH_COUNTS[1] == 286
-    assert tunnel.AYAH_COUNTS[35] == 83
-    assert tunnel.AYAH_COUNTS[77] == 40
-    assert tunnel.AYAH_COUNTS[113] == 6
-
-
-# ------------------------------------------------------------------ misc
-def test_banner_prints_key_exactly_once(capsys):
+def test_banner_prints_key_exactly_once(capsys, monkeypatch):
+    monkeypatch.setattr(tunnel, "FAKE_MODEL", False)
     tunnel.print_banner("https://example.trycloudflare.com", TEST_KEY)
     out = capsys.readouterr().out
     assert out.count(TEST_KEY) == 1
-    assert "YOUR_API_KEY" in out
+    assert "إعدادات تجربة التحليل" in out
+    assert "Close the session" in out
 
 
-def test_key_not_reprinted_in_source_logs():
-    src = Path(tunnel.__file__).read_text()
-    assert "API KEY unchanged:" not in src
-    assert src.count("print_banner(public_url, API_KEY)") == 1
+def test_banner_warns_loudly_in_fake_mode(capsys, monkeypatch):
+    monkeypatch.setattr(tunnel, "FAKE_MODEL", True)
+    tunnel.print_banner("https://example.trycloudflare.com", TEST_KEY)
+    assert "FAKE MODEL" in capsys.readouterr().out
+
+
+def test_notebook_script_cell_is_the_py_file_verbatim():
+    notebook = json.loads(
+        (KAGGLE_DIR / "muaalem-api-tunnel.ipynb").read_text(encoding="utf-8"))
+    script = (KAGGLE_DIR / "muaalem_api_tunnel.py").read_text(
+        encoding="utf-8")
+    cells = ["".join(c["source"]) for c in notebook["cells"]]
+    assert script in cells, (
+        "notebook drifted from muaalem_api_tunnel.py; "
+        "run python3 kaggle/build_notebook.py")
+    # The deps fast-path cell carries the backend's multipart floor.
+    assert "python-multipart>=0.0.18" in cells[1]
 
 
 def test_rate_limiter_prunes_keys():
-    limiter = tunnel.TokenBucketLimiter(per_minute=1, max_keys=10)
-    for i in range(50):
+    limiter = tunnel.TokenBucketLimiter(1, max_keys=4)
+    for i in range(20):
         limiter.allow(f"client-{i}")
-    assert len(limiter._state) <= 11
+    assert len(limiter._state) <= 4

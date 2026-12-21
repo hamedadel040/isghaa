@@ -738,7 +738,7 @@ void main() {
           .setMockMethodCallHandler(channel, null);
     });
 
-    test('حفظ وقراءة ومسح تحت مفتاح مخصص واحد', () async {
+    test('حفظ وقراءة ومسح: الافتراضي يمسح معه هوية ومفتاح التجربة', () async {
       const store = SecureDeviceTokenStore();
       expect(await store.load(), isNull);
 
@@ -746,6 +746,10 @@ void main() {
       expect(platformValues.keys, ['isghaa.device_identity.v1']);
       expect(await store.load(), _stored(_token1));
 
+      // سرّا تجربة مزروعان: مسح المخزن الافتراضي (حذف كل البيانات)
+      // يجب أن يمسحهما معه لا أن يتركهما حيين.
+      platformValues[kTrialDeviceIdentityStorageKey] = 'trial-identity';
+      platformValues[kTrialEndpointApiKeyStorageKey] = 'trial-key';
       await store.clear();
       expect(platformValues, isEmpty);
       expect(await store.load(), isNull);
@@ -753,6 +757,8 @@ void main() {
         'read',
         'write',
         'read',
+        'delete',
+        'delete',
         'delete',
         'read',
       ]);

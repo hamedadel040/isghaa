@@ -1,20 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// اختبارات خيار نفق تطوير Kaggle المؤقت (lib/dev_endpoint.dart).
-// العناوين والمفاتيح هنا وهمية صراحة (.invalid)؛ لا رابط ولا مفتاح
-// حقيقي في الكود أو الاختبارات.
+// اختبارات خادم تجربة التحليل المؤقت (lib/dev_endpoint.dart +
+// trial_gate.dart): إدخال العنوان/المفتاح في نسخة التجربة، عميل
+// الباك إند نفسه بعقده الحالي خلف بوابة X-API-Key، والافتراضي
+// المغلق بلا إعداد. العناوين والمفاتيح هنا وهمية صراحة (.invalid)؛
+// لا رابط ولا مفتاح حقيقي في الكود أو الاختبارات.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/analysis_client.dart';
 import 'package:muaalem_app/dev_endpoint.dart';
+import 'package:muaalem_app/device_identity.dart';
+import 'package:muaalem_app/hifz_ai_signal.dart';
+import 'package:muaalem_app/quran_data.dart';
+import 'package:muaalem_app/recording.dart';
+import 'package:muaalem_app/tasmee_session.dart';
+import 'package:muaalem_app/wav_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _url = 'https://tunnel.example.invalid';
-const _key = 'test-dev-key-not-real';
+const _key = 'test-trial-key-not-real';
 const _settings = DevEndpointSettings(baseUrl: _url, apiKey: _key);
 
 http.Response _json(Object body, int status) => http.Response(
@@ -23,55 +33,106 @@ http.Response _json(Object body, int status) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
-Map<String, dynamic> _healthJson() => {
-  'ok': true,
-  'model': 'fake/model-for-tests',
-  'device': 'cuda',
-  'dtype': 'float16',
-  'load_seconds': 12.5,
-  'temporary': true,
-  'note': 'Dev tunnel inside a Kaggle session; dies with it.',
+Map<String, dynamic> _healthJson({
+  bool modelReady = true,
+  bool isFake = false,
+  bool deviceAuth = true,
+}) => {
+  'status': 'ok',
+  'version': '0.1.0',
+  'model_backend': isFake ? 'fake' : 'muaalem',
+  'model_name': isFake ? 'fake-deterministic-v1' : 'obadx/muaalem-model-v3_2',
+  'is_fake_model': isFake,
+  'store_backend': 'memory',
+  'store_ok': true,
+  'max_concurrency': 1,
+  'queue_depth': 0,
+  'running_jobs': 0,
+  'daily_quota_minutes': 30.0,
+  'device_auth_enabled': deviceAuth,
+  'shared_token_enabled': false,
+  'idempotency_supported': true,
+  'model_ready': modelReady,
+  'warmup_state': modelReady ? 'ready' : 'pending',
 };
 
-Map<String, dynamic> _analyzeJson() => {
-  'ok': true,
-  'model': 'fake/model-for-tests',
-  'device': 'cuda',
-  'dtype': 'float16',
-  'surah': 1,
-  'ayah_start': 1,
-  'ayah_end': 7,
-  'riwaya': 'hafs',
-  'audio_seconds': 9.5,
-  'latency_ms': 123,
-  'predicted_phonemes': 'predicted-ph',
-  'reference_phonemes': 'reference-ph',
-  'errors': [
-    {
-      'uthmani_pos': [3, 4],
-      'ph_pos': [10, 11],
-      'error_type': 'tajweed',
-      'speech_error_type': 'replace',
-      'expected_ph': 'expected-ph',
-      // اسم الخادم الفعلي بخطئه الإملائي في المكتبة.
-      'preditected_ph': 'predicted-ph',
-      'expected_len': 2,
-      'predicted_len': 1,
-      'expected_tashkeel': null,
-      'predicted_tashkeel': null,
-      'ref_tajweed_rules': <dynamic>[],
+Map<String, dynamic> _registerJson() => {
+  'device_id': 'a' * 32,
+  'device_token': 'v1.test-device-token',
+  'token_type': 'device',
+  'issued_at': '2026-12-21T00:00:00+00:00',
+  'expires_at': '2027-01-20T00:00:00+00:00',
+  'expires_in_seconds': 2592000,
+  'daily_quota_minutes': 30.0,
+};
+
+Map<String, dynamic> _submissionJson() => {
+  'job_id': 'job-1',
+  'status': 'queued',
+  'priority': 'normal',
+  'over_quota': false,
+  'queue_position': 1,
+  'poll_url': '/v1/jobs/job-1',
+  'idempotent_replay': false,
+  'quota': {
+    'daily_limit_minutes': 30.0,
+    'used_minutes': 0.5,
+    'remaining_minutes': 29.5,
+    'over_quota': false,
+    'quota_day': '2026-12-21',
+  },
+  'message_ar': 'استُلم طلبك ودخل طابور التحليل.',
+  'message_en': 'queued',
+};
+
+Map<String, dynamic> _jobJson() => {
+  'job_id': 'job-1',
+  'status': 'succeeded',
+  'priority': 'normal',
+  'over_quota': false,
+  'request': {
+    'surah': 1,
+    'ayah_start': 1,
+    'ayah_end': 7,
+    'riwaya': 'hafs',
+    'duration_seconds': 2.0,
+  },
+  'result': {
+    'model_name': 'obadx/muaalem-model-v3_2',
+    'is_fake': false,
+    'contract_version': 3,
+    'summary': {
+      'range_ayah_count': 7,
+      'total_errors': 0,
+      'certain_errors': 0,
+      'uncertain_errors': 0,
+      'high_severity_certain_errors': 0,
+      'reference_word_count': 29,
+      'coverage_ratio': 1.0,
     },
-  ],
-  'error_count': 1,
-  'sifat_count': 4,
-  'advisory_ar': 'إشعار AI من الخادم للاختبار.',
-  'advisory_en': 'AI advisory from the server (test).',
+    'warnings': <dynamic>[],
+    'errors': <dynamic>[],
+  },
+  'error': null,
+  'audio_deleted': true,
+  'created_at': '2026-12-21T00:00:00+00:00',
+  'started_at': null,
+  'finished_at': null,
 };
 
-DevTunnelClient _client(MockClient mock, [DevEndpointSettings? settings]) =>
-    DevTunnelClient(settings ?? _settings, httpClient: mock);
+AnalysisClient _trialClient(
+  MockClient mock, {
+  DevEndpointSettings settings = _settings,
+  DeviceTokenStore? deviceTokenStore,
+}) => buildTrialAnalysisClient(
+  settings,
+  httpClient: mock,
+  deviceTokenStore: deviceTokenStore ?? MemoryDeviceTokenStore(),
+);
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('تحقق العنوان والإعدادات', () {
     test('https صالح، والشرطة الأخيرة تُنظَّف', () {
       expect(DevEndpointSettings.validateBaseUrl(_url), isNull);
@@ -83,6 +144,7 @@ void main() {
         _url,
       );
       expect(_settings.isConfigured, isTrue);
+      expect(const DevEndpointSettings().isConfigured, isFalse);
     });
 
     test('عناوين غير صالحة تُرفض برسالة عربية', () {
@@ -109,249 +171,286 @@ void main() {
           reason: 'لا يُعد مضبوطًا: "$bad"',
         );
       }
+      expect(DevEndpointSettings.validateApiKey('  '), isNotNull);
+      expect(DevEndpointSettings.validateApiKey(_key), isNull);
     });
 
-    test('بناء عميل بعنوان غير صالح يرمي قبل أي شبكة', () {
+    test('toString لا يكشف العنوان ولا المفتاح', () {
+      expect(_settings.toString(), isNot(contains(_url)));
+      expect(_settings.toString(), isNot(contains(_key)));
+    });
+
+    test('بناء عميل بعنوان غير صالح أو بلا مفتاح يرمي قبل أي شبكة', () {
+      var requests = 0;
+      final mock = MockClient((_) async {
+        requests++;
+        return _json({}, 200);
+      });
       expect(
-        () => DevTunnelClient(
+        () => buildTrialAnalysisClient(
           const DevEndpointSettings(
             baseUrl: 'http://tunnel.example.invalid',
             apiKey: _key,
           ),
+          httpClient: mock,
         ),
         throwsArgumentError,
       );
-    });
-
-    test('المفتاح والرابط لا يظهران في toString أبدًا', () {
-      expect(_settings.toString(), isNot(contains(_key)));
-      expect(_settings.toString(), isNot(contains(_url)));
-    });
-
-    test('حفظ محلي ومسح عبر المخزن', () async {
-      final store = MemoryDevEndpointStore();
-      expect((await store.load()).isConfigured, isFalse);
-      expect(await loadDevTunnelClient(store: store), isNull);
-
-      await store.save(_settings);
-      expect(await store.load(), _settings);
-      final client = await loadDevTunnelClient(
-        store: store,
-        httpClient: MockClient((_) async => _json(_healthJson(), 200)),
+      expect(
+        () => buildTrialAnalysisClient(
+          const DevEndpointSettings(baseUrl: _url),
+          httpClient: mock,
+        ),
+        throwsArgumentError,
       );
-      expect(client, isNotNull);
-      expect(client!.baseUrl.toString(), _url);
+      expect(requests, 0);
+    });
 
-      await store.clear();
-      expect((await store.load()).isConfigured, isFalse);
-      expect(store.clearCount, 1);
+    test('خارج بوابة البناء: بناء العميل مرفوض قبل أي طلب', () {
+      var requests = 0;
+      final mock = MockClient((_) async {
+        requests++;
+        return _json({}, 200);
+      });
+      expect(
+        () => buildTrialAnalysisClient(
+          _settings,
+          httpClient: mock,
+          enabled: false,
+        ),
+        throwsStateError,
+      );
+      expect(requests, 0);
     });
   });
 
-  group('عميل النفق عبر MockClient', () {
-    test('health بلا مصادقة: لا هيدر مفتاح، وحقول مؤقتة واضحة', () async {
+  group('عميل التجربة: عقد الباك إند خلف بوابة المفتاح', () {
+    test('الصحة تحمل مفتاح البوابة وتقرأ جاهزية النموذج', () async {
       late http.BaseRequest seen;
-      final mock = MockClient((request) async {
-        seen = request;
-        return _json(_healthJson(), 200);
-      });
-      final health = await _client(mock).health();
-      expect(seen.method, 'GET');
-      expect(seen.url.toString(), '$_url/health');
-      expect(seen.headers.containsKey('x-api-key'), isFalse);
-      expect(health.ok, isTrue);
-      expect(health.device, 'cuda');
-      expect(health.dtype, 'float16');
-      expect(health.loadSeconds, 12.5);
-      expect(health.temporary, isTrue);
+      final client = _trialClient(
+        MockClient((request) async {
+          seen = request;
+          return _json(_healthJson(modelReady: false), 200);
+        }),
+      );
+      addTearDown(client.close);
+      final health = await client.health();
+      expect(seen.url.path, '/health');
+      expect(seen.headers['x-api-key'], _key);
+      expect(seen.headers.containsKey('authorization'), isFalse);
+      expect(health.status, 'ok');
+      expect(health.modelReady, isFalse);
+      expect(health.warmupState, 'pending');
+      expect(health.isFakeModel, isFalse);
+      expect(health.deviceAuthEnabled, isTrue);
     });
 
-    test('تحليل ناجح: multipart وحفص ومفتاح، وفونيمات وأخطاء وإشعار', () async {
-      late http.BaseRequest seen;
-      final mock = MockClient((request) async {
-        seen = request;
-        return _json(_analyzeJson(), 200);
-      });
-      final result = await _client(mock).analyzeBytes(
+    test('تسجيل وتحليل ومتابعة: مفتاح البوابة وتوكن الجهاز معًا', () async {
+      final seen = <http.BaseRequest>[];
+      final client = _trialClient(
+        MockClient((request) async {
+          seen.add(request);
+          return switch (request.url.path) {
+            '/v1/devices/register' => _json(_registerJson(), 201),
+            '/v1/analyze' => _json(_submissionJson(), 202),
+            '/v1/jobs/job-1' => _json(_jobJson(), 200),
+            _ => _json({}, 404),
+          };
+        }),
+      );
+      addTearDown(client.close);
+      final submission = await client.submitBytes(
         bytes: [1, 2, 3],
         filename: 'tasmee.wav',
         surah: 1,
         ayahStart: 1,
         ayahEnd: 7,
       );
-      expect(seen.method, 'POST');
-      expect(seen.url.toString(), '$_url/analyze');
-      expect(seen.headers['x-api-key'], _key);
-      final body = (seen as http.Request).body;
-      expect(body, contains('name="file"'));
-      expect(body, contains('filename="tasmee.wav"'));
-      expect(body, contains('name="surah"'));
-      expect(body, contains('name="ayah_start"'));
-      expect(body, contains('name="ayah_end"'));
-      expect(body, contains('name="riwaya"'));
-      expect(body, contains('hafs'));
-
-      expect(result.ok, isTrue);
-      expect(result.latencyMs, 123);
-      expect(result.audioSeconds, 9.5);
-      expect(result.predictedPhonemes, 'predicted-ph');
-      expect(result.referencePhonemes, 'reference-ph');
-      expect(result.errorCount, 1);
-      expect(result.sifatCount, 4);
-      expect(result.advisoryAr, contains('إشعار AI'));
-      final error = result.errors.single;
-      expect(error.errorType, 'tajweed');
-      expect(error.speechErrorType, 'replace');
-      expect(error.expectedPhonemes, 'expected-ph');
-      // preditected_ph من الخادم يُقرأ رغم الخطأ الإملائي.
-      expect(error.predictedPhonemes, 'predicted-ph');
-      expect(error.uthmaniPos, [3, 4]);
-      expect(error.raw['ref_tajweed_rules'], isEmpty);
+      expect(submission.jobId, 'job-1');
+      final job = await client.pollJob(submission.jobId);
+      expect(job.status, AnalysisJobStatus.succeeded);
+      expect(job.report?.isExperimental, isFalse);
+      expect(seen.map((r) => r.url.path), [
+        '/v1/devices/register',
+        '/v1/analyze',
+        '/v1/jobs/job-1',
+      ]);
+      for (final request in seen) {
+        expect(request.headers['x-api-key'], _key, reason: request.url.path);
+      }
+      // التسجيل بلا توكن جهاز (هو من يسكّه)، والتحليل/المتابعة به.
+      expect(seen[0].headers.containsKey('authorization'), isFalse);
+      expect(seen[1].headers['authorization'], 'Bearer v1.test-device-token');
+      expect(seen[2].headers['authorization'], 'Bearer v1.test-device-token');
+      expect(seen[1].headers['idempotency-key'], isNotEmpty);
     });
 
-    test('غياب إشعار AI من الرد يعرض الاحتياطي المحلي', () async {
-      final json = _analyzeJson()..remove('advisory_ar');
-      final mock = MockClient((_) async => _json(json, 200));
-      final result = await _client(mock).analyzeBytes(
-        bytes: [1],
-        filename: 'a.wav',
-        surah: 1,
-        ayahStart: 1,
-        ayahEnd: 7,
+    test('رفض مفتاح البوابة 401 لا يعيد تسجيل الجهاز', () async {
+      var registers = 0;
+      final store = MemoryDeviceTokenStore(
+        DeviceIdentity(
+          deviceId: 'a' * 32,
+          token: 'v1.stored-token',
+          expiresAt: DateTime.now().add(const Duration(days: 1)),
+        ),
       );
-      expect(result.advisoryAr, kDevAiAdvisoryAr);
-    });
-
-    test('401 يتحول DevUnauthorizedException عربيًا', () async {
-      final mock = MockClient(
-        (_) async => _json({'detail': 'invalid API key'}, 401),
+      final client = _trialClient(
+        MockClient((request) async {
+          if (request.url.path == '/v1/devices/register') registers++;
+          return _json({
+            'detail': {
+              'code': 'TRIAL_KEY_REJECTED',
+              'message_ar': 'رفض خادم التجربة المفتاح.',
+              'message_en': 'The trial server rejected the key.',
+            },
+          }, 401);
+        }),
+        deviceTokenStore: store,
       );
+      addTearDown(client.close);
       await expectLater(
-        _client(mock).analyzeBytes(
+        client.submitBytes(
           bytes: [1],
           filename: 'a.wav',
           surah: 1,
           ayahStart: 1,
-          ayahEnd: 7,
-        ),
-        throwsA(
-          isA<DevUnauthorizedException>()
-              .having((e) => e.statusCode, 'statusCode', 401)
-              .having((e) => e.messageAr, 'messageAr', contains('401')),
-        ),
-      );
-    });
-
-    test('رواية غير حفص تُرفض محليًا قبل أي طلب شبكة', () async {
-      var called = false;
-      final mock = MockClient((_) async {
-        called = true;
-        return _json(_analyzeJson(), 200);
-      });
-      await expectLater(
-        _client(mock).analyzeBytes(
-          bytes: [1],
-          filename: 'a.wav',
-          surah: 1,
-          ayahStart: 1,
-          ayahEnd: 7,
-          riwaya: 'warsh',
-        ),
-        throwsArgumentError,
-      );
-      expect(called, isFalse);
-    });
-
-    test('بلا مفتاح: رفض محلي قبل أي طلب شبكة', () async {
-      var called = false;
-      final mock = MockClient((_) async {
-        called = true;
-        return _json(_analyzeJson(), 200);
-      });
-      await expectLater(
-        _client(mock, const DevEndpointSettings(baseUrl: _url)).analyzeBytes(
-          bytes: [1],
-          filename: 'a.wav',
-          surah: 1,
-          ayahStart: 1,
-          ayahEnd: 7,
-        ),
-        throwsA(
-          isA<AnalysisClientException>().having(
-            (e) => e.code,
-            'code',
-            'DEV_API_KEY_MISSING',
-          ),
-        ),
-      );
-      expect(called, isFalse);
-    });
-
-    test('تعذر الوصول (مات النفق): DevNetworkException عربي', () async {
-      final mock = MockClient(
-        (_) async => throw const SocketException('no route'),
-      );
-      await expectLater(
-        _client(mock).health(),
-        throwsA(
-          isA<DevNetworkException>().having(
-            (e) => e.messageAr,
-            'messageAr',
-            contains('Kaggle'),
-          ),
-        ),
-      );
-    });
-
-    test('خطأ FastAPI نصي 422 يحتفظ بالحالة والتفصيل', () async {
-      final mock = MockClient(
-        (_) async =>
-            _json({'detail': 'AI correction supports Hafs only for now'}, 422),
-      );
-      await expectLater(
-        _client(mock).analyzeBytes(
-          bytes: [1],
-          filename: 'a.wav',
-          surah: 1,
-          ayahStart: 1,
-          ayahEnd: 7,
+          ayahEnd: 1,
         ),
         throwsA(
           isA<AnalysisClientException>()
-              .having((e) => e.statusCode, 'statusCode', 422)
-              .having((e) => e.messageEn, 'messageEn', contains('Hafs')),
+              .having((e) => e.code, 'code', 'TRIAL_KEY_REJECTED')
+              .having((e) => e.kind, 'kind', AnalysisErrorKind.unauthorized)
+              .having((e) => e.canRetryManually, 'canRetry', isFalse),
         ),
       );
+      expect(registers, 0);
+    });
+
+    test('بلا إعداد محفوظ: لا عميل ولا شبكة', () async {
+      var requests = 0;
+      final client = await loadTrialAnalysisClient(
+        store: MemoryDevEndpointStore(),
+        httpClient: MockClient((_) async {
+          requests++;
+          return _json({}, 200);
+        }),
+      );
+      expect(client, isNull);
+      expect(requests, 0);
+    });
+
+    test('خارج البوابة: null ومسح الإعداد القديم', () async {
+      final store = MemoryDevEndpointStore(_settings);
+      final client = await loadTrialAnalysisClient(
+        store: store,
+        enabled: false,
+      );
+      expect(client, isNull);
+      expect(store.clearCount, 1);
+      expect(store.current.isConfigured, isFalse);
     });
   });
 
-  group('ويدجت الإعدادات RTL', () {
+  group('المخزن المحلي: المفتاح في المخزن الآمن', () {
+    const channel = MethodChannel(
+      'plugins.it_nomads.com/flutter_secure_storage',
+    );
+    final secureValues = <String, String>{};
+
+    setUp(() {
+      secureValues.clear();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            final args = (call.arguments as Map).cast<String, Object?>();
+            switch (call.method) {
+              case 'write':
+                secureValues[args['key']! as String] = args['value']! as String;
+                return null;
+              case 'read':
+                return secureValues[args['key']! as String];
+              case 'delete':
+                secureValues.remove(args['key']! as String);
+                return null;
+              default:
+                return null;
+            }
+          });
+    });
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    test('حفظ وقراءة ومسح: المفتاح آمن لا في التفضيلات', () async {
+      SharedPreferences.setMockInitialValues({});
+      const store = SharedPrefsDevEndpointStore(enabled: true);
+      await store.save(_settings);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('isghaa.dev_endpoint.base_url.v1'), _url);
+      expect(prefs.getString('isghaa.dev_endpoint.api_key.v1'), isNull);
+      expect(secureValues[kTrialEndpointApiKeyStorageKey], _key);
+      expect(await store.load(), _settings);
+
+      await store.clear();
+      expect(prefs.getString('isghaa.dev_endpoint.base_url.v1'), isNull);
+      expect(secureValues, isEmpty);
+      expect((await store.load()).isConfigured, isFalse);
+    });
+
+    test('مفتاح قديم في التفضيلات يُرحَّل للمخزن الآمن ويُمسح', () async {
+      SharedPreferences.setMockInitialValues({
+        'isghaa.dev_endpoint.base_url.v1': _url,
+        'isghaa.dev_endpoint.api_key.v1': _key,
+      });
+      const store = SharedPrefsDevEndpointStore(enabled: true);
+      expect(await store.load(), _settings);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('isghaa.dev_endpoint.api_key.v1'), isNull);
+      expect(secureValues[kTrialEndpointApiKeyStorageKey], _key);
+    });
+
+    test('خارج البوابة: قراءة تمسح وحفظ لا يكتب', () async {
+      SharedPreferences.setMockInitialValues({
+        'isghaa.dev_endpoint.base_url.v1': _url,
+        'isghaa.dev_endpoint.api_key.v1': _key,
+      });
+      secureValues[kTrialEndpointApiKeyStorageKey] = _key;
+      const store = SharedPrefsDevEndpointStore(enabled: false);
+      expect((await store.load()).isConfigured, isFalse);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('isghaa.dev_endpoint.base_url.v1'), isNull);
+      expect(prefs.getString('isghaa.dev_endpoint.api_key.v1'), isNull);
+      expect(secureValues, isEmpty);
+
+      await store.save(_settings);
+      expect(prefs.getString('isghaa.dev_endpoint.base_url.v1'), isNull);
+      expect(secureValues, isEmpty);
+    });
+  });
+
+  group('شاشة إعدادات التجربة', () {
     Widget wrap(Widget child) => MaterialApp(
       home: Scaffold(body: SingleChildScrollView(child: child)),
     );
 
-    testWidgets('حفظ محلي ثم اختبار اتصال ناجح ثم مسح', (tester) async {
+    testWidgets('شرح واضح وحفظ واختبار اتصال ناجح', (tester) async {
       final store = MemoryDevEndpointStore();
       DevEndpointSettings? changed;
-      var cleared = false;
-      final mock = MockClient((_) async => _json(_healthJson(), 200));
       await tester.pumpWidget(
         wrap(
           DevEndpointSettingsView(
             store: store,
-            clientFactory: (s) => DevTunnelClient(s, httpClient: mock),
-            onChanged: (s) {
-              if (s == null) {
-                cleared = true;
-              } else {
-                changed = s;
-              }
-            },
+            onChanged: (s) => changed = s,
+            clientFactory: (settings) => _trialClient(
+              MockClient((_) async => _json(_healthJson(), 200)),
+              settings: settings,
+            ),
           ),
         ),
       );
-      await tester.pumpAndSettle();
-      expect(find.text('نفق تطوير Kaggle (مؤقت)'), findsOneWidget);
+      await tester.pump();
+      expect(find.text('خادم تجربة التحليل (Kaggle، مؤقت)'), findsOneWidget);
+      expect(find.textContaining('بلا ذلك لا يُرفع تسجيلك'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const ValueKey('devEndpointUrlField')),
@@ -362,243 +461,187 @@ void main() {
         _key,
       );
       await tester.tap(find.byKey(const ValueKey('devEndpointSave')));
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(store.current, _settings);
       expect(changed, _settings);
-      expect(find.textContaining('على هذا الجهاز فقط'), findsWidgets);
+      expect(find.textContaining('حُفظ العنوان والمفتاح'), findsOneWidget);
 
+      await tester.ensureVisible(find.byKey(const ValueKey('devEndpointTest')));
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('devEndpointTest')));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('النفق حي'), findsOneWidget);
-      // صدق الاختبار: الصحة لا تتحقق من المفتاح.
-      expect(find.textContaining('لا يتحقق من المفتاح'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('devEndpointClear')));
-      await tester.pumpAndSettle();
-      expect(store.current.isConfigured, isFalse);
-      expect(cleared, isTrue);
-      expect(find.textContaining('مُسح العنوان والمفتاح'), findsOneWidget);
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(find.textContaining('متصل: خادم التجربة حي'), findsOneWidget);
+      expect(find.textContaining('obadx/muaalem-model-v3_2'), findsOneWidget);
     });
 
-    testWidgets('عنوان http يُرفض في الويدجت ولا يُحفظ', (tester) async {
-      final store = MemoryDevEndpointStore();
-      await tester.pumpWidget(wrap(DevEndpointSettingsView(store: store)));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const ValueKey('devEndpointUrlField')),
-        'http://tunnel.example.invalid',
+    testWidgets('نموذج يُحمَّل ووهمي: رسائل صادقة لا نجاح كاذب', (
+      tester,
+    ) async {
+      var fake = false;
+      final store = MemoryDevEndpointStore(_settings);
+      await tester.pumpWidget(
+        wrap(
+          DevEndpointSettingsView(
+            store: store,
+            clientFactory: (settings) => _trialClient(
+              MockClient(
+                (_) async =>
+                    _json(_healthJson(modelReady: fake, isFake: fake), 200),
+              ),
+              settings: settings,
+            ),
+          ),
+        ),
       );
-      await tester.enterText(
-        find.byKey(const ValueKey('devEndpointKeyField')),
-        _key,
-      );
-      await tester.tap(find.byKey(const ValueKey('devEndpointSave')));
-      await tester.pumpAndSettle();
-      expect(store.saveCount, 0);
-      expect(find.textContaining('https://'), findsWidgets);
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const ValueKey('devEndpointTest')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('devEndpointTest')));
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(find.textContaining('النموذج ما زال يُحمَّل'), findsOneWidget);
+      expect(find.textContaining('متصل:'), findsNothing);
+
+      fake = true;
+      await tester.ensureVisible(find.byKey(const ValueKey('devEndpointTest')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('devEndpointTest')));
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(find.textContaining('نموذج وهمي تجريبي موسوم'), findsOneWidget);
+      expect(find.textContaining('متصل:'), findsNothing);
     });
 
-    testWidgets('إعدادات محفوظة تُحمَّل في الحقول عند الفتح', (tester) async {
+    testWidgets('مسح يفرّغ الحقول والمخزن', (tester) async {
       final store = MemoryDevEndpointStore(_settings);
       await tester.pumpWidget(wrap(DevEndpointSettingsView(store: store)));
-      await tester.pumpAndSettle();
-      final urlField = tester.widget<TextField>(
-        find.byKey(const ValueKey('devEndpointUrlField')),
-      );
-      expect(urlField.controller!.text, _url);
-      expect(find.byKey(const ValueKey('devEndpointClear')), findsOneWidget);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('devEndpointClear')));
+      await tester.pump();
+      expect(store.current.isConfigured, isFalse);
+      expect(find.textContaining('مُسح العنوان والمفتاح'), findsOneWidget);
     });
   });
 
-  group('مراجعة أمان وحدود النفق', () {
-    test('عنوان بشرطة عكسية أو منفذ خارج النطاق يُرفض', () {
-      expect(
-        DevEndpointSettings.validateBaseUrl(
-          r'https://tunnel.example.invalid\@evil.example.invalid',
-        ),
-        isNotNull,
-      );
-      expect(
-        DevEndpointSettings.validateBaseUrl(
-          'https://tunnel.example.invalid:99999',
-        ),
-        isNotNull,
-      );
+  group('التسميع عبر خادم التجربة', () {
+    late QuranData data;
+    setUpAll(() async {
+      data = await QuranData.load();
     });
 
-    test('أعداد آيات السور كاملة ومجموعها 6236', () {
-      expect(kDevAyahCounts, hasLength(114));
-      expect(kDevAyahCounts.fold<int>(0, (a, b) => a + b), 6236);
-      expect(kDevAyahCounts.first, 7);
-      expect(kDevAyahCounts[1], 286);
-      expect(kDevAyahCounts.last, 6);
-    });
-
-    test('نهاية نطاق تتجاوز آيات السورة تُرفض قبل الشبكة', () async {
-      var called = false;
-      final mock = MockClient((_) async {
-        called = true;
-        return _json(_analyzeJson(), 200);
+    testWidgets('زر موسوم بالتجربة، نتيجة معروضة، ولا أثر في خطة الحفظ', (
+      tester,
+    ) async {
+      late Directory dir;
+      late File file;
+      await tester.runAsync(() async {
+        dir = await Directory.systemTemp.createTemp('isghaa_trial_');
+        file = File('${dir.path}/tasmee.wav');
+        await file.writeAsBytes(encodeWavPcm16(Int16List(32000)));
       });
-      await expectLater(
-        _client(mock).analyzeBytes(
-          bytes: [1],
-          filename: 'a.wav',
-          surah: 1,
-          ayahStart: 1,
-          ayahEnd: 8,
-        ),
-        throwsArgumentError,
+      final recording = RecordingController(
+        recorder: FakeRecorder(filePath: file.path),
+        playback: FakePlayback(),
       );
-      expect(called, isFalse);
-    });
-
-    test('صوت فارغ أو أكبر من حد النفق يُرفض قبل الشبكة', () async {
-      var called = false;
-      final mock = MockClient((_) async {
-        called = true;
-        return _json(_analyzeJson(), 200);
+      addTearDown(() async {
+        recording.dispose();
+        await dir.delete(recursive: true);
       });
-      await expectLater(
-        _client(mock).analyzeBytes(
-          bytes: const [],
-          filename: 'a.wav',
-          surah: 1,
-          ayahStart: 1,
-          ayahEnd: 1,
-        ),
-        throwsArgumentError,
-      );
-      await expectLater(
-        _client(mock).analyzeBytes(
-          bytes: Uint8List(kDevMaxUploadBytes + 1),
-          filename: 'a.wav',
-          surah: 1,
-          ayahStart: 1,
-          ayahEnd: 1,
-        ),
-        throwsArgumentError,
-      );
-      expect(called, isFalse);
-    });
-
-    test('رواية Hafs بمسافات وحروف كبيرة تُقبل وتُرسل hafs حرفيًا', () async {
-      late http.BaseRequest seen;
-      final mock = MockClient((request) async {
-        seen = request;
-        return _json(_analyzeJson(), 200);
-      });
-      await _client(mock).analyzeBytes(
-        bytes: [1],
-        filename: '/home/someone/rec.wav',
-        surah: 1,
-        ayahStart: 1,
-        ayahEnd: 7,
-        riwaya: ' Hafs ',
-      );
-      final body = (seen as http.Request).body;
-      expect(body, contains('hafs'));
-      expect(body, isNot(contains('Hafs')));
-      // اسم الملف بلا مسار جهاز.
-      expect(body, contains('filename="rec.wav"'));
-      expect(body, isNot(contains('/home/')));
-      expect(seen.followRedirects, isFalse);
-    });
-
-    test('health لا يتبع إعادة توجيه', () async {
-      late http.BaseRequest seen;
-      final mock = MockClient((request) async {
-        seen = request;
-        return http.Response('', 307, headers: {'location': '$_url/health'});
-      });
-      await expectLater(
-        _client(mock).health(),
-        throwsA(
-          isA<AnalysisClientException>().having(
-            (e) => e.code,
-            'code',
-            'DEV_HTTP_307',
+      var aiPlanCalls = 0;
+      final seenPaths = <String>[];
+      tester.view.physicalSize = const Size(1200, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TasmeeSessionView(
+              data: data,
+              recordingController: recording,
+              // متحكم عنوان بناء بلا خادم: التجربة وحدها تعمل.
+              analysisController: AnalysisController(
+                AnalysisClient(baseUrl: Uri.parse('')),
+              ),
+              devEndpointStore: MemoryDevEndpointStore(_settings),
+              devClientFactory: (settings) => _trialClient(
+                MockClient((request) async {
+                  seenPaths.add(request.url.path);
+                  expect(request.headers['x-api-key'], _key);
+                  return switch (request.url.path) {
+                    '/v1/devices/register' => _json(_registerJson(), 201),
+                    '/v1/analyze' => _json(_submissionJson(), 202),
+                    '/v1/jobs/job-1' => _json(_jobJson(), 200),
+                    _ => _json({}, 404),
+                  };
+                }),
+                settings: settings,
+              ),
+              onAiAnalysisResult: (job) async {
+                aiPlanCalls++;
+                return AiPlanFeedback.recorded;
+              },
+            ),
           ),
         ),
       );
-      expect(seen.followRedirects, isFalse);
-      expect(seen.headers.containsKey('x-api-key'), isFalse);
-    });
-
-    test('تفصيل خطأ يصدي المفتاح يُنقّى قبل العرض', () async {
-      final mock = MockClient(
-        (_) async => _json({'detail': 'failed with key $_key at $_url'}, 500),
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('tasmeeStartSession')));
+      await tester.pump();
+      expect(
+        find.textContaining('التحليل عبر خادم تجربة مؤقت'),
+        findsOneWidget,
       );
-      await expectLater(
-        _client(mock).analyzeBytes(
-          bytes: [1],
-          filename: 'a.wav',
-          surah: 1,
-          ayahStart: 1,
-          ayahEnd: 1,
-        ),
-        throwsA(
-          isA<AnalysisClientException>()
-              .having((e) => e.messageAr, 'messageAr', isNot(contains(_key)))
-              .having((e) => e.messageEn, 'messageEn', isNot(contains(_key)))
-              .having((e) => e.messageEn, 'messageEn', isNot(contains(_url))),
-        ),
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tasmeeRecordButton')),
       );
-    });
-
-    test('رد أكبر من سقف الجسم يُقطع', () async {
-      final mock = MockClient(
-        (_) async => http.Response('x' * (kDevMaxResponseBytes + 1), 200),
-      );
-      await expectLater(
-        _client(mock).health(),
-        throwsA(
-          isA<AnalysisClientException>().having(
-            (e) => e.code,
-            'code',
-            'DEV_RESPONSE_TOO_LARGE',
-          ),
-        ),
-      );
-    });
-
-    test('مهلة التحليل إجمالية واحدة', () async {
-      final mock = MockClient((_) async {
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        return _json(_analyzeJson(), 200);
-      });
-      final client = DevTunnelClient(
-        _settings,
-        httpClient: mock,
-        analyzeTimeout: const Duration(milliseconds: 50),
-      );
-      await expectLater(
-        client.analyzeBytes(
-          bytes: [1],
-          filename: 'a.wav',
-          surah: 1,
-          ayahStart: 1,
-          ayahEnd: 1,
-        ),
-        throwsA(isA<DevNetworkException>()),
-      );
-    });
-
-    test('أنواع شاذة في الرد لا تنهار ولا تلغي إشعار AI', () {
-      final result = DevAnalysisResult.fromJson({
-        'ok': true,
-        'errors': 'ليست قائمة',
-        'advisory_ar': 42,
-        'model': 7,
-      });
-      expect(result.errors, isEmpty);
-      expect(result.advisoryAr, kDevAiAdvisoryAr);
-      expect(result.model, '');
-      final settings = DevEndpointSettings.fromJson({
-        'base_url': 5,
-        'api_key': true,
-      });
-      expect(settings.isConfigured, isFalse);
+      await tester.tap(find.byKey(const ValueKey('tasmeeRecordButton')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('tasmeeRecordButton')));
+      for (
+        var i = 0;
+        i < 30 &&
+            find.byKey(const ValueKey('tasmeeAnalyze')).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(find.text('حلّل تلاوتي (خادم تجربة مؤقت)'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('tasmeeAnalyze')));
+      await tester.tap(find.byKey(const ValueKey('tasmeeAnalyze')));
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+        if (find.textContaining('اكتمل التحليل').evaluate().isNotEmpty) {
+          break;
+        }
+      }
+      expect(seenPaths, [
+        '/v1/devices/register',
+        '/v1/analyze',
+        '/v1/jobs/job-1',
+      ]);
+      expect(find.textContaining('اكتمل التحليل'), findsWidgets);
+      // نتيجة التجربة لا تغذّي خطة الحفظ أبدًا.
+      expect(aiPlanCalls, 0);
+      await tester.pumpWidget(const SizedBox());
     });
   });
 }

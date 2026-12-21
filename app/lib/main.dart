@@ -1,6 +1,5 @@
 import 'dart:async' show Timer, unawaited;
 
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,8 +21,6 @@ import 'memory_caches.dart';
 import 'mushaf_pages.dart';
 import 'prayer_times.dart';
 import 'qibla.dart';
-import 'reciters.dart';
-import 'reciters_page.dart';
 import 'recording.dart';
 import 'quran_data.dart';
 import 'tasmee_session.dart';
@@ -1139,7 +1136,9 @@ class _MushafPageState extends State<MushafPage> {
   String _query = '';
 
   /// 0 = surahs, 1 = ajza, 2 = bookmarks, 3 = pages.
-  int _tab = 0;
+  /// الافتراضي الصفحات (١..٦٠٤ كالمصحف الورقي)؛ الفهارس ثانوية
+  /// لا تزاحمها (توجيه 2026-12-21).
+  int _tab = 3;
 
   /// نتائج البحث محسوبة مرة لكل استعلام: إعادة البناء لسبب آخر
   /// (تبديل تبويب، عودة من القارئ) لا تعيد مسح 6236 آية ولا
@@ -1387,7 +1386,7 @@ class _MushafPageState extends State<MushafPage> {
                               labelText: s.commonSearch,
                               hintText: s.mushafSearchHint,
                               hintMaxLines: 3,
-                              helperText: 'يمكنك الإملاء بزر الميكروفون في لوحة مفاتيح جهازك إن وُجد؛ التطبيق نفسه لا يسجّل صوتك ولا يتعرّف عليه، لكن إملاء لوحة المفاتيح خدمة جهازك وقد يعالج الصوت خارج الجهاز بحسب إعداداتها.'
+                              helperText: 'الإملاء من لوحة مفاتيح جهازك؛ التطبيق لا يسجّل صوتك.'
                                   .tr(context.language),
                               helperStyle: TextStyle(
                                 color: p.muted,
@@ -1509,6 +1508,10 @@ class _MushafPageState extends State<MushafPage> {
                           SegmentedButton<int>(
                             segments: [
                               ButtonSegment(
+                                value: 3,
+                                label: Text(s.mushafTabPages),
+                              ),
+                              ButtonSegment(
                                 value: 0,
                                 label: Text(s.mushafTabSurahs),
                               ),
@@ -1519,10 +1522,6 @@ class _MushafPageState extends State<MushafPage> {
                               ButtonSegment(
                                 value: 2,
                                 label: Text(s.mushafTabBookmarks),
-                              ),
-                              ButtonSegment(
-                                value: 3,
-                                label: Text(s.mushafTabPages),
                               ),
                             ],
                             selected: {_tab},
@@ -3545,6 +3544,9 @@ class _MutashabihatSectionState extends State<_MutashabihatSection> {
   }
 }
 
+/// درج «المجمع»: أقسام مجمّعة تحت أربعة عناوين واضحة في صفوف
+/// مدمجة (~64dp) بدل بطاقات عملاقة، وبلا مداخل مكررة أو ميتة
+/// (التجميع والحذف موثقان في i18n.dart عند drawerSectionsFor).
 class AppDrawer extends StatelessWidget {
   const AppDrawer({
     super.key,
@@ -3560,252 +3562,259 @@ class AppDrawer extends StatelessWidget {
   final AppThemeMode? mode;
   final ValueChanged<AppThemeMode>? onThemeChanged;
 
+  Widget _pageFor(
+    BuildContext context,
+    String id,
+    String title,
+    String subtitle,
+  ) {
+    final p = palette;
+    return switch (id) {
+      'unifiedSearch' => const UnifiedSearchPage(),
+      'volunteers' => const VolunteersPage(),
+      // النسخة الاحتياطية داخل الإعدادات؛ عنوان المدخل يقول ذلك
+      // صراحة («الإعدادات والنسخة الاحتياطية») فلا مدخلان لصفحة
+      // واحدة.
+      'settings' => SettingsPage(
+        notificationPort: _sharedNotifPort,
+        onNotificationSettingsChanged: (_) =>
+            _rescheduleNotificationsFromPrefs(),
+        // تغيير طريقة الحساب/المذهب أو الموقع من الإعدادات يعيد
+        // جدولة الإشعارات فورًا بالحساب الجديد، لا عند فتح
+        // العبادة فقط.
+        onSettingsChanged: (_) => _rescheduleNotificationsFromPrefs(),
+        onLocationChanged: (_) => _rescheduleNotificationsFromPrefs(),
+        // الاستعادة تستبدل الإعدادات والخطط والسجلّ والموقع: بلا
+        // إعادة جدولة تبقى إشعارات الحالة السابقة (منها ذكية
+        // أطفأتها النسخة) مجدولة وتُطلق.
+        onRestored: () => _rescheduleNotificationsFromPrefs(),
+        themeModeName: mode?.name,
+        onThemeModeNameChanged: onThemeChanged == null
+            ? null
+            : (name) => onThemeChanged!(AppThemeMode.values.byName(name)),
+      ),
+      'hadith' => const HadithPage(),
+      'tajweed' => const TajweedPage(),
+      'exams' => const QuizPage(),
+      'tafsir' => TafsirPage(
+        surah: 1,
+        ayah: 1,
+        surahName: context.language.surahName(1, 'الفاتحة', 'Al-Fatiha'),
+      ),
+      'family' => const family_ui.FamilyPage(),
+      'localPlayer' => const LocalPlayerPage(),
+      'kids' => KidsPage(
+        palette: KidsPalette(
+          background: p.background,
+          surface: p.surface,
+          primary: p.primary,
+          accent: p.accent,
+          text: p.text,
+          muted: p.muted,
+        ),
+      ),
+      'knowledge' => KnowledgePage(
+        palette: KnowledgePalette(
+          surface: p.surface,
+          primary: p.primary,
+          accent: p.accent,
+          text: p.text,
+          muted: p.muted,
+        ),
+      ),
+      'hijri' => HijriPage(
+        palette: HijriPalette(
+          surface: p.surface,
+          primary: p.primary,
+          accent: p.accent,
+          text: p.text,
+          muted: p.muted,
+        ),
+      ),
+      'zakat' => ZakatPage(
+        palette: ZakatPalette(
+          background: p.background,
+          surface: p.surface,
+          primary: p.primary,
+          accent: p.accent,
+          text: p.text,
+          muted: p.muted,
+        ),
+      ),
+      // Trial-server settings: debug or explicit trial builds only
+      // (trial_gate.dart). The drawer omits the section otherwise;
+      // this route gate is belt-and-braces so the screen is
+      // unreachable (and tree-shaken) in ordinary release builds.
+      'devSettings' when kDevTunnelEnabled => Scaffold(
+        backgroundColor: p.background,
+        appBar: AppBar(
+          backgroundColor: p.background,
+          foregroundColor: p.text,
+          elevation: 0,
+          title: Text(context.strings.drawerDevSettingsTitle),
+        ),
+        body: const SingleChildScrollView(
+          padding: EdgeInsets.all(16),
+          child: DevEndpointSettingsView(),
+        ),
+      ),
+      'riwayat' => const RiwayatPage(),
+      'translation' => const TranslationPage(),
+      'contentPacks' => const ContentPacksRoutePage(),
+      'circles' => const CirclesPage(),
+      'stats' => const StatsPage(),
+      'about' => const AboutPage(),
+      _ => SectionPage(
+        palette: p,
+        title: title,
+        subtitle: subtitle,
+        sectionId: id,
+      ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    // Titles/subtitles come from i18n (ar/en); routing below keys on the
+    // Titles/subtitles/groups come from i18n; routing keys on the
     // stable section id, never on the translated title.
     final sections = context.strings.drawerSections;
     const icons = <String, IconData>{
       'unifiedSearch': Icons.search_outlined,
-      'hadith': Icons.auto_stories_outlined,
-      'fatwa': Icons.balance_outlined,
+      'tafsir': Icons.subject_outlined,
+      'translation': Icons.translate_outlined,
+      'riwayat': Icons.menu_book_outlined,
       'tajweed': Icons.record_voice_over_outlined,
-      'liveTeacher': Icons.school_outlined,
-      'volunteers': Icons.event_available_outlined,
-      'reciters': Icons.headphones_outlined,
-      'localPlayer': Icons.library_music_outlined,
-      'competitions': Icons.emoji_events_outlined,
-      'exams': Icons.quiz_outlined,
-      'tafsir': Icons.translate_outlined,
-      'kids': Icons.child_care_outlined,
-      'family': Icons.family_restroom_outlined,
+      'hadith': Icons.auto_stories_outlined,
       'knowledge': Icons.library_books_outlined,
+      'exams': Icons.quiz_outlined,
+      'localPlayer': Icons.library_music_outlined,
       'hijri': Icons.nightlight_round,
       'zakat': Icons.savings_outlined,
-      'backup': Icons.backup_outlined,
+      'stats': Icons.insights_outlined,
+      'kids': Icons.child_care_outlined,
+      'family': Icons.family_restroom_outlined,
+      'circles': Icons.groups_outlined,
+      'volunteers': Icons.event_available_outlined,
+      'contentPacks': Icons.inventory_2_outlined,
       'settings': Icons.tune_outlined,
       'devSettings': Icons.settings_outlined,
-      'riwayat': Icons.menu_book_outlined,
-      'translation': Icons.translate_outlined,
-      'contentPacks': Icons.inventory_2_outlined,
-      'circles': Icons.groups_outlined,
-      'stats': Icons.insights_outlined,
       'about': Icons.volunteer_activism_outlined,
     };
+    // تُبنى القائمة أمريًا حتى يظهر عنوان كل مجموعة مرة واحدة
+    // قبل أول قسم فيها.
+    final children = <Widget>[
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: AccessibleHeading(
+          context.strings.drawerTitle,
+          style: TextStyle(
+            fontSize: 26,
+            fontWeight: FontWeight.w900,
+            color: p.text,
+          ),
+        ),
+      ),
+      const SizedBox(height: 4),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Text(
+          context.strings.drawerSubtitle,
+          style: TextStyle(color: p.muted),
+        ),
+      ),
+      const SizedBox(height: 8),
+      const LanguageSwitcherTile(),
+    ];
+    String? lastGroup;
+    for (final section in sections) {
+      if (section.group != lastGroup) {
+        children.add(
+          Padding(
+            key: ValueKey('drawerGroup-${section.group}'),
+            padding: EdgeInsets.fromLTRB(4, lastGroup == null ? 14 : 20, 4, 6),
+            child: AccessibleHeading(
+              section.group,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: p.muted,
+              ),
+            ),
+          ),
+        );
+        lastGroup = section.group;
+      }
+      children.add(
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: ValueKey('drawerRow-${section.id}'),
+            borderRadius: BorderRadius.circular(16),
+            onTap: () {
+              Navigator.of(context).pop();
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => _pageFor(
+                    context,
+                    section.id,
+                    section.title,
+                    section.subtitle,
+                  ),
+                ),
+              );
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(
+                    icons[section.id] ?? Icons.circle_outlined,
+                    color: p.accent,
+                    size: 24,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          section.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: p.text,
+                          ),
+                        ),
+                        Text(
+                          section.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, color: p.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // قيمة واحدة للاتجاهين: الأيقونة تنقلب ذاتيًا في
+                  // RTL (matchTextDirection) — اختيار chevron_left
+                  // للعربية كان يقلبها مرتين (بقية إصلاح الأسهم في
+                  // التقييم).
+                  Icon(forwardChevron(context), color: p.muted, size: 20),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Drawer(
       backgroundColor: p.background,
       child: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
-          children: [
-            AccessibleHeading(
-              context.strings.drawerTitle,
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w900,
-                color: p.text,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              context.strings.drawerSubtitle,
-              style: TextStyle(color: p.muted),
-            ),
-            const SizedBox(height: 12),
-            const LanguageSwitcherTile(),
-            const SizedBox(height: 18),
-            for (final section in sections) ...[
-              SoftCard(
-                palette: p,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => section.id == 'unifiedSearch'
-                          ? const UnifiedSearchPage()
-                          : section.id == 'volunteers'
-                          ? const VolunteersPage()
-                          : section.id == 'settings' || section.id == 'backup'
-                          // «النسخة الاحتياطية» وصفها تصدير التقدم
-                          // مشفرًا وهو في الإعدادات؛ كانت تفتح صفحة
-                          // العائلة (نسخة العائلة شيء آخر بأيقونتها
-                          // داخل صفحتها).
-                          ? SettingsPage(
-                              notificationPort: _sharedNotifPort,
-                              onNotificationSettingsChanged: (_) =>
-                                  _rescheduleNotificationsFromPrefs(),
-                              // تغيير طريقة الحساب/المذهب أو الموقع من
-                              // الإعدادات يعيد جدولة الإشعارات فورًا
-                              // بالحساب الجديد، لا عند فتح العبادة فقط.
-                              onSettingsChanged: (_) =>
-                                  _rescheduleNotificationsFromPrefs(),
-                              onLocationChanged: (_) =>
-                                  _rescheduleNotificationsFromPrefs(),
-                              // الاستعادة تستبدل الإعدادات والخطط
-                              // والسجلّ والموقع: بلا إعادة جدولة تبقى
-                              // إشعارات الحالة السابقة (منها ذكية
-                              // أطفأتها النسخة) مجدولة وتُطلق.
-                              onRestored: () =>
-                                  _rescheduleNotificationsFromPrefs(),
-                              themeModeName: mode?.name,
-                              onThemeModeNameChanged: onThemeChanged == null
-                                  ? null
-                                  : (name) => onThemeChanged!(
-                                      AppThemeMode.values.byName(name),
-                                    ),
-                            )
-                          : section.id == 'liveTeacher'
-                          ? VolunteerHubPage(palette: p)
-                          : section.id == 'hadith'
-                          ? const HadithPage()
-                          : section.id == 'tajweed'
-                          ? const TajweedPage()
-                          : section.id == 'competitions' ||
-                                section.id == 'exams'
-                          ? const QuizPage()
-                          : section.id == 'tafsir'
-                          ? TafsirPage(
-                              surah: 1,
-                              ayah: 1,
-                              surahName: context.language.surahName(
-                                1,
-                                'الفاتحة',
-                                'Al-Fatiha',
-                              ),
-                            )
-                          : section.id == 'family'
-                          ? const family_ui.FamilyPage()
-                          : section.id == 'reciters'
-                          ? RecitersPage(
-                              manager: ReciterDownloadManager.production(),
-                            )
-                          : section.id == 'localPlayer'
-                          ? const LocalPlayerPage()
-                          : section.id == 'kids'
-                          ? KidsPage(
-                              palette: KidsPalette(
-                                background: p.background,
-                                surface: p.surface,
-                                primary: p.primary,
-                                accent: p.accent,
-                                text: p.text,
-                                muted: p.muted,
-                              ),
-                            )
-                          : section.id == 'knowledge'
-                          ? KnowledgePage(
-                              palette: KnowledgePalette(
-                                surface: p.surface,
-                                primary: p.primary,
-                                accent: p.accent,
-                                text: p.text,
-                                muted: p.muted,
-                              ),
-                            )
-                          : section.id == 'hijri'
-                          ? HijriPage(
-                              palette: HijriPalette(
-                                surface: p.surface,
-                                primary: p.primary,
-                                accent: p.accent,
-                                text: p.text,
-                                muted: p.muted,
-                              ),
-                            )
-                          : section.id == 'zakat'
-                          ? ZakatPage(
-                              palette: ZakatPalette(
-                                background: p.background,
-                                surface: p.surface,
-                                primary: p.primary,
-                                accent: p.accent,
-                                text: p.text,
-                                muted: p.muted,
-                              ),
-                            )
-                          // Dev-tunnel settings: debug builds only.
-                          // The drawer omits the section outside
-                          // debug; this route gate is belt-and-braces
-                          // so the screen is unreachable (and
-                          // tree-shaken) in profile/release.
-                          : section.id == 'devSettings' && kDebugMode
-                          ? Scaffold(
-                              backgroundColor: p.background,
-                              appBar: AppBar(
-                                backgroundColor: p.background,
-                                foregroundColor: p.text,
-                                elevation: 0,
-                                title: Text(
-                                  context.strings.drawerDevSettingsTitle,
-                                ),
-                              ),
-                              body: const SingleChildScrollView(
-                                padding: EdgeInsets.all(16),
-                                child: DevEndpointSettingsView(),
-                              ),
-                            )
-                          : section.id == 'riwayat'
-                          ? const RiwayatPage()
-                          : section.id == 'translation'
-                          ? const TranslationPage()
-                          : section.id == 'contentPacks'
-                          ? const ContentPacksRoutePage()
-                          : section.id == 'circles'
-                          ? const CirclesPage()
-                          : section.id == 'stats'
-                          ? const StatsPage()
-                          : section.id == 'about'
-                          ? const AboutPage()
-                          : SectionPage(
-                              palette: p,
-                              title: section.title,
-                              subtitle: section.subtitle,
-                              sectionId: section.id,
-                            ),
-                    ),
-                  );
-                },
-                child: Row(
-                  children: [
-                    Icon(
-                      icons[section.id] ?? Icons.circle_outlined,
-                      color: p.accent,
-                      size: 28,
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            section.title,
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: p.text,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            section.subtitle,
-                            style: TextStyle(color: p.muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? Icons.chevron_left
-                          : Icons.chevron_right,
-                      color: p.muted,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-          ],
+          padding: const EdgeInsets.fromLTRB(12, 18, 12, 24),
+          children: children,
         ),
       ),
     );

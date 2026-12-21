@@ -1,10 +1,9 @@
 /// ترحيب أول فتح + إعداد اختياري موسّع: بطاقة قصيرة في أعلى
 /// الرئيسية تظهر مرة واحدة فقط، قابلة للتخطي في أي خطوة، ولا
 /// تحجب التطبيق أبدًا (لا حوار ولا بوابة) — الضيف يصل للتسميع
-/// مباشرة إن أراد. تشرح بصدق: مجاني بلا حساب وتقدم محلي، كيف
-/// يبدأ أول تسميع، أن التصحيح الذكي لحفص فقط، ومصير التسجيل
-/// (نسخة الخادم تُحذف بعد المهمة، وملف الجهاز يبقى حتى يحذفه
-/// المستخدم بنفسه — كما في legal.dart، لا وعد بحذف تلقائي).
+/// مباشرة إن أراد. بلا جدار نص: سطر واحد (مجاني بلا حساب ولا
+/// إعلانات، والتقدم محلي) وزر تسميع أساسي؛ شرح حفص فقط ومصير
+/// التسجيل في مواضعه (خطوة الرواية، شاشة التسميع، legal.dart).
 ///
 /// الإعداد الاختياري (هدف حفظ + مستوى + رواية + ورد) ليس زينة:
 /// - الهدف/المستوى ينشئان خطة حفظ حقيقية (hifz_plan.dart) بنقطة
@@ -526,13 +525,12 @@ class _OnboardingCardState extends State<OnboardingCard> {
     );
   }
 
+  /// أول شاشة بلا جدار نص (تقييم 2026-12-21): عنوان + سطر واحد
+  /// (مجاني/بلا حساب/بلا إعلانات) + فعل أساسي واحد مملوء هو
+  /// التسميع، والإعداد الاختياري والتخطي ثانويان. شرح حفص فقط
+  /// ومصير التسجيل مكانه حيث يلزم: خطوة الرواية هنا، وشاشة
+  /// التسميع، و«عن المشروع»/الخصوصية — لا بوابة الدخول.
   Widget _buildWelcome(BuildContext context, AppStrings s, ColorScheme scheme) {
-    final points = <(IconData, String)>[
-      (Icons.volunteer_activism_outlined, s.onboardingFreeGuest),
-      (Icons.mic_none_outlined, s.onboardingHow),
-      (Icons.menu_book_outlined, s.onboardingHafsOnly),
-      (Icons.delete_outline, s.onboardingAudio),
-    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -544,45 +542,36 @@ class _OnboardingCardState extends State<OnboardingCard> {
             color: scheme.onSurface,
           ),
         ),
-        const SizedBox(height: 12),
-        for (final (icon, text) in points) ...[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 20, color: scheme.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  text,
-                  style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    height: 1.55,
-                  ),
-                ),
-              ),
-            ],
+        const SizedBox(height: 6),
+        Text(
+          s.onboardingFreeGuest,
+          style: TextStyle(color: scheme.onSurfaceVariant, height: 1.5),
+        ),
+        const SizedBox(height: 14),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            key: const ValueKey('onboardingStart'),
+            onPressed: () {
+              _dismiss();
+              widget.onStartTasmee();
+            },
+            icon: const Icon(Icons.mic),
+            label: Text(s.onboardingStart),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
           ),
-          const SizedBox(height: 10),
-        ],
-        const SizedBox(height: 4),
+        ),
+        const SizedBox(height: 6),
         Wrap(
           spacing: 8,
-          runSpacing: 8,
           children: [
-            FilledButton.icon(
+            TextButton.icon(
               key: const ValueKey('onboardingSetup'),
               onPressed: () => setState(() => _step = 1),
-              icon: const Icon(Icons.tune_outlined),
+              icon: const Icon(Icons.tune_outlined, size: 18),
               label: Text(s.onboardingSetup),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('onboardingStart'),
-              onPressed: () {
-                _dismiss();
-                widget.onStartTasmee();
-              },
-              icon: const Icon(Icons.mic),
-              label: Text(s.onboardingStart),
             ),
             TextButton(
               key: const ValueKey('onboardingSkip'),

@@ -1,6 +1,7 @@
 // رحلة مستخدم جديد من أول فتح حتى أول تسميع: ترحيب قصير أول مرة
-// فقط (قابل للتخطي، محفوظ محليًا، يشرح مجاني/ضيف/حفص AI/مصير
-// الصوت)، لا يظهر في الفتحات اللاحقة، وزرّه يقود لجلسة تسميع
+// فقط (قابل للتخطي، محفوظ محليًا، سطر واحد مجاني/بلا حساب/بلا
+// إعلانات بلا جدار نص — شرح حفص/الصوت في مواضعه)، لا يظهر في
+// الفتحات اللاحقة، وزرّه يقود لجلسة تسميع
 // حقيقية واحدة بلا بطاقة تجريبية وهمية. ودرج «المجمع» يصل فعلًا
 // لصفحة حزم المحتوى.
 import 'dart:io';
@@ -49,23 +50,25 @@ void main() {
     expect(finder, findsWidgets, reason: 'لم يظهر: $finder');
   }
 
-  testWidgets('أول فتح: ترحيب يشرح الأساسيات، والتخطي يحفظ ولا يعود', (
+  testWidgets('أول فتح: ترحيب قصير بلا جدار نص، والتخطي يحفظ ولا يعود', (
     tester,
   ) async {
     await LanguageController.instance.setLanguage(AppLanguage.ar);
     await pumpApp(tester);
 
     expect(find.byKey(const ValueKey('onboardingCard')), findsOneWidget);
-    expect(find.textContaining('مجاني بالكامل وبلا حساب'), findsOneWidget);
-    expect(find.textContaining('اختر السورة ونطاق الآيات'), findsOneWidget);
-    expect(find.textContaining('التصحيح الذكي لحفص فقط'), findsOneWidget);
-    // مصير الصوت بصدق: نسخة الخادم تُحذف، وملف الجهاز يبقى حتى
-    // يحذفه المستخدم — لا وعد بحذف تلقائي شامل.
+    // سطر واحد فقط: مجاني/بلا حساب/بلا إعلانات؛ فقرات الشرح
+    // (كيف تسمّع/حفص فقط/مصير التسجيل) ليست بوابة دخول بعد
+    // تبسيط 2026-12-21 — مكانها خطوة الرواية وشاشة التسميع.
     expect(
-      find.textContaining('تُحذف من الخادم بعد انتهاء المهمة'),
+      find.textContaining('مجاني بالكامل، بلا حساب ولا إعلانات'),
       findsOneWidget,
     );
-    expect(find.textContaining('يبقى حتى تحذفه بنفسك'), findsOneWidget);
+    expect(find.textContaining('اختر السورة ونطاق الآيات'), findsNothing);
+    expect(
+      find.textContaining('تُحذف من الخادم بعد انتهاء المهمة'),
+      findsNothing,
+    );
     // الترحيب لا يحجب التطبيق: أقسام التنقل حاضرة وقابلة للوصول.
     expect(find.text('التسميع'), findsOneWidget);
 
@@ -121,10 +124,10 @@ void main() {
 
     expect(find.text('Welcome to Isghaa'), findsOneWidget);
     expect(
-      find.textContaining('Completely free, with no account'),
+      find.textContaining('Completely free, no account, no ads'),
       findsOneWidget,
     );
-    expect(find.textContaining('AI correction is Hafs-only'), findsOneWidget);
+    expect(find.textContaining('AI correction is Hafs-only'), findsNothing);
     expect(
       Directionality.of(tester.element(find.text('Welcome to Isghaa'))),
       TextDirection.ltr,

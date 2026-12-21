@@ -296,11 +296,11 @@ void main() {
       await backAndPump(tester);
     });
 
-    testWidgets('المجمع: النسخة الاحتياطية تفتح إعدادات التصدير', (
+    testWidgets('المجمع: الإعدادات والنسخة الاحتياطية تفتح التصدير', (
       tester,
     ) async {
       await pumpApp(tester);
-      await openDrawerEntry(tester, 'النسخة الاحتياطية');
+      await openDrawerEntry(tester, 'الإعدادات والنسخة الاحتياطية');
       // وجهة تصدير التقدم المشفر (الإعدادات)، لا صفحة العائلة.
       final export = find.byKey(const ValueKey('settings-export-backup'));
       await tester.scrollUntilVisible(
@@ -348,7 +348,7 @@ void main() {
       tester,
     ) async {
       await pumpApp(tester);
-      await openDrawerEntry(tester, 'الإعدادات');
+      await openDrawerEntry(tester, 'الإعدادات والنسخة الاحتياطية');
       final slider = find.byKey(const ValueKey('settings-font-size'));
       await pumpUntilFound(tester, slider);
       final before = tester.widget<Slider>(slider).value;
@@ -358,7 +358,7 @@ void main() {
       expect(after, isNot(before));
 
       await backAndPump(tester);
-      await openDrawerEntry(tester, 'الإعدادات');
+      await openDrawerEntry(tester, 'الإعدادات والنسخة الاحتياطية');
       await pumpUntilFound(tester, slider);
       expect(tester.widget<Slider>(slider).value, after);
       await backAndPump(tester);

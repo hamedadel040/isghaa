@@ -28,7 +28,7 @@
 ///   الصفحة تُعلم المنسّق عبر callbacks لهذا الغرض.
 /// - النسخة الاحتياطية الجديدة مشفّرة دائمًا بكلمة مرور يختارها
 ///   المستخدم؛ نسيانها يعني تعذّر الاستعادة (لا استرجاع). لا تشمل
-///   أبدًا عنوان/مفتاح نفق التطوير، ولا ملفات الصوت نفسها (تشمل
+///   أبدًا عنوان/مفتاح خادم التجربة، ولا ملفات الصوت نفسها (تشمل
 ///   بيانات التنزيلات الوصفية فقط إن مُرّر المدير).
 library;
 
@@ -38,7 +38,7 @@ import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
 
-import 'package:flutter/foundation.dart' show ChangeNotifier, kDebugMode;
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/painting.dart' show Color, TextStyle;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -50,6 +50,7 @@ import 'data_migrations.dart'
         normalizeLegacyLocationValue,
         stampLegacyFamilyValue;
 import 'safe_prefs.dart';
+import 'trial_gate.dart';
 
 import 'audio_library.dart';
 import 'account_auth.dart' show AccountSessionStore;
@@ -654,7 +655,7 @@ enum LocalDataSensitivity {
   /// شخصية أكثر (موقع، عائلة، أطفال)؛ تدخل النسخة مع تنبيه واضح.
   personal,
 
-  /// سرّ (مفتاح نفق التطوير وعنوانه)؛ لا يدخل النسخة أبدًا.
+  /// سرّ (مفتاح خادم التجربة وعنوانه)؛ لا يدخل النسخة أبدًا.
   secret,
 }
 
@@ -1007,25 +1008,45 @@ const List<LocalDataItem> kLocalDataRegistry = [
   ),
   LocalDataItem(
     key: 'isghaa.dev_endpoint.base_url.v1',
-    titleArabic: 'عنوان نفق التطوير',
-    descriptionArabic: 'عنوان خدمة التحليل المؤقتة أثناء التطوير. سرّي: لا يدخل النسخة الاحتياطية.',
-    titleEnglish: 'Development tunnel address',
-    descriptionEnglish: 'Address of the temporary analysis service during development. Secret: never in backups.',
-    titleIndonesian: 'Alamat terowongan pengembangan',
-    descriptionIndonesian: 'Alamat layanan analisis sementara selama pengembangan. Rahasia: tidak pernah dalam cadangan.',
+    titleArabic: 'عنوان خادم تجربة التحليل',
+    descriptionArabic: 'عنوان خادم تحليل التجربة المؤقت الذي أدخلته بنفسك. سرّي: لا يدخل النسخة الاحتياطية.',
+    titleEnglish: 'Trial analysis server address',
+    descriptionEnglish: 'Address of the temporary trial analysis server you entered yourself. Secret: never in backups.',
+    titleIndonesian: 'Alamat server analisis uji',
+    descriptionIndonesian: 'Alamat server analisis uji sementara yang Anda masukkan sendiri. Rahasia: tidak pernah dalam cadangan.',
     sensitivity: LocalDataSensitivity.secret,
     valueKind: LocalDataValueKind.secretString,
   ),
   LocalDataItem(
     key: 'isghaa.dev_endpoint.api_key.v1',
-    titleArabic: 'مفتاح نفق التطوير',
-    descriptionArabic:
-        'مفتاح خدمة التحليل المؤقت. سرّي: لا يدخل النسخة الاحتياطية أبدًا.',
-    titleEnglish: 'Development tunnel key',
-    descriptionEnglish:
-        'Key for the temporary analysis service. Secret: never in backups.',
-    titleIndonesian: 'Kunci terowongan pengembangan',
-    descriptionIndonesian: 'Kunci untuk layanan analisis sementara. Rahasia: tidak pernah dalam cadangan.',
+    titleArabic: 'مفتاح خادم تجربة التحليل (قديم)',
+    descriptionArabic: 'موضع قديم لمفتاح خادم التجربة في التفضيلات؛ يُرحَّل لمخزن المنصة الآمن ويُمسح من هنا. سرّي: لا يدخل النسخة الاحتياطية أبدًا.',
+    titleEnglish: 'Trial analysis server key (legacy)',
+    descriptionEnglish: 'Legacy preferences slot for the trial server key; migrated to platform secure storage and cleared from here. Secret: never in backups.',
+    titleIndonesian: 'Kunci server analisis uji (lama)',
+    descriptionIndonesian: 'Slot preferensi lama untuk kunci server uji; dipindahkan ke penyimpanan aman platform dan dihapus dari sini. Rahasia: tidak pernah dalam cadangan.',
+    sensitivity: LocalDataSensitivity.secret,
+    valueKind: LocalDataValueKind.secretString,
+  ),
+  LocalDataItem(
+    key: kTrialEndpointApiKeyStorageKey,
+    titleArabic: 'مفتاح خادم تجربة التحليل',
+    descriptionArabic: 'مفتاح بوابة خادم تجربة التحليل المؤقت في مخزن المنصة الآمن. سرّي: لا يدخل النسخة الاحتياطية أبدًا ويُمسح مع حذف كل البيانات أو خارج بوابة التجربة.',
+    titleEnglish: 'Trial analysis server key',
+    descriptionEnglish: 'Gate key for the temporary trial analysis server, in platform secure storage. Secret: never in backups; wiped by delete-all or outside the trial gate.',
+    titleIndonesian: 'Kunci server analisis uji',
+    descriptionIndonesian: 'Kunci gerbang server analisis uji sementara, di penyimpanan aman platform. Rahasia: tidak pernah dalam cadangan; dihapus oleh hapus-semua atau di luar gerbang uji.',
+    sensitivity: LocalDataSensitivity.secret,
+    valueKind: LocalDataValueKind.secretString,
+  ),
+  LocalDataItem(
+    key: kTrialDeviceIdentityStorageKey,
+    titleArabic: 'هوية جهاز خادم التجربة',
+    descriptionArabic: 'هوية جهاز مجهولة منفصلة لخادم تجربة التحليل في مخزن المنصة الآمن، لا تُقدَّم لخادم الإنتاج. سرّية: لا تدخل النسخة الاحتياطية أبدًا وتُمسح مع حذف كل البيانات.',
+    titleEnglish: 'Trial server device identity',
+    descriptionEnglish: 'Separate anonymous device identity for the trial analysis server, in platform secure storage; never presented to the production server. Secret: never in backups; wiped by delete-all.',
+    titleIndonesian: 'Identitas perangkat server uji',
+    descriptionIndonesian: 'Identitas perangkat anonim terpisah untuk server analisis uji, di penyimpanan aman platform; tidak pernah diberikan ke server produksi. Rahasia: tidak pernah dalam cadangan; dihapus oleh hapus-semua.',
     sensitivity: LocalDataSensitivity.secret,
     valueKind: LocalDataValueKind.secretString,
   ),
@@ -1123,15 +1144,16 @@ int _approxValueBytes(Object? value) => switch (value) {
   _ => 8,
 };
 
-/// جرد الخصوصية المعروض. إدخالا نفق التطوير (السرّيان) يظهران في
-/// debug فقط: في release لا وجود للنفق في الواجهة أصلًا، وأي مفتاح
-/// قديم على الجهاز يُمسح ذاتيًا من مسار التسميع/المخزن ويبقى خارج
-/// النسخة الاحتياطية وداخل الحذف الشامل عبر [kLocalDataRegistry]
-/// نفسه (لا يتغير هنا). [includeDevSecrets] seam اختبارات لمحاكاة
-/// release؛ الإنتاج لا يمرّره.
+/// جرد الخصوصية المعروض. إدخالا خادم التجربة (السرّيان) يظهران
+/// في بناء debug/التجربة فقط: في النسخة العادية لا وجود للخادم في
+/// الواجهة أصلًا، وأي عنوان/مفتاح قديم على الجهاز يُمسح ذاتيًا من
+/// مسار التسميع/المخزن ويبقى خارج النسخة الاحتياطية وداخل الحذف
+/// الشامل عبر [kLocalDataRegistry] نفسه (لا يتغير هنا).
+/// [includeDevSecrets] seam اختبارات لمحاكاة النسخة العادية؛
+/// الإنتاج لا يمرّره.
 LocalDataInventory inventoryLocalData(
   SharedPreferences prefs, {
-  bool includeDevSecrets = kDebugMode,
+  bool includeDevSecrets = kDevTunnelEnabled,
 }) {
   final keys = prefs.getKeys();
   return LocalDataInventory(
@@ -1253,8 +1275,7 @@ const Map<String, String> kBackupMessagesIndonesian = {
       'Cadangan kosong; tempel isi berkas cadangan secara utuh.',
   'الملف أكبر من أن يكون نسخة إصغاء صالحة.':
       'Berkas terlalu besar untuk menjadi cadangan Isghaa yang valid.',
-  'بياناتك أكبر من أن تدخل نسخة احتياطية واحدة قابلة للاسترجاع؛ لم يُنتج ملف.':
-      'Data Anda terlalu besar untuk muat dalam satu cadangan yang dapat dipulihkan; tidak ada berkas yang dibuat.',
+  'بياناتك أكبر من أن تدخل نسخة احتياطية واحدة قابلة للاسترجاع؛ لم يُنتج ملف.': 'Data Anda terlalu besar untuk muat dalam satu cadangan yang dapat dipulihkan; tidak ada berkas yang dibuat.',
   'الملف تالف أو ليس JSON صالحًا؛ لم يُستعد أي شيء.':
       'Berkas rusak atau bukan JSON yang valid; tidak ada yang dipulihkan.',
   'الملف ليس نسخة احتياطية من إصغاء.': 'Berkas ini bukan cadangan Isghaa.',

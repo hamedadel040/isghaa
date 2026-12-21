@@ -194,7 +194,8 @@ class _PageJumpFieldState extends State<_PageJumpField> {
   }
 }
 
-/// «الصفحات» tab content: jump-to-page plus a grid of all pages,
+/// «الصفحات» tab content: continue-from-last-position plus a
+/// grid of all pages (jump-to-page lives inside the reader),
 /// each labelled with the surah it starts in. Tapping opens
 /// [MushafPageReaderPage].
 ///
@@ -258,6 +259,30 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
   /// ضغطة مزدوجة على بلاطة/زر قفز لا تفتح قارئي صفحات متراكبين.
   bool _opening = false;
 
+  /// صفحة آخر موضع محفوظ (null = لم يقرأ بعد، فيبدأ من ١).
+  int? _lastPage;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshLastPage();
+  }
+
+  void _refreshLastPage() {
+    LocalStateController.instance
+        .load()
+        .then((state) {
+          if (!mounted) return;
+          final pos = state.lastPosition;
+          setState(() {
+            _lastPage = pos == null
+                ? null
+                : widget.data.pageOf(pos.surah, pos.ayah);
+          });
+        })
+        .catchError((Object _) {});
+  }
+
   Future<void> _open(BuildContext context, int page) async {
     if (_opening) return;
     _opening = true;
@@ -274,6 +299,8 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
       );
     } finally {
       _opening = false;
+      // العودة من القارئ: زر الإكمال يعكس آخر صفحة قُرئت.
+      if (mounted) _refreshLastPage();
     }
   }
 
@@ -289,17 +316,22 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _PageJumpField(
-                  pageCount: widget.data.pageCount,
-                  palette: p,
-                  onJump: (page) => _open(context, page),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  s.fmt(s.mushafPagesIntroTemplate, {
-                    'count': widget.data.pageCount,
-                  }),
-                  style: TextStyle(color: p.muted, height: 1.6),
+                // الفعل الرئيسي واحد: أكمل من آخر موضع (أو ابدأ
+                // من صفحة ١)؛ الشبكة والقفز فهرس ثانوي تحته.
+                FilledButton.icon(
+                  key: const ValueKey('mushafContinuePage'),
+                  onPressed: () => _open(context, _lastPage ?? 1),
+                  icon: const Icon(Icons.menu_book_outlined),
+                  label: Text(
+                    _lastPage == null
+                        ? s.mushafStartFirstPage
+                        : s.fmt(s.mushafContinuePageTemplate, {
+                            'page': _lastPage!,
+                          }),
+                  ),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
                 ),
                 const SizedBox(height: 14),
               ],
@@ -672,188 +704,205 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
             ),
           ],
         ),
-        body: ListView(
-          controller: _scrollController,
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-          children: [
-            Text(
-              s.fmt(s.mushafPageMetaTemplate, {
-                'juz':
-                    s.juzLabel(juzFirst) +
-                    (juzFirst == juzLast ? '' : '–${context.digits(juzLast)}'),
-                'names': surahNames,
-                'count': ayahs.length,
-              }),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: p.muted),
-            ),
-            const SizedBox(height: 14),
-            _PageJumpField(
-              pageCount: data.pageCount,
-              palette: p,
-              onJump: _goTo,
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-              decoration: BoxDecoration(
-                color: p.surface,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: p.accent.withValues(alpha: 0.2)),
+        // تقليب صفحة بالسحب الأفقي كالمصحف الورقي: في العربية
+        // السحب يمينًا للصفحة التالية ويسارًا للسابقة (والعكس في
+        // LTR)؛ أزرار السابق/التالي باقية لمن لا يسحب.
+        body: GestureDetector(
+          key: const ValueKey('mushafPageSwipe'),
+          onHorizontalDragEnd: (details) {
+            final velocity = details.primaryVelocity ?? 0;
+            if (velocity.abs() < 300) return;
+            final rtl = context.language.isRtl;
+            final forward = rtl ? velocity > 0 : velocity < 0;
+            _goTo(_page + (forward ? 1 : -1));
+          },
+          child: ListView(
+            controller: _scrollController,
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+            children: [
+              Text(
+                s.fmt(s.mushafPageMetaTemplate, {
+                  'juz':
+                      s.juzLabel(juzFirst) +
+                      (juzFirst == juzLast
+                          ? ''
+                          : '–${context.digits(juzLast)}'),
+                  'names': surahNames,
+                  'count': ayahs.length,
+                }),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: p.muted),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < ayahs.length; i++) ...[
-                    if (i == 0 ||
-                        ayahs[i].surah.number != ayahs[i - 1].surah.number)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12, bottom: 4),
-                        child: Text(
-                          s.surahLabel(
-                            context.language.surahName(
-                              ayahs[i].surah.number,
-                              ayahs[i].surah.name,
-                              ayahs[i].surah.englishName,
+              const SizedBox(height: 14),
+              _PageJumpField(
+                pageCount: data.pageCount,
+                palette: p,
+                onJump: _goTo,
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: p.accent.withValues(alpha: 0.2)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < ayahs.length; i++) ...[
+                      if (i == 0 ||
+                          ayahs[i].surah.number != ayahs[i - 1].surah.number)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12, bottom: 4),
+                          child: Text(
+                            s.surahLabel(
+                              context.language.surahName(
+                                ayahs[i].surah.number,
+                                ayahs[i].surah.name,
+                                ayahs[i].surah.englishName,
+                              ),
+                            ),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: p.primary,
                             ),
                           ),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: p.primary,
-                          ),
                         ),
-                      ),
-                    // الآية زر: تُقرأ كاملة، والتلميح يشرح أثر الضغط.
-                    // وبجانبها علامة مرجعية كقارئ السور: القراءة
-                    // بالصفحات لا تقل عن القراءة بالسورة.
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Semantics(
-                            button: widget.onPosition != null,
-                            hint: widget.onPosition == null
-                                ? null
-                                : s.mushafAyahTapHint,
-                            child: MergeSemantics(
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(12),
-                                // بلا مضيف يحفظ الموضع لا زر ميت
-                                // قابل للتركيز لا يفعل شيئًا.
-                                onTap: widget.onPosition == null
-                                    ? null
-                                    : () => widget.onPosition!(
-                                        ayahs[i].surah.number,
-                                        ayahs[i].ayah,
+                      // الآية زر: تُقرأ كاملة، والتلميح يشرح أثر الضغط.
+                      // وبجانبها علامة مرجعية كقارئ السور: القراءة
+                      // بالصفحات لا تقل عن القراءة بالسورة.
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              button: widget.onPosition != null,
+                              hint: widget.onPosition == null
+                                  ? null
+                                  : s.mushafAyahTapHint,
+                              child: MergeSemantics(
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  // بلا مضيف يحفظ الموضع لا زر ميت
+                                  // قابل للتركيز لا يفعل شيئًا.
+                                  onTap: widget.onPosition == null
+                                      ? null
+                                      : () => widget.onPosition!(
+                                          ayahs[i].surah.number,
+                                          ayahs[i].ayah,
+                                        ),
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 4 + _text.ayahSpacing / 2,
+                                    ),
+                                    child: Directionality(
+                                      textDirection: TextDirection.rtl,
+                                      child: Text(
+                                        '${ayahs[i].text}  '
+                                        '۝${context.digits(ayahs[i].ayah)}',
+                                        style: _text.ayahTextStyle(
+                                          color: p.text,
+                                        ),
                                       ),
-                                child: Padding(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 4 + _text.ayahSpacing / 2,
-                                  ),
-                                  child: Directionality(
-                                    textDirection: TextDirection.rtl,
-                                    child: Text(
-                                      '${ayahs[i].text}  '
-                                      '۝${context.digits(ayahs[i].ayah)}',
-                                      style: _text.ayahTextStyle(color: p.text),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        AccessibleIconButton(
-                          // الصفحة قد تضم سورًا عدة ورقم الآية
-                          // يتكرر بينها: التسمية باسم السورة أيضًا.
-                          label:
-                              '${s.mushafBookmarkTooltip} — '
-                              '${s.surahAyah(context.language.surahName(ayahs[i].surah.number, ayahs[i].surah.name, ayahs[i].surah.englishName), ayahs[i].ayah)}',
-                          tooltip: s.mushafBookmarkTooltip,
-                          selected: _bookmarks.isBookmarked(
-                            AyahPosition(
-                              surah: ayahs[i].surah.number,
-                              ayah: ayahs[i].ayah,
+                          AccessibleIconButton(
+                            // الصفحة قد تضم سورًا عدة ورقم الآية
+                            // يتكرر بينها: التسمية باسم السورة أيضًا.
+                            label:
+                                '${s.mushafBookmarkTooltip} — '
+                                '${s.surahAyah(context.language.surahName(ayahs[i].surah.number, ayahs[i].surah.name, ayahs[i].surah.englishName), ayahs[i].ayah)}',
+                            tooltip: s.mushafBookmarkTooltip,
+                            selected: _bookmarks.isBookmarked(
+                              AyahPosition(
+                                surah: ayahs[i].surah.number,
+                                ayah: ayahs[i].ayah,
+                              ),
                             ),
-                          ),
-                          icon:
-                              _bookmarks.isBookmarked(
-                                AyahPosition(
-                                  surah: ayahs[i].surah.number,
-                                  ayah: ayahs[i].ayah,
-                                ),
-                              )
-                              ? Icons.bookmark
-                              : Icons.bookmark_border,
-                          color: ensureContrast(p.accent, p.surface),
-                          onPressed: () async {
-                            final position = AyahPosition(
-                              surah: ayahs[i].surah.number,
-                              ayah: ayahs[i].ayah,
-                            );
-                            final messenger = ScaffoldMessenger.of(context);
-                            final language = context.language;
-                            try {
-                              await _bookmarks.toggleBookmark(position);
-                            } catch (_) {
-                              messenger.showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'
-                                        .tr(language),
+                            icon:
+                                _bookmarks.isBookmarked(
+                                  AyahPosition(
+                                    surah: ayahs[i].surah.number,
+                                    ayah: ayahs[i].ayah,
                                   ),
-                                ),
+                                )
+                                ? Icons.bookmark
+                                : Icons.bookmark_border,
+                            color: ensureContrast(p.accent, p.surface),
+                            onPressed: () async {
+                              final position = AyahPosition(
+                                surah: ayahs[i].surah.number,
+                                ayah: ayahs[i].ayah,
                               );
-                            }
-                            if (mounted) setState(() {});
-                          },
-                        ),
-                      ],
-                    ),
+                              final messenger = ScaffoldMessenger.of(context);
+                              final language = context.language;
+                              try {
+                                await _bookmarks.toggleBookmark(position);
+                              } catch (_) {
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'تعذّر الحفظ على هذا الجهاز؛ حاول مجددًا.'
+                                          .tr(language),
+                                    ),
+                                  ),
+                                );
+                              }
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                s.mushafPageBoundaryNote,
+                style: TextStyle(fontSize: 12, color: p.muted, height: 1.6),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _page > 1 ? () => _goTo(_page - 1) : null,
+                      icon: Icon(context.language.backChevron),
+                      label: Text(s.commonPrevious),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.primary,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _page < data.pageCount
+                          ? () => _goTo(_page + 1)
+                          : null,
+                      icon: Icon(context.language.forwardChevron),
+                      label: Text(s.commonNext),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.primary,
+                        foregroundColor: p.background,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                    ),
+                  ),
                 ],
               ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              s.mushafPageBoundaryNote,
-              style: TextStyle(fontSize: 12, color: p.muted, height: 1.6),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _page > 1 ? () => _goTo(_page - 1) : null,
-                    icon: Icon(context.language.backChevron),
-                    label: Text(s.commonPrevious),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: p.primary,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _page < data.pageCount
-                        ? () => _goTo(_page + 1)
-                        : null,
-                    icon: Icon(context.language.forwardChevron),
-                    label: Text(s.commonNext),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: p.primary,
-                      foregroundColor: p.background,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
