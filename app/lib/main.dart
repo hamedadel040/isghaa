@@ -862,6 +862,10 @@ class _HomePageState extends State<HomePage> {
         // محتوى في الرئيسية، والمصحف يُفتح منها مباشرة.
         _WirdSection(palette: p),
         const SizedBox(height: 16),
+        // توازن الرئيسية بلا حشر: سطر واحد للصلاة القادمة وأذكار
+        // اليوم بعد الورد، ينقل لتبويب العبادة.
+        _TodayWorshipCard(palette: p, onGo: widget.onGo),
+        const SizedBox(height: 16),
         if (!_onboardingVisible) ...[
           Container(
             padding: const EdgeInsets.all(22),
@@ -953,6 +957,118 @@ class _HomePageState extends State<HomePage> {
         ),
       ],
     );
+  }
+}
+
+/// سطر اليوم في الرئيسية: الصلاة القادمة وأذكار اليوم، بلا حشر.
+/// الحساب محلي بالموقع والإعدادات المحفوظة، والضغط ينقل للعبادة.
+class _TodayWorshipCard extends StatefulWidget {
+  const _TodayWorshipCard({required this.palette, required this.onGo});
+
+  final Palette palette;
+  final ValueChanged<int> onGo;
+
+  @override
+  State<_TodayWorshipCard> createState() => _TodayWorshipCardState();
+}
+
+class _TodayWorshipCardState extends State<_TodayWorshipCard> {
+  late final Future<NextPrayer> _future = _load();
+
+  Future<NextPrayer> _load() async {
+    final location =
+        await const SharedPrefsLocationChoiceStore().load() ??
+        LocationChoice.defaultCairo;
+    final settings = await const SharedPrefsSettingsStore().load();
+    final now = DateTime.now();
+    final calc = PrayerCalculator(
+      latitude: location.latitude,
+      longitude: location.longitude,
+      timezoneOffsetHours: now.timeZoneOffset.inMinutes / 60,
+      method: settings.calculationMethod,
+      madhab: settings.asrMadhab,
+    );
+    return calc.nextPrayer(now);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final morning = DateTime.now().hour < 12;
+    final largeText = MediaQuery.textScalerOf(context).scale(1) >= 1.3;
+    return SoftCard(
+      palette: p,
+      onTap: () => widget.onGo(4),
+      child: largeText
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: _children(context, p, morning, largeText: true),
+            )
+          : Row(children: _children(context, p, morning, largeText: false)),
+    );
+  }
+
+  List<Widget> _children(
+    BuildContext context,
+    Palette p,
+    bool morning, {
+    required bool largeText,
+  }) {
+    return [
+      Icon(Icons.nightlight_outlined, color: p.accent, size: 26),
+      SizedBox(width: largeText ? 0 : 12, height: largeText ? 8 : 0),
+      if (largeText)
+        FutureBuilder<NextPrayer>(
+          future: _future,
+          builder: (context, snapshot) {
+            final next = snapshot.data;
+            final label = 'الصلاة القادمة'.tr(context.language);
+            final value = next == null
+                ? label
+                : '$label: ${next.prayer.nameForLanguage(context.language)} '
+                      '${next.time.hour.toString().padLeft(2, '0')}:'
+                      '${next.time.minute.toString().padLeft(2, '0')}';
+            return Text(
+              value,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: p.text,
+              ),
+            );
+          },
+        )
+      else
+        Flexible(
+          child: FutureBuilder<NextPrayer>(
+            future: _future,
+            builder: (context, snapshot) {
+              final next = snapshot.data;
+              final label = 'الصلاة القادمة'.tr(context.language);
+              final value = next == null
+                  ? label
+                  : '$label: ${next.prayer.nameForLanguage(context.language)} '
+                        '${next.time.hour.toString().padLeft(2, '0')}:'
+                        '${next.time.minute.toString().padLeft(2, '0')}';
+              return Text(
+                value,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: p.text,
+                ),
+              );
+            },
+          ),
+        ),
+      SizedBox(width: largeText ? 0 : 8, height: largeText ? 8 : 0),
+      Chip(
+        avatar: const Icon(Icons.favorite_border, size: 16),
+        label: Text(
+          (morning ? 'أذكار الصباح' : 'أذكار المساء').tr(context.language),
+        ),
+      ),
+    ];
   }
 }
 
@@ -3455,7 +3571,7 @@ class _MutashabihatSectionState extends State<_MutashabihatSection> {
 /// درج «المجمع»: أقسام مجمّعة تحت أربعة عناوين واضحة في صفوف
 /// مدمجة (~64dp) بدل بطاقات عملاقة، وبلا مداخل مكررة أو ميتة
 /// (التجميع والحذف موثقان في i18n.dart عند drawerSectionsFor).
-class AppDrawer extends StatelessWidget {
+class AppDrawer extends StatefulWidget {
   const AppDrawer({
     super.key,
     required this.palette,
@@ -3469,6 +3585,39 @@ class AppDrawer extends StatelessWidget {
   /// الإعدادات؛ غيابهما يخفي القسم هناك.
   final AppThemeMode? mode;
   final ValueChanged<AppThemeMode>? onThemeChanged;
+
+  @override
+  State<AppDrawer> createState() => _AppDrawerState();
+}
+
+class _AppDrawerState extends State<AppDrawer> {
+  static const _favoritesKey = 'isghaa.drawer_favorites.v1';
+  String _query = '';
+  Set<String> _favorites = {};
+
+  Palette get palette => widget.palette;
+  AppThemeMode? get mode => widget.mode;
+  ValueChanged<AppThemeMode>? get onThemeChanged => widget.onThemeChanged;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (!mounted) return;
+      setState(
+        () => _favorites = (prefs.getStringList(_favoritesKey) ?? []).toSet(),
+      );
+    });
+  }
+
+  Future<void> _toggleFavorite(String id) async {
+    setState(() {
+      _favorites = {..._favorites};
+      _favorites.contains(id) ? _favorites.remove(id) : _favorites.add(id);
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_favoritesKey, _favorites.toList()..sort());
+  }
 
   Widget _pageFor(
     BuildContext context,
@@ -3586,7 +3735,18 @@ class AppDrawer extends StatelessWidget {
     final p = palette;
     // Titles/subtitles/groups come from i18n; routing keys on the
     // stable section id, never on the translated title.
-    final sections = context.strings.drawerSections;
+    final allSections = context.strings.drawerSections;
+    final query = _query.trim().toLowerCase();
+    final sections = query.isEmpty
+        ? allSections
+        : allSections
+              .where(
+                (s) =>
+                    s.title.toLowerCase().contains(query) ||
+                    s.subtitle.toLowerCase().contains(query) ||
+                    s.group.toLowerCase().contains(query),
+              )
+              .toList();
     const icons = <String, IconData>{
       'unifiedSearch': Icons.search_outlined,
       'tafsir': Icons.subject_outlined,
@@ -3633,6 +3793,70 @@ class AppDrawer extends StatelessWidget {
       ),
       const SizedBox(height: 8),
       const LanguageSwitcherTile(),
+      const SizedBox(height: 8),
+      TextField(
+        key: const ValueKey('drawerSearch'),
+        onChanged: (value) => setState(() => _query = value),
+        decoration: InputDecoration(
+          prefixIcon: const Icon(Icons.search_outlined),
+          hintText: 'بحث في أقسام المجمع'.tr(context.language),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+          isDense: true,
+        ),
+      ),
+      if (_favorites.isNotEmpty && query.isEmpty) ...[
+        const SizedBox(height: 12),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            'المفضلة'.tr(context.language),
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: p.muted,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final section in allSections.where(
+              (s) => _favorites.contains(s.id),
+            ))
+              ActionChip(
+                key: ValueKey('drawerQuick-${section.id}'),
+                avatar: Icon(
+                  icons[section.id] ?? Icons.circle_outlined,
+                  size: 18,
+                ),
+                label: Text(section.title),
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => _pageFor(
+                        context,
+                        section.id,
+                        section.title,
+                        section.subtitle,
+                      ),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      ],
+      if (sections.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Text(
+            'لا أقسام مطابقة لبحثك'.tr(context.language),
+            style: TextStyle(color: p.muted),
+          ),
+        ),
     ];
     String? lastGroup;
     for (final section in sections) {
@@ -3709,6 +3933,20 @@ class AppDrawer extends StatelessWidget {
                   // RTL (matchTextDirection) — اختيار chevron_left
                   // للعربية كان يقلبها مرتين (بقية إصلاح الأسهم في
                   // التقييم).
+                  IconButton(
+                    key: ValueKey('drawerFav-${section.id}'),
+                    icon: Icon(
+                      _favorites.contains(section.id)
+                          ? Icons.star
+                          : Icons.star_border,
+                      color: _favorites.contains(section.id)
+                          ? p.accent
+                          : p.muted,
+                      size: 22,
+                    ),
+                    tooltip: 'المفضلة'.tr(context.language),
+                    onPressed: () => _toggleFavorite(section.id),
+                  ),
                   Icon(forwardChevron(context), color: p.muted, size: 20),
                 ],
               ),

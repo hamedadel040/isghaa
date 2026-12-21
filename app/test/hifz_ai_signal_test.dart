@@ -407,17 +407,18 @@ void main() {
       // في اليوم نفسه تُرفض بحق (صوت واحد يوميًا)، والمقصود
       // هنا بقاء السابقة بعد تثبيت الاكتمال المستقبلي على يوم
       // الوصول لا قصّها بتنظيف التسعين من تاريخ مستقبلي.
-      var plan = HifzPlan.create(
-        index: index,
-        settings: HifzSettings(amountPerDay: 10),
-        startDate: day(-10),
-      ).recordAiSignal(
-        HifzAiSignal(
-          date: day(-5),
-          outcome: ReviewOutcome.passed,
-          jobId: 'earlier',
-        ),
-      );
+      var plan =
+          HifzPlan.create(
+            index: index,
+            settings: HifzSettings(amountPerDay: 10),
+            startDate: day(-10),
+          ).recordAiSignal(
+            HifzAiSignal(
+              date: day(-5),
+              outcome: ReviewOutcome.passed,
+              jobId: 'earlier',
+            ),
+          );
       final (updated, recorded) = applyAiJobToPlan(
         plan,
         job(jobId: 'future-clock', finishedAt: day(365)),

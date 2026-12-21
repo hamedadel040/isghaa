@@ -57,15 +57,16 @@ while [ "$index" -lt "$total" ]; do
   # a real green chunk ends with a success summary naming how
   # many tests passed, and never reports a loading error. Both
   # summary spellings are accepted — old Flutter printed
-  # "+175: All tests passed!", current Flutter prints
-  # "🎉 175 tests passed." (GitHub run 50612980941 failed CI on
-  # exactly this) — but the count must be present and positive,
+  # "+175: All tests passed!" (with skips: "+175 ~1: All tests
+  # passed!"), current Flutter prints "🎉 175 tests passed."
+  # (with skips: "🎉 175 tests passed, 1 skipped.") — but the
+  # count must be present and positive,
   # and the summary must sit at the tail of the log, so a
   # truncated log or a zero-test chunk cannot pass.
   esc="$(printf '\033')"
   passed_count="$(sed "s/${esc}\[[0-9;]*[A-Za-z]//g" "$tmp_log" \
     | tail -n 20 \
-    | grep -oE '\+[0-9]+: All tests passed|🎉 [0-9]+ tests? passed\.' \
+    | grep -oE '\+[0-9]+( ~[0-9]+)?: All tests passed|🎉 [0-9]+ tests? passed(, [0-9]+ skipped)?\.' \
     | tail -n 1 | grep -oE '[0-9]+' | head -n 1 || true)"
   if [ -z "$passed_count" ] || [ "$passed_count" -eq 0 ]; then
     echo "FAIL: chunk $chunk_no exited 0 without a success summary" >&2

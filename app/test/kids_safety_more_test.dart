@@ -235,10 +235,9 @@ void main() {
       ),
     );
 
-    bool canPopKids(WidgetTester tester) =>
-        (tester.widget(find.byWidgetPredicate((w) => w is PopScope))
-                as PopScope)
-            .canPop;
+    bool canPopKids(WidgetTester tester) => (tester.widget(
+      find.byWidgetPredicate((w) => w is PopScope),
+    ) as PopScope).canPop;
 
     testWidgets('back is blocked before the saved state is read', (
       tester,

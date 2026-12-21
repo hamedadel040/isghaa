@@ -23,10 +23,7 @@ void tallSurface(WidgetTester tester) {
 /// Import derives an Argon2id key in real async time; pumpAndSettle
 /// alone (fake time) can return before the derivation completes, so
 /// wait in real time until [finder] appears.
-Future<void> waitForRealAsync(
-  WidgetTester tester,
-  Finder finder,
-) async {
+Future<void> waitForRealAsync(WidgetTester tester, Finder finder) async {
   for (var attempt = 0; attempt < 100; attempt++) {
     await tester.pump();
     if (finder.evaluate().isNotEmpty) return;

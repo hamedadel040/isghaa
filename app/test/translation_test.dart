@@ -800,7 +800,9 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.ensureVisible(find.text('Bahasa Indonesia', skipOffstage: false));
+    await tester.ensureVisible(
+      find.text('Bahasa Indonesia', skipOffstage: false),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Bahasa Indonesia'));
     await tester.pumpAndSettle();

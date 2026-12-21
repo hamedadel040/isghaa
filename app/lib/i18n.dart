@@ -4131,6 +4131,11 @@ class LocalizedDirectionality extends StatelessWidget {
 /// English renderings keyed by exact Arabic source text (with {0} slots
 /// for parameterized strings). Filled in below; see rules above.
 const Map<String, String> kEnglishUi = {
+  'بحث في أقسام المجمع': 'Search the Complex sections',
+  'المفضلة': 'Favorites',
+  'لا أقسام مطابقة لبحثك': 'No sections match your search',
+  'الصلاة القادمة': 'Next prayer',
+  'أذكار اليوم': "Today's adhkar",
   'اختر السورة': 'Choose the surah',
   'الآية {0} من {1}': 'Ayah {0} of {1}',
   'جارٍ تحميل الأحاديث': 'Loading hadith',
@@ -5976,6 +5981,11 @@ const Map<String, String> kEnglishUi = {
 /// test/i18n_indonesian_test.dart fails on any missing, extra,
 /// empty, placeholder-mismatched, or Arabic-script entry.
 const Map<String, String> kIndonesianUi = {
+  'بحث في أقسام المجمع': 'Cari bagian Kompleks',
+  'المفضلة': 'Favorit',
+  'لا أقسام مطابقة لبحثك': 'Tidak ada bagian yang cocok',
+  'الصلاة القادمة': 'Salat berikutnya',
+  'أذكار اليوم': 'Zikir hari ini',
   'اختر السورة': 'Pilih surah',
   'الآية {0} من {1}': 'Ayat {0} dari {1}',
   'جارٍ تحميل الأحاديث': 'Memuat hadis',
