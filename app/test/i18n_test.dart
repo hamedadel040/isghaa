@@ -312,6 +312,8 @@ void main() {
       expect(find.text('Hafs'), findsOneWidget);
       expect(find.text('Tap to start tasmee'), findsNothing);
       expect(find.text('Start the tasmee session'), findsOneWidget);
+      await tester.ensureVisible(find.text('Warsh'));
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.text('Warsh'));
       await tester.pump(const Duration(milliseconds: 400));
       expect(
@@ -477,8 +479,16 @@ void main() {
 
       await tester.pumpWidget(harness(WirdPage(data: data)));
       await tester.pump();
+      // إنشاء الخطة في صفحة مستقلة لا على شاشة الورد.
       expect(find.text('New khatma plan'), findsOneWidget);
+      expect(find.text('Start the khatma'), findsNothing);
+      await tester.ensureVisible(find.text('New khatma plan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'New khatma plan'));
+      await tester.pumpAndSettle();
       expect(find.text('Start the khatma'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
 
       await tester.pumpWidget(harness(HifzTodayPage(data: data)));
       await tester.pump();

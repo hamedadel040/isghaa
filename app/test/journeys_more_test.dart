@@ -180,13 +180,11 @@ void main() {
       expect(find.text('أهلًا بك'), findsOneWidget);
     });
 
-    testWidgets('بطاقة ورد اليوم في الرئيسية تفتح العبادة وخطتها', (
+    testWidgets('ورد اليوم هو الافتراضي في الرئيسية وإنشاؤه بصفحة مستقلة', (
       tester,
     ) async {
       await pumpApp(tester);
-      await tapAndPump(tester, find.text('ورد اليوم'));
-      // قسم العبادة نفسه (مواقيته وورده)، لا فهرس المصحف.
-      await pumpUntilFound(tester, find.text('العبادة'));
+      // بطاقة الورد أول محتوى في الرئيسية بلا تنقّل لأي قسم.
       final setup = find.text('خطة ختمة جديدة');
       await tester.scrollUntilVisible(
         setup,
@@ -195,8 +193,11 @@ void main() {
       );
       await pumpFrames(tester, 400);
       expect(setup, findsOneWidget);
-      // مغادرة القسم تلغي مؤقت العدّاد فلا يبقى معلقًا.
-      await goTab(tester, 'الرئيسية');
+      expect(find.text('ابدأ الختمة'), findsNothing);
+      await tapAndPump(tester, setup);
+      expect(find.text('ابدأ الختمة'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await pumpFrames(tester, 800);
     });
 
     testWidgets('بطاقات العبادة بوجهات حقيقية وبلا وعد بلا محتوى', (

@@ -900,6 +900,8 @@ class PrayerTimesCard extends StatefulWidget {
     this.locationName,
     this.palette,
     this.clock,
+    this.bellEnabled,
+    this.onBellChanged,
   });
 
   final double latitude;
@@ -918,6 +920,11 @@ class PrayerTimesCard extends StatefulWidget {
 
   /// ساعة بديلة للاختبار؛ الافتراضي ساعة الجهاز.
   final DateTime Function()? clock;
+
+  /// جرس كل صلاة في قائمتها كما في ختمة: حالة التنبيه لكل
+  /// صلاة وتبديلها من صفها نفسه. غيابهما يخفي الأجراس.
+  final Map<Prayer, bool>? bellEnabled;
+  final void Function(Prayer prayer, bool enabled)? onBellChanged;
 
   @override
   State<PrayerTimesCard> createState() => _PrayerTimesCardState();
@@ -1146,6 +1153,10 @@ class _PrayerTimesCardState extends State<PrayerTimesCard> {
             ],
             for (final entry in times.ordered)
               _PrayerRow(
+                bellEnabled: widget.bellEnabled?[entry.prayer],
+                onBellChanged: widget.onBellChanged == null
+                    ? null
+                    : (enabled) => widget.onBellChanged!(entry.prayer, enabled),
                 entry: entry,
                 // الوقت نفسه لا الاسم وحده: بعد منتصف الليل في خطوط
                 // عالية قد يكون القادم مغرب/عشاء الأمس، فلا تُميَّز
@@ -1165,11 +1176,15 @@ class _PrayerRow extends StatelessWidget {
     required this.entry,
     required this.isNext,
     required this.palette,
+    this.bellEnabled,
+    this.onBellChanged,
   });
 
   final PrayerTimeEntry entry;
   final bool isNext;
   final PrayerTimesPalette palette;
+  final bool? bellEnabled;
+  final ValueChanged<bool>? onBellChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1216,10 +1231,26 @@ class _PrayerRow extends StatelessWidget {
               ),
             ),
           ),
+          if (bellEnabled != null && onBellChanged != null)
+            IconButton(
+              key: ValueKey('prayer-bell-${entry.prayer.name}'),
+              tooltip: entry.prayer.nameForLanguage(context.language),
+              icon: Icon(
+                bellEnabled!
+                    ? Icons.notifications_active
+                    : Icons.notifications_off_outlined,
+                size: 20,
+                color: bellEnabled! ? palette.primary : palette.muted,
+              ),
+              onPressed: () => onBellChanged!(!bellEnabled!),
+            ),
         ],
       ),
     );
     if (!isNext) return row;
+    // مع جرس قابل للضغط لا تُستثنى دلالات الصف كلها وإلا
+    // اختفى الجرس عن قارئ الشاشة في صف الصلاة القادمة وحده.
+    if (bellEnabled != null && onBellChanged != null) return row;
     // التمييز كان لونًا وخطًا عريضًا وأيقونة مستثناة دلاليًا،
     // فصف القادمة عند قارئ الشاشة كأي صف. التسمية بنفس قالب
     // بانر «القادمة» المترجم، بلا نص جديد.

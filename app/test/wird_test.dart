@@ -373,6 +373,7 @@ void main() {
     final plan = WirdPlan.byDuration(index: index, days: 30, startDate: start);
     WirdPlan? completed;
     WirdPlan? changed;
+    WirdDay? readDay;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -382,6 +383,7 @@ void main() {
             today: start,
             onCompleteToday: (p) => completed = p,
             onPlanChanged: (p) => changed = p,
+            onReadWird: (d) => readDay = d,
           ),
         ),
       ),
@@ -392,8 +394,13 @@ void main() {
     expect(find.textContaining('من صفحة ١'), findsWidgets);
     expect(find.textContaining('تقدم الختمة: ٠٪'), findsOneWidget);
     expect(find.textContaining('الورد القادم'), findsOneWidget);
+    // بطاقة واحدة: الجزء والبداية والنطاق، وزرا القراءة والإتمام.
+    expect(find.text('الجزء ١'), findsOneWidget);
+    await tester.tap(find.text('اقرأ الورد'));
+    await tester.pump();
+    expect(readDay, plan.currentDay);
 
-    await tester.tap(find.text('أنجزت ورد اليوم'));
+    await tester.tap(find.text('أتممت القراءة'));
     await tester.pump();
 
     expect(completed, isNotNull);
@@ -419,9 +426,13 @@ void main() {
       ),
     );
 
+    // نموذج الإنشاء ليس على شاشة الورد: زر يفتح صفحته المستقلة.
     expect(find.text('خطة ختمة جديدة'), findsOneWidget);
+    expect(find.text('ابدأ الختمة'), findsNothing);
+    await tester.tap(find.text('خطة ختمة جديدة'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('ابدأ الختمة'));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(created, isNotNull);
     expect(created!.mode, WirdMode.durationDays);
@@ -445,11 +456,12 @@ void main() {
       ),
     );
     expect(find.textContaining('ورد اليوم (اليوم ٢)'), findsOneWidget);
+    await tester.ensureVisible(find.text('خطة ختمة جديدة'));
     await tester.tap(find.text('خطة ختمة جديدة'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('ابدأ الختمة'), findsOneWidget);
     await tester.tap(find.text('إلغاء'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     // الخطة الحالية وتقدمها كما هما، بلا إعادة إنشاء.
     expect(find.textContaining('ورد اليوم (اليوم ٢)'), findsOneWidget);
     expect(find.textContaining('أنجزت ١ من'), findsOneWidget);

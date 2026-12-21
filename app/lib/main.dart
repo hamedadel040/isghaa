@@ -858,6 +858,10 @@ class _HomePageState extends State<HomePage> {
         // كارت تحديث التجربة: فحص صامت عند الفتح، لا يظهر إلا
         // إن وُجد بناء أحدث، وقابل للإغلاق نهائيًا لذلك البناء.
         const AppUpdateCard(autoCheck: true),
+        // ورد اليوم هو الافتراضي كما في ختمة: بطاقة الورد أول
+        // محتوى في الرئيسية، والمصحف يُفتح منها مباشرة.
+        _WirdSection(palette: p),
+        const SizedBox(height: 16),
         if (!_onboardingVisible) ...[
           Container(
             padding: const EdgeInsets.all(22),
@@ -915,35 +919,15 @@ class _HomePageState extends State<HomePage> {
         ],
         _ContinueReadingCard(palette: p),
         const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: SoftCard(
-                palette: p,
-                // الورد وخطته في قسم العبادة، لا فهرس المصحف.
-                onTap: () => widget.onGo(4),
-                child: _MiniStat(
-                  palette: p,
-                  icon: Icons.menu_book_outlined,
-                  title: s.homeTodayWird,
-                  value: s.homeTodayWirdValue,
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: SoftCard(
-                palette: p,
-                onTap: () => widget.onGo(3),
-                child: _MiniStat(
-                  palette: p,
-                  icon: Icons.insights_outlined,
-                  title: s.homeHifzProgress,
-                  value: s.homeHifzProgressValue,
-                ),
-              ),
-            ),
-          ],
+        SoftCard(
+          palette: p,
+          onTap: () => widget.onGo(3),
+          child: _MiniStat(
+            palette: p,
+            icon: Icons.insights_outlined,
+            title: s.homeHifzProgress,
+            value: s.homeHifzProgressValue,
+          ),
         ),
         const SizedBox(height: 16),
         SoftCard(
@@ -2843,6 +2827,15 @@ class _WorshipPageState extends State<WorshipPage> {
           madhab: _appSettings.asrMadhab,
           hijriOffsetDays: _hijriOffsetDays,
           locationName: _location.displayLabelForLanguage(context.language),
+          bellEnabled: _notifSettings.prayerEnabled,
+          onBellChanged: (prayer, enabled) {
+            final settings = _notifSettings.withPrayer(prayer, enabled);
+            setState(() => _notifSettings = settings);
+            _notifApplyFuture = _applyNotifSettings(
+              settings,
+              ++_notifApplyGeneration,
+            );
+          },
           palette: PrayerTimesPalette(
             surface: p.surface,
             primary: p.primary,
@@ -2853,8 +2846,6 @@ class _WorshipPageState extends State<WorshipPage> {
         ),
         const SizedBox(height: 16),
         const AdhkarView(),
-        const SizedBox(height: 16),
-        const _WirdSection(),
         const SizedBox(height: 16),
         // عمود واحد عند عرض ضيق أو خط كبير: خليتان ضيقتان تجعلان
         // العنوان يلتف لأسطر كثيرة فيفيض أسفل الخلية مهما طالت،
@@ -3010,9 +3001,11 @@ class _WorshipPageState extends State<WorshipPage> {
   }
 }
 
-/// قسم الورد/الختمة في العبادة: يحمّل المصحف والخطة المحفوظة محليًا.
+/// قسم الورد/الختمة في الرئيسية (الافتراضي): يحمّل المصحف والخطة المحفوظة محليًا.
 class _WirdSection extends StatefulWidget {
-  const _WirdSection();
+  const _WirdSection({required this.palette});
+
+  final Palette palette;
 
   @override
   State<_WirdSection> createState() => _WirdSectionState();
@@ -3176,6 +3169,17 @@ class _WirdSectionState extends State<_WirdSection> {
       onPlanChanged: _save,
       onCompleteToday: _recordCompletion,
       onUndoCompletion: _recordUndo,
+      // «اقرأ الورد» يفتح المصحف عند بداية ورد اليوم مباشرة.
+      onReadWird: (day) => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SurahReaderPage(
+            palette: widget.palette,
+            data: _data!,
+            surah: _data!.surah(day.start.surah),
+            highlightAyah: day.start.ayah,
+          ),
+        ),
+      ),
     );
   }
 }

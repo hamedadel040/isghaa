@@ -177,7 +177,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.text('أنجزت ورد اليوم'));
+    await tester.tap(find.text('أتممت القراءة'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 

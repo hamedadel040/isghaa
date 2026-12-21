@@ -981,15 +981,50 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
     AdhkarData data,
     AdhkarCategory category,
   ) {
-    return Wrap(
-      spacing: 8,
+    // منطق ختمة: أذكار الصباح والمساء أولًا بعرض كامل (زرّان
+    // متساويان يملآن الصف)، وبقية الفئات شرائح بعدهما.
+    final primary = [
+      for (final id in const ['morning', 'evening'])
+        ...data.categories.where((c) => c.id == id),
+    ];
+    final rest = [
+      for (final c in data.categories)
+        if (c.id != 'morning' && c.id != 'evening') c,
+    ];
+    Widget primaryButton(AdhkarCategory c) {
+      final selected = c.id == category.id;
+      final label = Text(c.title.tr(context.language));
+      return selected
+          ? FilledButton(onPressed: () => _select(c), child: label)
+          : OutlinedButton(onPressed: () => _select(c), child: label);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final c in data.categories)
-          ChoiceChip(
-            label: Text(c.title.tr(context.language)),
-            selected: c.id == category.id,
-            onSelected: (_) => _select(c),
+        if (primary.isNotEmpty)
+          Row(
+            children: [
+              for (var i = 0; i < primary.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(child: primaryButton(primary[i])),
+              ],
+            ],
           ),
+        if (rest.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final c in rest)
+                ChoiceChip(
+                  label: Text(c.title.tr(context.language)),
+                  selected: c.id == category.id,
+                  onSelected: (_) => _select(c),
+                ),
+            ],
+          ),
+        ],
       ],
     );
   }

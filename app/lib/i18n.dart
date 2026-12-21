@@ -646,6 +646,7 @@ class AppStrings {
     required this.wirdDaysDoneTemplate,
     required this.wirdDecreaseAmount,
     required this.wirdDoneToday,
+    required this.wirdRead,
     required this.wirdExtend,
     required this.wirdIncreaseAmount,
     required this.wirdModeAyahs,
@@ -1184,6 +1185,7 @@ class AppStrings {
   final String wirdDaysDoneTemplate;
   final String wirdDecreaseAmount;
   final String wirdDoneToday;
+  final String wirdRead;
   final String wirdExtend;
   final String wirdIncreaseAmount;
   final String wirdModeAyahs;
@@ -1723,6 +1725,7 @@ class AppStrings {
     'wirdDaysDoneTemplate': wirdDaysDoneTemplate,
     'wirdDecreaseAmount': wirdDecreaseAmount,
     'wirdDoneToday': wirdDoneToday,
+    'wirdRead': wirdRead,
     'wirdExtend': wirdExtend,
     'wirdIncreaseAmount': wirdIncreaseAmount,
     'wirdModeAyahs': wirdModeAyahs,
@@ -1909,7 +1912,7 @@ class AppStrings {
     'drawerContentPacksSubtitle': drawerContentPacksSubtitle,
   };
 
-  static const int keyCount = 529;
+  static const int keyCount = 530;
 
   static AppStrings of(AppLanguage language) => switch (language) {
     AppLanguage.ar => AppStrings.ar,
@@ -2534,7 +2537,8 @@ class AppStrings {
     wirdDaysDoneTemplate:
         'أنجزت {done} من {total} يومًا، والمتبقي {remaining} يومًا',
     wirdDecreaseAmount: 'إنقاص الكمية',
-    wirdDoneToday: 'أنجزت ورد اليوم',
+    wirdDoneToday: 'أتممت القراءة',
+    wirdRead: 'اقرأ الورد',
     wirdExtend: 'تمديد الخطة',
     wirdIncreaseAmount: 'زيادة الكمية',
     wirdModeAyahs: 'آيات يوميًا',
@@ -3102,7 +3106,8 @@ class AppStrings {
     wirdDaysDoneTemplate:
         'Completed {done} of {total} days, {remaining} days remaining',
     wirdDecreaseAmount: 'Decrease amount',
-    wirdDoneToday: 'I completed today\'s wird',
+    wirdDoneToday: 'I finished reading',
+    wirdRead: 'Read the wird',
     wirdExtend: 'Extend the plan',
     wirdIncreaseAmount: 'Increase amount',
     wirdModeAyahs: 'Ayahs per day',
@@ -3694,7 +3699,8 @@ class AppStrings {
     wirdDaysDoneTemplate:
         'Selesai {done} dari {total} hari, tersisa {remaining} hari',
     wirdDecreaseAmount: 'Kurangi jumlah',
-    wirdDoneToday: 'Saya menyelesaikan wirid hari ini',
+    wirdDoneToday: 'Saya selesai membaca',
+    wirdRead: 'Baca wirid',
     wirdExtend: 'Perpanjang rencana',
     wirdIncreaseAmount: 'Tambah jumlah',
     wirdModeAyahs: 'Ayat per hari',

@@ -767,6 +767,7 @@ class WirdPage extends StatefulWidget {
     this.onPlanChanged,
     this.onCompleteToday,
     this.onUndoCompletion,
+    this.onReadWird,
     this.today,
   });
 
@@ -775,6 +776,10 @@ class WirdPage extends StatefulWidget {
   final FutureOr<void> Function(WirdPlan)? onPlanChanged;
   final FutureOr<void> Function(WirdPlan)? onCompleteToday;
   final FutureOr<void> Function(WirdPlan)? onUndoCompletion;
+
+  /// فتح المصحف عند بداية ورد اليوم (زر «اقرأ الورد»)؛
+  /// التنقّل مسؤولية المنسّق كما في بقية الـcallbacks.
+  final void Function(WirdDay)? onReadWird;
   final DateTime? today;
 
   @override
@@ -787,9 +792,20 @@ class _WirdPageState extends State<WirdPage> {
   WirdMode _mode = WirdMode.durationDays;
   int _amount = 30;
 
-  /// عرض شاشة إنشاء خطة جديدة دون فقدان الخطة الحالية: الإلغاء
-  /// يرجع إليها كما هي (كانت تُخفى ولا سبيل للرجوع إلا بإعادة فتح).
-  bool _creatingNew = false;
+  /// نموذج إنشاء الخطة في صفحة مستقلة لا على شاشة الورد
+  /// (منطق ختمة): شاشة الورد للورد وحده، والإلغاء يرجع إليها
+  /// كما هي دون فقدان الخطة الحالية.
+  bool _setupOpen = false;
+
+  /// إعادة بناء صفحة الإعداد المدفوعة: محتواها يُبنى مرة عند
+  /// الدفع، فتبديل وضع/مقدار بـsetState الشاشة وحدها لا يظهر
+  /// فيها (رقائق جامدة على الاختيار الأول).
+  StateSetter? _setupSetState;
+
+  void _updateSetup(void Function() change) {
+    setState(change);
+    _setupSetState?.call(() {});
+  }
 
   /// حفظ جارٍ: يمنع نقرة مزدوجة تُنجز يومين أو تكرر التسجيل.
   bool _busy = false;
@@ -839,9 +855,11 @@ class _WirdPageState extends State<WirdPage> {
     if (_busy) return;
     setState(() {
       _plan = plan;
-      _creatingNew = false;
       _busy = true;
     });
+    // إنشاء من صفحة الإعداد المستقلة: إغلاقها فور قبول الخطة
+    // والعودة لشاشة الورد، لا البقاء في النموذج بعد إنشائها.
+    if (_setupOpen && mounted) Navigator.of(context).pop();
     try {
       await widget.onPlanChanged?.call(plan);
     } catch (_) {
@@ -947,13 +965,69 @@ class _WirdPageState extends State<WirdPage> {
         'endAyah': day.end.ayah,
       });
 
+  Future<void> _openSetup() async {
+    if (_setupOpen || _busy) return;
+    _setupOpen = true;
+    // نطاق اللغة قد يكون داخل الشاشة لا فوق Navigator (كما في
+    // الاختبارات المضمّنة): يُلتقط هنا ويُمرَّر للصفحة المدفوعة
+    // وإلا ظهرت بلغة افتراضية غير لغة الواجهة.
+    final language = context.language;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => AppLanguageScope(
+          language: language,
+          child: Directionality(
+            textDirection: language.textDirection,
+            child: Scaffold(
+              appBar: AppBar(title: Text(language.strings.wirdNewPlan)),
+              // Builder داخل النطاق: سياق routeContext فوقه فلا
+              // يرى اللغة الممرَّرة ويعود للافتراضية.
+              body: StatefulBuilder(
+                builder: (innerContext, setRouteState) {
+                  _setupSetState = setRouteState;
+                  return SingleChildScrollView(
+                    child: _buildSetup(innerContext),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    _setupOpen = false;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: context.language.textDirection,
-      child: _plan == null || _creatingNew
-          ? _buildSetup(context)
+      child: _plan == null
+          ? _buildNoPlan(context)
           : _buildPlan(context, _plan!),
+    );
+  }
+
+  /// بلا خطة: بطاقة ورد واحدة وزر يفتح إنشاء الخطة في صفحته
+  /// المستقلة؛ نموذج الإنشاء نفسه لا يسكن شاشة الورد.
+  Widget _buildNoPlan(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = context.strings;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(s.homeTodayWird, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: _busy ? null : _openSetup,
+              child: Text(s.wirdNewPlan),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -972,8 +1046,6 @@ class _WirdPageState extends State<WirdPage> {
       physics: const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
-        Text(s.wirdNewPlan, style: theme.textTheme.titleLarge),
-        const SizedBox(height: 16),
         // شرائح تلفّ بدل SegmentedButton: مقاطعه الثلاثة بعرض أدنى
         // ثابت تفيض عن البطاقة على عرض ضيق/خط كبير (مصفوفة الإجهاد).
         Wrap(
@@ -994,7 +1066,7 @@ class _WirdPageState extends State<WirdPage> {
                 // في مقدار الحفظ).
                 onSelected: (_) {
                   if (_mode == mode) return;
-                  setState(() {
+                  _updateSetup(() {
                     _mode = mode;
                     _amount = _presets[_mode]![2];
                   });
@@ -1010,7 +1082,7 @@ class _WirdPageState extends State<WirdPage> {
               ChoiceChip(
                 label: Text(context.digits(preset)),
                 selected: _amount == preset,
-                onSelected: (_) => setState(() => _amount = preset),
+                onSelected: (_) => _updateSetup(() => _amount = preset),
               ),
           ],
         ),
@@ -1022,7 +1094,9 @@ class _WirdPageState extends State<WirdPage> {
             AccessibleIconButton(
               icon: Icons.remove_circle_outline,
               label: s.wirdDecreaseAmount,
-              onPressed: _amount > 1 ? () => setState(() => _amount--) : null,
+              onPressed: _amount > 1
+                  ? () => _updateSetup(() => _amount--)
+                  : null,
             ),
             // القيمة تلفّ بين الزرين بدل دفع أحدهما خارج البطاقة.
             Flexible(
@@ -1038,7 +1112,7 @@ class _WirdPageState extends State<WirdPage> {
               // سقف المصحف نفسه: فوقه كانت الخطة تُرفض أو تُفقد
               // عند إعادة الفتح.
               onPressed: _amount < _maxAmount
-                  ? () => setState(() => _amount++)
+                  ? () => _updateSetup(() => _amount++)
                   : null,
             ),
           ],
@@ -1048,11 +1122,10 @@ class _WirdPageState extends State<WirdPage> {
           onPressed: _busy ? null : _createPlan,
           child: Text(s.wirdStart),
         ),
-        if (_plan != null)
-          TextButton(
-            onPressed: () => setState(() => _creatingNew = false),
-            child: Text(s.commonCancel),
-          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.commonCancel),
+        ),
       ],
     );
   }
@@ -1062,6 +1135,9 @@ class _WirdPageState extends State<WirdPage> {
     final s = context.strings;
     final current = plan.currentDay;
     final behind = plan.daysBehindOn(_today);
+    // منطق ختمة: بطاقة ورد واحدة أولًا (جزء/بداية/نطاق سورة
+    // وآية وصفحة) بزرّي اقرأ الورد/أتممت القراءة، ثم التقدم
+    // والسابق والقادم. إنشاء خطة ومنبهات ليست على هذه الشاشة.
     // Embedded in the main screen's own scroll view: shrink-wrap and
     // never scroll independently, or the viewport gets unbounded height.
     return ListView(
@@ -1069,6 +1145,74 @@ class _WirdPageState extends State<WirdPage> {
       physics: const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
+        if (plan.isComplete)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: [
+                  const Icon(Icons.check_circle_outline, size: 48),
+                  const SizedBox(height: 12),
+                  Text(s.wirdComplete),
+                ],
+              ),
+            ),
+          )
+        else
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.fmt(s.wirdTodayTemplate, {'day': current!.dayIndex}),
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    s.juzLabel(
+                      widget.data.juzOf(
+                        current.start.surah,
+                        current.start.ayah,
+                      ),
+                    ),
+                  ),
+                  Text(_rangeLabel(current)),
+                  Text(
+                    s.fmt(s.wirdPagesTemplate, {
+                      'start': current.startPage,
+                      'end': current.endPage,
+                      'pages': current.pageCount,
+                      'ayahs': current.ayahCount,
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: widget.onReadWird == null
+                              ? null
+                              : () => widget.onReadWird!(current),
+                          icon: const Icon(Icons.menu_book_outlined),
+                          label: Text(s.wirdRead),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: _busy ? null : _completeToday,
+                          child: Text(s.wirdDoneToday),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        const SizedBox(height: 12),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -1096,99 +1240,53 @@ class _WirdPageState extends State<WirdPage> {
           ),
         ),
         const SizedBox(height: 12),
-        if (plan.isComplete)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                children: [
-                  const Icon(Icons.check_circle_outline, size: 48),
-                  const SizedBox(height: 12),
-                  Text(s.wirdComplete),
-                ],
-              ),
-            ),
-          )
-        else ...[
+        if (plan.previousDay != null)
+          _dayTile(context, s.wirdPrevious, plan.previousDay!),
+        if (plan.nextDay != null) _dayTile(context, s.wirdNext, plan.nextDay!),
+        if (!plan.isComplete && behind > 0) ...[
+          const SizedBox(height: 12),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    s.fmt(s.wirdTodayTemplate, {'day': current!.dayIndex}),
-                    style: theme.textTheme.titleMedium,
-                  ),
+                  Text(s.fmt(s.wirdBehindTemplate, {'days': behind})),
                   const SizedBox(height: 8),
-                  Text(_rangeLabel(current)),
-                  Text(
-                    s.fmt(s.wirdPagesTemplate, {
-                      'start': current.startPage,
-                      'end': current.endPage,
-                      'pages': current.pageCount,
-                      'ayahs': current.ayahCount,
-                    }),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: _busy ? null : _completeToday,
-                    child: Text(s.wirdDoneToday),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _apply(
+                                plan.reschedule(
+                                  index: index,
+                                  strategy: WirdRescheduleStrategy.redistribute,
+                                  today: _today,
+                                ),
+                              ),
+                        child: Text(s.wirdRedistribute),
+                      ),
+                      OutlinedButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _apply(
+                                plan.reschedule(
+                                  index: index,
+                                  strategy: WirdRescheduleStrategy.extend,
+                                  today: _today,
+                                ),
+                              ),
+                        child: Text(s.wirdExtend),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
           ),
-          if (behind > 0) ...[
-            const SizedBox(height: 12),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(s.fmt(s.wirdBehindTemplate, {'days': behind})),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        OutlinedButton(
-                          onPressed: _busy
-                              ? null
-                              : () => _apply(
-                                  plan.reschedule(
-                                    index: index,
-                                    strategy:
-                                        WirdRescheduleStrategy.redistribute,
-                                    today: _today,
-                                  ),
-                                ),
-                          child: Text(s.wirdRedistribute),
-                        ),
-                        OutlinedButton(
-                          onPressed: _busy
-                              ? null
-                              : () => _apply(
-                                  plan.reschedule(
-                                    index: index,
-                                    strategy: WirdRescheduleStrategy.extend,
-                                    today: _today,
-                                  ),
-                                ),
-                          child: Text(s.wirdExtend),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
         ],
-        const SizedBox(height: 12),
-        if (plan.previousDay != null)
-          _dayTile(context, s.wirdPrevious, plan.previousDay!),
-        if (plan.nextDay != null) _dayTile(context, s.wirdNext, plan.nextDay!),
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
@@ -1198,10 +1296,9 @@ class _WirdPageState extends State<WirdPage> {
                 onPressed: _busy ? null : _undoLast,
                 child: Text(s.wirdUndoLast),
               ),
+            // رابط فقط: نموذج الإنشاء في صفحته المستقلة.
             TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => setState(() => _creatingNew = true),
+              onPressed: _busy ? null : _openSetup,
               child: Text(s.wirdNewPlan),
             ),
           ],

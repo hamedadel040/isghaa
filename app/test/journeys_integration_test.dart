@@ -241,9 +241,8 @@ void main() {
       tester,
     ) async {
       await pumpApp(tester);
-      await goTab(tester, 'العبادة');
 
-      // قسم الورد أسفل صفحة العبادة الطويلة.
+      // ورد اليوم افتراضي في الرئيسية؛ إنشاء الخطة بصفحة مستقلة.
       final setupTitle = find.text('خطة ختمة جديدة');
       await tester.scrollUntilVisible(
         setupTitle,
@@ -252,20 +251,24 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 400));
       expect(setupTitle, findsOneWidget);
+      await tapAndPump(tester, setupTitle);
 
-      // وضع صفحات يوميًا، صفحتان كل يوم.
-      await tapAndPump(tester, find.text('صفحات يوميًا'), milliseconds: 200);
-      final twoPagesChip = find.widgetWithText(ChoiceChip, '٢');
-      await tapAndPump(tester, twoPagesChip, milliseconds: 200);
+      // وضع صفحات يوميًا، صفحتان كل يوم. عناصر صفحة الإنشاء
+      // ظاهرة كلها؛ ensureVisible داخل تمريرها يفقد العنصر.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'صفحات يوميًا'));
+      await pumpFrames(tester, 300);
+      await tester.tap(find.widgetWithText(ChoiceChip, '٢'));
+      await pumpFrames(tester, 300);
       expect(find.text('٢ صفحة كل يوم'), findsOneWidget);
-      await tapAndPump(tester, find.text('ابدأ الختمة'));
+      await tester.tap(find.text('ابدأ الختمة'));
+      await pumpFrames(tester, 1000);
 
       expect(find.text('تقدم الختمة: ٠٪'), findsOneWidget);
       expect(find.text('ورد اليوم (اليوم ١)'), findsOneWidget);
       expect(find.textContaining('من الفاتحة ١ إلى'), findsOneWidget);
 
       // إنجاز ورد اليوم يتقدم بالخطة ليومها الثاني ويُحفظ محليًا.
-      await tapAndPump(tester, find.text('أنجزت ورد اليوم'));
+      await tapAndPump(tester, find.text('أتممت القراءة'));
       expect(find.text('ورد اليوم (اليوم ٢)'), findsOneWidget);
       expect(find.textContaining('أنجزت ١ من'), findsOneWidget);
       final prefs = await SharedPreferences.getInstance();
@@ -285,8 +288,8 @@ void main() {
       expect(entry['ayahs'], savedPlan.previousDay!.ayahCount);
 
       // مغادرة القسم والعودة: الخطة تُستعاد من الحفظ لا من الذاكرة.
-      await goTab(tester, 'الرئيسية');
       await goTab(tester, 'العبادة');
+      await goTab(tester, 'الرئيسية');
       final day2 = find.text('ورد اليوم (اليوم ٢)');
       await tester.scrollUntilVisible(
         day2,
@@ -296,9 +299,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(day2, findsOneWidget);
       expect(find.text('ابدأ الختمة'), findsNothing);
-
-      // إيقاف مؤقتات صفحة العبادة قبل نهاية الاختبار.
-      await goTab(tester, 'الرئيسية');
     });
 
     testWidgets('بحث موحد: من المجمع ← نتيجة مصنفة ← فتح نصها الكامل', (

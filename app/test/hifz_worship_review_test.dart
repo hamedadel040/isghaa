@@ -182,7 +182,7 @@ void main() {
       ),
     );
     // متأخر عن الجدول: زر إعادة التوزيع ظاهر.
-    await tester.tap(find.text('أنجزت ورد اليوم'));
+    await tester.tap(find.text('أتممت القراءة'));
     await tester.pump();
     expect(saved, hasLength(1));
     expect(saved.single.completedDays, 1);
