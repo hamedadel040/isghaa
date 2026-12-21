@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'design_system.dart';
 import 'i18n.dart';
 
 /// كارت الضروري في بداية الجلسة: سطر واحد يظهر مرة في جلسة
@@ -34,24 +35,28 @@ class _SessionTipCardState extends State<SessionTipCard> {
       return const SizedBox.shrink();
     }
     final theme = Theme.of(context);
-    return Card(
-      key: ValueKey('session-tip-${widget.id}'),
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 6, 10),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: DsSpacing.lg),
+      child: DsCard(
+        key: ValueKey('session-tip-${widget.id}'),
+        padding: const EdgeInsetsDirectional.fromSTEB(
+          DsSpacing.lg,
+          DsSpacing.md,
+          DsSpacing.xs,
+          DsSpacing.md,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Icon(widget.icon, size: 20, color: theme.colorScheme.primary),
-            const SizedBox(width: 10),
+            const SizedBox(width: DsSpacing.md),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.only(top: 2),
+                padding: const EdgeInsets.only(top: DsSpacing.xs),
                 child: Text(
                   widget.text,
-                  style: TextStyle(
+                  style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
-                    height: 1.5,
                   ),
                 ),
               ),

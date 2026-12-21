@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:muaalem_app/design_system.dart';
 import 'package:muaalem_app/i18n.dart';
 import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/riwayat.dart';
@@ -560,7 +561,7 @@ void main() {
       );
       // ملخص النطاق بعدّ ورش، وزر البدء مفعّل بعد وصول النص.
       expect(find.textContaining('٢٨٥'), findsWidgets);
-      final start = tester.widget<FilledButton>(
+      final start = tester.widget<DsPrimaryButton>(
         find.byKey(const ValueKey('tasmeeStartSession')),
       );
       expect(start.onPressed, isNotNull);
@@ -582,7 +583,7 @@ void main() {
         },
       );
       expect(find.textContaining('تعذّر تحميل نص هذه الرواية'), findsOneWidget);
-      final start = tester.widget<FilledButton>(
+      final start = tester.widget<DsPrimaryButton>(
         find.byKey(const ValueKey('tasmeeStartSession')),
       );
       expect(start.onPressed, isNull);
@@ -593,7 +594,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.textContaining('تعذّر تحميل نص هذه الرواية'), findsNothing);
-      final startAfter = tester.widget<FilledButton>(
+      final startAfter = tester.widget<DsPrimaryButton>(
         find.byKey(const ValueKey('tasmeeStartSession')),
       );
       expect(startAfter.onPressed, isNotNull);

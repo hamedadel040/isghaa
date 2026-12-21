@@ -14,6 +14,7 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import 'accessibility.dart';
+import 'design_system.dart';
 import 'focus_mode.dart';
 import 'i18n.dart';
 import 'local_store.dart';
@@ -233,7 +234,7 @@ Future<void> showAyahActionsSheet(
                   onTasmee();
                 },
               ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
           ],
         ),
       ),
@@ -337,21 +338,21 @@ class _PageJumpFieldState extends State<_PageJumpField> {
                   filled: true,
                   fillColor: p.surface,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: DsRadius.button,
                     borderSide: BorderSide.none,
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: DsSpacing.md),
             FilledButton(
               onPressed: _submit,
               style: FilledButton.styleFrom(
                 backgroundColor: p.primary,
                 foregroundColor: p.background,
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 14,
+                  horizontal: DsSpacing.xl,
+                  vertical: DsSpacing.md,
                 ),
               ),
               child: Text(context.strings.commonOpenPage),
@@ -359,7 +360,7 @@ class _PageJumpFieldState extends State<_PageJumpField> {
           ],
         ),
         if (_error != null) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: DsSpacing.xs),
           // منطقة حية: رفض القفزة يُعلن لقارئ الشاشة فورًا،
           // لا يظهر بصريًا فقط فيظن أن الزر لم يعمل.
           LiveRegionText(
@@ -402,7 +403,12 @@ class MushafPagesTab extends StatelessWidget {
       child: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+            padding: const EdgeInsets.fromLTRB(
+              DsSpacing.xl,
+              DsSpacing.sm,
+              DsSpacing.xl,
+              DsSpacing.xxl,
+            ),
             sliver: MushafPagesSliver(
               data: data,
               palette: palette,
@@ -503,22 +509,17 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
               children: [
                 // الفعل الرئيسي واحد: أكمل من آخر موضع (أو ابدأ
                 // من صفحة ١)؛ الشبكة والقفز فهرس ثانوي تحته.
-                FilledButton.icon(
+                DsPrimaryButton(
                   key: const ValueKey('mushafContinuePage'),
+                  label: _lastPage == null
+                      ? s.mushafStartFirstPage
+                      : s.fmt(s.mushafContinuePageTemplate, {
+                          'page': _lastPage!,
+                        }),
+                  icon: Icons.menu_book_outlined,
                   onPressed: () => _open(context, _lastPage ?? 1),
-                  icon: const Icon(Icons.menu_book_outlined),
-                  label: Text(
-                    _lastPage == null
-                        ? s.mushafStartFirstPage
-                        : s.fmt(s.mushafContinuePageTemplate, {
-                            'page': _lastPage!,
-                          }),
-                  ),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: DsSpacing.lg),
               ],
             ),
           ),
@@ -546,7 +547,7 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
             final surah = widget.data.surah(surahNumber);
             return Material(
               color: p.surface,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(DsRadius.md),
               // بلاطة الصفحة زر واحد بتسمية كاملة لقارئ الشاشة.
               child: Semantics(
                 button: true,
@@ -563,15 +564,15 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
                 onTap: () => _open(context, page),
                 child: ExcludeSemantics(
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(DsRadius.md),
                     onTap: () => _open(context, page),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 6,
+                        horizontal: DsSpacing.xs,
+                        vertical: DsSpacing.xs,
                       ),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(DsRadius.md),
                         border: Border.all(
                           color: p.accent.withValues(alpha: 0.22),
                         ),
@@ -587,7 +588,7 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
                               color: p.primary,
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: DsSpacing.xs),
                           Text(
                             context.language.surahName(
                               surah.number,
@@ -913,7 +914,12 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
         textDirection: context.language.textDirection,
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            padding: const EdgeInsets.fromLTRB(
+              DsSpacing.xl,
+              DsSpacing.xs,
+              DsSpacing.xl,
+              DsSpacing.xl,
+            ),
             child: _PageJumpField(
               pageCount: widget.data.pageCount,
               palette: p,
@@ -1035,14 +1041,19 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
           },
           child: ListView(
             controller: _scrollController,
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+            padding: const EdgeInsets.fromLTRB(
+              DsSpacing.xl,
+              DsSpacing.sm,
+              DsSpacing.xl,
+              DsSpacing.xxl,
+            ),
             children: [
               Container(
                 key: const ValueKey('mushafContinuousPage'),
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                padding: DsSpacing.card,
                 decoration: BoxDecoration(
                   color: p.surface,
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: DsRadius.card,
                   border: Border.all(color: p.accent.withValues(alpha: 0.2)),
                 ),
                 child: Column(
@@ -1050,7 +1061,10 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
                   children: [
                     for (final (surah, group) in groups) ...[
                       Padding(
-                        padding: const EdgeInsets.only(top: 8, bottom: 6),
+                        padding: const EdgeInsets.only(
+                          top: DsSpacing.sm,
+                          bottom: DsSpacing.xs,
+                        ),
                         child: Text(
                           s.surahLabel(nameOf(surah)),
                           textAlign: TextAlign.center,
@@ -1071,12 +1085,12 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
                   ],
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: DsSpacing.md),
               Text(
                 s.mushafPageBoundaryNote,
                 style: TextStyle(fontSize: 12, color: p.muted, height: 1.6),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: DsSpacing.lg),
               Row(
                 children: [
                   Expanded(
@@ -1086,11 +1100,13 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
                       label: Text(s.commonPrevious),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: p.primary,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: DsSpacing.md,
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: DsSpacing.md),
                   Expanded(
                     child: FilledButton.icon(
                       onPressed: _page < data.pageCount
@@ -1101,7 +1117,9 @@ class _MushafPageReaderPageState extends State<MushafPageReaderPage> {
                       style: FilledButton.styleFrom(
                         backgroundColor: p.primary,
                         foregroundColor: p.background,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: DsSpacing.md,
+                        ),
                       ),
                     ),
                   ),

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'accessibility.dart';
+import 'design_system.dart';
 import 'content_packs.dart';
 import 'content_packs_page.dart';
 import 'pack_content.dart';
@@ -2004,20 +2005,17 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     return ListView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
         Text(
           s.tasmeeNewSessionTitle,
-          style: theme.textTheme.headlineSmall?.copyWith(
+          style: theme.textTheme.headlineMedium?.copyWith(
             fontWeight: FontWeight.w800,
           ),
         ),
-        const SizedBox(height: 16),
-        Text(
-          s.tasmeeSurah,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.lg),
+        Text(s.tasmeeSurah, style: theme.textTheme.labelLarge),
+        const SizedBox(height: DsSpacing.sm),
         // عنوان القائمة لقارئ الشاشة: العنوان المرئي فوقها وحده
         // لا يرتبط بها دلاليًا فيُسمع الاختيار بلا سياق.
         Semantics(
@@ -2068,7 +2066,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             },
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         Row(
           children: [
             Expanded(
@@ -2085,7 +2083,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                 }),
               ),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: DsSpacing.lg),
             Expanded(
               child: _ayahDropdown(
                 dropdownKey: const ValueKey('tasmeeToAyahDropdown'),
@@ -2102,7 +2100,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         // قبل وصول نص رواية يدوية لا ملخص نطاق: النطاق الحالي
         // محصور بعدّ حفص مؤقتًا، وعرضه تحت اسم الرواية يدّعي
         // عدًّا ليس عدّها (البقرة ٢٨٦ عند حفص و٢٨٥ عند ورش).
@@ -2121,25 +2119,22 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             }),
             style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
           ),
-        const SizedBox(height: 20),
-        FilledButton.icon(
+        const SizedBox(height: DsSpacing.xl),
+        DsPrimaryButton(
           key: const ValueKey('tasmeeStartSession'),
+          label: s.tasmeeStartSession,
+          icon: Icons.play_arrow,
           onPressed: riwayaReady ? _startSession : null,
-          icon: const Icon(Icons.play_arrow),
-          label: Text(s.tasmeeStartSession),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: DsSpacing.xxl),
         // خيارات الجلسة بعد الفعل الرئيسي: الافتراضي يعمل،
         // ومن أراد رواية أو إخفاء آخر يغيّره هنا (ترتيل: ابدأ
         // أولًا، اضبط ثانيًا).
-        Text(
-          s.tasmeeRiwaya,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
+        Text(s.tasmeeRiwaya, style: theme.textTheme.labelLarge),
+        const SizedBox(height: DsSpacing.sm),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             for (final riwaya in TasmeeRiwaya.values)
               ChoiceChip(
@@ -2150,7 +2145,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           ],
         ),
         if (!_riwaya.aiCorrectionAvailable) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: DsSpacing.md),
           Text(
             s.fmt(s.tasmeeRiwayaUnavailableForTemplate, {
               'riwaya': _riwaya.labelForLanguage(context.language),
@@ -2161,13 +2156,13 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             ),
           ),
           if (_riwayaLoading) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             LiveRegionText(
               s.tasmeeRiwayaLoading,
               style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
             ),
           ] else if (_riwayaPackRequiredId != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             PackRequiredView(
               packId: _riwayaPackRequiredId!,
               compact: true,
@@ -2176,12 +2171,12 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                   setState(() => _selectRiwaya(_riwaya, touched: false)),
             ),
           ] else if (_riwayaLoadFailed) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             LiveRegionText(
               s.tasmeeRiwayaLoadError,
               style: TextStyle(color: theme.colorScheme.error, height: 1.6),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             OutlinedButton.icon(
               key: const ValueKey('tasmeeRiwayaRetry'),
               onPressed: () =>
@@ -2191,7 +2186,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             ),
           ],
         ],
-        const SizedBox(height: 20),
+        const SizedBox(height: DsSpacing.xl),
         _buildHidingControls(context),
       ],
     );
@@ -2208,7 +2203,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+        Text(label, style: Theme.of(context).textTheme.labelLarge),
         // «من آية»/«إلى آية» عنوانًا دلاليًا للقائمة نفسها،
         // وإلا سمع قارئ الشاشة رقمين مجردين بلا تمييز بينهما.
         Semantics(
@@ -2248,14 +2243,11 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          s.tasmeeHideModeTitle,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
+        Text(s.tasmeeHideModeTitle, style: theme.textTheme.labelLarge),
+        const SizedBox(height: DsSpacing.sm),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             for (final mode in TasmeeHideMode.values)
               ChoiceChip(
@@ -2268,10 +2260,10 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           ],
         ),
         if (settings.mode == TasmeeHideMode.words) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: DsSpacing.md),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: DsSpacing.sm,
+            runSpacing: DsSpacing.sm,
             children: [
               for (
                 var level = TasmeeHidingSettings.minWordLevel;
@@ -2294,7 +2286,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           ),
         ],
         if (_hidingStoreErrorKey != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           LiveRegionText(
             _hidingStoreErrorKey == 'save'
                 ? s.tasmeeHidingSaveFailed
@@ -2347,7 +2339,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     return ListView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
         Row(
           children: [
@@ -2390,7 +2382,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: DsSpacing.xs),
         Text(
           s.fmt(s.tasmeeRiwayaLineTemplate, {
             'riwaya': session.riwaya.labelForLanguage(context.language),
@@ -2403,7 +2395,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
         ),
         if (session.sourceAttribution != null) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: DsSpacing.xs),
           Text(
             session.sourceAttribution!,
             style: theme.textTheme.bodySmall?.copyWith(
@@ -2411,14 +2403,14 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             ),
           ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         LinearProgressIndicator(
           value: session.totalAyahs == 0
               ? 0
               : (session.completedCount + session.stumbledCount) /
                     session.totalAyahs,
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: DsSpacing.xs),
         Text(
           s.fmt(s.tasmeeProgressLineTemplate, {
             'current': context.digits(session.currentIndex + 1),
@@ -2428,224 +2420,214 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           }),
           style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
         ),
-        const SizedBox(height: 16),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                Text(
-                  s.fmt(s.ayahLabelTemplate, {
-                    'ayah': context.digits(ayah.ayah),
-                  }),
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: theme.colorScheme.primary,
+        const SizedBox(height: DsSpacing.lg),
+        DsCard(
+          padding: const EdgeInsets.all(DsSpacing.xl),
+          child: Column(
+            children: [
+              Text(
+                s.fmt(s.ayahLabelTemplate, {'ayah': context.digits(ayah.ayah)}),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+              const SizedBox(height: DsSpacing.lg),
+              if (revealed) ...[
+                Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: Text(
+                    ayah.text,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 26,
+                      height: 1.9,
+                      fontFamily: session.riwaya.fontFamily,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 14),
-                if (revealed) ...[
-                  Directionality(
-                    textDirection: TextDirection.rtl,
-                    child: Text(
-                      ayah.text,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 26,
-                        height: 1.9,
-                        fontFamily: session.riwaya.fontFamily,
-                      ),
-                    ),
-                  ),
-                  // اكتملت الآية بكشف كلمة أخيرة: تُعلن الكلمة
-                  // نفسها لا تختفي مع العدّاد.
-                  if (_lastRevealedWord != null &&
-                      _lastRevealedAyahIndex == session.currentIndex) ...[
-                    const SizedBox(height: 10),
-                    LiveRegionText(
-                      s.fmt(s.tasmeeRevealedWordTemplate, {
-                        'word': _lastRevealedWord!,
-                      }),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ] else if (!showBars) ...[
-                  Semantics(
-                    container: true,
-                    label: _maskedSemanticsLabel(context, masked),
-                    child: ExcludeSemantics(
-                      child: Directionality(
-                        textDirection: TextDirection.rtl,
-                        child: Text(
-                          masked.displayText,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 26,
-                            height: 1.9,
-                            fontFamily: session.riwaya.fontFamily,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  // آية من كلمة واحدة في وضع أول كلمة ظاهرة كاملة
-                  // أصلًا: لا تلميح ولا عدّاد «٠ من ١» مضلّل.
-                  if (masked.revealableWords > 0) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      s.tasmeePartialHideHint,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    // إعلان حيّ: الكلمة المكشوفة نفسها وكم بقي،
-                    // فيسمعها قارئ الشاشة فورًا دون إعادة قراءة
-                    // الآية كلها للعثور على ما تغيّر.
-                    LiveRegionText(
-                      [
-                        if (_lastRevealedWord != null &&
-                            _lastRevealedAyahIndex == session.currentIndex)
-                          s.fmt(s.tasmeeRevealedWordTemplate, {
-                            'word': _lastRevealedWord!,
-                          }),
-                        s.fmt(s.tasmeeHiddenWordsTemplate, {
-                          'hidden': context.digits(masked.revealableWords),
-                          'total': context.digits(masked.totalWords),
-                        }),
-                      ].join(' — '),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ] else ...[
-                  // أشرطة زخرفية؛ النص التالي وحده يصف الحالة.
-                  ExcludeSemantics(
-                    child: Column(
-                      children: [
-                        for (var i = 0; i < 3; i++) ...[
-                          Container(
-                            height: 20,
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primary.withValues(
-                                alpha: 0.15,
-                              ),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                      ],
-                    ),
-                  ),
-                  Text(
-                    s.tasmeeAyahHiddenHint,
+                // اكتملت الآية بكشف كلمة أخيرة: تُعلن الكلمة
+                // نفسها لا تختفي مع العدّاد.
+                if (_lastRevealedWord != null &&
+                    _lastRevealedAyahIndex == session.currentIndex) ...[
+                  const SizedBox(height: DsSpacing.md),
+                  LiveRegionText(
+                    s.fmt(s.tasmeeRevealedWordTemplate, {
+                      'word': _lastRevealedWord!,
+                    }),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                   ),
                 ],
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    OutlinedButton.icon(
-                      key: const ValueKey('tasmeeRevealNextWord'),
-                      onPressed: revealed || masked.revealableWords == 0
-                          ? null
-                          : () => setState(() {
-                              _lastRevealedWord = _hiding.nextRevealableWord(
-                                session.currentIndex,
-                                ayah.text,
-                              );
-                              _lastRevealedAyahIndex = session.currentIndex;
-                              _hiding.revealNextWord(
-                                session.currentIndex,
-                                ayah.text,
-                              );
-                              // اكتملت الآية كلمةً كلمة: تُسجَّل
-                              // مكشوفة كاملة كأي كشف صريح.
-                              if (_hiding
-                                  .maskedAyah(session.currentIndex, ayah.text)
-                                  .isFullyShown) {
-                                session.revealAt(session.currentIndex);
-                              }
-                              // كشف كلمة لا يُعلم الجلسة إلا عند
-                              // اكتمال الآية؛ اللقطة تحفظه الآن.
-                              _persistSnapshot();
-                            }),
-                      icon: const Icon(Icons.text_fields_outlined),
-                      label: Text(s.tasmeeRevealNextWord),
-                    ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('tasmeeRevealNext'),
-                      onPressed: session.revealMode == RevealMode.allShown
-                          ? null
-                          : () => setState(() {
-                              _lastRevealedWord = null;
-                              _lastRevealedAyahIndex = null;
-                              session.revealNext();
-                            }),
-                      icon: const Icon(Icons.visibility_outlined),
-                      label: Text(s.tasmeeRevealNext),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => setState(
-                        () => _toggleRevealAt(session, session.currentIndex),
-                      ),
-                      icon: Icon(
-                        revealed
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                      ),
-                      label: Text(
-                        revealed ? s.tasmeeHideThis : s.tasmeeRevealThis,
+              ] else if (!showBars) ...[
+                Semantics(
+                  container: true,
+                  label: _maskedSemanticsLabel(context, masked),
+                  child: ExcludeSemantics(
+                    child: Directionality(
+                      textDirection: TextDirection.rtl,
+                      child: Text(
+                        masked.displayText,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 26,
+                          height: 1.9,
+                          fontFamily: session.riwaya.fontFamily,
+                        ),
                       ),
                     ),
-                    OutlinedButton(
-                      // بلا أثر ممكن (الكل ظاهر/الكل مخفي بلا كلمات
-                      // مكشوفة) الزر معطّل دلاليًا لا حيّ صامت.
-                      onPressed: session.revealMode == RevealMode.allShown
-                          ? null
-                          : () => setState(() {
-                              _lastRevealedWord = null;
-                              _lastRevealedAyahIndex = null;
-                              session.revealAll();
-                            }),
-                      child: Text(s.tasmeeShowAll),
-                    ),
-                    OutlinedButton(
-                      onPressed:
-                          session.revealMode == RevealMode.allHidden &&
-                              _hiding.extraRevealedSnapshot.isEmpty
-                          ? null
-                          : () => setState(() {
-                              _lastRevealedWord = null;
-                              _lastRevealedAyahIndex = null;
-                              _hiding.resetAll();
-                              session.hideAll();
-                              // إخفاء الكل وهو مخفي أصلًا لا يُعلم
-                              // الجلسة، لكنه صفّر الكلمات المكشوفة.
-                              _persistSnapshot();
-                            }),
-                      child: Text(s.tasmeeHideAll),
-                    ),
-                  ],
+                  ),
+                ),
+                // آية من كلمة واحدة في وضع أول كلمة ظاهرة كاملة
+                // أصلًا: لا تلميح ولا عدّاد «٠ من ١» مضلّل.
+                if (masked.revealableWords > 0) ...[
+                  const SizedBox(height: DsSpacing.md),
+                  Text(
+                    s.tasmeePartialHideHint,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: DsSpacing.xs),
+                  // إعلان حيّ: الكلمة المكشوفة نفسها وكم بقي،
+                  // فيسمعها قارئ الشاشة فورًا دون إعادة قراءة
+                  // الآية كلها للعثور على ما تغيّر.
+                  LiveRegionText(
+                    [
+                      if (_lastRevealedWord != null &&
+                          _lastRevealedAyahIndex == session.currentIndex)
+                        s.fmt(s.tasmeeRevealedWordTemplate, {
+                          'word': _lastRevealedWord!,
+                        }),
+                      s.fmt(s.tasmeeHiddenWordsTemplate, {
+                        'hidden': context.digits(masked.revealableWords),
+                        'total': context.digits(masked.totalWords),
+                      }),
+                    ].join(' — '),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                  ),
+                ],
+              ] else ...[
+                // أشرطة زخرفية؛ النص التالي وحده يصف الحالة.
+                ExcludeSemantics(
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < 3; i++) ...[
+                        Container(
+                          height: 20,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primary.withValues(
+                              alpha: 0.15,
+                            ),
+                            borderRadius: DsRadius.button,
+                          ),
+                        ),
+                        const SizedBox(height: DsSpacing.md),
+                      ],
+                    ],
+                  ),
+                ),
+                Text(
+                  s.tasmeeAyahHiddenHint,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                 ),
               ],
-            ),
+              const SizedBox(height: DsSpacing.lg),
+              Wrap(
+                spacing: DsSpacing.sm,
+                runSpacing: DsSpacing.sm,
+                alignment: WrapAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    key: const ValueKey('tasmeeRevealNextWord'),
+                    onPressed: revealed || masked.revealableWords == 0
+                        ? null
+                        : () => setState(() {
+                            _lastRevealedWord = _hiding.nextRevealableWord(
+                              session.currentIndex,
+                              ayah.text,
+                            );
+                            _lastRevealedAyahIndex = session.currentIndex;
+                            _hiding.revealNextWord(
+                              session.currentIndex,
+                              ayah.text,
+                            );
+                            // اكتملت الآية كلمةً كلمة: تُسجَّل
+                            // مكشوفة كاملة كأي كشف صريح.
+                            if (_hiding
+                                .maskedAyah(session.currentIndex, ayah.text)
+                                .isFullyShown) {
+                              session.revealAt(session.currentIndex);
+                            }
+                            // كشف كلمة لا يُعلم الجلسة إلا عند
+                            // اكتمال الآية؛ اللقطة تحفظه الآن.
+                            _persistSnapshot();
+                          }),
+                    icon: const Icon(Icons.text_fields_outlined),
+                    label: Text(s.tasmeeRevealNextWord),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('tasmeeRevealNext'),
+                    onPressed: session.revealMode == RevealMode.allShown
+                        ? null
+                        : () => setState(() {
+                            _lastRevealedWord = null;
+                            _lastRevealedAyahIndex = null;
+                            session.revealNext();
+                          }),
+                    icon: const Icon(Icons.visibility_outlined),
+                    label: Text(s.tasmeeRevealNext),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => setState(
+                      () => _toggleRevealAt(session, session.currentIndex),
+                    ),
+                    icon: Icon(
+                      revealed
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                    label: Text(
+                      revealed ? s.tasmeeHideThis : s.tasmeeRevealThis,
+                    ),
+                  ),
+                  OutlinedButton(
+                    // بلا أثر ممكن (الكل ظاهر/الكل مخفي بلا كلمات
+                    // مكشوفة) الزر معطّل دلاليًا لا حيّ صامت.
+                    onPressed: session.revealMode == RevealMode.allShown
+                        ? null
+                        : () => setState(() {
+                            _lastRevealedWord = null;
+                            _lastRevealedAyahIndex = null;
+                            session.revealAll();
+                          }),
+                    child: Text(s.tasmeeShowAll),
+                  ),
+                  OutlinedButton(
+                    onPressed:
+                        session.revealMode == RevealMode.allHidden &&
+                            _hiding.extraRevealedSnapshot.isEmpty
+                        ? null
+                        : () => setState(() {
+                            _lastRevealedWord = null;
+                            _lastRevealedAyahIndex = null;
+                            _hiding.resetAll();
+                            session.hideAll();
+                            // إخفاء الكل وهو مخفي أصلًا لا يُعلم
+                            // الجلسة، لكنه صفّر الكلمات المكشوفة.
+                            _persistSnapshot();
+                          }),
+                    child: Text(s.tasmeeHideAll),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         _buildHidingControls(context),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         // التقييم تبديلي (ضغطة ثانية تلغيه): حالته المختارة
         // دلالية لقارئ الشاشة، لا أيقونة ممتلئة وحدها. عقدة
         // حاوية واحدة (زر + تسمية + اختيار) والزر المرئي
@@ -2675,7 +2657,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: DsSpacing.md),
             Expanded(
               child: Semantics(
                 container: true,
@@ -2700,13 +2682,13 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         // Wrap لا Row: عند خط كبير وعرض ضيق يلتف الزر الثاني
         // لسطر تالٍ بدل overflow يخفي جزءًا من التسمية.
         Wrap(
           alignment: WrapAlignment.spaceBetween,
-          spacing: 8,
-          runSpacing: 4,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.xs,
           children: [
             TextButton.icon(
               onPressed: session.isFirst
@@ -2732,19 +2714,18 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         _buildRecorderControls(context),
-        const SizedBox(height: 20),
-        Text(
-          s.tasmeeRangeAyahs,
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-        ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.xl),
+        Text(s.tasmeeRangeAyahs, style: theme.textTheme.titleMedium),
+        const SizedBox(height: DsSpacing.sm),
         for (var i = 0; i < session.totalAyahs; i++)
           _rangeAyahTile(context, session, i),
-        const SizedBox(height: 20),
-        FilledButton.icon(
+        const SizedBox(height: DsSpacing.xl),
+        DsPrimaryButton(
           key: const ValueKey('tasmeeFinishSession'),
+          label: s.tasmeeFinishSession,
+          icon: Icons.flag_outlined,
           // عملية تسجيل معلّقة (بدء/إيقاف) تُحسم أولًا حتى لا
           // يبدأ الميكروفون أو يبقى حيًا خلف الملخص؛ وحارس
           // _finishSession نفسه يغطي ضغطة سبقت إعادة البناء.
@@ -2754,8 +2735,6 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                   (widget.recordingController?.isBusy ?? false)
               ? null
               : _finishSession,
-          icon: const Icon(Icons.flag_outlined),
-          label: Text(s.tasmeeFinishSession),
         ),
       ],
     );
@@ -2864,7 +2843,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             icon: const Icon(Icons.mic_off_outlined),
             label: Text(s.tasmeeRecordRecitation),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Text(
             s.tasmeeRecorderNotWired,
             textAlign: TextAlign.center,
@@ -2891,7 +2870,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           ),
         ),
         if (_recorderMessage != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Text(
             _recorderMessage!,
             textAlign: TextAlign.center,
@@ -2902,7 +2881,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           ),
         ],
         if (_lastRecordingPath != null && !_recording) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: DsSpacing.xs),
           Text(
             s.fmt(s.tasmeeLastRecordingTemplate, {'path': _lastRecordingPath!}),
             textAlign: TextAlign.center,
@@ -2997,10 +2976,10 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             ),
           ),
         if (!summaryMode && controller.hasLiveRecording) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: DsSpacing.sm,
+            runSpacing: DsSpacing.sm,
             alignment: WrapAlignment.center,
             children: [
               OutlinedButton.icon(
@@ -3041,7 +3020,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           ),
         ],
         if (controller.messageFor(context.language) != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Text(
             controller.messageFor(context.language)!,
             textAlign: TextAlign.center,
@@ -3056,7 +3035,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
         // التسجيل الصالح أدناه لأنه ليس تسجيلًا قابلًا لشيء).
         if (controller.hasInvalidRecordingFile &&
             !controller.hasLiveRecording) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           OutlinedButton.icon(
             key: const ValueKey('tasmeeDeleteInvalidRecording'),
             onPressed: controller.isBusy || controller.isPlaying
@@ -3077,7 +3056,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
         ],
         if (controller.hasRecording && !controller.isRecording) ...[
           if (controller.uploadPreview != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Text(
               _uploadPreviewText(context, controller.uploadPreview!),
               textAlign: TextAlign.center,
@@ -3087,10 +3066,10 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
               ),
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: DsSpacing.sm,
+            runSpacing: DsSpacing.sm,
             alignment: WrapAlignment.center,
             children: [
               OutlinedButton.icon(
@@ -3158,7 +3137,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             ],
           ),
           if (!(session?.riwaya.aiCorrectionAvailable ?? true)) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Text(
               s.tasmeeAiHafsOnlyNote,
               textAlign: TextAlign.center,
@@ -3168,7 +3147,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
               _recordingRangeKey != _rangeKey(session)) ...[
             // زر تحليل معطّل بلا سبب ظاهر كان لغزًا: التسجيل
             // لجلسة سابقة ولا يُنسب لهذه ولو تطابق النطاق.
-            const SizedBox(height: 8),
+            const SizedBox(height: DsSpacing.sm),
             Text(
               'هذا التسجيل من جلسة سابقة، فلا يُحلَّل على نطاق هذه الجلسة. يمكنك تشغيله أو حذفه، وسجّل من جديد لهذه الجلسة.'
                   .tr(context.language),
@@ -3183,84 +3162,79 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
         if (outcomeForThisSession &&
             analysis != null &&
             analysis.phase != AnalysisPhase.idle) ...[
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (analysis.isBusy)
-                    const LinearProgressIndicator(minHeight: 6),
-                  if (analysis.isBusy) const SizedBox(height: 10),
-                  // الملحوظات نفسها يعرضها تقرير الأخطاء الغني أسفل
-                  // هذه البطاقة؛ لا تكرار هنا ولا أكواد إنجليزية خام.
+          const SizedBox(height: DsSpacing.lg),
+          DsCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (analysis.isBusy)
+                  const LinearProgressIndicator(minHeight: 6),
+                if (analysis.isBusy) const SizedBox(height: DsSpacing.md),
+                // الملحوظات نفسها يعرضها تقرير الأخطاء الغني أسفل
+                // هذه البطاقة؛ لا تكرار هنا ولا أكواد إنجليزية خام.
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    analysis.messageFor(context.language) ?? '',
+                    style: const TextStyle(height: 1.6),
+                  ),
+                ),
+                if (analysis.job?.audioDeleted == true) ...[
+                  const SizedBox(height: DsSpacing.sm),
+                  Text(s.tasmeeAudioDeleted),
+                ],
+                if (_aiPlanFeedback != null &&
+                    analysis.job?.jobId == _aiPlanJobId) ...[
+                  const SizedBox(height: DsSpacing.sm),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(switch (_aiPlanFeedback!) {
+                      AiPlanFeedback.recorded => s.tasmeeAiPlanRecorded,
+                      AiPlanFeedback.experimentalIgnored =>
+                        s.tasmeeAiPlanExperimental,
+                      AiPlanFeedback.uncertainIgnored =>
+                        s.tasmeeAiPlanUncertain,
+                      AiPlanFeedback.notRecorded => s.tasmeeAiPlanNotRecorded,
+                    }, style: const TextStyle(height: 1.6)),
+                  ),
+                ],
+                if (_errorStatsJobId != null &&
+                    analysis.job?.jobId == _errorStatsJobId) ...[
+                  const SizedBox(height: DsSpacing.sm),
                   Semantics(
                     liveRegion: true,
                     child: Text(
-                      analysis.messageFor(context.language) ?? '',
+                      'حُفظت ملحوظات هذا التحليل في إحصاءاتك المحلية على جهازك.'
+                          .tr(context.language),
                       style: const TextStyle(height: 1.6),
                     ),
                   ),
-                  if (analysis.job?.audioDeleted == true) ...[
-                    const SizedBox(height: 8),
-                    Text(s.tasmeeAudioDeleted),
-                  ],
-                  if (_aiPlanFeedback != null &&
-                      analysis.job?.jobId == _aiPlanJobId) ...[
-                    const SizedBox(height: 8),
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(switch (_aiPlanFeedback!) {
-                        AiPlanFeedback.recorded => s.tasmeeAiPlanRecorded,
-                        AiPlanFeedback.experimentalIgnored =>
-                          s.tasmeeAiPlanExperimental,
-                        AiPlanFeedback.uncertainIgnored =>
-                          s.tasmeeAiPlanUncertain,
-                        AiPlanFeedback.notRecorded => s.tasmeeAiPlanNotRecorded,
-                      }, style: const TextStyle(height: 1.6)),
-                    ),
-                  ],
-                  if (_errorStatsJobId != null &&
-                      analysis.job?.jobId == _errorStatsJobId) ...[
-                    const SizedBox(height: 8),
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        'حُفظت ملحوظات هذا التحليل في إحصاءاتك المحلية على جهازك.'
-                            .tr(context.language),
-                        style: const TextStyle(height: 1.6),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: OutlinedButton.icon(
-                        key: const ValueKey('tasmeeOpenErrorStats'),
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ErrorStatsPage(
-                              store: widget.errorStatsStore,
-                              quran: widget.data,
-                            ),
+                  const SizedBox(height: DsSpacing.sm),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('tasmeeOpenErrorStats'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ErrorStatsPage(
+                            store: widget.errorStatsStore,
+                            quran: widget.data,
                           ),
                         ),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 48),
-                        ),
-                        icon: const Icon(Icons.insights_outlined),
-                        label: Text(
-                          'عرض إحصاءات ملحوظاتي'.tr(context.language),
-                        ),
                       ),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                      icon: const Icon(Icons.insights_outlined),
+                      label: Text('عرض إحصاءات ملحوظاتي'.tr(context.language)),
                     ),
-                  ],
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
           if (analysis.report != null) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: DsSpacing.lg),
             ErrorReportView(
               report: TasmeeErrorReport.fromAnalysis(
                 report: analysis.report!,
@@ -3307,15 +3281,15 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
     return ListView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
         Text(
           s.tasmeeSummaryTitle,
-          style: theme.textTheme.headlineSmall?.copyWith(
+          style: theme.textTheme.headlineMedium?.copyWith(
             fontWeight: FontWeight.w800,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: DsSpacing.xs),
         Text(
           s.fmt(s.tasmeeSummaryLineTemplate, {
             'name': context.language.surahName(
@@ -3329,48 +3303,45 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
           }),
           style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
         ),
-        const SizedBox(height: 20),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                _summaryRow(
-                  s.tasmeeSummaryRange,
-                  context.digits(summary.totalAyahs),
+        const SizedBox(height: DsSpacing.xl),
+        DsCard(
+          child: Column(
+            children: [
+              _summaryRow(
+                s.tasmeeSummaryRange,
+                context.digits(summary.totalAyahs),
+              ),
+              _summaryRow(
+                s.tasmeeSummaryCompleted,
+                context.digits(summary.completedCount),
+              ),
+              _summaryRow(
+                s.tasmeeSummaryStumbled,
+                context.digits(summary.stumbledCount),
+              ),
+              _summaryRow(
+                s.tasmeeSummaryPending,
+                context.digits(summary.pendingCount),
+              ),
+              _summaryRow(
+                s.tasmeeSummaryDuration,
+                formatSessionDuration(
+                  summary.elapsed,
+                  language: context.language,
                 ),
+              ),
+              if (summary.stumbledAyahNumbers.isNotEmpty)
                 _summaryRow(
-                  s.tasmeeSummaryCompleted,
-                  context.digits(summary.completedCount),
+                  s.tasmeeSummaryStumbledAyahs,
+                  summary.stumbledAyahNumbers
+                      .map(context.digits)
+                      .join(context.language.listSeparator),
                 ),
-                _summaryRow(
-                  s.tasmeeSummaryStumbled,
-                  context.digits(summary.stumbledCount),
-                ),
-                _summaryRow(
-                  s.tasmeeSummaryPending,
-                  context.digits(summary.pendingCount),
-                ),
-                _summaryRow(
-                  s.tasmeeSummaryDuration,
-                  formatSessionDuration(
-                    summary.elapsed,
-                    language: context.language,
-                  ),
-                ),
-                if (summary.stumbledAyahNumbers.isNotEmpty)
-                  _summaryRow(
-                    s.tasmeeSummaryStumbledAyahs,
-                    summary.stumbledAyahNumbers
-                        .map(context.digits)
-                        .join(context.language.listSeparator),
-                  ),
-              ],
-            ),
+            ],
           ),
         ),
         if (_lastRecordingPath != null) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           Text(
             s.fmt(s.tasmeeRecordingFileTemplate, {'path': _lastRecordingPath!}),
             style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
@@ -3384,16 +3355,18 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
                 widget.recordingController!.hasInvalidRecordingFile ||
                 (_analysisController?.phase ?? AnalysisPhase.idle) !=
                     AnalysisPhase.idle)) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: DsSpacing.lg),
           _buildControllerControls(
             context,
             widget.recordingController!,
             summaryMode: true,
           ),
         ],
-        const SizedBox(height: 24),
-        FilledButton.icon(
+        const SizedBox(height: DsSpacing.xxl),
+        DsPrimaryButton(
           key: const ValueKey('tasmeeNewSession'),
+          label: s.tasmeeNewSessionButton,
+          icon: Icons.replay,
           onPressed: () => setState(() {
             _phase = _Phase.select;
             _summary = null;
@@ -3409,8 +3382,6 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
               _selectRiwaya(widget.initialRiwaya, touched: false);
             }
           }),
-          icon: const Icon(Icons.replay),
-          label: Text(s.tasmeeNewSessionButton),
         ),
       ],
     );
@@ -3418,12 +3389,12 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
 
   Widget _summaryRow(String label, String value) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: DsSpacing.xs),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(flex: 2, child: Text(label)),
-          const SizedBox(width: 12),
+          const SizedBox(width: DsSpacing.md),
           // القيمة قد تكون قائمة آيات تعثر طويلة: تلتف داخل
           // حصتها بدل أن تفيض بالصف عند عرض ضيق/خط كبير.
           Expanded(

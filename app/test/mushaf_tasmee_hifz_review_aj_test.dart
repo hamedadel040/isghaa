@@ -17,6 +17,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:muaalem_app/design_system.dart';
 import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/riwayat.dart';
 import 'package:muaalem_app/tasmee_session.dart';
@@ -182,7 +183,7 @@ void main() {
       // طلب الإذن معلّق: زر الإنهاء معطّل، وضغطه لا يفتح ملخصًا.
       expect(
         tester
-            .widget<FilledButton>(
+            .widget<DsPrimaryButton>(
               find.byKey(const ValueKey('tasmeeFinishSession')),
             )
             .onPressed,

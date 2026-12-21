@@ -251,6 +251,8 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 50)),
         );
       }
+      await tester.ensureVisible(find.text('ورش'));
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.text('ورش'));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.textContaining('التصحيح الذكي غير متاح'), findsOneWidget);

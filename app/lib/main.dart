@@ -755,17 +755,15 @@ class PageShell extends StatelessWidget {
             if (title.isNotEmpty) ...[
               AccessibleHeading(
                 title,
-                style: TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w800,
-                  color: palette.text,
-                ),
+                style: Theme.of(context).textTheme.headlineLarge
+                    ?.copyWith(color: palette.text),
               ),
               if (subtitle.isNotEmpty) ...[
-                const SizedBox(height: 4),
+                const SizedBox(height: DsSpacing.xs),
                 Text(
                   subtitle,
-                  style: TextStyle(fontSize: 15, color: palette.muted),
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: palette.muted),
                 ),
               ],
               const SizedBox(height: DsSpacing.lg),
@@ -1396,19 +1394,19 @@ class _MushafPageState extends State<MushafPage> {
                       color: ensureContrast(Colors.red.shade700, p.surface),
                       size: 36,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: DsSpacing.md),
                     LiveRegionText(
                       s.mushafLoadError,
                       textAlign: TextAlign.center,
                       style: TextStyle(color: p.text, height: 1.6),
                     ),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
+                    const SizedBox(height: DsSpacing.lg),
+                    DsPrimaryButton(
+                      label: s.tasmeeTryAgain,
+                      icon: Icons.refresh,
                       onPressed: () => setState(() {
                         _future = QuranData.load();
                       }),
-                      icon: const Icon(Icons.refresh),
-                      label: Text(s.tasmeeTryAgain),
                     ),
                   ],
                 ),
@@ -1443,7 +1441,7 @@ class _MushafPageState extends State<MushafPage> {
           child: CustomScrollView(
             slivers: [
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+                padding: DsSpacing.page,
                 sliver: SliverMainAxisGroup(
                   slivers: [
                     SliverToBoxAdapter(
@@ -1452,18 +1450,16 @@ class _MushafPageState extends State<MushafPage> {
                         children: [
                           AccessibleHeading(
                             s.mushafTitle,
-                            style: TextStyle(
-                              fontSize: 30,
-                              fontWeight: FontWeight.w800,
-                              color: p.text,
-                            ),
+                            style: Theme.of(context).textTheme.headlineLarge
+                                ?.copyWith(color: p.text),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: DsSpacing.xs),
                           Text(
                             s.mushafSubtitle,
-                            style: TextStyle(fontSize: 15, color: p.muted),
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: p.muted),
                           ),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: DsSpacing.xl),
                           TextField(
                             onChanged: (value) => setState(() {
                               _query = value;
@@ -1495,15 +1491,15 @@ class _MushafPageState extends State<MushafPage> {
                               filled: true,
                               fillColor: p.surface,
                               border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(999),
+                                borderRadius: DsRadius.button,
                                 borderSide: BorderSide(color: p.muted),
                               ),
                               enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(999),
+                                borderRadius: DsRadius.button,
                                 borderSide: BorderSide(color: p.muted),
                               ),
                               focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(999),
+                                borderRadius: DsRadius.button,
                                 borderSide: BorderSide(
                                   color: p.primary,
                                   width: 2,
@@ -1511,17 +1507,14 @@ class _MushafPageState extends State<MushafPage> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: DsSpacing.lg),
                           if (searching) ...[
                             Text(
                               s.ayahResults(ayahResults.length),
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                color: p.text,
-                              ),
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(color: p.text),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: DsSpacing.md),
                             if (ayahSearch.truncated) ...[
                               LiveRegionText(
                                 'تظهر أول {0} نتيجة فقط؛ أضف كلمات لتضييق البحث.'
@@ -1530,7 +1523,7 @@ class _MushafPageState extends State<MushafPage> {
                                     ]),
                                 style: TextStyle(color: p.muted, height: 1.6),
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: DsSpacing.md),
                             ],
                             if (ayahSearch.approximate &&
                                 ayahResults.isNotEmpty) ...[
@@ -1539,7 +1532,7 @@ class _MushafPageState extends State<MushafPage> {
                                     .tr(context.language),
                                 style: TextStyle(color: p.muted, height: 1.6),
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: DsSpacing.md),
                             ],
                             if (ayahResults.isEmpty)
                               LiveRegionText(
@@ -1556,7 +1549,9 @@ class _MushafPageState extends State<MushafPage> {
                         itemBuilder: (context, index) {
                           final ref = ayahResults[index];
                           return Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.only(
+                              bottom: DsSpacing.md,
+                            ),
                             child: SoftCard(
                               palette: p,
                               onTap: () => _openSurah(
@@ -1579,7 +1574,7 @@ class _MushafPageState extends State<MushafPage> {
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: DsSpacing.xs),
                                   Text(
                                     s.refMeta(
                                       context.language.surahName(
@@ -1603,7 +1598,7 @@ class _MushafPageState extends State<MushafPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (searching) const SizedBox(height: 8),
+                          if (searching) const SizedBox(height: DsSpacing.sm),
                           SegmentedButton<int>(
                             // بلا أيقونة اختيار تزاحم النص فتكسر
                             // «الصفحات» سطرين في مقطع ضيق؛ التسمية
@@ -1631,17 +1626,14 @@ class _MushafPageState extends State<MushafPage> {
                               if (s.first == 2) _refreshBookmarks();
                             },
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: DsSpacing.lg),
                           if (_tab == 0) ...[
                             Text(
                               s.mushafIndex,
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                color: p.text,
-                              ),
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(color: p.text),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: DsSpacing.md),
                           ],
                         ],
                       ),
@@ -1654,7 +1646,9 @@ class _MushafPageState extends State<MushafPage> {
                           final (surahNumber, ayah) = data.juzStart(juz);
                           final surah = data.surah(surahNumber);
                           return Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.only(
+                              bottom: DsSpacing.md,
+                            ),
                             child: SoftCard(
                               palette: p,
                               onTap: () =>
@@ -1673,7 +1667,7 @@ class _MushafPageState extends State<MushafPage> {
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 12),
+                                  const SizedBox(width: DsSpacing.md),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
@@ -1681,11 +1675,10 @@ class _MushafPageState extends State<MushafPage> {
                                       children: [
                                         Text(
                                           s.juzLabel(juz),
-                                          style: TextStyle(
-                                            fontSize: 18,
-                                            fontWeight: FontWeight.w700,
-                                            color: p.text,
-                                          ),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium
+                                              ?.copyWith(color: p.text),
                                         ),
                                         Text(
                                           s.juzStarts(
@@ -1765,7 +1758,9 @@ class _MushafPageState extends State<MushafPage> {
                             }
                             final surah = data.surah(b.surah);
                             return Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.only(
+                                bottom: DsSpacing.md,
+                              ),
                               // بلا onTap على البطاقة كلها: SoftCard
                               // القابلة للضغط تدمج دلالات أبنائها
                               // في عقدة زر واحدة، فكان زر إزالة
@@ -1783,7 +1778,7 @@ class _MushafPageState extends State<MushafPage> {
                                         child: MergeSemantics(
                                           child: InkWell(
                                             borderRadius: BorderRadius.circular(
-                                              12,
+                                              DsRadius.sm,
                                             ),
                                             onTap: () => _openSurah(
                                               data,
@@ -1796,7 +1791,9 @@ class _MushafPageState extends State<MushafPage> {
                                                   Icons.bookmark,
                                                   color: p.accent,
                                                 ),
-                                                const SizedBox(width: 12),
+                                                const SizedBox(
+                                                  width: DsSpacing.md,
+                                                ),
                                                 Expanded(
                                                   child: Column(
                                                     crossAxisAlignment:
@@ -1814,12 +1811,12 @@ class _MushafPageState extends State<MushafPage> {
                                                               ),
                                                           b.ayah,
                                                         ),
-                                                        style: TextStyle(
-                                                          fontSize: 17,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                          color: p.text,
-                                                        ),
+                                                        style: Theme.of(context)
+                                                            .textTheme
+                                                            .titleMedium
+                                                            ?.copyWith(
+                                                              color: p.text,
+                                                            ),
                                                       ),
                                                       Directionality(
                                                         textDirection:
@@ -1876,7 +1873,9 @@ class _MushafPageState extends State<MushafPage> {
                         itemBuilder: (context, index) {
                           final surah = surahs[index];
                           return Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.only(
+                              bottom: DsSpacing.md,
+                            ),
                             child: SoftCard(
                               palette: p,
                               onTap: () => _openSurah(data, surah),
@@ -1894,7 +1893,7 @@ class _MushafPageState extends State<MushafPage> {
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 12),
+                                  const SizedBox(width: DsSpacing.md),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
@@ -1906,11 +1905,10 @@ class _MushafPageState extends State<MushafPage> {
                                             surah.name,
                                             surah.englishName,
                                           ),
-                                          style: TextStyle(
-                                            fontSize: 18,
-                                            fontWeight: FontWeight.w700,
-                                            color: p.text,
-                                          ),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium
+                                              ?.copyWith(color: p.text),
                                         ),
                                         Text(
                                           s.surahMeta(
@@ -1932,7 +1930,7 @@ class _MushafPageState extends State<MushafPage> {
                                       ],
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: DsSpacing.sm),
                                   Icon(forwardChevron(context), color: p.muted),
                                 ],
                               ),
@@ -1944,14 +1942,11 @@ class _MushafPageState extends State<MushafPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const SizedBox(height: 4),
+                          const SizedBox(height: DsSpacing.xs),
                           Text(
                             s.mushafSourceNote,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: p.muted,
-                              height: 1.6,
-                            ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: p.muted),
                           ),
                         ],
                       ),
@@ -2257,7 +2252,12 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
           controller: _scrollController,
           slivers: [
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              padding: const EdgeInsets.fromLTRB(
+                DsSpacing.xl,
+                DsSpacing.md,
+                DsSpacing.xl,
+                DsSpacing.lg,
+              ),
               sliver: SliverToBoxAdapter(
                 child: Text(
                   s.readerMeta(
@@ -2272,14 +2272,19 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              padding: const EdgeInsets.fromLTRB(
+                DsSpacing.xl,
+                0,
+                DsSpacing.xl,
+                DsSpacing.lg,
+              ),
               sliver: SliverToBoxAdapter(
                 child: Container(
                   key: const ValueKey('surahContinuousText'),
-                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                  padding: DsSpacing.card,
                   decoration: BoxDecoration(
                     color: p.surface,
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: DsRadius.card,
                     border: Border.all(
                       color: p.background == p.surface
                           ? p.text
@@ -2342,7 +2347,12 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
             // بدل الرجوع للفهرس؛ الأسماء ظاهرة حتى يعرف القارئ
             // وجهته قبل الضغط، وعند الطرفين تُحذف غير الموجودة.
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+              padding: const EdgeInsets.fromLTRB(
+                DsSpacing.xl,
+                0,
+                DsSpacing.xl,
+                DsSpacing.xxl,
+              ),
               sliver: SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2361,11 +2371,13 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
                         style: FilledButton.styleFrom(
                           backgroundColor: p.primary,
                           foregroundColor: p.background,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: DsSpacing.md,
+                          ),
                         ),
                       ),
                     if (surah.number > 1) ...[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: DsSpacing.md),
                       OutlinedButton.icon(
                         key: const ValueKey('surah-footer-previous'),
                         onPressed: () => _goToSurah(surah.number - 1),
@@ -2378,7 +2390,9 @@ class _SurahReaderPageState extends State<SurahReaderPage> {
                         ),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: p.primary,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: DsSpacing.md,
+                          ),
                         ),
                       ),
                     ],
@@ -2473,13 +2487,13 @@ class _TasmeePageState extends State<TasmeePage> {
                     textAlign: TextAlign.center,
                     style: TextStyle(color: p.text, height: 1.6),
                   ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
+                  const SizedBox(height: DsSpacing.md),
+                  DsPrimaryButton(
+                    label: s.tasmeeTryAgain,
+                    icon: Icons.refresh,
                     onPressed: () => setState(() {
                       _quranFuture = QuranData.load();
                     }),
-                    icon: const Icon(Icons.refresh),
-                    label: Text(s.tasmeeTryAgain),
                   ),
                 ],
               );
@@ -2522,7 +2536,7 @@ class ProgressPage extends StatelessWidget {
         // مهام اليوم أولًا كما في تطبيقات الحفظ الناجحة؛ النسبة
         // ملخص ثانوي مضغوط بعدها لا بطاقة عملاقة قبل الفعل.
         const _HifzSection(),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         FutureBuilder<LocalState>(
           future: LocalStateController.instance.load(),
           builder: (context, snap) {
@@ -2550,7 +2564,7 @@ class ProgressPage extends StatelessWidget {
                     s.memorizedOfTotal(count, 6236),
                     style: TextStyle(color: p.muted),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: DsSpacing.lg),
                   Semantics(
                     container: true,
                     label: s.progressTitle,
@@ -2559,7 +2573,7 @@ class ProgressPage extends StatelessWidget {
                       child: LinearProgressIndicator(
                         value: fraction,
                         minHeight: 12,
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: DsRadius.button,
                         color: ensureContrast(p.accent, p.surface),
                         backgroundColor: p.accent.withValues(alpha: 0.16),
                       ),
@@ -2570,9 +2584,9 @@ class ProgressPage extends StatelessWidget {
             );
           },
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         _MutashabihatSection(palette: p),
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         for (final item in [
           (
             s.progressFocusTitle,
@@ -2591,20 +2605,17 @@ class ProgressPage extends StatelessWidget {
             child: Row(
               children: [
                 Icon(item.$3, color: p.accent, size: 28),
-                const SizedBox(width: 14),
+                const SizedBox(width: DsSpacing.lg),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         item.$1,
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          color: p.text,
-                        ),
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(color: p.text),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: DsSpacing.xs),
                       Text(item.$2, style: TextStyle(color: p.muted)),
                     ],
                   ),
@@ -2613,7 +2624,7 @@ class ProgressPage extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: DsSpacing.md),
         ],
       ],
     );
@@ -3396,8 +3407,10 @@ class _HifzSectionState extends State<_HifzSection> {
             textAlign: TextAlign.center,
             style: const TextStyle(height: 1.6),
           ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
+          const SizedBox(height: DsSpacing.md),
+          DsPrimaryButton(
+            label: s.tasmeeTryAgain,
+            icon: Icons.refresh,
             onPressed: () {
               setState(() {
                 _loaded = false;
@@ -3405,8 +3418,6 @@ class _HifzSectionState extends State<_HifzSection> {
               });
               _load();
             },
-            icon: const Icon(Icons.refresh),
-            label: Text(s.tasmeeTryAgain),
           ),
         ],
       );

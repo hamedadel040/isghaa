@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'accessibility.dart';
+import 'design_system.dart';
 import 'hifz_plan.dart';
 import 'i18n.dart';
 import 'local_store.dart';
@@ -164,13 +165,13 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
     return ListView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
-        Text(s.hifzNewPlan, style: theme.textTheme.titleLarge),
-        const SizedBox(height: 12),
+        DsSectionHeader(title: s.hifzNewPlan),
+        const SizedBox(height: DsSpacing.md),
         SessionTipCard(id: 'hifz-setup', text: s.hifzSetupIntro),
         if (widget.memorized.isNotEmpty) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: DsSpacing.sm),
           Text(
             s.fmt(s.hifzAbsorbNoteTemplate, {
               'count': _digits(widget.memorized.length),
@@ -178,14 +179,14 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
             style: theme.textTheme.bodyMedium,
           ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: DsSpacing.lg),
         Text(s.hifzDailyAmount, style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         // شرائح تلفّ بدل SegmentedButton: مقطعاه بعرض أدنى ثابت
         // يفيضان عن البطاقة على عرض ضيق/خط كبير (مصفوفة الإجهاد).
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: DsSpacing.sm,
+          runSpacing: DsSpacing.sm,
           children: [
             for (final mode in HifzAmountMode.values)
               ChoiceChip(
@@ -206,9 +207,9 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
               ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
         Wrap(
-          spacing: 8,
+          spacing: DsSpacing.sm,
           children: [
             for (final preset in _presets[_mode]!)
               ChoiceChip(
@@ -247,11 +248,11 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Text(s.hifzStartPoint, style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.sm),
         Wrap(
-          spacing: 8,
+          spacing: DsSpacing.sm,
           children: [
             for (final preset in _StartPreset.values)
               ChoiceChip(
@@ -265,11 +266,11 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
               ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: DsSpacing.xs),
         Text(s.hifzWrapNote, style: theme.textTheme.bodySmall),
-        const SizedBox(height: 16),
-        FilledButton(onPressed: _createPlan, child: Text(s.hifzStartPlan)),
-        const SizedBox(height: 8),
+        const SizedBox(height: DsSpacing.lg),
+        DsPrimaryButton(label: s.hifzStartPlan, onPressed: _createPlan),
+        const SizedBox(height: DsSpacing.sm),
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
           title: Text('خيارات متقدمة'.tr(context.language)),
@@ -338,48 +339,45 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
     return ListView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(DsSpacing.lg),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+        DsCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.fmt(s.hifzMemorizedTemplate, {
+                  'count': _digits(plan.memorizedAyahs),
+                  'percent': _digits(percent),
+                }),
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: DsSpacing.sm),
+              LinearProgressIndicator(value: plan.progressFraction),
+              const SizedBox(height: DsSpacing.sm),
+              Text(
+                plan.isComplete
+                    ? s.hifzCompleteNote
+                    : s.fmt(s.hifzRemainingTemplate, {
+                        'count': _digits(plan.remainingAyahs),
+                        'days': _digits(plan.estimatedSabaqDays),
+                        // بلا عرض سلسلة أيام: لا ضغط ولا لوم عند الانقطاع.
+                        'streak': '',
+                      }),
+              ),
+              if (tasks.all.isNotEmpty)
                 Text(
-                  s.fmt(s.hifzMemorizedTemplate, {
-                    'count': _digits(plan.memorizedAyahs),
-                    'percent': _digits(percent),
+                  s.fmt(s.hifzTasksTodayTemplate, {
+                    'done': _digits(tasks.doneCount),
+                    'total': _digits(tasks.all.length),
+                    'ayahs': _digits(tasks.totalAyahs),
                   }),
-                  style: theme.textTheme.titleMedium,
                 ),
-                const SizedBox(height: 8),
-                LinearProgressIndicator(value: plan.progressFraction),
-                const SizedBox(height: 8),
-                Text(
-                  plan.isComplete
-                      ? s.hifzCompleteNote
-                      : s.fmt(s.hifzRemainingTemplate, {
-                          'count': _digits(plan.remainingAyahs),
-                          'days': _digits(plan.estimatedSabaqDays),
-                          // بلا عرض سلسلة أيام: لا ضغط ولا لوم عند الانقطاع.
-                          'streak': '',
-                        }),
-                ),
-                if (tasks.all.isNotEmpty)
-                  Text(
-                    s.fmt(s.hifzTasksTodayTemplate, {
-                      'done': _digits(tasks.doneCount),
-                      'total': _digits(tasks.all.length),
-                      'ayahs': _digits(tasks.totalAyahs),
-                    }),
-                  ),
-              ],
-            ),
+            ],
           ),
         ),
         if (_hasUnabsorbed) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: DsSpacing.md),
           OutlinedButton.icon(
             icon: const Icon(Icons.sync),
             label: Text(s.hifzAbsorbButton),
@@ -387,27 +385,23 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
                 _apply(plan.absorbMemorized(widget.memorized, on: _today)),
           ),
         ],
-        const SizedBox(height: 12),
-        _adaptiveCard(context, plan),
-        const SizedBox(height: 12),
+        const SizedBox(height: DsSpacing.md),
+        // مهام اليوم أولًا؛ بطاقة التكييف المتقدمة بعدها لا قبلها.
         if (tasks.isRestDay)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(s.hifzRestDayTitle, style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 4),
-                  Text(s.hifzRestDayBody),
-                  const SizedBox(height: 8),
-                  OutlinedButton(
-                    onPressed: () =>
-                        _apply(plan.withRestDay(_today, rest: false)),
-                    child: Text(s.hifzRestCancelButton),
-                  ),
-                ],
-              ),
+          DsCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(s.hifzRestDayTitle, style: theme.textTheme.titleMedium),
+                const SizedBox(height: DsSpacing.xs),
+                Text(s.hifzRestDayBody),
+                const SizedBox(height: DsSpacing.sm),
+                OutlinedButton(
+                  onPressed: () =>
+                      _apply(plan.withRestDay(_today, rest: false)),
+                  child: Text(s.hifzRestCancelButton),
+                ),
+              ],
             ),
           )
         else ...[
@@ -447,6 +441,8 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
                 : null,
           ),
         ],
+        const SizedBox(height: DsSpacing.md),
+        _adaptiveCard(context, plan),
       ],
     );
   }
@@ -491,49 +487,46 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
               lightened ? s.hifzAdaptiveLightened : s.hifzAdaptiveIncreased,
           }
         : s.hifzAdaptiveIntro;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    s.hifzAdaptiveTitle,
-                    style: theme.textTheme.titleMedium,
-                  ),
+    return DsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  s.hifzAdaptiveTitle,
+                  style: theme.textTheme.titleMedium,
                 ),
-                Semantics(
-                  label: s.hifzAdaptiveTitle,
-                  child: Switch(
-                    value: adaptive.enabled,
-                    onChanged: (v) => _apply(plan.withAdaptiveEnabled(v)),
-                  ),
+              ),
+              Semantics(
+                label: s.hifzAdaptiveTitle,
+                child: Switch(
+                  value: adaptive.enabled,
+                  onChanged: (v) => _apply(plan.withAdaptiveEnabled(v)),
                 ),
-              ],
+              ),
+            ],
+          ),
+          Text(explanation, style: theme.textTheme.bodySmall),
+          if (!plan.isRestDay(_today)) ...[
+            const SizedBox(height: DsSpacing.sm),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.self_improvement_outlined),
+              label: Text(s.hifzRestDayButton),
+              onPressed: () => _apply(plan.withRestDay(_today, rest: true)),
             ),
-            Text(explanation, style: theme.textTheme.bodySmall),
-            if (!plan.isRestDay(_today)) ...[
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.self_improvement_outlined),
-                label: Text(s.hifzRestDayButton),
-                onPressed: () => _apply(plan.withRestDay(_today, rest: true)),
-              ),
-            ],
-            if (plan.effectiveAdaptiveLevel != 0) ...[
-              const SizedBox(height: 4),
-              Text(
-                s.fmt(s.hifzAdaptiveLoadTemplate, {
-                  'percent': _digits((plan.sabaqLoadFactor * 100).round()),
-                }),
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
           ],
-        ),
+          if (plan.effectiveAdaptiveLevel != 0) ...[
+            const SizedBox(height: DsSpacing.xs),
+            Text(
+              s.fmt(s.hifzAdaptiveLoadTemplate, {
+                'percent': _digits((plan.sabaqLoadFactor * 100).round()),
+              }),
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -548,22 +541,20 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
     String? footerText,
   }) {
     final theme = Theme.of(context);
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: DsSpacing.md),
+      child: DsCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: theme.textTheme.titleMedium),
-            Text(subtitle, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 8),
+            DsSectionHeader(title: title, subtitle: subtitle),
+            const SizedBox(height: DsSpacing.sm),
             if (ranges.isEmpty)
               Text(emptyText)
             else
               for (final range in ranges) _rangeTile(context, plan, range),
             if (footerText != null) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: DsSpacing.sm),
               Text(footerText, style: theme.textTheme.bodySmall),
             ],
           ],
@@ -576,7 +567,7 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
     final theme = Theme.of(context);
     final chunk = range.chunk;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: DsSpacing.xs),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -586,7 +577,7 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
                 range.done ? Icons.check_circle : Icons.radio_button_unchecked,
                 color: range.done ? theme.colorScheme.primary : null,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: DsSpacing.sm),
               Expanded(
                 // هدف لمس ≥48dp ودلالة زر، لا نص مضغوط بارتفاع سطر واحد.
                 child: Semantics(
@@ -657,9 +648,12 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
           ),
           if (!range.done)
             Padding(
-              padding: const EdgeInsetsDirectional.only(start: 32, top: 4),
+              padding: const EdgeInsetsDirectional.only(
+                start: 32,
+                top: DsSpacing.xs,
+              ),
               child: Wrap(
-                spacing: 8,
+                spacing: DsSpacing.sm,
                 children: [
                   for (final (outcome, label) in [
                     (
