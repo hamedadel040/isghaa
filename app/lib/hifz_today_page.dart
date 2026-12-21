@@ -5,6 +5,7 @@ import 'hifz_plan.dart';
 import 'i18n.dart';
 import 'local_store.dart';
 import 'quran_data.dart';
+import 'session_tip.dart';
 import 'wird.dart';
 
 // شاشة «اليوم» لخطة الحفظ: السبق والسبقي والمنزل (جسم فقط، بلا Scaffold؛
@@ -166,8 +167,8 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
       padding: const EdgeInsets.all(16),
       children: [
         Text(s.hifzNewPlan, style: theme.textTheme.titleLarge),
-        const SizedBox(height: 4),
-        Text(s.hifzSetupIntro, style: theme.textTheme.bodyMedium),
+        const SizedBox(height: 12),
+        SessionTipCard(id: 'hifz-setup', text: s.hifzSetupIntro),
         if (widget.memorized.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(
@@ -267,24 +268,30 @@ class _HifzTodayPageState extends State<HifzTodayPage> {
         const SizedBox(height: 4),
         Text(s.hifzWrapNote, style: theme.textTheme.bodySmall),
         const SizedBox(height: 16),
-        _stepperRow(
-          context,
-          label: s.hifzSabqiDaysLabel,
-          value: _sabqiDays,
-          min: 0,
-          max: 30,
-          onChanged: (v) => setState(() => _sabqiDays = v),
-        ),
-        _stepperRow(
-          context,
-          label: s.hifzManzilCycleLabel,
-          value: _manzilCycleDays,
-          min: 1,
-          max: 30,
-          onChanged: (v) => setState(() => _manzilCycleDays = v),
-        ),
-        const SizedBox(height: 16),
         FilledButton(onPressed: _createPlan, child: Text(s.hifzStartPlan)),
+        const SizedBox(height: 8),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: Text('خيارات متقدمة'.tr(context.language)),
+          children: [
+            _stepperRow(
+              context,
+              label: s.hifzSabqiDaysLabel,
+              value: _sabqiDays,
+              min: 0,
+              max: 30,
+              onChanged: (v) => setState(() => _sabqiDays = v),
+            ),
+            _stepperRow(
+              context,
+              label: s.hifzManzilCycleLabel,
+              value: _manzilCycleDays,
+              min: 1,
+              max: 30,
+              onChanged: (v) => setState(() => _manzilCycleDays = v),
+            ),
+          ],
+        ),
       ],
     );
   }

@@ -2012,72 +2012,7 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             fontWeight: FontWeight.w800,
           ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          s.tasmeeSelectHint,
-          style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 20),
-        Text(
-          s.tasmeeRiwaya,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final riwaya in TasmeeRiwaya.values)
-              ChoiceChip(
-                label: Text(riwaya.labelForLanguage(context.language)),
-                selected: _riwaya == riwaya,
-                onSelected: (_) => setState(() => _selectRiwaya(riwaya)),
-              ),
-          ],
-        ),
-        if (!_riwaya.aiCorrectionAvailable) ...[
-          const SizedBox(height: 10),
-          Text(
-            s.fmt(s.tasmeeRiwayaUnavailableForTemplate, {
-              'riwaya': _riwaya.labelForLanguage(context.language),
-            }),
-            style: TextStyle(
-              color: theme.colorScheme.onSurfaceVariant,
-              height: 1.6,
-            ),
-          ),
-          if (_riwayaLoading) ...[
-            const SizedBox(height: 8),
-            LiveRegionText(
-              s.tasmeeRiwayaLoading,
-              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-            ),
-          ] else if (_riwayaPackRequiredId != null) ...[
-            const SizedBox(height: 8),
-            PackRequiredView(
-              packId: _riwayaPackRequiredId!,
-              compact: true,
-              manager: widget.packManager,
-              onRetry: () =>
-                  setState(() => _selectRiwaya(_riwaya, touched: false)),
-            ),
-          ] else if (_riwayaLoadFailed) ...[
-            const SizedBox(height: 8),
-            LiveRegionText(
-              s.tasmeeRiwayaLoadError,
-              style: TextStyle(color: theme.colorScheme.error, height: 1.6),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              key: const ValueKey('tasmeeRiwayaRetry'),
-              onPressed: () =>
-                  setState(() => _selectRiwaya(_riwaya, touched: false)),
-              icon: const Icon(Icons.refresh),
-              label: Text(s.tasmeeTryAgain),
-            ),
-          ],
-        ],
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
         Text(
           s.tasmeeSurah,
           style: const TextStyle(fontWeight: FontWeight.w700),
@@ -2187,14 +2122,77 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
           ),
         const SizedBox(height: 20),
-        _buildHidingControls(context),
-        const SizedBox(height: 24),
         FilledButton.icon(
           key: const ValueKey('tasmeeStartSession'),
           onPressed: riwayaReady ? _startSession : null,
           icon: const Icon(Icons.play_arrow),
           label: Text(s.tasmeeStartSession),
         ),
+        const SizedBox(height: 24),
+        // خيارات الجلسة بعد الفعل الرئيسي: الافتراضي يعمل،
+        // ومن أراد رواية أو إخفاء آخر يغيّره هنا (ترتيل: ابدأ
+        // أولًا، اضبط ثانيًا).
+        Text(
+          s.tasmeeRiwaya,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final riwaya in TasmeeRiwaya.values)
+              ChoiceChip(
+                label: Text(riwaya.labelForLanguage(context.language)),
+                selected: _riwaya == riwaya,
+                onSelected: (_) => setState(() => _selectRiwaya(riwaya)),
+              ),
+          ],
+        ),
+        if (!_riwaya.aiCorrectionAvailable) ...[
+          const SizedBox(height: 10),
+          Text(
+            s.fmt(s.tasmeeRiwayaUnavailableForTemplate, {
+              'riwaya': _riwaya.labelForLanguage(context.language),
+            }),
+            style: TextStyle(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.6,
+            ),
+          ),
+          if (_riwayaLoading) ...[
+            const SizedBox(height: 8),
+            LiveRegionText(
+              s.tasmeeRiwayaLoading,
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ] else if (_riwayaPackRequiredId != null) ...[
+            const SizedBox(height: 8),
+            PackRequiredView(
+              packId: _riwayaPackRequiredId!,
+              compact: true,
+              manager: widget.packManager,
+              onRetry: () =>
+                  setState(() => _selectRiwaya(_riwaya, touched: false)),
+            ),
+          ] else if (_riwayaLoadFailed) ...[
+            const SizedBox(height: 8),
+            LiveRegionText(
+              s.tasmeeRiwayaLoadError,
+              style: TextStyle(color: theme.colorScheme.error, height: 1.6),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const ValueKey('tasmeeRiwayaRetry'),
+              onPressed: () =>
+                  setState(() => _selectRiwaya(_riwaya, touched: false)),
+              icon: const Icon(Icons.refresh),
+              label: Text(s.tasmeeTryAgain),
+            ),
+          ],
+        ],
+        const SizedBox(height: 20),
+        _buildHidingControls(context),
       ],
     );
   }
@@ -2295,14 +2293,6 @@ class _TasmeeSessionViewState extends State<TasmeeSessionView>
             ],
           ),
         ],
-        const SizedBox(height: 8),
-        Text(
-          s.tasmeeHideModeNote,
-          style: TextStyle(
-            color: theme.colorScheme.onSurfaceVariant,
-            height: 1.6,
-          ),
-        ),
         if (_hidingStoreErrorKey != null) ...[
           const SizedBox(height: 8),
           LiveRegionText(

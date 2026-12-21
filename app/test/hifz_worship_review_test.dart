@@ -122,6 +122,9 @@ void main() {
         ),
       ),
     );
+    await tester.ensureVisible(find.text('خيارات متقدمة'));
+    await tester.tap(find.text('خيارات متقدمة'));
+    await tester.pumpAndSettle();
     expect(find.bySemanticsLabel(RegExp('أيام السبقي.*إنقاص')), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('دورة المنزل.*زيادة')), findsOneWidget);
     // التخلص داخل جسم الاختبار: addTearDown يعمل بعد تحقق

@@ -299,7 +299,7 @@ void main() {
       final secrets = kLocalDataRegistry.where(
         (e) => e.sensitivity == LocalDataSensitivity.secret,
       );
-      expect(secrets, hasLength(3));
+      expect(secrets, hasLength(5));
       expect(secrets.every((e) => !e.inBackup), isTrue);
     });
 
@@ -931,7 +931,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(store.current.asrMadhab, AsrMadhab.hanafi);
       final capKey = ValueKey('settings-cap-${50 * 1024 * 1024}');
+      await tester.scrollUntilVisible(
+        find.byKey(capKey),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.byKey(capKey));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(capKey));
       await tester.pumpAndSettle();
       expect(store.current.cacheCapBytes, 50 * 1024 * 1024);

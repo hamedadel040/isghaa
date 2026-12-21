@@ -4451,6 +4451,7 @@ const Map<String, String> kEnglishUi = {
   'إعداد ولي الأمر': 'Parent setup',
   'إعدادات ولي الأمر': 'Parent settings',
   'إغلاق': 'Close',
+  'خيارات متقدمة': 'Advanced options',
   'إغلاق البلاغ': 'Close report',
   'إغلاق البلاغ يحتاج ملاحظة مراجعة.': 'Closing a report needs a review note.',
   'إكمال آية': 'Complete the ayah',
@@ -6289,6 +6290,7 @@ const Map<String, String> kIndonesianUi = {
   'إعداد ولي الأمر': 'Pengaturan orang tua',
   'إعدادات ولي الأمر': 'Pengaturan orang tua',
   'إغلاق': 'Tutup',
+  'خيارات متقدمة': 'Opsi lanjutan',
   'إغلاق البلاغ': 'Tutup laporan',
   'إغلاق البلاغ يحتاج ملاحظة مراجعة.':
       'Menutup laporan memerlukan catatan peninjauan.',

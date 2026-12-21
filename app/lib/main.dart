@@ -54,6 +54,7 @@ import 'riwayat_page.dart';
 import 'translation_page.dart';
 import 'local_player_page.dart';
 import 'onboarding.dart';
+import 'session_tip.dart';
 import 'content_packs_page.dart';
 import 'error_stats_page.dart';
 import 'focus_mode.dart';
@@ -731,7 +732,7 @@ class PageShell extends StatelessWidget {
     super.key,
     required this.palette,
     required this.title,
-    required this.subtitle,
+    this.subtitle = '',
     required this.children,
   });
 
@@ -755,12 +756,14 @@ class PageShell extends StatelessWidget {
                 color: palette.text,
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              style: TextStyle(fontSize: 15, color: palette.muted),
-            ),
-            const SizedBox(height: 20),
+            if (subtitle.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                style: TextStyle(fontSize: 15, color: palette.muted),
+              ),
+            ],
+            const SizedBox(height: 16),
             ...children,
           ],
         ),
@@ -2451,8 +2454,8 @@ class _TasmeePageState extends State<TasmeePage> {
     return PageShell(
       palette: p,
       title: s.tasmeeTitle,
-      subtitle: s.tasmeeSubtitle,
       children: [
+        SessionTipCard(id: 'tasmee', text: s.tasmeeDisclaimer),
         FutureBuilder<QuranData>(
           future: _quranFuture,
           builder: (context, snap) {
@@ -2492,23 +2495,6 @@ class _TasmeePageState extends State<TasmeePage> {
                   );
           },
         ),
-        const SizedBox(height: 16),
-        SoftCard(
-          palette: p,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.info_outline, color: p.accent),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  s.tasmeeDisclaimer,
-                  style: TextStyle(color: p.muted, height: 1.6),
-                ),
-              ),
-            ],
-          ),
-        ),
       ],
     );
   }
@@ -2526,8 +2512,11 @@ class ProgressPage extends StatelessWidget {
     return PageShell(
       palette: p,
       title: s.progressTitle,
-      subtitle: s.progressSubtitle,
       children: [
+        // مهام اليوم أولًا كما في تطبيقات الحفظ الناجحة؛ النسبة
+        // ملخص ثانوي مضغوط بعدها لا بطاقة عملاقة قبل الفعل.
+        const _HifzSection(),
+        const SizedBox(height: 16),
         FutureBuilder<LocalState>(
           future: LocalStateController.instance.load(),
           builder: (context, snap) {
@@ -2545,7 +2534,7 @@ class ProgressPage extends StatelessWidget {
                     child: Text(
                       s.percentLabel((fraction * 100).toStringAsFixed(1)),
                       style: TextStyle(
-                        fontSize: 64,
+                        fontSize: 40,
                         fontWeight: FontWeight.w900,
                         color: p.primary,
                       ),
@@ -2575,8 +2564,6 @@ class ProgressPage extends StatelessWidget {
             );
           },
         ),
-        const SizedBox(height: 16),
-        const _HifzSection(),
         const SizedBox(height: 16),
         _MutashabihatSection(palette: p),
         const SizedBox(height: 16),
@@ -2819,13 +2806,10 @@ class _WorshipPageState extends State<WorshipPage> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final mode = widget.mode;
-    final onThemeChanged = widget.onThemeChanged;
     final s = context.strings;
     return PageShell(
       palette: p,
       title: s.worshipTitle,
-      subtitle: s.worshipSubtitle,
       children: [
         PrayerTimesCard(
           latitude: _location.latitude,
@@ -2841,70 +2825,6 @@ class _WorshipPageState extends State<WorshipPage> {
             text: p.text,
             muted: p.muted,
           ),
-        ),
-        const SizedBox(height: 16),
-        HijriCard(
-          palette: HijriPalette(
-            surface: p.surface,
-            primary: p.primary,
-            accent: p.accent,
-            text: p.text,
-            muted: p.muted,
-          ),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => HijriPage(
-                palette: HijriPalette(
-                  surface: p.surface,
-                  primary: p.primary,
-                  accent: p.accent,
-                  text: p.text,
-                  muted: p.muted,
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        LocationPickerCard(
-          initialChoice: _location,
-          store: const SharedPrefsLocationChoiceStore(),
-          palette: LocationPalette(
-            surface: p.surface,
-            primary: p.primary,
-            accent: p.accent,
-            text: p.text,
-            muted: p.muted,
-          ),
-          onChanged: (choice) async {
-            setState(() => _location = choice);
-            await _rescheduleNotifications();
-          },
-        ),
-        const SizedBox(height: 16),
-        NotificationSettingsCard(
-          settings: _notifSettings,
-          permissionGranted: _notifPermission,
-          onRequestPermission: () async {
-            try {
-              // زر صريح: force حتى بعد رفض سابق في الجلسة.
-              await _notifPort.requestPermissions(
-                exactAlarm: true,
-                force: true,
-              );
-            } catch (e) {
-              debugPrint('تعذّر طلب إذن الإشعارات: $e');
-            }
-            await _refreshNotifPermission();
-            await _rescheduleNotifications();
-          },
-          onChanged: (settings) {
-            setState(() => _notifSettings = settings);
-            _notifApplyFuture = _applyNotifSettings(
-              settings,
-              ++_notifApplyGeneration,
-            );
-          },
         ),
         const SizedBox(height: 16),
         const AdhkarView(),
@@ -2981,32 +2901,83 @@ class _WorshipPageState extends State<WorshipPage> {
             );
           },
         ),
-        const SizedBox(height: 20),
-        Text(
-          s.themeTitle,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: p.text,
+        const SizedBox(height: 16),
+        HijriCard(
+          palette: HijriPalette(
+            surface: p.surface,
+            primary: p.primary,
+            accent: p.accent,
+            text: p.text,
+            muted: p.muted,
+          ),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => HijriPage(
+                palette: HijriPalette(
+                  surface: p.surface,
+                  primary: p.primary,
+                  accent: p.accent,
+                  text: p.text,
+                  muted: p.muted,
+                ),
+              ),
+            ),
           ),
         ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
+        const SizedBox(height: 16),
+        // الموقع والتنبيهات إعداد لا فعل يومي: مطوية كما في
+        // ختمة، تُفتح عند الحاجة ولا تزاحم الصلاة والأذكار.
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: Text(
+            s.worshipLocation,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: p.text,
+            ),
+          ),
           children: [
-            for (final entry in [
-              (AppThemeMode.dawn, s.themeDawn),
-              (AppThemeMode.night, s.themeNight),
-              (AppThemeMode.paper, s.themePaper),
-              (AppThemeMode.contrast, s.themeContrast),
-              (AppThemeMode.contrastDark, s.themeContrastDark),
-            ])
-              ChoiceChip(
-                label: Text(entry.$2),
-                selected: mode == entry.$1,
-                onSelected: (_) => onThemeChanged(entry.$1),
+            LocationPickerCard(
+              initialChoice: _location,
+              store: const SharedPrefsLocationChoiceStore(),
+              palette: LocationPalette(
+                surface: p.surface,
+                primary: p.primary,
+                accent: p.accent,
+                text: p.text,
+                muted: p.muted,
               ),
+              onChanged: (choice) async {
+                setState(() => _location = choice);
+                await _rescheduleNotifications();
+              },
+            ),
+            const SizedBox(height: 16),
+            NotificationSettingsCard(
+              settings: _notifSettings,
+              permissionGranted: _notifPermission,
+              onRequestPermission: () async {
+                try {
+                  // زر صريح: force حتى بعد رفض سابق في الجلسة.
+                  await _notifPort.requestPermissions(
+                    exactAlarm: true,
+                    force: true,
+                  );
+                } catch (e) {
+                  debugPrint('تعذّر طلب إذن الإشعارات: $e');
+                }
+                await _refreshNotifPermission();
+                await _rescheduleNotifications();
+              },
+              onChanged: (settings) {
+                setState(() => _notifSettings = settings);
+                _notifApplyFuture = _applyNotifSettings(
+                  settings,
+                  ++_notifApplyGeneration,
+                );
+              },
+            ),
           ],
         ),
       ],
