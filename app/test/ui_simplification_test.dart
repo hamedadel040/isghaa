@@ -217,4 +217,98 @@ void main() {
       expect(find.text('صفحة ١٠ من ٦٠٤'), findsOneWidget);
     });
   });
+
+  group('إصلاحات لقطات إعادة التصميم (2026-12-21)', () {
+    testWidgets('أول فتح: ترحيب واحد وفعل تسميع رئيسي واحد', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await LanguageController.instance.setLanguage(AppLanguage.ar);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AppLanguageScope(
+            language: AppLanguage.ar,
+            child: LocalizedDirectionality(
+              language: AppLanguage.ar,
+              child: Scaffold(
+                body: HomePage(palette: Palette.dawn, onGo: (_) {}),
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final s = AppStrings.ar;
+      // ترحيب البطاقة وحده، بلا «أهلًا بك» ثانية فوقه.
+      expect(find.text(s.onboardingTitle), findsOneWidget);
+      expect(find.text(s.homeTitle), findsNothing);
+      // فعل رئيسي واحد: «ابدأ أول تسميع» بلا نية يوم وزرها.
+      expect(find.byKey(const ValueKey('onboardingStart')), findsOneWidget);
+      expect(find.text(s.homeIntentionTitle), findsNothing);
+      expect(find.text(s.homeStartTasmee), findsNothing);
+      // بعد التخطي تعود ترويسة الرئيسية ونية اليوم وزرها.
+      await tester.tap(find.byKey(const ValueKey('onboardingSkip')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(s.onboardingTitle), findsNothing);
+      expect(find.text(s.homeTitle), findsOneWidget);
+      expect(find.text(s.homeIntentionTitle), findsOneWidget);
+      expect(find.text(s.homeStartTasmee), findsOneWidget);
+    });
+
+    testWidgets('المصحف: تبويب سطر واحد، بلا شرح إملاء، شبكة مكثفة', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await LanguageController.instance.setLanguage(AppLanguage.ar);
+      await tester.runAsync(QuranData.load);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AppLanguageScope(
+            language: AppLanguage.ar,
+            child: LocalizedDirectionality(
+              language: AppLanguage.ar,
+              child: Scaffold(body: MushafPage(palette: Palette.dawn)),
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      // «الصفحات» سطر واحد لا ينكسر، وبلا أيقونة اختيار تزاحمه.
+      final segmented = tester.widget<SegmentedButton<int>>(
+        find.byType(SegmentedButton<int>),
+      );
+      expect(segmented.showSelectedIcon, isFalse);
+      expect(tester.getSize(find.text('الصفحات')).height, lessThan(30));
+      // لا شرح إملاء ثابت تحت البحث.
+      expect(find.textContaining('الإملاء من لوحة مفاتيح'), findsNothing);
+      // شبكة مكثفة: بلاطة أضيق وأقصر، وصفحة ٢٠ داخل الشاشة.
+      final grid = tester.widget<SliverGrid>(find.byType(SliverGrid));
+      final delegate =
+          grid.gridDelegate as SliverGridDelegateWithMaxCrossAxisExtent;
+      expect(delegate.maxCrossAxisExtent, 72);
+      expect(delegate.mainAxisExtent, 90);
+      expect(find.text('٢٠'), findsOneWidget);
+      expect(tester.getRect(find.text('٢٠')).bottom, lessThanOrEqualTo(844));
+    });
+
+    test('تنبيه AI مختصر مع بقاء المعنى القانوني باللغات الثلاث', () {
+      final ar = AppStrings.ar.tasmeeDisclaimer;
+      expect(ar, contains('قد يخطئ'));
+      expect(ar, contains('ليس بديلًا عن معلم متقن مجاز'));
+      expect(ar.length, lessThan(110));
+      expect(AppStrings.en.tasmeeDisclaimer, contains('can make mistakes'));
+      expect(
+        AppStrings.en.tasmeeDisclaimer,
+        contains('not a substitute for a qualified, certified teacher'),
+      );
+      expect(AppStrings.id.tasmeeDisclaimer, contains('bisa keliru'));
+      expect(AppStrings.id.tasmeeDisclaimer, contains('bukan pengganti guru'));
+    });
+  });
 }

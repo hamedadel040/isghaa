@@ -393,11 +393,17 @@ class OnboardingCard extends StatefulWidget {
     required this.onStartTasmee,
     this.store = const SharedPrefsOnboardingStore(),
     this.applyProfile = applyOnboardingProfile,
+    this.onVisibilityChanged,
   });
 
   /// ينقل المستخدم لقسم التسميع (يُستدعى بعد حفظ «رآها»).
   final VoidCallback onStartTasmee;
   final OnboardingStore store;
+
+  /// يُبلَّغ عند ظهور البطاقة واختفائها حتى تخفي الرئيسية
+  /// ترحيبها وزر تسميعها المكررين أثناء أول فتح (فعل رئيسي
+  /// واحد)، ويعودا بعد التخطي/البدء/إنهاء الإعداد.
+  final ValueChanged<bool>? onVisibilityChanged;
 
   /// تطبيق الاختيارات على الخطط؛ قابل للاستبدال في الاختبارات.
   final Future<OnboardingApplyResult> Function(OnboardingProfile profile)
@@ -431,7 +437,10 @@ class _OnboardingCardState extends State<OnboardingCard> {
     widget.store
         .hasSeen()
         .then((seen) {
-          if (mounted && !seen) setState(() => _visible = true);
+          if (mounted && !seen) {
+            setState(() => _visible = true);
+            widget.onVisibilityChanged?.call(true);
+          }
         })
         .catchError((Object _) {
           // فشل القراءة: لا بطاقة، حتى لا تعلق في وجه أحد.
@@ -439,7 +448,9 @@ class _OnboardingCardState extends State<OnboardingCard> {
   }
 
   void _dismiss() {
+    final wasVisible = _visible;
     setState(() => _visible = false);
+    if (wasVisible) widget.onVisibilityChanged?.call(false);
     // الحفظ أفضل-جهد: فشله لا يعيد البطاقة في هذه الجلسة.
     widget.store.markSeen().catchError((Object _) {});
   }

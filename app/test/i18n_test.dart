@@ -271,14 +271,22 @@ void main() {
       // Mushaf tab renders its loaded state inside the fake-async test.
       await tester.runAsync(() => QuranData.load());
       await tester.pumpWidget(const MuaalemApp());
-      await tester.pump(const Duration(milliseconds: 400));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
 
-      expect(find.text('أهلًا بك'), findsOneWidget);
+      // أول فتح: ترحيب البطاقة وحده بلا «أهلًا بك» مكررة فوقه؛
+      // بعد التخطي تعود ترويسة الرئيسية.
+      expect(find.text('أهلًا بك في إصغاء'), findsOneWidget);
+      expect(find.text('أهلًا بك'), findsNothing);
       expect(find.text('الرئيسية'), findsOneWidget);
       expect(
-        Directionality.of(tester.element(find.text('أهلًا بك'))),
+        Directionality.of(tester.element(find.text('أهلًا بك في إصغاء'))),
         TextDirection.rtl,
       );
+      await tester.tap(find.byKey(const ValueKey('onboardingSkip')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('أهلًا بك'), findsOneWidget);
 
       await controller.setLanguage(AppLanguage.en);
       await tester.pump(const Duration(milliseconds: 400));

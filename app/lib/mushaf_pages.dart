@@ -339,19 +339,20 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
           ),
         ),
         SliverGrid.builder(
-          // حدّ أقصى لعرض البلاطة بدل 4 أعمدة ثابتة: على التابلت
-          // كانت البلاطة ~300dp، وعلى الهاتف تبقى 4 أعمدة كما
-          // كانت. الحدّ يكبر مع تكبير الخط حتى لا يفيض اسم
-          // السورة داخل بلاطة صغيرة عند 200%.
+          // حدّ أقصى لعرض البلاطة بدل أعمدة ثابتة، مكثّفًا:
+          // هاتف 390 يعرض 5 أعمدة وصفوفًا أقصر (نحو 20+ صفحة
+          // في الشاشة بدل 12 ببطاقات عملاقة)، والتابلت أعمدة
+          // أكثر لا بلاطات ~300dp. الحدّ يكبر مع تكبير الخط
+          // حتى لا يفيض اسم السورة داخل بلاطة صغيرة عند 200%.
           gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent:
-                96 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
+                72 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
             // ارتفاع صريح ينمو مع الخط: نسبة عرض ثابتة كانت تفيض
-            // بعمود البلاطة 34dp عند 200% (رقم+سورة+آية مكبّرة).
+            // بعمود البلاطة عند 200% (رقم+سورة+آية مكبّرة).
             mainAxisExtent:
-                116 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
+                90 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
           ),
           itemCount: widget.data.pageCount,
           itemBuilder: (context, index) {
@@ -360,7 +361,7 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
             final surah = widget.data.surah(surahNumber);
             return Material(
               color: p.surface,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(14),
               // بلاطة الصفحة زر واحد بتسمية كاملة لقارئ الشاشة.
               child: Semantics(
                 button: true,
@@ -377,15 +378,15 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
                 onTap: () => _open(context, page),
                 child: ExcludeSemantics(
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(14),
                     onTap: () => _open(context, page),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 10,
+                        horizontal: 4,
+                        vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: p.accent.withValues(alpha: 0.22),
                         ),
@@ -396,7 +397,7 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
                           Text(
                             context.digits(page),
                             style: TextStyle(
-                              fontSize: 20,
+                              fontSize: 17,
                               fontWeight: FontWeight.w800,
                               color: p.primary,
                             ),
@@ -410,7 +411,7 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: p.text),
+                            style: TextStyle(fontSize: 11, color: p.text),
                           ),
                           Text(
                             s.fmt(s.ayahLabelTemplate, {'ayah': ayah}),
@@ -419,7 +420,7 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
                             // لقارئ الشاشة في Semantics أعلاه.
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, color: p.muted),
+                            style: TextStyle(fontSize: 10, color: p.muted),
                           ),
                         ],
                       ),

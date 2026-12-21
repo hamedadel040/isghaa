@@ -748,22 +748,26 @@ class PageShell extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
           children: [
-            AccessibleHeading(
-              title,
-              style: TextStyle(
-                fontSize: 30,
-                fontWeight: FontWeight.w800,
-                color: palette.text,
+            // عنوان فارغ = لا ترويسة (الرئيسية أثناء ترحيب أول
+            // فتح: عنوان البطاقة هو الترحيب الوحيد، بلا تكرار).
+            if (title.isNotEmpty) ...[
+              AccessibleHeading(
+                title,
+                style: TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.w800,
+                  color: palette.text,
+                ),
               ),
-            ),
-            if (subtitle.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                style: TextStyle(fontSize: 15, color: palette.muted),
-              ),
+              if (subtitle.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  style: TextStyle(fontSize: 15, color: palette.muted),
+                ),
+              ],
+              const SizedBox(height: 16),
             ],
-            const SizedBox(height: 16),
             ...children,
           ],
         ),
@@ -816,76 +820,95 @@ class SoftCard extends StatelessWidget {
   }
 }
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.palette, required this.onGo});
 
   final Palette palette;
   final ValueChanged<int> onGo;
 
   @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  /// أثناء ترحيب أول فتح: لا «أهلًا بك» ثانية فوق «أهلًا بك في
+  /// إصغاء»، ولا زر تسميع ثانٍ في نية اليوم — فعل رئيسي واحد
+  /// هو «ابدأ أول تسميع». يعودان فور تخطي البطاقة/البدء منها.
+  bool _onboardingVisible = false;
+
+  @override
   Widget build(BuildContext context) {
-    final p = palette;
+    final p = widget.palette;
     final s = context.strings;
     return PageShell(
       palette: p,
-      title: s.homeTitle,
-      subtitle: s.homeSubtitle,
+      title: _onboardingVisible ? '' : s.homeTitle,
+      subtitle: _onboardingVisible ? '' : s.homeSubtitle,
       children: [
         // ترحيب أول فتح فقط؛ يختفي نهائيًا بعد التخطي أو البدء منه.
-        OnboardingCard(onStartTasmee: () => onGo(2)),
-        Container(
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
-            gradient: LinearGradient(
-              // alpha لا يقل عن 0.88: عند 0.72 يهبط نص التدرج تحت
-              // 4.5:1 في dawn/night/paper مهما كان لون النص.
-              colors: [p.primary, p.primary.withValues(alpha: 0.88)],
-              begin: AlignmentDirectional.topEnd,
-              end: AlignmentDirectional.bottomStart,
+        OnboardingCard(
+          onStartTasmee: () => widget.onGo(2),
+          onVisibilityChanged: (visible) {
+            if (mounted && visible != _onboardingVisible) {
+              setState(() => _onboardingVisible = visible);
+            }
+          },
+        ),
+        if (!_onboardingVisible) ...[
+          Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(28),
+              gradient: LinearGradient(
+                // alpha لا يقل عن 0.88: عند 0.72 يهبط نص التدرج تحت
+                // 4.5:1 في dawn/night/paper مهما كان لون النص.
+                colors: [p.primary, p.primary.withValues(alpha: 0.88)],
+                begin: AlignmentDirectional.topEnd,
+                end: AlignmentDirectional.bottomStart,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.homeIntentionTitle,
+                  style: TextStyle(
+                    color: onColorFor(p.primary).withValues(alpha: 0.85),
+                    fontSize: 14,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  s.homeIntentionBody,
+                  style: TextStyle(
+                    color: onColorFor(p.primary),
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: () => widget.onGo(2),
+                  icon: const Icon(Icons.mic),
+                  label: Text(s.homeStartTasmee),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.accent,
+                    foregroundColor: onColorFor(p.accent),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                s.homeIntentionTitle,
-                style: TextStyle(
-                  color: onColorFor(p.primary).withValues(alpha: 0.85),
-                  fontSize: 14,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                s.homeIntentionBody,
-                style: TextStyle(
-                  color: onColorFor(p.primary),
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: () => onGo(2),
-                icon: const Icon(Icons.mic),
-                label: Text(s.homeStartTasmee),
-                style: FilledButton.styleFrom(
-                  backgroundColor: p.accent,
-                  foregroundColor: onColorFor(p.accent),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 14,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
+          const SizedBox(height: 16),
+        ],
         _ContinueReadingCard(palette: p),
         const SizedBox(height: 16),
         Row(
@@ -894,7 +917,7 @@ class HomePage extends StatelessWidget {
               child: SoftCard(
                 palette: p,
                 // الورد وخطته في قسم العبادة، لا فهرس المصحف.
-                onTap: () => onGo(4),
+                onTap: () => widget.onGo(4),
                 child: _MiniStat(
                   palette: p,
                   icon: Icons.menu_book_outlined,
@@ -907,7 +930,7 @@ class HomePage extends StatelessWidget {
             Expanded(
               child: SoftCard(
                 palette: p,
-                onTap: () => onGo(3),
+                onTap: () => widget.onGo(3),
                 child: _MiniStat(
                   palette: p,
                   icon: Icons.insights_outlined,
@@ -1384,17 +1407,13 @@ class _MushafPageState extends State<MushafPage> {
                               // موضع الإدخال شبه غير مرئي على الخلفية.
                               // التسمية قصيرة («بحث») حتى لا تُقصّ في
                               // الحقل الضيق، والتعليمة الكاملة hint يلفّ
-                              // حتى 3 أسطر؛ helper بلا سقف أسطر حتى لا
-                              // يُقصّ تنبيه الخصوصية عند خط 200%.
+                              // حتى 3 أسطر. لا helper شرح إملاء ثابت
+                              // تحت الحقل (زائد بصريًا)؛ إفصاح إملاء
+                              // لوحة المفاتيح في الخصوصية والبحث
+                              // الموحد (كارت جلسة) وlegal.dart.
                               labelText: s.commonSearch,
                               hintText: s.mushafSearchHint,
                               hintMaxLines: 3,
-                              helperText: 'الإملاء من لوحة مفاتيح جهازك؛ التطبيق لا يسجّل صوتك.'
-                                  .tr(context.language),
-                              helperStyle: TextStyle(
-                                color: p.muted,
-                                height: 1.5,
-                              ),
                               prefixIcon: const Icon(Icons.search),
                               filled: true,
                               fillColor: p.surface,
@@ -1509,23 +1528,25 @@ class _MushafPageState extends State<MushafPage> {
                         children: [
                           if (searching) const SizedBox(height: 8),
                           SegmentedButton<int>(
+                            // بلا أيقونة اختيار تزاحم النص فتكسر
+                            // «الصفحات» سطرين في مقطع ضيق؛ التسمية
+                            // سطر واحد يُصغَّر عند الحاجة (كنمط
+                            // محدد اللغة)، والاختيار بلون المقطع.
+                            showSelectedIcon: false,
                             segments: [
-                              ButtonSegment(
-                                value: 3,
-                                label: Text(s.mushafTabPages),
-                              ),
-                              ButtonSegment(
-                                value: 0,
-                                label: Text(s.mushafTabSurahs),
-                              ),
-                              ButtonSegment(
-                                value: 1,
-                                label: Text(s.mushafTabJuz),
-                              ),
-                              ButtonSegment(
-                                value: 2,
-                                label: Text(s.mushafTabBookmarks),
-                              ),
+                              for (final (value, label) in [
+                                (3, s.mushafTabPages),
+                                (0, s.mushafTabSurahs),
+                                (1, s.mushafTabJuz),
+                                (2, s.mushafTabBookmarks),
+                              ])
+                                ButtonSegment(
+                                  value: value,
+                                  label: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(label, maxLines: 1),
+                                  ),
+                                ),
                             ],
                             selected: {_tab},
                             onSelectionChanged: (s) {
