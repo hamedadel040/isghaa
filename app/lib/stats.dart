@@ -15,6 +15,20 @@
 //   (والتراجع عنه يحذف آخر تسجيل مطابق)، فتظهر آيات الورد في
 //   الإحصاء اليومي من يوم تفعيل هذا الربط. الإنجازات الأقدم منه
 //   تبقى في الإجمالي فقط، بلا اختراع تواريخ لها.
+// - جلسات التسميع: إنهاء جلسة فيها تقييم فعلي أو دقيقة فأكثر
+//   يُسجَّل [StatsKind.session] مرة واحدة من main.dart عند
+//   onFinished (آياتها المقيّمة لا تدخل مجموع آيات الفترة، فلا
+//   تُحسب مرتين مع حفظ/مراجعة خطة الحفظ).
+// - الاختبارات: تُشتق من سجل النتائج القائم نفسه
+//   (quiz.dart، مفتاح isghaa.quiz_history.v1، آخر ١٠٠ جلسة)
+//   بلا تسجيل ثانٍ، فلا عدّ مزدوج ولا مصدرين يختلفان، وتظهر
+//   جلسات سابقة لتفعيل الربط بتاريخها الحقيقي.
+// - الأذكار: كل ضغطة عدّاد فعلية تزيد حدث اليوم الواحد
+//   [StatsKind.adhkar] (تكرارات، وإتمام فئة عند اكتمالها) عبر
+//   [incrementDailyStatsEvent]؛ إعادة ذكر بعد تصفير تُحسب
+//   تكرارات جديدة لأنها قيلت فعلًا، والقفز/التصفير لا يُحسبان.
+//   الاختبارات والأذكار محليتان فقط ولا تُزامَنان (انظر
+//   plan_stats_sync.dart).
 //
 // الفترات نوافذ متدحرجة متماثلة حتى تكون المقارنة عادلة:
 // أسبوع = آخر ٧ أيام مقابل الـ٧ التي قبلها، وشهر = آخر ٣٠ يومًا
@@ -44,6 +58,12 @@ enum StatsKind {
 
   /// جلسة تسميع/تحليل.
   session,
+
+  /// جلسة اختبار منتهية (مشتقة من سجل النتائج، محلية فقط).
+  quiz,
+
+  /// أذكار اليوم (تكرارات وفئات مكتملة، محلية فقط).
+  adhkar,
 }
 
 extension StatsKindLabel on StatsKind {
@@ -52,6 +72,8 @@ extension StatsKindLabel on StatsKind {
     StatsKind.wird => 'ورد',
     StatsKind.review => 'مراجعة',
     StatsKind.session => 'جلسة تسميع',
+    StatsKind.quiz => 'اختبار',
+    StatsKind.adhkar => 'أذكار',
   };
 
   String labelFor(AppLanguage language) => arabicLabel.tr(language);
@@ -83,7 +105,9 @@ DateTime? _parseDate(Object? raw) {
 }
 
 /// نشاط واحد في يوم واحد. [ayahs] آياته، و[count] عدد الجلسات/
-/// المراجعات، و[minutes] مدته إن عُرفت.
+/// المراجعات/الفئات المكتملة، و[minutes] مدته إن عُرفت،
+/// و[items] وحداته غير الآيات (أسئلة اختبار أو تكرارات أذكار)،
+/// و[correct] صوابها إن كان لها صواب (أسئلة الاختبار).
 class StatsEvent {
   StatsEvent({
     required DateTime date,
@@ -91,9 +115,14 @@ class StatsEvent {
     this.ayahs = 0,
     this.count = 1,
     this.minutes = 0,
+    this.items = 0,
+    this.correct = 0,
   }) : date = statsDateOnly(date) {
-    if (ayahs < 0 || count < 0 || minutes < 0) {
-      throw ArgumentError('ayahs, count and minutes must be >= 0');
+    if (ayahs < 0 || count < 0 || minutes < 0 || items < 0 || correct < 0) {
+      throw ArgumentError('stats counts must be >= 0');
+    }
+    if (correct > items) {
+      throw ArgumentError('correct must not exceed items');
     }
   }
 
@@ -102,9 +131,12 @@ class StatsEvent {
   final int ayahs;
   final int count;
   final int minutes;
+  final int items;
+  final int correct;
 
   /// حدث صفري بالكامل ليس نشاطًا (بيانات تالفة/مصنوعة).
-  bool get isZero => ayahs == 0 && count == 0 && minutes == 0;
+  bool get isZero =>
+      ayahs == 0 && count == 0 && minutes == 0 && items == 0 && correct == 0;
 
   Map<String, dynamic> toJson() => {
     'date': _formatDate(date),
@@ -112,6 +144,10 @@ class StatsEvent {
     'ayahs': ayahs,
     'count': count,
     'minutes': minutes,
+    // صفراهما يُحذفان: سجل قديم بلا الحقلين يبقى كما هو نصيًا،
+    // وإصدار أقدم يقرأ سجلًا جديدًا يتجاهلهما (لا ينهار).
+    if (items > 0) 'items': items,
+    if (correct > 0) 'correct': correct,
   };
 
   static StatsEvent? fromJson(Object? json) {
@@ -121,14 +157,21 @@ class StatsEvent {
     final ayahs = json['ayahs'];
     final count = json['count'];
     final minutes = json['minutes'];
+    // غيابهما سجل قديم قبل الاختبارات/الأذكار: صفر لا رفض.
+    final items = json['items'] ?? 0;
+    final correct = json['correct'] ?? 0;
     if (date == null ||
         kind == null ||
         ayahs is! int ||
         count is! int ||
         minutes is! int ||
+        items is! int ||
+        correct is! int ||
         ayahs > 100000 ||
         count > 10000 ||
-        minutes > 100000) {
+        minutes > 100000 ||
+        items > 1000000 ||
+        correct > items) {
       return null;
     }
     try {
@@ -138,6 +181,8 @@ class StatsEvent {
         ayahs: ayahs,
         count: count,
         minutes: minutes,
+        items: items,
+        correct: correct,
       );
     } on ArgumentError {
       return null;
@@ -151,10 +196,13 @@ class StatsEvent {
       other.kind == kind &&
       other.ayahs == ayahs &&
       other.count == count &&
-      other.minutes == minutes;
+      other.minutes == minutes &&
+      other.items == items &&
+      other.correct == correct;
 
   @override
-  int get hashCode => Object.hash(date, kind, ayahs, count, minutes);
+  int get hashCode =>
+      Object.hash(date, kind, ayahs, count, minutes, items, correct);
 }
 
 /// إجماليات غير مؤرخة من الحالة المحلية الحالية.
@@ -528,13 +576,144 @@ Future<bool> removeLastStatsEvent({
   return removed;
 }
 
+/// زيادة حدث اليوم الواحد من نوعه بدل إلحاق حدث لكل ضغطة:
+/// أذكار اليوم حدث واحد تزيد تكراراته (وإتمام فئاته) مع كل
+/// ضغطة عدّاد فعلية، فلا يمتلئ السجل بآلاف الأسطر ولا يُعدّ
+/// النشاط نفسه مرتين. زيادة صفرية لا تكتب شيئًا.
+Future<void> incrementDailyStatsEvent({
+  required DateTime date,
+  required StatsKind kind,
+  int ayahs = 0,
+  int count = 0,
+  int minutes = 0,
+  int items = 0,
+  int correct = 0,
+  StatsLogStore? store,
+}) {
+  if (ayahs == 0 && count == 0 && minutes == 0 && items == 0 && correct == 0) {
+    return Future<void>.value();
+  }
+  final effective = store ?? SharedPrefsStatsLogStore();
+  final day = statsDateOnly(date);
+  return _enqueueStatsLogOp(() async {
+    final log = await effective.load();
+    final index = log.entries.lastIndexWhere(
+      (e) => e.kind == kind && e.date == day,
+    );
+    if (index < 0) {
+      log.append(
+        StatsEvent(
+          date: day,
+          kind: kind,
+          ayahs: ayahs,
+          count: count,
+          minutes: minutes,
+          items: items,
+          correct: correct,
+        ),
+      );
+    } else {
+      final old = log.entries[index];
+      log.entries[index] = StatsEvent(
+        date: day,
+        kind: kind,
+        ayahs: old.ayahs + ayahs,
+        count: old.count + count,
+        minutes: old.minutes + minutes,
+        items: old.items + items,
+        correct: old.correct + correct,
+      );
+    }
+    await effective.save(log);
+  });
+}
+
+/// حدث جلسة تسميع منتهية، أو null إن لم يحدث نشاط فعلي
+/// (فتح وإنهاء فورًا بلا تقييم آية ولا دقيقة): جلسة فارغة لا
+/// تصنع يوم نشاط ولا سلسلة. آياتها المقيّمة للعرض في الجلسات
+/// فقط ولا تدخل مجموع آيات الفترة (انظر _totalsBetween)، فلا
+/// تُحسب مرتين مع حفظ/مراجعة خطة الحفظ إن قيّمها بعدها.
+StatsEvent? tasmeeSessionStatsEvent({
+  required DateTime date,
+  required int markedAyahs,
+  required Duration elapsed,
+}) {
+  final minutes = elapsed.inMinutes;
+  if (markedAyahs <= 0 && minutes <= 0) return null;
+  return StatsEvent(
+    date: date,
+    kind: StatsKind.session,
+    ayahs: markedAyahs < 0 ? 0 : markedAyahs,
+    count: 1,
+    minutes: minutes < 0 ? 0 : minutes,
+  );
+}
+
 /// مفاتيح خطتَي الورد والحفظ كما يحفظهما main.dart حاليًا.
 /// إن تغيّرت هناك يجب تحديثها هنا (اقتران موثّق، لا خفي).
 const statsWirdPlanPrefsKey = 'isghaa_wird_plan';
 const statsHifzPlanPrefsKey = 'isghaa_hifz_plan';
 
+/// مفتاح سجل نتائج الاختبارات كما يحفظه quiz.dart
+/// (`SharedPrefsQuizScoreStore`). الاشتقاق هنا يقرأ JSON
+/// مباشرة بدل استيراد quiz.dart: quiz يستورد adhkar وadhkar
+/// يستورد هذا الملف لتسجيل تكراراته، فالاستيراد المباشر
+/// دورة. الحقول المقروءة وحدودها مرآة QuizResultRecord.
+const statsQuizHistoryPrefsKey = 'isghaa.quiz_history.v1';
+
+/// أحداث الاختبارات مشتقة من سجل النتائج القائم: جلسة واحدة
+/// لكل سجل منتهٍ بتاريخه، بلا تسجيل ثانٍ في سجل النشاط فلا
+/// عدّ مزدوج. سجل تالف/مستحيل يُتخطى وحده.
+List<StatsEvent> statsEventsFromQuizHistoryJson(String? raw) {
+  if (raw == null || raw.isEmpty) return const [];
+  try {
+    final json = jsonDecode(raw);
+    if (json is! Map<String, dynamic> || json['v'] != 1) return const [];
+    final records = json['records'];
+    if (records is! List) return const [];
+    final events = <StatsEvent>[];
+    // سقف السجل نفسه (١٠٠) من الأحدث: أقدم منها لا يبقى في
+    // التاريخ أصلًا فلا يُخترع له حدث.
+    for (final entry in records.take(100)) {
+      if (entry is! Map<String, dynamic>) continue;
+      final finishedAt = entry['finishedAt'];
+      final questionCount = entry['questionCount'];
+      final correctCount = entry['correctCount'];
+      final duration = entry['durationSeconds'];
+      final date = finishedAt is String ? DateTime.tryParse(finishedAt) : null;
+      if (date == null ||
+          date.year < 2000 ||
+          date.year > 2100 ||
+          questionCount is! int ||
+          correctCount is! int ||
+          questionCount < 1 ||
+          questionCount > 1000 ||
+          correctCount < 0 ||
+          correctCount > questionCount) {
+        continue;
+      }
+      events.add(
+        StatsEvent(
+          date: date,
+          kind: StatsKind.quiz,
+          count: 1,
+          minutes: duration is int && duration >= 0 && duration <= 86400
+              ? duration ~/ 60
+              : 0,
+          items: questionCount,
+          correct: correctCount,
+        ),
+      );
+    }
+    return events;
+  } catch (_) {
+    return const [];
+  }
+}
+
 /// تحميل كل البيانات المحلية للإحصاءات: LocalState + خطة الورد +
-/// أحداث خطة الحفظ + سجل النشاط. كل مصدر غائب/تالف يُتخطى بهدوء.
+/// أحداث خطة الحفظ + سجل النشاط + اختبارات مشتقة من سجل
+/// النتائج. كل مصدر غائب/تالف يُتخطى بهدوء.
 Future<StatsData> loadLocalStatsData({
   LocalStore? localStore,
   StatsLogStore? statsLogStore,
@@ -548,9 +727,12 @@ Future<StatsData> loadLocalStatsData({
     safePrefsString(prefs, statsHifzPlanPrefsKey),
   );
   final log = await (statsLogStore ?? SharedPrefsStatsLogStore()).load();
+  final quizEvents = statsEventsFromQuizHistoryJson(
+    safePrefsString(prefs, statsQuizHistoryPrefsKey),
+  );
   return StatsData(
     snapshot: StatsSnapshot.fromLocalState(local).withWirdPlan(wirdPlan),
-    events: [...hifzEvents, ...log.entries],
+    events: [...hifzEvents, ...log.entries, ...quizEvents],
   );
 }
 
@@ -583,6 +765,11 @@ class StatsTotals {
     this.reviews = 0,
     this.sessions = 0,
     this.minutes = 0,
+    this.quizzes = 0,
+    this.quizQuestions = 0,
+    this.quizCorrect = 0,
+    this.adhkarCategories = 0,
+    this.adhkarRepetitions = 0,
     this.activeDays = 0,
   });
 
@@ -591,7 +778,16 @@ class StatsTotals {
   final int reviewAyahs;
   final int reviews;
   final int sessions;
+
+  /// دقائق جلسات التسميع وحدها (مدة الاختبار لا تدخلها).
   final int minutes;
+  final int quizzes;
+  final int quizQuestions;
+  final int quizCorrect;
+
+  /// فئات أذكار أُتمّت وتكرارات قيلت فعلًا بضغطات العدّاد.
+  final int adhkarCategories;
+  final int adhkarRepetitions;
 
   /// أيام فيها أي نشاط.
   final int activeDays;
@@ -646,6 +842,9 @@ class StatsReport {
   double? get totalAyahsDelta =>
       _delta(totals.totalAyahs, previousTotals.totalAyahs);
   double? get sessionsDelta => _delta(totals.sessions, previousTotals.sessions);
+  double? get quizzesDelta => _delta(totals.quizzes, previousTotals.quizzes);
+  double? get adhkarDelta =>
+      _delta(totals.adhkarRepetitions, previousTotals.adhkarRepetitions);
   double? get activeDaysDelta =>
       _delta(totals.activeDays, previousTotals.activeDays);
 }
@@ -661,12 +860,16 @@ StatsTotals _totalsBetween(
   var reviews = 0;
   var sessions = 0;
   var minutes = 0;
+  var quizzes = 0;
+  var quizQuestions = 0;
+  var quizCorrect = 0;
+  var adhkarCategories = 0;
+  var adhkarRepetitions = 0;
   final active = <DateTime>{};
   for (final e in events) {
     if (e.date.isBefore(from) || e.date.isAfter(to)) continue;
     // حدث صفري بالكامل ليس نشاطًا: لا يصنع يومًا نشطًا من لا شيء.
-    if (e.ayahs > 0 || e.count > 0 || e.minutes > 0) active.add(e.date);
-    minutes += e.minutes;
+    if (!e.isZero) active.add(e.date);
     switch (e.kind) {
       case StatsKind.memorized:
         memorized += e.ayahs;
@@ -677,6 +880,14 @@ StatsTotals _totalsBetween(
         reviews += e.count;
       case StatsKind.session:
         sessions += e.count;
+        minutes += e.minutes;
+      case StatsKind.quiz:
+        quizzes += e.count;
+        quizQuestions += e.items;
+        quizCorrect += e.correct;
+      case StatsKind.adhkar:
+        adhkarCategories += e.count;
+        adhkarRepetitions += e.items;
     }
   }
   return StatsTotals(
@@ -686,6 +897,11 @@ StatsTotals _totalsBetween(
     reviews: reviews,
     sessions: sessions,
     minutes: minutes,
+    quizzes: quizzes,
+    quizQuestions: quizQuestions,
+    quizCorrect: quizCorrect,
+    adhkarCategories: adhkarCategories,
+    adhkarRepetitions: adhkarRepetitions,
     activeDays: active.length,
   );
 }
@@ -737,8 +953,7 @@ int statsStreakDays(List<StatsEvent> events, DateTime today) {
   final tomorrow = todayDate.add(const Duration(days: 1));
   final days = {
     for (final e in events)
-      if ((e.ayahs > 0 || e.count > 0 || e.minutes > 0) &&
-          !e.date.isAfter(tomorrow))
+      if (!e.isZero && !e.date.isAfter(tomorrow))
         e.date.isAfter(todayDate) ? todayDate : e.date,
   };
   var cursor = todayDate;

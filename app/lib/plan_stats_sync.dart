@@ -17,7 +17,9 @@
 ///   إحصاءات خطة الحفظ المشتقة (أحداثها ونطاقاتها) تسافر مع
 ///   الخطة نفسها ولا تُنسخ هنا حتى لا تُحسب مرتين.
 /// - العائلة وإعدادات التطبيق والأذكار والورد والتسجيلات خارج
-///   النطاق كما كانت.
+///   النطاق كما كانت. أحداث الاختبارات والأذكار في سجل النشاط
+///   محلية فقط: لا تدخل لقطة المزامنة (قيد kind خادميًا لا
+///   يعرفهما أصلًا) وتبقى في `preserved`، وصفّ بعيد بهما يُرفض.
 ///
 /// حدود معلنة:
 /// - المرحلة الموسّعة لاحقة للأساسية ومستقلة الفشل عنها: إن
@@ -673,6 +675,9 @@ class SafeStatsDay {
     }
     final date = _parseDate(raw['date']);
     final kind = StatsKind.values.asNameMap()[raw['kind']];
+    // الاختبارات والأذكار محليتان فقط: صفّ بعيد بهما لا يصنعه
+    // خادم سليم (قيد kind) ولا يُقبل حقنًا في السجل المحلي.
+    if (kind == StatsKind.quiz || kind == StatsKind.adhkar) return null;
     final ayahs = raw['ayahs'];
     final count = raw['count'];
     final minutes = raw['minutes'];
@@ -790,6 +795,10 @@ class SafeStatsSnapshot {
 
     final sums = <String, SafeStatsDay>{};
     for (final entry in entries) {
+      // محليتان فقط: لا تُزامَنان وتبقيان في preserved أدناه.
+      if (entry.kind == StatsKind.quiz || entry.kind == StatsKind.adhkar) {
+        continue;
+      }
       if (!inWindow(entry.date)) continue;
       final key = '${_formatDate(entry.date)}:${entry.kind.name}';
       final existing = sums[key];

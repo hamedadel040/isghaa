@@ -327,6 +327,25 @@ class _StatsPageState extends State<StatsPage> {
             _deltaLabel(report.sessionsDelta),
           ),
           const SizedBox(height: DsSpacing.sm),
+          summaryCard(
+            'اختبارات الفترة'.tr(context.language),
+            '{0} اختبارًا — {1} من {2} سؤالًا صحيحًا'.trf(context.language, [
+              report.totals.quizzes,
+              report.totals.quizCorrect,
+              report.totals.quizQuestions,
+            ]),
+            _deltaLabel(report.quizzesDelta),
+          ),
+          const SizedBox(height: DsSpacing.sm),
+          summaryCard(
+            'أذكار الفترة'.tr(context.language),
+            '{0} تكرارًا — {1} فئة مكتملة'.trf(context.language, [
+              report.totals.adhkarRepetitions,
+              report.totals.adhkarCategories,
+            ]),
+            _deltaLabel(report.adhkarDelta),
+          ),
+          const SizedBox(height: DsSpacing.sm),
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             title: Text(
@@ -343,13 +362,15 @@ class _StatsPageState extends State<StatsPage> {
                         : '${_dateLabel(bucket.start)} – ${_dateLabel(bucket.end)}',
                   ),
                   subtitle: Text(
-                    'حفظ {0} — ورد {1} — مراجعة {2} آية ({3} مرة) — {4} جلسة'
+                    'حفظ {0} — ورد {1} — مراجعة {2} آية ({3} مرة) — {4} جلسة — {5} اختبارًا — {6} تكرار ذكر'
                         .trf(context.language, [
                           bucket.totals.memorizedAyahs,
                           bucket.totals.wirdAyahs,
                           bucket.totals.reviewAyahs,
                           bucket.totals.reviews,
                           bucket.totals.sessions,
+                          bucket.totals.quizzes,
+                          bucket.totals.adhkarRepetitions,
                         ]),
                   ),
                 ),
@@ -374,7 +395,7 @@ class _StatsPageState extends State<StatsPage> {
         ),
         const SizedBox(height: DsSpacing.lg),
         Text(
-          'حدود البيانات: الآيات المحفوظة إجمالًا بلا تواريخ في الحفظ المحلي، فالسلسلة الزمنية تأتي من خطة الحفظ وسجل النشاط. المحفوظ السابق لإنشاء خطة الحفظ يظهر كله في يوم إنشائها. كل شيء يُحسب على جهازك فقط.'
+          'حدود البيانات: الآيات المحفوظة إجمالًا بلا تواريخ في الحفظ المحلي، فالسلسلة الزمنية تأتي من خطة الحفظ وسجل النشاط وسجل نتائج الاختبارات. المحفوظ السابق لإنشاء خطة الحفظ يظهر كله في يوم إنشائها، وجلسات التسميع والأذكار تُحسب من أول تسجيل لها على هذا الجهاز. كل شيء يُحسب على جهازك فقط.'
               .tr(context.language),
           style: TextStyle(color: palette.muted),
         ),

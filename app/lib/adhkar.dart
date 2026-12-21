@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'i18n.dart';
 import 'safe_prefs.dart';
+import 'stats.dart' show StatsKind, StatsLogStore, incrementDailyStatsEvent;
 
 // الأذكار المحلية: صباح ومساء وبعد الصلاة من حصن المسلم،
 // عبر OpenDua dataset v0.0.5 (CC BY 4.0) — انظر assets/adhkar/SOURCE.md.
@@ -570,7 +571,13 @@ class MemoryAdhkarProgressStore implements AdhkarProgressStore {
 /// العدّادات تُستأنف من [store] إن كانت محفوظة اليوم نفسه وتُحفظ
 /// عند كل تفاعل، فإغلاق التطبيق لا يضيّع موضع التسبيح.
 class AdhkarView extends StatefulWidget {
-  const AdhkarView({super.key, this.data, this.store, this.clock});
+  const AdhkarView({
+    super.key,
+    this.data,
+    this.store,
+    this.clock,
+    this.statsLogStore,
+  });
 
   final AdhkarData? data;
 
@@ -579,6 +586,10 @@ class AdhkarView extends StatefulWidget {
 
   /// ساعة بديلة للاختبار (حدّ اليوم)؛ الافتراضي ساعة الجهاز.
   final DateTime Function()? clock;
+
+  /// مخزن سجل إحصاءات الأذكار اليومي؛ قابل للحقن للاختبارات.
+  /// محلي فقط ولا يُزامَن (انظر stats.dart).
+  final StatsLogStore? statsLogStore;
 
   @override
   State<AdhkarView> createState() => _AdhkarViewState();
@@ -903,17 +914,45 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
     unawaited(_pendingSave);
   }
 
-  void _interact(AdhkarCategory category, void Function(DhikrCounter) act) {
+  void _interact(
+    AdhkarCategory category,
+    void Function(DhikrCounter) act, {
+    bool countTap = false,
+  }) {
     _generation++;
+    var repetitions = 0;
+    var categoriesCompleted = 0;
     setState(() {
       _rollDayIfNeeded();
       // التفاعل نفسه اختيار للفئة: عبور منتصف الليل صفّر الاختيار
       // أعلاه، فبلا هذا يُحفظ موضع فئة المساء مثلًا بينما يعود
       // فتح الشاشة لفئة الصباح الأولى كأن المستخدم لم يكن هنا.
       _selectedId = category.id;
-      act(_counterFor(category));
+      final counter = _counterFor(category);
+      final wasFinished = counter.finished;
+      act(counter);
+      // ضغطة عدّاد فعلية وحدها تُحسب تكرارًا في إحصاءات اليوم:
+      // القفز لذكر والتصفير لا يُحسبان، وضغطة على فئة مكتملة
+      // لا أثر لها فلا تُحسب، وإعادة ذكر بعد تصفير تُحسب من
+      // جديد لأنها قيلت فعلًا. إتمام الفئة يُحسب عند اكتمالها.
+      if (countTap && !wasFinished) {
+        repetitions = 1;
+        if (counter.finished) categoriesCompleted = 1;
+      }
     });
     _persist();
+    if (repetitions > 0) {
+      // الإحصاء تابع للتسبيح لا شرط له: فشله لا يعطّل العدّاد.
+      unawaited(
+        incrementDailyStatsEvent(
+          date: _now(),
+          kind: StatsKind.adhkar,
+          count: categoriesCompleted,
+          items: repetitions,
+          store: widget.statsLogStore,
+        ).catchError((Object _) {}),
+      );
+    }
   }
 
   void _select(AdhkarCategory category) {
@@ -1089,10 +1128,11 @@ class _AdhkarViewState extends State<AdhkarView> with WidgetsBindingObserver {
                 'repeat': counter.currentRepeat,
               }),
               hint: s.adhkarTapHint,
-              onTap: () => _interact(category, (c) => c.tap()),
+              onTap: () => _interact(category, (c) => c.tap(), countTap: true),
               child: ExcludeSemantics(
                 child: InkWell(
-                  onTap: () => _interact(category, (c) => c.tap()),
+                  onTap: () =>
+                      _interact(category, (c) => c.tap(), countTap: true),
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(

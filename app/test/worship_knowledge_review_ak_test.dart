@@ -10,6 +10,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/adhkar.dart';
+import 'package:muaalem_app/hadith.dart';
+import 'package:muaalem_app/tafsir.dart';
 import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/quiz.dart';
 import 'package:muaalem_app/quiz_page.dart';
@@ -98,6 +100,12 @@ void main() {
           store: MemoryQuizScoreStore(),
           quranLoader: () async => quran,
           adhkarLoader: () async => adhkar,
+          // بلا حقنهما تُقرأ الأصول الحقيقية داخل منطقة الزمن
+          // الوهمي فلا يكتمل التحميل ويعلّق pumpAndSettle.
+          hadithLoader: () async =>
+              HadithData.parse(File(hadithAssetPath).readAsStringSync()),
+          tafsirLoader: () async =>
+              TafsirData.parse(File(tafsirAssetPath).readAsStringSync()),
           seedFactory: () => 11,
         ),
       ),

@@ -50,7 +50,12 @@ import 'i18n.dart';
 import 'language_switcher.dart';
 import 'circles_page.dart';
 import 'stats.dart'
-    show StatsEvent, StatsKind, recordStatsEvent, removeLastStatsEvent;
+    show
+        StatsEvent,
+        StatsKind,
+        recordStatsEvent,
+        removeLastStatsEvent,
+        tasmeeSessionStatsEvent;
 import 'stats_page.dart';
 import 'riwayat_page.dart';
 import 'translation_page.dart';
@@ -2465,6 +2470,20 @@ class _TasmeePageState extends State<TasmeePage> {
     super.dispose();
   }
 
+  /// إنهاء جلسة تسميع يُسجَّل مرة واحدة في إحصاءات اليوم
+  /// (onFinished لا يُستدعى إلا عند الإنهاء الفعلي، والجلسة
+  /// الفارغة بلا تقييم ولا دقيقة لا تُسجَّل). فشل التسجيل لا
+  /// يعطّل شاشة الملخص.
+  void _recordTasmeeSession(TasmeeSummary summary) {
+    final event = tasmeeSessionStatsEvent(
+      date: DateTime.now(),
+      markedAyahs: summary.completedCount + summary.stumbledCount,
+      elapsed: summary.elapsed,
+    );
+    if (event == null) return;
+    unawaited(recordStatsEvent(event).catchError((Object _) {}));
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
@@ -2504,6 +2523,7 @@ class _TasmeePageState extends State<TasmeePage> {
                     recordingController: _recordingController,
                     analysisController: _analysisController,
                     sessionStore: const SharedPrefsTasmeeSessionStore(),
+                    onFinished: _recordTasmeeSession,
                     onAiAnalysisResult: feedAiResultToHifzPlan,
                     initialRiwaya: _initialRiwaya,
                     initialSurahNumber: widget.initialSurahNumber,

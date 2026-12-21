@@ -454,6 +454,10 @@ void main() {
             store: MemoryQuizScoreStore(),
             quranLoader: () async => quran,
             adhkarLoader: () async => adhkar,
+            // بلا حقنهما تُقرأ الأصول الحقيقية داخل منطقة الزمن
+            // الوهمي فلا يكتمل التحميل ويعلّق pumpAndSettle.
+            hadithLoader: () async => syntheticHadith(8),
+            tafsirLoader: () async => syntheticTafsir(),
             seedFactory: () => 7,
           ),
         ),

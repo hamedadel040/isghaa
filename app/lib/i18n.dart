@@ -4994,6 +4994,12 @@ const Map<String, String> kEnglishUi = {
   'جلسات محدودة مشرفة قبل الاعتماد الكامل':
       'Limited supervised sessions before full accreditation',
   'جلسات ومراجعات الفترة': 'Period sessions and reviews',
+  'اختبار': 'Quiz',
+  'اختبارات الفترة': 'Period quizzes',
+  '{0} اختبارًا — {1} من {2} سؤالًا صحيحًا':
+      '{0} quizzes — {1} of {2} questions correct',
+  'أذكار الفترة': 'Period adhkar',
+  '{0} تكرارًا — {1} فئة مكتملة': '{0} repetitions — {1} completed categories',
   'جلسة تسميع': 'Tasmee session',
   'جلسة جديدة بنفس الإعدادات': 'New session with same settings',
   'جنوب': 'South',
@@ -5013,7 +5019,7 @@ const Map<String, String> kEnglishUi = {
   'حدث خطأ غير متوقع.': 'An unexpected error occurred.',
   'حدث خطأ في خادم التحليل ({0}).':
       'An error occurred in the analysis server ({0}).',
-  'حدود البيانات: الآيات المحفوظة إجمالًا بلا تواريخ في الحفظ المحلي، فالسلسلة الزمنية تأتي من خطة الحفظ وسجل النشاط. المحفوظ السابق لإنشاء خطة الحفظ يظهر كله في يوم إنشائها. كل شيء يُحسب على جهازك فقط.': 'Data limits: total memorized ayahs have no dates in local storage, so the time series comes from the memorization plan and activity log. Memorization from before the plan was created all appears on its creation day. Everything is calculated on your device only.',
+  'حدود البيانات: الآيات المحفوظة إجمالًا بلا تواريخ في الحفظ المحلي، فالسلسلة الزمنية تأتي من خطة الحفظ وسجل النشاط وسجل نتائج الاختبارات. المحفوظ السابق لإنشاء خطة الحفظ يظهر كله في يوم إنشائها، وجلسات التسميع والأذكار تُحسب من أول تسجيل لها على هذا الجهاز. كل شيء يُحسب على جهازك فقط.': 'Data limits: total memorized ayahs have no dates in local storage, so the time series comes from the memorization plan, activity log, and quiz results history. Memorization from before the plan was created all appears on its creation day, and tasmee sessions and adhkar count from their first recording on this device. Everything is calculated on your device only.',
   'حدود هذه الحاسبة': 'Limits of this calculator',
   'حديث رقم {0} {1} {2}': 'Hadith number {0} {1} {2}',
   'حذف': 'Delete',
@@ -5034,7 +5040,7 @@ const Map<String, String> kEnglishUi = {
   'حظر محلي': 'Local block',
   'حفص عن عاصم': 'Hafs from Asim',
   'حفظ': 'Save',
-  'حفظ {0} — ورد {1} — مراجعة {2} آية ({3} مرة) — {4} جلسة': 'Memorization {0} — wird {1} — review {2} ayahs ({3} times) — {4} sessions',
+  'حفظ {0} — ورد {1} — مراجعة {2} آية ({3} مرة) — {4} جلسة — {5} اختبارًا — {6} تكرار ذكر': 'Memorization {0} — wird {1} — review {2} ayahs ({3} times) — {4} sessions — {5} quizzes — {6} dhikr repetitions',
   'حفظ البلاغ محليًا': 'Save report locally',
   'حفظ جديد': 'New memorization',
   'حفظ جديد + مراجعة (آيات)': 'New memorization + review (ayahs)',
@@ -6850,6 +6856,12 @@ const Map<String, String> kIndonesianUi = {
   'جلسات محدودة مشرفة قبل الاعتماد الكامل':
       'Sesi terbatas yang diawasi sebelum akreditasi penuh',
   'جلسات ومراجعات الفترة': 'Sesi dan ulangan periode',
+  'اختبار': 'Kuis',
+  'اختبارات الفترة': 'Kuis periode',
+  '{0} اختبارًا — {1} من {2} سؤالًا صحيحًا':
+      '{0} kuis — {1} dari {2} soal benar',
+  'أذكار الفترة': 'Zikir periode',
+  '{0} تكرارًا — {1} فئة مكتملة': '{0} pengulangan — {1} kategori selesai',
   'جلسة تسميع': 'Sesi setoran',
   'جلسة جديدة بنفس الإعدادات': 'Sesi baru dengan pengaturan yang sama',
   'جنوب': 'Selatan',
@@ -6871,7 +6883,7 @@ const Map<String, String> kIndonesianUi = {
   'حدث خطأ غير متوقع.': 'Terjadi kesalahan tak terduga.',
   'حدث خطأ في خادم التحليل ({0}).':
       'Terjadi kesalahan di server analisis ({0}).',
-  'حدود البيانات: الآيات المحفوظة إجمالًا بلا تواريخ في الحفظ المحلي، فالسلسلة الزمنية تأتي من خطة الحفظ وسجل النشاط. المحفوظ السابق لإنشاء خطة الحفظ يظهر كله في يوم إنشائها. كل شيء يُحسب على جهازك فقط.': 'Batas data: total ayat yang dihafal tidak memiliki tanggal dalam penyimpanan lokal, jadi deret waktu berasal dari rencana hafalan dan catatan aktivitas. Hafalan dari sebelum rencana dibuat semuanya muncul pada hari pembuatannya. Semuanya dihitung hanya di perangkat Anda.',
+  'حدود البيانات: الآيات المحفوظة إجمالًا بلا تواريخ في الحفظ المحلي، فالسلسلة الزمنية تأتي من خطة الحفظ وسجل النشاط وسجل نتائج الاختبارات. المحفوظ السابق لإنشاء خطة الحفظ يظهر كله في يوم إنشائها، وجلسات التسميع والأذكار تُحسب من أول تسجيل لها على هذا الجهاز. كل شيء يُحسب على جهازك فقط.': 'Batas data: total ayat yang dihafal tidak memiliki tanggal dalam penyimpanan lokal, jadi deret waktu berasal dari rencana hafalan, catatan aktivitas, dan riwayat hasil kuis. Hafalan dari sebelum rencana dibuat semuanya muncul pada hari pembuatannya, dan sesi tasmi serta zikir dihitung sejak pencatatan pertamanya di perangkat ini. Semuanya dihitung hanya di perangkat Anda.',
   'حدود هذه الحاسبة': 'Batas kalkulator ini',
   'حديث رقم {0} {1} {2}': 'Hadis nomor {0} {1} {2}',
   'حذف': 'Hapus',
@@ -6892,8 +6904,7 @@ const Map<String, String> kIndonesianUi = {
   'حظر محلي': 'Blokir lokal',
   'حفص عن عاصم': 'Hafs dari \'Ashim',
   'حفظ': 'Simpan',
-  'حفظ {0} — ورد {1} — مراجعة {2} آية ({3} مرة) — {4} جلسة':
-      'Hafalan {0} — wirid {1} — ulangan {2} ayat ({3} kali) — {4} sesi',
+  'حفظ {0} — ورد {1} — مراجعة {2} آية ({3} مرة) — {4} جلسة — {5} اختبارًا — {6} تكرار ذكر': 'Hafalan {0} — wirid {1} — ulangan {2} ayat ({3} kali) — {4} sesi — {5} kuis — {6} pengulangan zikir',
   'حفظ البلاغ محليًا': 'Simpan laporan secara lokal',
   'حفظ جديد': 'Hafalan baru',
   'حفظ جديد + مراجعة (آيات)': 'Hafalan baru + ulangan (ayat)',

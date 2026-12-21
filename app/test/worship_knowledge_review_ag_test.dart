@@ -14,6 +14,7 @@ import 'package:muaalem_app/quran_data.dart';
 import 'package:muaalem_app/quiz.dart';
 import 'package:muaalem_app/quiz_page.dart';
 import 'package:muaalem_app/smart_reminders.dart';
+import 'package:muaalem_app/tafsir.dart';
 import 'package:muaalem_app/tajweed.dart';
 import 'package:muaalem_app/volunteers.dart';
 
@@ -381,6 +382,12 @@ void main() {
           store: _FailingQuizStore(),
           quranLoader: () async => quran,
           adhkarLoader: () async => adhkar,
+          // بلا حقنهما تُقرأ الأصول الحقيقية داخل منطقة الزمن
+          // الوهمي فلا يكتمل التحميل ويعلّق pumpAndSettle.
+          hadithLoader: () async =>
+              HadithData.parse(File(hadithAssetPath).readAsStringSync()),
+          tafsirLoader: () async =>
+              TafsirData.parse(File(tafsirAssetPath).readAsStringSync()),
           seedFactory: () => 7,
         ),
       ),

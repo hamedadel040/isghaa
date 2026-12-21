@@ -823,6 +823,43 @@ List<_Block> _reportBlocks({
       ),
     );
   }
+  // الاختبارات والأذكار: الأولى مشتقة من سجل النتائج، والثانية
+  // تكرارات عدّاد مسجلة محليًا؛ كلتاهما بلا عدّ مزدوج مع الآيات.
+  blocks.add(const _Block(_BlockKind.heading, 'الاختبارات والأذكار'));
+  if (hasKindInPeriod(StatsKind.quiz)) {
+    blocks.add(
+      _Block(
+        _BlockKind.body,
+        'اختبارات الفترة: ${pdfArabicDigits(totals.quizzes)} اختبارًا، '
+        'صحيحها ${pdfArabicDigits(totals.quizCorrect)} من '
+        '${pdfArabicDigits(totals.quizQuestions)} سؤالًا.',
+      ),
+    );
+  } else {
+    blocks.add(
+      const _Block(
+        _BlockKind.body,
+        'اختبارات الفترة: لا اختبارات منتهية مؤرخة في هذه الفترة.',
+      ),
+    );
+  }
+  if (hasKindInPeriod(StatsKind.adhkar)) {
+    blocks.add(
+      _Block(
+        _BlockKind.body,
+        'أذكار الفترة: ${pdfArabicDigits(totals.adhkarRepetitions)} '
+        'تكرارًا بعدّاد التطبيق، وفئات مكتملة '
+        '${pdfArabicDigits(totals.adhkarCategories)}.',
+      ),
+    );
+  } else {
+    blocks.add(
+      const _Block(
+        _BlockKind.body,
+        'أذكار الفترة: لا تكرارات مسجلة بعدّاد التطبيق في هذه الفترة.',
+      ),
+    );
+  }
   if (data.hasDatedHistory) {
     blocks.add(
       _Block(
@@ -865,7 +902,9 @@ List<_Block> _reportBlocks({
           'ورد ${pdfArabicDigits(bucket.totals.wirdAyahs)}، '
           'مراجعة ${pdfArabicDigits(bucket.totals.reviewAyahs)} آية '
           '(${pdfArabicDigits(bucket.totals.reviews)} مرة)، '
-          '${pdfArabicDigits(bucket.totals.sessions)} جلسة.',
+          '${pdfArabicDigits(bucket.totals.sessions)} جلسة، '
+          '${pdfArabicDigits(bucket.totals.quizzes)} اختبارًا، '
+          '${pdfArabicDigits(bucket.totals.adhkarRepetitions)} تكرار ذكر.',
         ),
       );
     }
