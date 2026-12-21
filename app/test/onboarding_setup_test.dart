@@ -273,24 +273,39 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('onboardingSetup')));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('خطوة ١ من ٣'), findsOneWidget);
+      expect(find.textContaining('خطوة ١ من ٤'), findsOneWidget);
+      // سؤال واحد في الشاشة: الهدف وحده، بلا مستوى معه.
+      expect(find.text('هدف الحفظ'), findsOneWidget);
+      expect(find.text('مستواك ووقتك اليومي'), findsNothing);
+      expect(find.byKey(const ValueKey('onboardingProgress')), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('onboardingGoal-fullFromFatiha')),
       );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.ensureVisible(find.byKey(const ValueKey('onboardingNext')));
+      await tester.tap(find.byKey(const ValueKey('onboardingNext')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('خطوة ٢ من ٤'), findsOneWidget);
+      expect(find.text('مستواك ووقتك اليومي'), findsOneWidget);
+      expect(find.text('هدف الحفظ'), findsNothing);
       await tester.tap(
         find.byKey(const ValueKey('onboardingLevel-intermediate')),
       );
       await tester.pump(const Duration(milliseconds: 100));
 
+      await tester.ensureVisible(find.byKey(const ValueKey('onboardingNext')));
       await tester.tap(find.byKey(const ValueKey('onboardingNext')));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('خطوة ٢ من ٣'), findsOneWidget);
+      expect(find.textContaining('خطوة ٣ من ٤'), findsOneWidget);
       expect(find.textContaining('التصحيح الذكي لحفص فقط'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('onboardingRiwaya-warsh')));
       await tester.pump(const Duration(milliseconds: 100));
 
+      await tester.ensureVisible(find.byKey(const ValueKey('onboardingNext')));
       await tester.tap(find.byKey(const ValueKey('onboardingNext')));
       await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('خطوة ٤ من ٤'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('onboardingWird-twoPages')));
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(find.byKey(const ValueKey('onboardingNext')));
@@ -349,7 +364,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const ValueKey('onboardingSetup')));
       await tester.pump(const Duration(milliseconds: 300));
-      for (var i = 0; i < 3; i++) {
+      for (var i = 0; i < 4; i++) {
         await tester.ensureVisible(
           find.byKey(const ValueKey('onboardingNext')),
         );
@@ -385,8 +400,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const ValueKey('onboardingGoal-none')));
       await tester.pump(const Duration(milliseconds: 100));
+      await tester.ensureVisible(find.byKey(const ValueKey('onboardingNext')));
       await tester.tap(find.byKey(const ValueKey('onboardingNext')));
       await tester.pump(const Duration(milliseconds: 300));
+      // «بلا خطة» يتجاوز سؤال المستوى: الرواية خطوة ٢ من ٣.
+      expect(find.textContaining('خطوة ٢ من ٣'), findsOneWidget);
+      expect(find.text('مستواك ووقتك اليومي'), findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('onboardingNext')));
       await tester.tap(find.byKey(const ValueKey('onboardingNext')));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const ValueKey('onboardingWird-none')));
@@ -398,7 +418,9 @@ void main() {
       expect(find.text('حُفظت اختياراتك'), findsOneWidget);
     });
 
-    testWidgets('«بلا خطة حفظ الآن» يخفي المستوى', (tester) async {
+    testWidgets('سؤال واحد كل خطوة، والتخطي ظاهر، والرجوع يعمل', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         _harness(
           OnboardingCard(onStartTasmee: _noop, store: MemoryOnboardingStore()),
@@ -407,10 +429,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const ValueKey('onboardingSetup')));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('مستواك ووقتك اليومي'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('onboardingGoal-none')));
-      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('هدف الحفظ'), findsOneWidget);
       expect(find.text('مستواك ووقتك اليومي'), findsNothing);
+      expect(find.byKey(const ValueKey('onboardingSkipSetup')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('onboardingNext')));
+      await tester.tap(find.byKey(const ValueKey('onboardingNext')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('مستواك ووقتك اليومي'), findsOneWidget);
+      expect(find.text('هدف الحفظ'), findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('onboardingBack')));
+      await tester.tap(find.byKey(const ValueKey('onboardingBack')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('هدف الحفظ'), findsOneWidget);
     });
 
     testWidgets('التدفق بالإنجليزية LTR', (tester) async {
@@ -424,11 +454,15 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('onboardingSetup')));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Memorization goal'), findsOneWidget);
-      expect(find.textContaining('Step 1 of 3'), findsOneWidget);
+      expect(find.textContaining('Step 1 of 4'), findsOneWidget);
       expect(
         Directionality.of(find.text('Memorization goal').evaluate().single),
         TextDirection.ltr,
       );
+      await tester.ensureVisible(find.byKey(const ValueKey('onboardingNext')));
+      await tester.tap(find.byKey(const ValueKey('onboardingNext')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('Step 2 of 4'), findsOneWidget);
       await tester.ensureVisible(find.byKey(const ValueKey('onboardingNext')));
       await tester.tap(find.byKey(const ValueKey('onboardingNext')));
       await tester.pump(const Duration(milliseconds: 300));
@@ -486,6 +520,7 @@ void main() {
 
       await tapKey(tester, 'onboardingSetup');
       await tapKey(tester, 'onboardingGoal-juzAmma');
+      await tapKey(tester, 'onboardingNext');
       await tapKey(tester, 'onboardingLevel-advanced');
       await tapKey(tester, 'onboardingNext');
       await tapKey(tester, 'onboardingRiwaya-warsh');

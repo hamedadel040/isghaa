@@ -254,6 +254,13 @@ class SurahIndex {
     if (identical(_loading, future)) _loading = null;
   }
 
+  /// للاختبارات: تحميل بدأ في منطقة زمن وهمي لاختبار سابق قد
+  /// لا يكتمل أبدًا في الاختبار التالي فيعلّق كل من يشاركه.
+  static void clearCacheForTesting() {
+    _cached = null;
+    _loading = null;
+  }
+
   static Future<SurahIndex> _load() async {
     final raw = await rootBundle.loadString('assets/quran/surah_index.json');
     try {
@@ -382,6 +389,14 @@ class QuranData {
     _generation++;
     _cached?.releaseDerivedCaches();
     _cached = null;
+  }
+
+  /// للاختبارات: كفهرس السور — تحميل معلّق من منطقة اختبار
+  /// سابق لا يُشارَك، وإلا علّق فتح التسميع في الاختبار التالي.
+  static void clearCacheForTesting() {
+    _generation++;
+    _cached = null;
+    _loading = null;
   }
 
   /// إسقاط نسخ البحث المشتقة وحدها دون نص الآيات الأصلي.

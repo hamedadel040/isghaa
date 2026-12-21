@@ -13,6 +13,7 @@ import 'package:muaalem_app/content_packs_page.dart';
 import 'package:muaalem_app/i18n.dart';
 import 'package:muaalem_app/main.dart';
 import 'package:muaalem_app/onboarding.dart';
+import 'package:muaalem_app/quran_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void _noop() {}
@@ -22,6 +23,11 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    QuranData.clearCacheForTesting();
+    SurahIndex.clearCacheForTesting();
+    // تحميل asset بدأ في منطقة اختبار سابق يبقى معلّقًا في كاش
+    // rootBundle فيعلّق كل تحميل لاحق لنفس الملف.
+    rootBundle.clear();
   });
 
   tearDown(() async {
@@ -96,6 +102,12 @@ void main() {
     await LanguageController.instance.setLanguage(AppLanguage.ar);
     await pumpApp(tester);
 
+    // بعد اختبارات سابقة في الملف قد تتأخر بطاقة الترحيب/تحميل
+    // بيانات التسميع عن ضخّات pumpApp الثابتة: انتظر الزر فعلًا
+    // قبل النقر بدل نقر موضع لم يظهر بعد.
+    await pumpUntilFound(tester, find.byKey(const ValueKey('onboardingStart')));
+    await tester.ensureVisible(find.byKey(const ValueKey('onboardingStart')));
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.byKey(const ValueKey('onboardingStart')));
     await pumpUntilFound(tester, find.text('جلسة تسميع جديدة'));
 

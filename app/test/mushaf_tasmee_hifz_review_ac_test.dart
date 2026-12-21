@@ -24,7 +24,7 @@ void main() {
     expect(AppStrings.id.mushafAyahTapHint, contains('tafsir'));
   });
 
-  testWidgets('قارئ الصفحات بلا مضيف موضع: لا زر آية ميت قابل للتركيز', (
+  testWidgets('قارئ الصفحات: ضغط الآية يفتح إجراءاتها لا زر ميت', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 2400);
@@ -34,18 +34,14 @@ void main() {
       MaterialApp(home: MushafPageReaderPage(data: data, initialPage: 1)),
     );
     await tester.pump();
-    // InkWell الآية نفسها (أزرار العلامات حية بحق ولا تدخل هنا).
-    final ayahInkWell = tester.widget<InkWell>(
-      find.ancestor(
-        of: find.textContaining(data.surah(1).verses.first),
-        matching: find.byType(InkWell),
-      ),
-    );
-    expect(
-      ayahInkWell.onTap,
-      isNull,
-      reason: 'آية بلا onPosition لا تكون زرًا صامتًا',
-    );
+    // الصفحة المتصلة: لا أيقونات بجانب الآيات، والضغط على نص
+    // الآية (أولها أعلى يمين RTL) يفتح ورقة الإجراءات.
+    expect(find.byIcon(Icons.bookmark_border), findsNothing);
+    final textRect = tester.getRect(find.byType(ContinuousAyahText).first);
+    await tester.tapAt(textRect.topRight + const Offset(-24, 24));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ayah-action-bookmark')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ayah-action-tafsir')), findsOneWidget);
   });
 
   testWidgets('مهام الحفظ: حالة الإنجاز في تسمية النطاق الدلالية', (

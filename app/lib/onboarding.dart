@@ -417,7 +417,9 @@ class OnboardingCard extends StatefulWidget {
 class _OnboardingCardState extends State<OnboardingCard> {
   bool _visible = false;
 
-  /// 0 ترحيب، 1 هدف+مستوى، 2 رواية، 3 ورد، 4 ملخص الإنهاء.
+  /// 0 ترحيب، 1 هدف، 2 مستوى، 3 رواية، 4 ورد، 5 ملخص الإنهاء.
+  /// سؤال واحد في كل خطوة (مرجع Duolingo) بلا ضغط: التخطي
+  /// ظاهر دائمًا، و«بلا خطة حفظ» يتجاوز سؤال المستوى.
   int _step = 0;
   bool _busy = false;
   OnboardingApplyResult? _result;
@@ -491,7 +493,7 @@ class _OnboardingCardState extends State<OnboardingCard> {
       _result = result;
       _saveFailed = saveFailed;
       _applyFailed = applyFailed;
-      _step = 4;
+      _step = 5;
     });
   }
 
@@ -529,7 +531,7 @@ class _OnboardingCardState extends State<OnboardingCard> {
           padding: const EdgeInsets.all(18),
           child: switch (_step) {
             0 => _buildWelcome(context, s, scheme),
-            4 => _buildDone(context, s, scheme),
+            5 => _buildDone(context, s, scheme),
             _ => _buildStep(context, s, scheme),
           },
         ),
@@ -596,25 +598,145 @@ class _OnboardingCardState extends State<OnboardingCard> {
     );
   }
 
+  /// عدد الأسئلة المعروضة فعلًا: «بلا خطة حفظ» يلغي سؤال
+  /// المستوى فلا يظهر في العدّاد ولا في شريط التقدم.
+  int get _totalSteps => _goal == OnboardingGoal.none ? 3 : 4;
+
+  int get _displayStep =>
+      _goal == OnboardingGoal.none && _step > 2 ? _step - 1 : _step;
+
+  void _nextStep() {
+    if (_step == 1 && _goal == OnboardingGoal.none) {
+      setState(() => _step = 3);
+    } else if (_step < 4) {
+      setState(() => _step++);
+    } else {
+      _finish();
+    }
+  }
+
+  void _backStep() {
+    setState(() {
+      if (_step == 3 && _goal == OnboardingGoal.none) {
+        _step = 1;
+      } else if (_step > 1) {
+        _step--;
+      } else {
+        _step = 0;
+      }
+    });
+  }
+
+  /// خيار واحد كبير بعرض البطاقة: هدف لمس واسع وحالة اختيار
+  /// واضحة بحدّ ولون وعلامة، لا رقائق صغيرة مزدحمة.
+  Widget _option({
+    required String keyName,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    required ColorScheme scheme,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: DsSpacing.sm),
+      child: Material(
+        color: selected ? scheme.primaryContainer : scheme.surface,
+        borderRadius: DsRadius.card,
+        child: InkWell(
+          key: ValueKey(keyName),
+          onTap: _busy ? null : onTap,
+          borderRadius: DsRadius.card,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 56),
+            padding: const EdgeInsets.symmetric(
+              horizontal: DsSpacing.lg,
+              vertical: DsSpacing.md,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: DsRadius.card,
+              border: Border.all(
+                color: selected ? scheme.primary : scheme.outline,
+                width: selected ? 2 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: DsSpacing.md),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: scheme.onSurface,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildStep(BuildContext context, AppStrings s, ColorScheme scheme) {
+    final question = switch (_step) {
+      1 => s.onboardingGoalTitle,
+      2 => s.onboardingLevelTitle,
+      3 => s.tasmeeRiwaya,
+      _ => s.onboardingWirdTitle,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AccessibleHeading(
-          s.onboardingSetup,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: scheme.onSurface,
+        Row(
+          children: [
+            Expanded(
+              child: LiveRegionText(
+                s.fmt(s.onboardingStepTemplate, {
+                  'step': context.digits(_displayStep),
+                  'total': context.digits(_totalSteps),
+                }),
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            ),
+            Flexible(
+              child: TextButton(
+                key: const ValueKey('onboardingSkipSetup'),
+                onPressed: _busy ? null : _dismiss,
+                child: Text(
+                  s.onboardingSkipSetup,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: DsSpacing.sm),
+        ClipRRect(
+          borderRadius: DsRadius.button,
+          child: LinearProgressIndicator(
+            key: const ValueKey('onboardingProgress'),
+            value: _displayStep / _totalSteps,
+            minHeight: 8,
+            backgroundColor: scheme.surfaceContainerHighest,
           ),
         ),
-        const SizedBox(height: 6),
-        LiveRegionText(
-          s.fmt(s.onboardingStepTemplate, {
-            'step': context.digits(_step),
-            'total': context.digits(3),
-          }),
-          style: TextStyle(color: scheme.onSurfaceVariant),
+        const SizedBox(height: DsSpacing.xl),
+        AccessibleHeading(
+          question,
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            color: scheme.onSurface,
+            height: 1.45,
+          ),
         ),
         if (_step == 1) ...[
           const SizedBox(height: DsSpacing.sm),
@@ -622,122 +744,67 @@ class _OnboardingCardState extends State<OnboardingCard> {
             s.onboardingSetupIntro,
             style: TextStyle(color: scheme.onSurfaceVariant, height: 1.55),
           ),
-          const SizedBox(height: DsSpacing.lg),
-          Text(
-            s.onboardingGoalTitle,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: DsSpacing.sm),
-          Wrap(
-            spacing: DsSpacing.sm,
-            runSpacing: DsSpacing.sm,
-            children: [
-              for (final goal in OnboardingGoal.values)
-                ChoiceChip(
-                  key: ValueKey('onboardingGoal-${goal.name}'),
-                  label: Text(_goalLabel(s, goal)),
-                  selected: _goal == goal,
-                  onSelected: (_) => setState(() => _goal = goal),
-                ),
-            ],
-          ),
-          if (_goal != OnboardingGoal.none) ...[
-            const SizedBox(height: DsSpacing.lg),
-            Text(
-              s.onboardingLevelTitle,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: DsSpacing.sm),
-            Wrap(
-              spacing: DsSpacing.sm,
-              runSpacing: DsSpacing.sm,
-              children: [
-                for (final level in OnboardingLevel.values)
-                  ChoiceChip(
-                    key: ValueKey('onboardingLevel-${level.name}'),
-                    label: Text(
-                      '${_levelLabel(s, level)} · '
-                      '${s.fmt(s.onboardingLevelAmountTemplate, {'count': context.digits(level.ayahsPerDay)})}',
-                    ),
-                    selected: _level == level,
-                    onSelected: (_) => setState(() => _level = level),
-                  ),
-              ],
-            ),
-          ],
         ],
-        if (_step == 2) ...[
-          const SizedBox(height: DsSpacing.lg),
-          Text(
-            s.tasmeeRiwaya,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-          ),
+        const SizedBox(height: DsSpacing.lg),
+        if (_step == 1)
+          for (final goal in OnboardingGoal.values)
+            _option(
+              keyName: 'onboardingGoal-${goal.name}',
+              label: _goalLabel(s, goal),
+              selected: _goal == goal,
+              onTap: () => setState(() => _goal = goal),
+              scheme: scheme,
+            ),
+        if (_step == 2)
+          for (final level in OnboardingLevel.values)
+            _option(
+              keyName: 'onboardingLevel-${level.name}',
+              label:
+                  '${_levelLabel(s, level)} · '
+                  '${s.fmt(s.onboardingLevelAmountTemplate, {'count': context.digits(level.ayahsPerDay)})}',
+              selected: _level == level,
+              onTap: () => setState(() => _level = level),
+              scheme: scheme,
+            ),
+        if (_step == 3) ...[
+          for (final riwaya in OnboardingRiwaya.values)
+            _option(
+              keyName: 'onboardingRiwaya-${riwaya.name}',
+              label: riwaya.labelForLanguage(context.language),
+              selected: _riwaya == riwaya,
+              onTap: () => setState(() => _riwaya = riwaya),
+              scheme: scheme,
+            ),
           const SizedBox(height: DsSpacing.sm),
-          Wrap(
-            spacing: DsSpacing.sm,
-            runSpacing: DsSpacing.sm,
-            children: [
-              for (final riwaya in OnboardingRiwaya.values)
-                ChoiceChip(
-                  key: ValueKey('onboardingRiwaya-${riwaya.name}'),
-                  label: Text(riwaya.labelForLanguage(context.language)),
-                  selected: _riwaya == riwaya,
-                  onSelected: (_) => setState(() => _riwaya = riwaya),
-                ),
-            ],
-          ),
-          const SizedBox(height: DsSpacing.md),
           Text(
             s.onboardingRiwayaNote,
             style: TextStyle(color: scheme.onSurfaceVariant, height: 1.55),
           ),
         ],
-        if (_step == 3) ...[
-          const SizedBox(height: DsSpacing.lg),
-          Text(
-            s.onboardingWirdTitle,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        if (_step == 4)
+          for (final wird in OnboardingWird.values)
+            _option(
+              keyName: 'onboardingWird-${wird.name}',
+              label: _wirdLabel(context, wird),
+              selected: _wird == wird,
+              onTap: () => setState(() => _wird = wird),
+              scheme: scheme,
+            ),
+        const SizedBox(height: DsSpacing.md),
+        DsPrimaryButton(
+          key: const ValueKey('onboardingNext'),
+          label: _step < 4 ? s.commonNext : s.onboardingFinish,
+          onPressed: _busy ? null : _nextStep,
+        ),
+        const SizedBox(height: DsSpacing.sm),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: const ValueKey('onboardingBack'),
+            onPressed: _busy ? null : _backStep,
+            icon: Icon(context.language.backArrow, size: 18),
+            label: Text(s.commonBack),
           ),
-          const SizedBox(height: DsSpacing.sm),
-          Wrap(
-            spacing: DsSpacing.sm,
-            runSpacing: DsSpacing.sm,
-            children: [
-              for (final wird in OnboardingWird.values)
-                ChoiceChip(
-                  key: ValueKey('onboardingWird-${wird.name}'),
-                  label: Text(_wirdLabel(context, wird)),
-                  selected: _wird == wird,
-                  onSelected: (_) => setState(() => _wird = wird),
-                ),
-            ],
-          ),
-        ],
-        const SizedBox(height: DsSpacing.xl),
-        Wrap(
-          spacing: DsSpacing.sm,
-          runSpacing: DsSpacing.sm,
-          children: [
-            FilledButton(
-              key: const ValueKey('onboardingNext'),
-              onPressed: _busy
-                  ? null
-                  : () => _step < 3 ? setState(() => _step++) : _finish(),
-              child: Text(_step < 3 ? s.commonNext : s.onboardingFinish),
-            ),
-            OutlinedButton(
-              key: const ValueKey('onboardingBack'),
-              onPressed: _busy
-                  ? null
-                  : () => setState(() => _step = _step > 1 ? _step - 1 : 0),
-              child: Text(s.commonBack),
-            ),
-            TextButton(
-              key: const ValueKey('onboardingSkipSetup'),
-              onPressed: _busy ? null : _dismiss,
-              child: Text(s.onboardingSkipSetup),
-            ),
-          ],
         ),
       ],
     );

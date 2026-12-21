@@ -201,9 +201,7 @@ void main() {
     expect(find.textContaining('متشابهات سورة ٢ آية ٢٥٥'), findsOneWidget);
   });
 
-  testWidgets('أزرار علامة/محفوظ قارئ السورة تسمّي السورة والآية', (
-    tester,
-  ) async {
+  testWidgets('إجراءات آية قارئ السورة تسمّي السورة والآية', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
@@ -219,14 +217,14 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(
-      find.bySemanticsLabel(RegExp('إشارة مرجعية — .*الإخلاص.*١')),
-      findsWidgets,
-    );
-    expect(
-      find.bySemanticsLabel(RegExp('حفظت هذه الآية — .*الإخلاص.*١')),
-      findsWidgets,
-    );
+    // لا أيقونات بجانب الآيات في الصفحة المتصلة؛ الإجراءات في
+    // ورقة سفلية تفتح بضغط الآية وتسمّي موضعها.
+    final textRect = tester.getRect(find.byType(ContinuousAyahText).first);
+    await tester.tapAt(textRect.topRight + const Offset(-24, 24));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('الإخلاص'), findsWidgets);
+    expect(find.byKey(const ValueKey('ayah-action-bookmark')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ayah-action-memorized')), findsOneWidget);
     handle.dispose();
   });
 
@@ -235,11 +233,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: MushafPagesTab(data: data)),
-      ),
+      MaterialApp(home: MushafPageReaderPage(data: data, initialPage: 1)),
     );
     await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('mushaf-jump-page')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '9999');
     await tester.tap(find.text('افتح'));
     await tester.pump();

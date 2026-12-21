@@ -132,7 +132,11 @@ void main() {
         ),
       ),
     );
+    // نموذج الإنشاء في صفحته المستقلة (منطق ختمة).
+    await tester.tap(find.text('خطة ختمة جديدة'));
+    await tester.pumpAndSettle();
     // المقدار الافتراضي ٣٠ يومًا؛ رفعه خطوة إلى ٣١.
+    await tester.ensureVisible(find.byIcon(Icons.add_circle_outline));
     await tester.tap(find.byIcon(Icons.add_circle_outline));
     await tester.pump();
     expect(find.textContaining('٣١'), findsWidgets);

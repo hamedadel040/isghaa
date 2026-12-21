@@ -491,14 +491,18 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.bookmark_border), findsWidgets);
-    await tester.tap(find.byIcon(Icons.bookmark_border).first);
+    // الصفحة المتصلة بلا أيقونات آيات: ضغط أول آية يفتح
+    // الإجراءات، ومنها الإشارة المرجعية.
+    expect(find.byIcon(Icons.bookmark_border), findsNothing);
+    final textRect = tester.getRect(find.byType(ContinuousAyahText).first);
+    await tester.tapAt(textRect.topRight + const Offset(-24, 24));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ayah-action-bookmark')));
     await tester.pumpAndSettle();
     expect(
       controller.isBookmarked(const AyahPosition(surah: 1, ayah: 1)),
       isTrue,
     );
-    expect(find.byIcon(Icons.bookmark), findsOneWidget);
   });
 
   group('page jump parsing', () {
