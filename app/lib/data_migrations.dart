@@ -64,6 +64,8 @@ const Set<String> kMigrationExcludedKeys = {
   'isghaa.pre_restore_safety.v1',
   'isghaa.dev_endpoint.base_url.v1',
   'isghaa.dev_endpoint.api_key.v1',
+  'isghaa.trial_endpoint_api_key.v1',
+  'isghaa.trial_device_identity.v1',
   'isghaa.password_reset_pkce.v1',
   'isghaa.device_identity.v1',
   'isghaa.account_session.v1',

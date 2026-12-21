@@ -3,6 +3,7 @@ import 'dart:async' show Timer, unawaited;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'design_system.dart';
 import 'data_migrations.dart' show runLocalDataMigrationsAtStartup;
 import 'safe_prefs.dart';
 
@@ -747,7 +748,7 @@ class PageShell extends StatelessWidget {
     return SafeArea(
       child: ResponsiveContent(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+          padding: DsSpacing.page,
           children: [
             // عنوان فارغ = لا ترويسة (الرئيسية أثناء ترحيب أول
             // فتح: عنوان البطاقة هو الترحيب الوحيد، بلا تكرار).
@@ -767,7 +768,7 @@ class PageShell extends StatelessWidget {
                   style: TextStyle(fontSize: 15, color: palette.muted),
                 ),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: DsSpacing.lg),
             ],
             ...children,
           ],
@@ -790,35 +791,7 @@ class SoftCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final card = Material(
-      color: palette.surface,
-      borderRadius: BorderRadius.circular(24),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(24),
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
-            // حدّ accent شفاف (alpha 0.18) كان ~1.2:1 والسطح نفسه
-            // لا يفارق الخلفية إلا بـ1.08–1.12:1، فتذوب حدود
-            // البطاقة لضعيف البصر. muted الكامل ≥4.9:1 على
-            // الخلفية والسطح؛ وفي التباين العالي حدّ نصّي بسمك 2.
-            border: Border.all(
-              color: palette.background == palette.surface
-                  ? palette.text
-                  : palette.muted,
-              width: palette.background == palette.surface ? 2 : 1,
-            ),
-          ),
-          child: child,
-        ),
-      ),
-    );
-    if (onTap == null) return card;
-    return Semantics(button: true, child: MergeSemantics(child: card));
-  }
+  Widget build(BuildContext context) => DsCard(onTap: onTap, child: child);
 }
 
 class HomePage extends StatefulWidget {

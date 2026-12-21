@@ -149,12 +149,10 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('الاختيار من قسم الثيم في العبادة يُطبَّق ويُحفظ', (
+    testWidgets('لا مبدّل ثيم مكرر في العبادة؛ الاختيار من الإعدادات', (
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
-      // عرض واسع: غرض الاختبار الاختيار والحفظ، لا تخطيط العبادة
-      // (فيه فيض سابق في بطاقة الموقع على عرض هاتف، خارج هذا البند).
       tester.view.physicalSize = const Size(900, 2600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -162,26 +160,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('العبادة'));
       await tester.pump(const Duration(milliseconds: 800));
-      final chip = find.widgetWithText(ChoiceChip, 'تباين عالٍ داكن');
-      // تمرير يدوي محدود: scrollUntilVisible قد لا ينتهي مع محتوى
-      // العبادة الطويل المتحرك.
-      for (var i = 0; i < 30 && chip.evaluate().isEmpty; i++) {
-        await tester.drag(
-          find.byType(ListView).first,
-          const Offset(0, -500),
-          warnIfMissed: false,
-        );
-        await tester.pump(const Duration(milliseconds: 200));
-      }
-      expect(chip, findsOneWidget);
-      // الشريحة عند حافة الشاشة في قائمة العبادة الطويلة؛ نفعّل
-      // رد ندائها مباشرة (الغرض الاختيار والحفظ لا التمرير).
-      tester.widget<ChoiceChip>(chip).onSelected?.call(true);
-      await tester.pump(const Duration(milliseconds: 300));
-      final shell = tester.widget<HomeShell>(find.byType(HomeShell));
-      expect(shell.mode, AppThemeMode.contrastDark);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString(kThemePrefsKey), 'contrastDark');
+      // أُزيل مبدّل الثيم المكرر من العبادة في إعادة التصميم؛
+      // مكانه الوحيد الإعدادات (مختبَر في الاختبار التالي).
+      expect(find.widgetWithText(ChoiceChip, 'تباين عالٍ داكن'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

@@ -15,6 +15,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import 'zakat.dart';
+import 'design_system.dart';
 import 'i18n.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم
@@ -252,7 +253,7 @@ class _ZakatPageState extends State<ZakatPage> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: p.surface,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: DsRadius.card,
         border: Border.all(color: p.muted.withValues(alpha: 0.25)),
       ),
       child: child,
@@ -341,7 +342,7 @@ class _ZakatPageState extends State<ZakatPage> {
         labelStyle: TextStyle(color: p.muted),
         hintStyle: TextStyle(color: p.muted),
         helperStyle: TextStyle(color: p.muted),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+        border: OutlineInputBorder(borderRadius: DsRadius.input),
       ),
     );
   }
@@ -386,9 +387,7 @@ class _ZakatPageState extends State<ZakatPage> {
               hintText: 'مثال: جنيه'.tr(context.language),
               labelStyle: TextStyle(color: p.muted),
               hintStyle: TextStyle(color: p.muted),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
+              border: OutlineInputBorder(borderRadius: DsRadius.card),
             ),
           ),
           const SizedBox(height: 16),
@@ -533,7 +532,7 @@ class _ZakatPageState extends State<ZakatPage> {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: p.primary.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: DsRadius.card,
           border: Border.all(color: p.primary.withValues(alpha: 0.35)),
         ),
         child: Column(

@@ -15,6 +15,7 @@ import 'accessibility.dart' show LiveRegionText, ensureContrastOnAll;
 import 'audio_library.dart' show formatBytes;
 import 'local_player.dart';
 import 'session_tip.dart';
+import 'design_system.dart';
 import 'i18n.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم
@@ -268,10 +269,7 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
   Widget _emptyCard(LocalPlayerPalette p) {
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(16),
-      ),
+      decoration: BoxDecoration(color: p.surface, borderRadius: DsRadius.card),
       child: Text(
         'لا ملفات صوت محلية بعد. سجّل تلاوتك من قسم التسميع فتظهر هنا، أو اختر ملفات صوت من جهازك بالزر أعلاه.'
             .tr(context.language),
@@ -294,7 +292,7 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: p.surface,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: DsRadius.card,
         border: Border.all(color: p.accent.withValues(alpha: 0.5)),
       ),
       child: Column(
@@ -468,9 +466,9 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
     ].join(' • ');
     return Material(
       color: p.surface,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: DsRadius.card,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: DsRadius.card,
         onTap: () {
           if (isCurrent && c.isPlaying) {
             c.pause();

@@ -19,6 +19,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'design_system.dart';
+
 /// ثوابت إمكانية الوصول الموحدة للتطبيق كله.
 abstract final class A11y {
   /// الحد الأدنى لهدف اللمس (dp) في البعدين.
@@ -344,22 +346,45 @@ ThemeData accessibleTheme(
     scaffoldBackgroundColor: palette.background,
     colorScheme: scheme,
     useMaterial3: true,
+    textTheme: DsType.textTheme(palette.text, palette.muted),
+    iconTheme: IconThemeData(color: palette.muted, size: 24),
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        for (final platform in TargetPlatform.values)
+          platform: DsMotion.pageTransitions,
+      },
+    ),
     fontFamilyFallback: const ['Noto Naskh Arabic', 'Segoe UI', 'Roboto'],
     // أهداف لمس: لا زر ولا أيقونة-زر أصغر من 48dp مهما صغُر محتواه.
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
+        shape: RoundedRectangleBorder(borderRadius: DsRadius.button),
+        padding: const EdgeInsets.symmetric(
+          horizontal: DsSpacing.xl,
+          vertical: DsSpacing.md,
+        ),
         minimumSize: minButton,
         tapTargetSize: MaterialTapTargetSize.padded,
       ),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
+        shape: RoundedRectangleBorder(borderRadius: DsRadius.button),
+        padding: const EdgeInsets.symmetric(
+          horizontal: DsSpacing.xl,
+          vertical: DsSpacing.md,
+        ),
         minimumSize: minButton,
         tapTargetSize: MaterialTapTargetSize.padded,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
+        shape: RoundedRectangleBorder(borderRadius: DsRadius.button),
+        padding: const EdgeInsets.symmetric(
+          horizontal: DsSpacing.xl,
+          vertical: DsSpacing.md,
+        ),
         minimumSize: minButton,
         tapTargetSize: MaterialTapTargetSize.padded,
         side: highContrast ? borderSide : null,
@@ -367,6 +392,11 @@ ThemeData accessibleTheme(
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
+        shape: RoundedRectangleBorder(borderRadius: DsRadius.button),
+        padding: const EdgeInsets.symmetric(
+          horizontal: DsSpacing.xl,
+          vertical: DsSpacing.md,
+        ),
         minimumSize: minButton,
         tapTargetSize: MaterialTapTargetSize.padded,
       ),
@@ -475,9 +505,11 @@ ThemeData accessibleTheme(
     ),
     cardTheme: CardThemeData(
       color: palette.surface,
+      elevation: 0,
+      margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: highContrast ? borderSide : BorderSide.none,
+        borderRadius: DsRadius.card,
+        side: highContrast ? borderSide : BorderSide(color: palette.muted),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -492,16 +524,19 @@ ThemeData accessibleTheme(
       filled: true,
       fillColor: palette.surface,
       border: OutlineInputBorder(
+        borderRadius: DsRadius.input,
         borderSide: highContrast
             ? borderSide
             : BorderSide(color: palette.muted),
       ),
       enabledBorder: OutlineInputBorder(
+        borderRadius: DsRadius.input,
         borderSide: highContrast
             ? borderSide
             : BorderSide(color: palette.muted),
       ),
       focusedBorder: OutlineInputBorder(
+        borderRadius: DsRadius.input,
         borderSide: BorderSide(color: palette.primary, width: 2),
       ),
     ),
@@ -567,14 +602,14 @@ ThemeData accessibleTheme(
       ),
       contentTextStyle: TextStyle(color: palette.text, height: 1.6),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(DsRadius.lg),
         side: highContrast ? borderSide : BorderSide.none,
       ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: palette.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: DsRadius.sheet,
         side: highContrast ? borderSide : BorderSide.none,
       ),
     ),
