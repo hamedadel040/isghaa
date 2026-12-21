@@ -172,6 +172,16 @@ jobs:
           # Gradle-side guard: with this set, a missing key.properties
           # is a hard build failure instead of a debug-signed release.
           ISGHAA_REQUIRE_RELEASE_SIGNING: "1"
+          # Public account/sync build settings (not secrets: project
+          # URL + anon/publishable key, guarded server-side by RLS).
+          # Unset repository variables expand to empty dart-defines,
+          # which the app treats as unconfigured and fail-closed.
+          # Do NOT set these variables until the live RLS isolation
+          # test passes and Auth config is production-ready
+          # (supabase/ACTIVATION.md).
+          ISGHAA_SUPABASE_URL: ${{ vars.ISGHAA_SUPABASE_URL }}
+          ISGHAA_SUPABASE_ANON_KEY: ${{ vars.ISGHAA_SUPABASE_ANON_KEY }}
+          ISGHAA_PASSWORD_RESET_REDIRECT_URL: ${{ vars.ISGHAA_PASSWORD_RESET_REDIRECT_URL }}
         run: |
           build_number=$((VERSION_CODE_BASE + GITHUB_RUN_NUMBER))
           echo "versionName 1.0.0, build-number $build_number" \
@@ -187,6 +197,9 @@ jobs:
               --build-name=1.0.0 \
               --build-number="$build_number" \
               --dart-define=ISGHAA_TRIAL_ENDPOINT_ENTRY=true \
+              --dart-define=ISGHAA_SUPABASE_URL="$ISGHAA_SUPABASE_URL" \
+              --dart-define=ISGHAA_SUPABASE_ANON_KEY="$ISGHAA_SUPABASE_ANON_KEY" \
+              --dart-define=ISGHAA_PASSWORD_RESET_REDIRECT_URL="$ISGHAA_PASSWORD_RESET_REDIRECT_URL" \
               2>&1 | tee /tmp/apk-build.log; then
               break
             fi

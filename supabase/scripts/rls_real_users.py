@@ -7,7 +7,8 @@ this exercises the exact path the app uses: two REAL Auth users are
 created through the Auth API with generated credentials, sign in with
 email/password, and hit PostgREST with the public anon / publishable
 key, so GoTrue-issued JWTs, PostgREST role switching and RLS are all
-tested together across all 10 tables (migrations 1-4). It also checks
+tested together across all 11 tables (current schema,
+including migration 5 progress-sharing consent). It also checks
 the anon role has no table access at all. Cleanup deletes the
 sentinel rows, the throwaway family, and finally both generated
 accounts themselves via public.delete_my_account(), then verifies
@@ -91,6 +92,7 @@ TABLES = (
     "family_invites",
     "hifz_plan_state",
     "stats_daily",
+    "family_progress_consents",
 )
 # Owner-only sync tables (migrations 1 + 4) and the sentinel row user
 # A writes to each. The generated accounts are fresh, so fixed
@@ -647,6 +649,22 @@ def _run_isolation(r: Runner, a: Session, b: Session) -> None:
         status in (200, 201) and bool(child_id), f"HTTP {status}",
     )
     if child_id:
+        # Migration 5: no child progress summary without explicit
+        # recorded consent, even from the guardian.
+        status, _ = r.call(
+            "POST", "/rest/v1/member_progress", session=a,
+            body={"member_id": child_id, "memorized_ayahs": 1,
+                  "wird_target_ayahs": 5, "points": 10},
+            prefer="return=minimal",
+        )
+        r.record("managed child progress without consent is rejected",
+                 status >= 400, f"HTTP {status}")
+        status, _ = r.call(
+            "POST", "/rest/v1/rpc/grant_progress_consent", session=a,
+            body={"p_member_id": child_id, "p_consent_version": 1},
+        )
+        r.record("guardian A grants managed child progress consent",
+                 status in (200, 204), f"HTTP {status}")
         status, _ = r.call(
             "POST", "/rest/v1/member_progress", session=a,
             body={"member_id": child_id, "memorized_ayahs": 1,
@@ -696,6 +714,14 @@ def _run_isolation(r: Runner, a: Session, b: Session) -> None:
         )
         r.record(
             "outsider B cannot see managed child progress",
+            status == 200 and _is_empty(rows), f"HTTP {status}",
+        )
+        status, rows = r.rows(
+            b, f"/rest/v1/family_progress_consents"
+               f"?member_id=eq.{child_id}&select=member_id",
+        )
+        r.record(
+            "outsider B cannot see managed child consent",
             status == 200 and _is_empty(rows), f"HTTP {status}",
         )
 
@@ -877,7 +903,28 @@ def _run_isolation(r: Runner, a: Session, b: Session) -> None:
         )
 
     # Points and wird target are guardian-controlled, even for the
-    # seat owner; counts are self-reported.
+    # seat owner; counts are self-reported. Sharing still needs the
+    # seat holder's own consent first (migration 5): the guardian
+    # cannot grant it for a linked seat.
+    status, _ = r.call(
+        "POST", "/rest/v1/member_progress", session=b,
+        body={"member_id": b_seat, "memorized_ayahs": 2},
+        prefer="return=minimal",
+    )
+    r.record("linked child progress without own consent is rejected",
+             status >= 400, f"HTTP {status}")
+    status, _ = r.call(
+        "POST", "/rest/v1/rpc/grant_progress_consent", session=a,
+        body={"p_member_id": b_seat, "p_consent_version": 1},
+    )
+    r.record("guardian A cannot grant consent for linked child B",
+             status >= 400, f"HTTP {status}")
+    status, _ = r.call(
+        "POST", "/rest/v1/rpc/grant_progress_consent", session=b,
+        body={"p_member_id": b_seat, "p_consent_version": 1},
+    )
+    r.record("linked child B grants own progress consent",
+             status in (200, 204), f"HTTP {status}")
     status, _ = r.call(
         "POST", "/rest/v1/member_progress", session=b,
         body={"member_id": b_seat, "memorized_ayahs": 2},
@@ -1000,10 +1047,11 @@ Dry run — no network touched. A live run would, in order:
      read, update, delete or forge any of them, and A's rows must
      survive unchanged;
   4. anon (public key only) must have no SELECT on any of the
-     10 tables: {tables};
+     11 tables: {tables};
      and cannot insert a mark or call create_family;
   5. A creates a throwaway family via RPC (direct INSERT denied)
-     + managed child + progress + invite (hash only); outsider B
+     + managed child (progress rejected before consent, accepted
+     after the guardian grants it) + invite (hash only); outsider B
      sees none of it and cannot rename/delete/forge any part,
      the wrong invite code is rejected, B links only by accepting
      the invite, then sees only own seat/progress and never A's

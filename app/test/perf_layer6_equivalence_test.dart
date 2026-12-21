@@ -204,7 +204,10 @@ void main() {
       File('assets/hadith/hadith.json').readAsStringSync(),
     );
     for (final h in hadithData.all) {
-      expect(h.preview, _oldHadithPreview(h.text), reason: h.id);
+      // المعاينة من displayText قصدًا: وسم `<br>` في المصدر ترميز
+      // عرض لا يُطبع وسط النص (انظر hadith.dart)؛ المرجع القديم
+      // يطبّق على النص المعروض لا الخام.
+      expect(h.preview, _oldHadithPreview(h.displayText), reason: h.id);
     }
     // حدّيات: قطع داخل زوج سوروجيت، ومسافة عند حد القطع تمامًا.
     final surrogate = '${'ا' * 139}😀${'ب' * 50}';

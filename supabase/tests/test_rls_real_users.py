@@ -81,6 +81,7 @@ class FakeSupabase:
         self.family = None
         self.members = {}
         self.progress = {}
+        self.consents = set()
         self.invite_hash = None
         self.invite_used = False
         self.b_linked = False
@@ -134,6 +135,7 @@ class FakeSupabase:
                 self.family = None
                 self.members = {}
                 self.progress = {}
+                self.consents = set()
             for store in self.owner_rows.values():
                 for key in [k for k in store if k[0] == me]:
                     del store[key]
@@ -160,6 +162,7 @@ class FakeSupabase:
                     self.family = None
                     self.members = {}
                     self.progress = {}
+                    self.consents = set()
                 return 200, [{"id": FAMILY_ID}]
         if table == "rpc/create_family":
             self.family = FAMILY_ID
@@ -184,6 +187,23 @@ class FakeSupabase:
                 if me != A_ID:
                     return 200, []
                 return 200, [{"id": eq.get("id")}]
+        if table == "rpc/grant_progress_consent":
+            member = (body or {}).get("p_member_id")
+            allowed = (member == CHILD_ID and me == A_ID) or (
+                member == B_SEAT_ID and me == B_ID
+            )
+            if not allowed:
+                return 403, {"message": "consent grantor"}
+            self.consents.add(member)
+            return 204, None
+        if table == "family_progress_consents":
+            if method == "GET":
+                member = eq.get("member_id")
+                visible = me == A_ID or member == B_SEAT_ID
+                if visible and member in self.consents:
+                    return 200, [{"member_id": member}]
+                return 200, []
+            return 403, {"message": "rpc only"}
         if table == "member_progress":
             return self._progress(method, me, eq, body)
         if table == "family_invites":
@@ -304,6 +324,8 @@ class FakeSupabase:
     def _progress(self, method, me, eq, body):
         if method == "POST":
             member = body["member_id"]
+            if member not in self.consents:
+                return 403, {"message": "consent required"}
             if member == CHILD_ID and me != A_ID:
                 return 403, {"message": "rls"}
             if member == B_SEAT_ID and me == B_ID and (
@@ -448,10 +470,10 @@ class FakeLiveRunTest(unittest.TestCase):
         self.assertEqual(fake.progress, {})
         self.assertTrue(fake.users)
         self.assertTrue(all(not u["alive"] for u in fake.users.values()))
-        # All 10 tables were anon-probed.
+        # All 11 tables were anon-probed.
         for table in rls.TABLES:
             self.assertIn(f"anon has no SELECT on {table}", output)
-        self.assertEqual(len(rls.TABLES), 10)
+        self.assertEqual(len(rls.TABLES), 11)
 
     def test_only_public_key_and_user_tokens_are_sent(self):
         fake = FakeSupabase()
