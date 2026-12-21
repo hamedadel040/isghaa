@@ -214,6 +214,28 @@ void main() {
       expect(prefs.getString('isghaa.dev_endpoint.api_key.v1'), 'REAL-SECRET');
     });
 
+    test(
+      'مفضلة الدرج في لقطة الأمان: تُحذف بالاستعادة وتعود بالتراجع',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'isghaa.local_state.v1': '{"v":1}',
+          kDrawerFavoritesKey: ['hadith', 'zakat'],
+          kSchemaMarkerKey: kLocalDataSchemaVersion,
+        });
+        final prefs = await SharedPreferences.getInstance();
+        final service = BackupRestoreService();
+        // نسخة قديمة بلا مفضلة: معاينتها حذف، وتطبيقها يمسحها
+        // بالاستبدال الكامل، لكن لقطة الأمان تحملها حرفيًا.
+        final parsed = service.backupService.parse(_legacyBackupV1);
+        final preview = await service.preview(parsed);
+        expect(preview.remove.map((i) => i.key), contains(kDrawerFavoritesKey));
+        await service.applyWithSafety(parsed);
+        expect(prefs.containsKey(kDrawerFavoritesKey), isFalse);
+        await service.undoLastRestore();
+        expect(prefs.getStringList(kDrawerFavoritesKey), ['hadith', 'zakat']);
+      },
+    );
+
     test('حذف نسخة الأمان بطلب صريح', () async {
       SharedPreferences.setMockInitialValues({
         'isghaa.local_state.v1': '{"v":1}',
@@ -326,6 +348,33 @@ void main() {
 
       expect(await service.deleteMigrationBackup(), isTrue);
       expect(prefs.containsKey(kMigrationBackupKey), isFalse);
+    });
+
+    test('مفضلة الدرج في نسخة ما قبل الترقية تُسترجع قائمة', () async {
+      SharedPreferences.setMockInitialValues({
+        kSchemaMarkerKey: kLocalDataSchemaVersion,
+        kDrawerFavoritesKey: ['kids'],
+        kMigrationBackupKey: _migrationSlot(
+          entries: {
+            kDrawerFavoritesKey: {
+              'type': 'stringList',
+              'value': ['hadith', 'zakat'],
+            },
+          },
+        ),
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final service = BackupRestoreService();
+      final status = await service.status();
+      expect(
+        status.migrationBackup!.knownItems.map((i) => i.key),
+        contains(kDrawerFavoritesKey),
+      );
+      await service.restoreMigrationBackup();
+      expect(prefs.getStringList(kDrawerFavoritesKey), ['hadith', 'zakat']);
+      // والتراجع يعيد مفضلة ما قبل الاسترجاع من لقطة الأمان.
+      await service.undoLastRestore();
+      expect(prefs.getStringList(kDrawerFavoritesKey), ['kids']);
     });
 
     test('بيانات أحدث أو علامة تالفة: استرجاع الترقية محظور', () async {

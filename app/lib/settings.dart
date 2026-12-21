@@ -660,7 +660,79 @@ enum LocalDataSensitivity {
 }
 
 /// نوع قيمة المفتاح في SharedPreferences كما يتوقعها مالكها.
-enum LocalDataValueKind { jsonString, intValue, secretString, plainString }
+enum LocalDataValueKind {
+  jsonString,
+  intValue,
+  secretString,
+  plainString,
+  stringList,
+}
+
+/// مفتاح مفضلة أقسام درج «المجمع» (قائمة معرفات أقسام، StringList).
+const String kDrawerFavoritesKey = 'isghaa.drawer_favorites.v1';
+
+/// معرفات أقسام الدرج المعروفة التي يجوز أن تكون مفضلة، بما فيها
+/// قسم خادم التجربة (يظهر في بناء debug/التجربة فقط، لكن مفضلة
+/// حُفظت هناك لا تُفقد عند النسخ أو الاستعادة على بناء عادي؛
+/// الدرج نفسه يرشّح ما لا يعرضه). هذه القائمة مرآة
+/// `AppStrings.drawerSectionsFor(includeDev: true)` في i18n.dart،
+/// واختبار في drawer_search_favorites_test.dart يفرض تطابقهما
+/// حتى لا يضاف قسم جديد وينسى هنا فيُرفض من النسخ صامتًا.
+const Set<String> kDrawerFavoriteSectionIds = {
+  'unifiedSearch',
+  'tafsir',
+  'translation',
+  'riwayat',
+  'tajweed',
+  'hadith',
+  'knowledge',
+  'exams',
+  'localPlayer',
+  'hijri',
+  'zakat',
+  'stats',
+  'kids',
+  'family',
+  'circles',
+  'volunteers',
+  'contentPacks',
+  'settings',
+  'devSettings',
+  'about',
+};
+
+/// القيم المعروفة لكل مفتاح stringList. أي مفتاح stringList جديد
+/// بلا قائمة هنا يُرفض مغلقًا استيرادًا ويُستبعد تصديرًا حتى
+/// تُضاف قيمه المعروفة، كقاعدة plainString نفسها.
+const Map<String, Set<String>> _knownStringListValues = {
+  kDrawerFavoritesKey: kDrawerFavoriteSectionIds,
+};
+
+/// تنقية قيمة stringList محلية على الجهاز: المعروف فقط، بلا
+/// تكرار، مرتبًا. معرف قسم أزيل من الدرج أو عنصر تالف النوع أو
+/// مفرط الطول يُسقط وحده ولا يُفقد بقية مفضلة المستخدم، ونوع
+/// خاطئ كليًا (نص مكان قائمة) يعني لا قيمة. هذه قراءة الجهاز
+/// المتسامحة؛ استيراد نسخة خارجية أصرّم (انظر
+/// [_strictKnownStringList] في خدمة النسخ).
+List<String>? _sanitizedKnownStringList(String key, Object? value) {
+  final allowed = _knownStringListValues[key];
+  if (allowed == null || value is! List) return null;
+  final maxLength = allowed.fold(0, (m, id) => id.length > m ? id.length : m);
+  final kept = <String>{
+    for (final element in value)
+      if (element is String &&
+          element.length <= maxLength &&
+          allowed.contains(element))
+        element,
+  };
+  return kept.toList()..sort();
+}
+
+/// مفضلة الدرج من قيمة محفوظة أيًا كان شكلها: قائمة معرفات
+/// معروفة مرتبة، وفارغة عند غياب القيمة أو تلف نوعها، فلا ينهار
+/// الدرج ولا تُفقد المفضلة السليمة بسبب عنصر غريب واحد.
+List<String> sanitizedDrawerFavorites(Object? value) =>
+    _sanitizedKnownStringList(kDrawerFavoritesKey, value) ?? const [];
 
 /// عنصر واحد معروف من البيانات المحلية.
 class LocalDataItem {
@@ -932,6 +1004,20 @@ const List<LocalDataItem> kLocalDataRegistry = [
     descriptionIndonesian: 'Tema aplikasi pilihan Anda (Fajar/Malam/Kertas/Kontras tinggi/Kontras tinggi gelap).',
     sensitivity: LocalDataSensitivity.normal,
     valueKind: LocalDataValueKind.plainString,
+  ),
+  LocalDataItem(
+    key: kDrawerFavoritesKey,
+    titleArabic: 'أقسام المجمع المفضلة',
+    descriptionArabic:
+        'معرفات أقسام درج المجمع التي علّمتها بالنجمة للوصول السريع.',
+    titleEnglish: 'Favorite complex sections',
+    descriptionEnglish:
+        'IDs of the complex drawer sections you starred for quick access.',
+    titleIndonesian: 'Bagian kompleks favorit',
+    descriptionIndonesian:
+        'ID bagian laci kompleks yang Anda beri bintang untuk akses cepat.',
+    sensitivity: LocalDataSensitivity.normal,
+    valueKind: LocalDataValueKind.stringList,
   ),
   LocalDataItem(
     key: 'isghaa.circles.v1',
@@ -1538,23 +1624,16 @@ class LocalBackupService {
       // قيمة تالفة على الجهاز (نوع خاطئ، JSON مقطوع، قيمة خارج
       // الحدود، محتوى يرفضه مخزنه) لا تدخل النسخة: إدخالها كان
       // ينتج نسخة ترفضها الاستعادة كلها فلا يُستعاد حتى السليم.
-      if (!_isExportableEntry(item, value)) continue;
+      // ما يدخل هو الشكل المطبّع الذي تقبله الاستعادة حرفيًا.
+      final exportValue = _exportableValue(item, value);
+      if (exportValue == null) continue;
       entries[item.key] = {
-        'type': item.valueKind == LocalDataValueKind.intValue
-            ? 'int'
-            : 'string',
-        // موقع جهاز دقيق من إصدار أقدم يُقرَّب قبل دخول النسخة:
-        // القراءة وحدها كانت تقرّبه في العرض بينما النص الخام
-        // الدقيق يبقى محفوظًا ويتسرّب في كل تصدير.
-        'value': switch (item.key) {
-          'isghaa.location_choice.v1' => LocationChoice.decode(
-            value as String,
-          )!.encode(),
-          // عائلة قديمة بلا v تُختم قبل دخول النسخة فلا تعود
-          // شكلًا legacy عند الاستعادة على جهاز آخر.
-          'isghaa.family.v1' => stampLegacyFamilyValue(value as String),
-          _ => value,
+        'type': switch (item.valueKind) {
+          LocalDataValueKind.intValue => 'int',
+          LocalDataValueKind.stringList => 'stringList',
+          _ => 'string',
         },
+        'value': exportValue,
       };
     }
     // بيانات تنزيلات خارج حدود الاستعادة تُستبعد وحدها، كالعناصر
@@ -2020,6 +2099,23 @@ class LocalBackupService {
             );
           }
           entries[entry.key] = value;
+        case LocalDataValueKind.stringList:
+          // قائمة معرفات معروفة فقط، بلا تكرار وبحدّ عدد القيم
+          // المعروفة نفسها: معرف غريب أو مكرر أو عنصر غير نصي أو
+          // قائمة متضخمة في ملف خارجي ترفض النسخة كلها، كقيم
+          // plainString الغريبة، حتى لا تُحقن قيم عبر نسخة
+          // مصنوعة. الترتيب وحده يُطبَّع (الكاتب الشرعي يرتّب،
+          // ونسخة غير مرتبة سليمة المحتوى لا تستحق الرفض).
+          final strict = type == 'stringList'
+              ? _strictKnownStringList(entry.key, value)
+              : null;
+          if (strict == null) {
+            throw BackupException(
+              'النسخة تالفة عند «${item.titleArabic}».',
+              'The backup is corrupt at "${item.titleEnglish}".',
+            );
+          }
+          entries[entry.key] = strict;
         case LocalDataValueKind.secretString:
           // لا يصل هنا: inBackup خطأ للأسرار ورُفضت أعلاه.
           throw const BackupException(
@@ -2162,34 +2258,81 @@ class LocalBackupService {
     'isghaa.onboarding.v1': {'seen'},
   };
 
-  /// هل تقبل الاستعادة هذه القيمة المحلية كما هي؟ مرآة تحقق
-  /// [_parsePlaintextPayload] للعنصر الواحد، حتى لا ينتج التصدير
-  /// نسخة ترفضها الاستعادة كلها بسبب عنصر تالف واحد على الجهاز.
-  static bool _isExportableEntry(LocalDataItem item, Object value) {
+  /// تحقق صارم لقائمة stringList واردة من ملف خارجي: قائمة
+  /// فعلًا، عددها لا يتجاوز عدد القيم المعروفة، كل عنصر نص معروف
+  /// ضمن حدّ طول أطول قيمة معروفة، وبلا تكرار. يرجع القائمة
+  /// مرتبة غير قابلة للتعديل، أو null عند أي مخالفة (ومفتاح بلا
+  /// قائمة معروفة يُرفض مغلقًا). حدّ العدد يُفحص قبل المرور على
+  /// العناصر حتى لا تُرهق قائمة مصنوعة ضخمة التحقق.
+  static List<String>? _strictKnownStringList(String key, Object? value) {
+    final allowed = _knownStringListValues[key];
+    if (allowed == null || value is! List || value.length > allowed.length) {
+      return null;
+    }
+    final maxLength = allowed.fold(0, (m, id) => id.length > m ? id.length : m);
+    final seen = <String>{};
+    for (final element in value) {
+      if (element is! String ||
+          element.length > maxLength ||
+          !allowed.contains(element) ||
+          !seen.add(element)) {
+        return null;
+      }
+    }
+    return List<String>.unmodifiable(seen.toList()..sort());
+  }
+
+  /// الشكل الذي يدخل النسخة من قيمة محلية، أو null إن كانت
+  /// تالفة فتُستبعد وحدها. مرآة تحقق [_parsePlaintextPayload]
+  /// للعنصر الواحد مع تطبيعات التصدير، حتى لا ينتج التصدير
+  /// نسخة ترفضها الاستعادة كلها بسبب عنصر تالف واحد على الجهاز:
+  /// موقع دقيق قديم يُقرَّب، عائلة بلا v تُختم، ومفضلة فيها
+  /// معرف قسم مزال أو تكرار تُنقّى للمعروف بدل إسقاطها كلها
+  /// (استعادتها كانت ستمسح مفضلة سليمة من الجهاز). قائمة
+  /// مفضلة فارغة صراحة تدخل كما هي: هي حالة شرعية تستعيد
+  /// «لا مفضلة»، وغيابها وحده كان يمسحها أيضًا بالاستبدال
+  /// الكامل لكنه يجعل نسخة المفضلة-فقط فارغة مرفوضة.
+  static Object? _exportableValue(LocalDataItem item, Object value) {
     switch (item.valueKind) {
       case LocalDataValueKind.intValue:
-        return value is int && value >= -2 && value <= 2;
+        return value is int && value >= -2 && value <= 2 ? value : null;
       case LocalDataValueKind.plainString:
         return value is String &&
-            (_knownPlainValues[item.key]?.contains(value) ?? false);
+                (_knownPlainValues[item.key]?.contains(value) ?? false)
+            ? value
+            : null;
+      case LocalDataValueKind.stringList:
+        return _sanitizedKnownStringList(item.key, value);
       case LocalDataValueKind.jsonString:
-        if (value is! String) return false;
+        if (value is! String) return null;
         Object? inner;
         try {
           inner = jsonDecode(value);
         } catch (_) {
-          return false;
+          return null;
         }
-        if (inner is! Map<String, dynamic>) return false;
+        if (inner is! Map<String, dynamic>) return null;
         final innerVersion = inner['v'];
         if (innerVersion is int &&
             innerVersion > _knownInnerVersionCeiling(item.key)) {
-          return false;
+          return null;
         }
-        return _isBoundedInnerJson(inner, key: item.key) &&
-            _isSemanticallyValidEntry(item.key, value);
+        if (!_isBoundedInnerJson(inner, key: item.key) ||
+            !_isSemanticallyValidEntry(item.key, value)) {
+          return null;
+        }
+        return switch (item.key) {
+          // موقع جهاز دقيق من إصدار أقدم يُقرَّب قبل دخول النسخة:
+          // القراءة وحدها كانت تقرّبه في العرض بينما النص الخام
+          // الدقيق يبقى محفوظًا ويتسرّب في كل تصدير.
+          'isghaa.location_choice.v1' => LocationChoice.decode(value)!.encode(),
+          // عائلة قديمة بلا v تُختم قبل دخول النسخة فلا تعود
+          // شكلًا legacy عند الاستعادة على جهاز آخر.
+          'isghaa.family.v1' => stampLegacyFamilyValue(value),
+          _ => value,
+        };
       case LocalDataValueKind.secretString:
-        return false;
+        return null;
     }
   }
 
@@ -2255,10 +2398,19 @@ class LocalBackupService {
         ('isghaa.location_choice.v1', final String v) =>
           normalizeLegacyLocationValue(v),
         ('isghaa.family.v1', final String v) => stampLegacyFamilyValue(v),
+        // ParsedBackup مبنية برمجيًا بلا مرور بالتحقق لا تكتب
+        // معرفات غريبة: المفضلة تُنقّى للمعروف عند الكتابة أيضًا.
+        (kDrawerFavoritesKey, final List<dynamic> v) =>
+          sanitizedDrawerFavorites(v),
+        (kDrawerFavoritesKey, _) => throw StateError(
+          'drawer favorites entry is not a list',
+        ),
         _ => entry.value,
       };
       final ok = value is int
           ? await prefs.setInt(entry.key, value)
+          : value is List<String>
+          ? await prefs.setStringList(entry.key, value)
           : await prefs.setString(entry.key, value as String);
       if (!ok) {
         throw const BackupException(

@@ -66,7 +66,13 @@ import 'content_packs_page.dart';
 import 'error_stats_page.dart';
 import 'focus_mode.dart';
 import 'settings.dart'
-    show AppSettings, MushafTextSettings, SharedPrefsSettingsStore;
+    show
+        AppSettings,
+        MushafTextSettings,
+        SharedPrefsSettingsStore,
+        kDrawerFavoriteSectionIds,
+        kDrawerFavoritesKey,
+        sanitizedDrawerFavorites;
 
 // تطبيق حفظ قرآن مجاني بالكامل بلا إعلانات ولا اشتراكات — AGPLv3
 // النسخة الأولى: الهيكل والتصميم والأقسام الخمسة، بلا حسابات، والتقدم محلي.
@@ -3611,9 +3617,12 @@ class AppDrawer extends StatefulWidget {
 }
 
 class _AppDrawerState extends State<AppDrawer> {
-  static const _favoritesKey = 'isghaa.drawer_favorites.v1';
   String _query = '';
   Set<String> _favorites = {};
+
+  /// تحميل المفضلة المحفوظة؛ التبديل ينتظره حتى لا تكتب نجمة
+  /// سريعة قبل وصول المحفوظ فوق مفضلة المستخدم فتفقدها.
+  late final Future<void> _favoritesLoad;
 
   Palette get palette => widget.palette;
   AppThemeMode? get mode => widget.mode;
@@ -3622,21 +3631,39 @@ class _AppDrawerState extends State<AppDrawer> {
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((prefs) {
+    _favoritesLoad = _loadFavorites();
+  }
+
+  Future<void> _loadFavorites() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
+      // قراءة متسامحة منقّاة: نوع تالف أو معرف قسم مزال لا
+      // ينهار بالدرج ولا يُفقد بقية المفضلة (settings.dart).
       setState(
-        () => _favorites = (prefs.getStringList(_favoritesKey) ?? []).toSet(),
+        () => _favorites = sanitizedDrawerFavorites(
+          prefs.get(kDrawerFavoritesKey),
+        ).toSet(),
       );
-    });
+    } catch (_) {
+      // تعذّر قراءة التفضيلات لا يمنع الدرج؛ المفضلة فارغة
+      // لهذه الجلسة ولا يُكتب شيء فوق المحفوظ إلا بتبديل صريح.
+    }
   }
 
   Future<void> _toggleFavorite(String id) async {
+    if (!kDrawerFavoriteSectionIds.contains(id)) return;
+    await _favoritesLoad;
+    if (!mounted) return;
     setState(() {
       _favorites = {..._favorites};
       _favorites.contains(id) ? _favorites.remove(id) : _favorites.add(id);
     });
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_favoritesKey, _favorites.toList()..sort());
+    await prefs.setStringList(
+      kDrawerFavoritesKey,
+      sanitizedDrawerFavorites(_favorites.toList()),
+    );
   }
 
   Widget _pageFor(

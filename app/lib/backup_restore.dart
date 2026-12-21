@@ -878,13 +878,19 @@ Future<bool> _writeValue(SharedPreferences prefs, String key, Object? value) =>
 /// نفس تطبيع `LocalBackupService.apply` عند الكتابة، حتى تطابق
 /// المعاينة والتحقق ما يُكتب فعلًا (لا إحداثيات دقيقة ولا عائلة
 /// بلا إصدار تعود إلى القرص من نسخة قديمة).
-Object? _normalizedForWrite(String key, Object? value) =>
-    switch ((key, value)) {
-      ('isghaa.location_choice.v1', final String v) =>
-        normalizeLegacyLocationValue(v),
-      ('isghaa.family.v1', final String v) => stampLegacyFamilyValue(v),
-      _ => value,
-    };
+Object? _normalizedForWrite(String key, Object? value) => switch ((
+  key,
+  value,
+)) {
+  ('isghaa.location_choice.v1', final String v) => normalizeLegacyLocationValue(
+    v,
+  ),
+  ('isghaa.family.v1', final String v) => stampLegacyFamilyValue(v),
+  // نفس تنقية كتابة المفضلة في LocalBackupService.apply،
+  // حتى تطابق المعاينة والتحقق ما يُكتب فعلًا.
+  (kDrawerFavoritesKey, final List<dynamic> v) => sanitizedDrawerFavorites(v),
+  _ => value,
+};
 
 /// تنقية مفتاح بيانات واحد من النسختين المحليتين على الجهاز
 /// (نسخة أمان ما قبل الاسترجاع ونسخة ما قبل الترقية): حذف

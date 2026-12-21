@@ -8,13 +8,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muaalem_app/i18n.dart';
 import 'package:muaalem_app/main.dart';
+import 'package:muaalem_app/settings.dart'
+    show kDrawerFavoriteSectionIds, kDrawerFavoritesKey;
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  Future<void> pumpDrawer(WidgetTester tester) async {
+  Future<void> pumpDrawer(
+    WidgetTester tester, {
+    Map<String, Object> values = const {},
+  }) async {
+    if (values.isNotEmpty) SharedPreferences.setMockInitialValues(values);
     tester.view.physicalSize = const Size(390, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -41,6 +47,49 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('drawerSearch')), 'zzz');
     await tester.pump();
     expect(find.text('لا أقسام مطابقة لبحثك'), findsOneWidget);
+  });
+
+  test('معرفات المفضلة المعروفة تطابق أقسام الدرج كلها', () {
+    // قسم جديد في الدرج بلا تحديث قائمة السماح كان سيُرفض من
+    // النسخ الاحتياطي صامتًا؛ هذا يفرض تحديثهما معًا.
+    expect(
+      kDrawerFavoriteSectionIds,
+      AppStrings.ar
+          .drawerSectionsFor(includeDev: true)
+          .map((s) => s.id)
+          .toSet(),
+    );
+  });
+
+  testWidgets('مفضلة محفوظة فيها غريب ومكرر: السليم يظهر ويبقى', (
+    tester,
+  ) async {
+    await pumpDrawer(
+      tester,
+      values: {
+        kDrawerFavoritesKey: ['hadith', 'gone-section', 'hadith'],
+      },
+    );
+    expect(find.byKey(const ValueKey('drawerQuick-hadith')), findsOneWidget);
+    final fav = find.byKey(const ValueKey('drawerFav-zakat'));
+    await tester.ensureVisible(fav);
+    await tester.tapAt(tester.getCenter(fav));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList(kDrawerFavoritesKey), ['hadith', 'zakat']);
+  });
+
+  testWidgets('مفضلة بنوع تالف لا تنهار بالدرج والنجمة تصلحها', (tester) async {
+    await pumpDrawer(tester, values: {kDrawerFavoritesKey: 'hadith'});
+    expect(find.byKey(const ValueKey('drawerQuick-hadith')), findsNothing);
+    final fav = find.byKey(const ValueKey('drawerFav-hadith'));
+    await tester.ensureVisible(fav);
+    await tester.tapAt(tester.getCenter(fav));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList(kDrawerFavoritesKey), ['hadith']);
   });
 
   testWidgets('النجمة تحفظ المفضلة محليًا وتظهر وصولًا سريعًا', (tester) async {

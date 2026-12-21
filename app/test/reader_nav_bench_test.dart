@@ -169,9 +169,14 @@ void main() {
       'offsetBefore=$beforeTap offsetAfter=${scrollPosition().pixels} '
       'elements=${_countElements(tester)} positions=$positions',
     );
-    expect(find.text('صفحة ٥١ من ٦٠٤'), findsOneWidget);
+    // عنوان الترويسة «صفحة ٥١ من ٦٠٤ · الجزء …» نص واحد بلاحقة
+    // الجزء، فالمطابقة جزئية كما في mushaf_pages_test؛ التنقل
+    // نفسه مثبت بموضع أول آية في الصفحة الجديدة (٣:١٠).
+    expect(find.textContaining('صفحة ٥١ من ٦٠٤'), findsOneWidget);
+    expect(positions.last, (3, 10));
     // الهبوط في أعلى الصفحة الجديدة، لا في أسفلها.
     expect(scrollPosition().pixels, 0);
+    expect(_countElements(tester), lessThan(1000));
 
     // تنقلات متعددة متتابعة: لا نمو عناصر محتجزة.
     for (var i = 0; i < 5; i++) {
@@ -192,7 +197,11 @@ void main() {
       'BENCH page reader after 6 nexts: page=56 '
       'elements=${_countElements(tester)}',
     );
-    expect(find.text('صفحة ٥٦ من ٦٠٤'), findsOneWidget);
+    expect(find.textContaining('صفحة ٥٦ من ٦٠٤'), findsOneWidget);
+    // ستة تنقلات متتابعة ولا نمو عناصر محتجزة بلا حدّ.
+    expect(positions, hasLength(7));
+    expect(scrollPosition().pixels, 0);
+    expect(_countElements(tester), lessThan(1000));
   });
 
   testWidgets('surah reader: next/prev surah in place', (tester) async {

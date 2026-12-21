@@ -807,7 +807,14 @@ void main() {
     String legacyBackup(Map<String, Object?> entries) {
       final typed = <String, Object?>{
         for (final e in entries.entries)
-          e.key: {'type': e.value is int ? 'int' : 'string', 'value': e.value},
+          e.key: {
+            'type': e.value is int
+                ? 'int'
+                : e.value is List
+                ? 'stringList'
+                : 'string',
+            'value': e.value,
+          },
       };
       final sortedKeys = typed.keys.toList()..sort();
       final canonical = jsonEncode({
@@ -1006,6 +1013,58 @@ void main() {
       });
       await expectLater(
         LocalBackupService().exportJson(password: 'test-password-1'),
+        throwsA(isA<BackupException>()),
+      );
+    });
+
+    test('مفضلة درج في نسخة: سليمة تُطبَّع وغريبة تُرفض كلها', () {
+      // غير مرتبة لكن معروفة وبلا تكرار: تُقبل مرتبة.
+      final good = LocalBackupService().parse(
+        legacyBackup({
+          'isghaa.drawer_favorites.v1': ['zakat', 'hadith'],
+          'isghaa.language.v1': 'ar',
+        }),
+      );
+      expect(good.entries['isghaa.drawer_favorites.v1'], ['hadith', 'zakat']);
+      // فارغة صراحة حالة شرعية.
+      final empty = LocalBackupService().parse(
+        legacyBackup({'isghaa.drawer_favorites.v1': <String>[]}),
+      );
+      expect(empty.entries['isghaa.drawer_favorites.v1'], isEmpty);
+
+      // أي قيمة غريبة ترفض الملف كله قبل أي كتابة: معرف مجهول،
+      // تكرار، عنصر غير نصي، معرف مفرط الطول، وعدد فوق المعروف.
+      for (final bad in <Object?>[
+        ['hadith', 'injected-section'],
+        ['hadith', 'hadith'],
+        ['hadith', 7],
+        ['x' * 64],
+        [for (var i = 0; i < 21; i++) 'hadith'],
+        'hadith',
+      ]) {
+        expect(
+          () => LocalBackupService().parse(
+            legacyBackup({
+              'isghaa.drawer_favorites.v1': bad,
+              'isghaa.language.v1': 'ar',
+            }),
+          ),
+          throwsA(isA<BackupException>()),
+          reason: '$bad',
+        );
+      }
+      // نوع معلن خاطئ لقائمة سليمة يُرفض أيضًا.
+      final wrongType = jsonDecode(
+        legacyBackup({
+          'isghaa.drawer_favorites.v1': ['hadith'],
+        }),
+      ) as Map<String, dynamic>;
+      ((wrongType['entries']
+                  as Map<String, dynamic>)['isghaa.drawer_favorites.v1']
+              as Map<String, dynamic>)['type'] =
+          'string';
+      expect(
+        () => LocalBackupService().parse(jsonEncode(wrongType)),
         throwsA(isA<BackupException>()),
       );
     });

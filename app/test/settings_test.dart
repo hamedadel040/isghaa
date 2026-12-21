@@ -289,6 +289,7 @@ void main() {
         'isghaa.tajweed_progress.v1',
         'isghaa.volunteers.v1',
         'isghaa.language.v1',
+        'isghaa.drawer_favorites.v1',
         'isghaa.circles.v1',
         'isghaa.stats_log.v1',
         'isghaa.dev_endpoint.base_url.v1',
@@ -301,6 +302,32 @@ void main() {
       );
       expect(secrets, hasLength(5));
       expect(secrets.every((e) => !e.inBackup), isTrue);
+    });
+
+    test('مفضلة الدرج مسجلة stringList وفي الجرد بحجمها', () async {
+      final item = localDataItemForKey(kDrawerFavoritesKey);
+      expect(item, isNotNull);
+      expect(item!.valueKind, LocalDataValueKind.stringList);
+      expect(item.sensitivity, LocalDataSensitivity.normal);
+      expect(item.inBackup, isTrue);
+      SharedPreferences.setMockInitialValues({
+        kDrawerFavoritesKey: ['hadith', 'zakat'],
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final inventory = inventoryLocalData(prefs);
+      final entry = inventory.entries.firstWhere(
+        (e) => e.item.key == kDrawerFavoritesKey,
+      );
+      expect(entry.present, isTrue);
+      expect(entry.approxBytes, 'hadith'.length + 'zakat'.length);
+      expect(inventory.unknownKeys, isNot(contains(kDrawerFavoritesKey)));
+      // تنقية القراءة: معروف فقط بلا تكرار مرتبًا، ونوع تالف فارغ.
+      expect(
+        sanitizedDrawerFavorites(['zakat', 'hadith', 'hadith', 'gone', 7]),
+        ['hadith', 'zakat'],
+      );
+      expect(sanitizedDrawerFavorites('hadith'), isEmpty);
+      expect(sanitizedDrawerFavorites(null), isEmpty);
     });
 
     test('الجرد يعكس الحاضر والغائب والمجهول', () async {
@@ -499,6 +526,66 @@ void main() {
       final parsed = await service.parseAsync(envelope, password: password);
       expect(parsed.entries.containsKey('isghaa.onboarding.v1'), isFalse);
       expect(parsed.entries, isNotEmpty);
+    });
+
+    test('مفضلة الدرج: تصدير منقّى واستعادة استبدال كاملة', () async {
+      // مفضلة حالية فيها تكرار ومعرف قسم مزال وقسم تجربة: المعروف
+      // يبقى (بما فيه devSettings) والغريب والمكرر يسقطان وحدهما،
+      // فلا تُفقد مفضلة سليمة ولا تدخل قيمة غريبة النسخة.
+      SharedPreferences.setMockInitialValues({
+        kDrawerFavoritesKey: [
+          'zakat',
+          'hadith',
+          'hadith',
+          'gone-section',
+          'devSettings',
+        ],
+        'isghaa.language.v1': 'ar',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final service = LocalBackupService();
+      final envelope = await service.exportJson(password: password);
+      final parsed = await service.parseAsync(envelope, password: password);
+      expect(parsed.entries[kDrawerFavoritesKey], [
+        'devSettings',
+        'hadith',
+        'zakat',
+      ]);
+      expect(parsed.summaryArabic, contains('أقسام المجمع المفضلة'));
+
+      // جهاز آخر بمفضلة مختلفة: الاستعادة تستبدلها كاملة.
+      await prefs.setStringList(kDrawerFavoritesKey, ['kids']);
+      final report = await service.apply(parsed);
+      expect(report.restoredKeys, contains(kDrawerFavoritesKey));
+      expect(prefs.getStringList(kDrawerFavoritesKey), [
+        'devSettings',
+        'hadith',
+        'zakat',
+      ]);
+    });
+
+    test('مفضلة فارغة صراحة تُصدَّر وتستعيد «لا مفضلة»', () async {
+      SharedPreferences.setMockInitialValues({kDrawerFavoritesKey: <String>[]});
+      final prefs = await SharedPreferences.getInstance();
+      final service = LocalBackupService();
+      final envelope = await service.exportJson(password: password);
+      final parsed = await service.parseAsync(envelope, password: password);
+      expect(parsed.entries[kDrawerFavoritesKey], isEmpty);
+      await prefs.setStringList(kDrawerFavoritesKey, ['hadith']);
+      await service.apply(parsed);
+      expect(prefs.getStringList(kDrawerFavoritesKey), isEmpty);
+    });
+
+    test('مفضلة بنوع تالف تُستبعد من التصدير وحدها', () async {
+      SharedPreferences.setMockInitialValues({
+        kDrawerFavoritesKey: 'hadith',
+        'isghaa.language.v1': 'ar',
+      });
+      final service = LocalBackupService();
+      final envelope = await service.exportJson(password: password);
+      final parsed = await service.parseAsync(envelope, password: password);
+      expect(parsed.entries.containsKey(kDrawerFavoritesKey), isFalse);
+      expect(parsed.entries['isghaa.language.v1'], 'ar');
     });
 
     test('أطفال/حالة مزامنة مشوّهة تُستبعد من التصدير وحدهما', () async {
@@ -729,6 +816,7 @@ void main() {
         'isghaa.local_state.v1': localStateJson,
         'isghaa.dev_endpoint.api_key.v1': 'SECRET',
         'isghaa.unknown.v1': '{}',
+        kDrawerFavoritesKey: ['hadith', 'zakat'],
       });
       final dir = await Directory.systemTemp.createTemp('isghaa-wipe-');
       addTearDown(() => dir.delete(recursive: true));
@@ -795,7 +883,7 @@ void main() {
       expect(report.accountSessionCleared, isTrue);
       expect(accountStore.current, isNull);
       expect(report.summaryArabic, contains('جلسة الحساب الاختياري'));
-      expect(report.prefsKeysRemoved, 3);
+      expect(report.prefsKeysRemoved, 4);
       expect(report.downloadsDeleted, isTrue);
       expect(report.filesDeleted, 9);
       expect(port.cancelled, managedNotificationIds(DateTime(2026, 12, 18)));
