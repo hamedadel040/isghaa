@@ -55,15 +55,20 @@ jobs:
         working-directory: app
         run: |
           set -o pipefail
-          for attempt in 1 2 3; do
+          # Maven 429 can outlast three quick retries (release run
+          # 50776165280, 2026-12-21: all three attempts rate-limited
+          # inside ~2.5 min). Five attempts with minute-scale
+          # backoff, transient-pattern failures only; a real build
+          # error still exits on the first attempt.
+          for attempt in 1 2 3 4 5; do
             if flutter build apk --debug 2>&1 | tee /tmp/apk-build.log; then
               break
             fi
-            if [ "$attempt" = 3 ] || ! grep -Eq '429|Could not GET|downloading artifacts from the network' /tmp/apk-build.log; then
+            if [ "$attempt" = 5 ] || ! grep -Eq '429|Could not GET|downloading artifacts from the network' /tmp/apk-build.log; then
               exit 1
             fi
             echo "Transient network failure (attempt $attempt); retrying..."
-            sleep $((attempt * 30))
+            sleep $((attempt * 60))
           done
       - name: Upload APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

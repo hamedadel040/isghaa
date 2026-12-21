@@ -13,6 +13,8 @@
 /// الـassets الخام قراءة غير حاجبة فقط.
 library;
 
+import 'dart:typed_data' show Uint16List;
+
 import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:flutter/services.dart' show rootBundle;
 
@@ -83,7 +85,21 @@ String normalizeSearchText(String input) {
   // كل الحروف المعنية في BMP، وأزواج السوروجيت تمر كما هي.
   // التجميع في قائمة وحدات ثم fromCharCodes مرة واحدة أرخص من
   // writeCharCode لكل حرف (قياس طبقة الأداء 2026-12-19).
-  final buffer = <int>[];
+  // مخزن مخصص مسبقًا بطول المدخل: التطبيع لا يطيل النص إلا
+  // برمزي ﷲ/ﷺ النادرين، فيكفي الطول نفسه غالبًا ويُوسَّع عند
+  // الحاجة فقط. قائمة نامية لكل مدخل كانت تخصيصات متكررة
+  // (قياس bm 2026-12-21).
+  var buffer = Uint16List(input.length + 16);
+  var count = 0;
+  void put(int unit) {
+    if (count == buffer.length) {
+      final grown = Uint16List(buffer.length * 2 + 16)
+        ..setRange(0, count, buffer);
+      buffer = grown;
+    }
+    buffer[count++] = unit;
+  }
+
   var pendingSpace = false;
   // حالة الكلمة اللاتينية الجارية لطيّ النقحرة أثناء البث:
   // آخر حرف لاتيني مكتوب وطول الكلمة المكتوب (حروف وأرقام).
@@ -93,8 +109,8 @@ String normalizeSearchText(String input) {
   // نهاية كلمة لاتينية: h أخيرة في كلمة أطول من 3 تُسقط
   // (baqarah ← baqara كما في بحث السور بالمصحف).
   void endLatinWord() {
-    if (prevLatin == 0x68 && latinWordLength > 3 && buffer.isNotEmpty) {
-      buffer.removeLast();
+    if (prevLatin == 0x68 && latinWordLength > 3 && count > 0) {
+      count--;
     }
     prevLatin = 0;
     latinWordLength = 0;
@@ -117,7 +133,7 @@ String normalizeSearchText(String input) {
       pendingSpace = true;
       continue;
     }
-    if (pendingSpace && buffer.isNotEmpty) buffer.add(0x20);
+    if (pendingSpace && count > 0) put(0x20);
     pendingSpace = false;
     // حرف لاتيني: طيّ النقحرة (ee←i، oo←u، ضغط التكرار).
     if ((rune >= 0x41 && rune <= 0x5A) || (rune >= 0x61 && rune <= 0x7A)) {
@@ -125,10 +141,10 @@ String normalizeSearchText(String input) {
       if (letter == prevLatin && (letter == 0x65 || letter == 0x6F)) {
         // ee/oo: الحرف المكتوب نفسه يتحول i/u بدل إضافة ثانٍ.
         final folded = letter == 0x65 ? 0x69 : 0x75;
-        buffer[buffer.length - 1] = folded;
+        buffer[count - 1] = folded;
         prevLatin = folded;
       } else if (letter != prevLatin) {
-        buffer.add(letter);
+        put(letter);
         prevLatin = letter;
         latinWordLength++;
       }
@@ -137,7 +153,7 @@ String normalizeSearchText(String input) {
     if (rune >= 0x30 && rune <= 0x39) {
       // رقم داخل كلمة لاتينية يكملها (h قبله ليست أخيرة) ويقطع
       // ضغط التكرار عبره.
-      buffer.add(rune);
+      put(rune);
       if (latinWordLength > 0) latinWordLength++;
       prevLatin = 0;
       continue;
@@ -145,16 +161,16 @@ String normalizeSearchText(String input) {
     endLatinWord();
     // رمزا الجلالة والصلاة على النبي كما يردان في بعض المصادر.
     if (rune == 0xFDF2) {
-      buffer.addAll('الله'.codeUnits);
+      'الله'.codeUnits.forEach(put);
     } else if (rune == 0xFDFA) {
-      buffer.addAll('صلي الله عليه وسلم'.codeUnits);
+      'صلي الله عليه وسلم'.codeUnits.forEach(put);
     } else if (rune >= 0x0660 && rune <= 0x0669) {
       // الأرقام العربية المشرقية والفارسية إلى غربية.
-      buffer.add(0x30 + rune - 0x0660);
+      put(0x30 + rune - 0x0660);
     } else if (rune >= 0x06F0 && rune <= 0x06F9) {
-      buffer.add(0x30 + rune - 0x06F0);
+      put(0x30 + rune - 0x06F0);
     } else {
-      buffer.add(switch (rune) {
+      put(switch (rune) {
         // آ أ إ ٱ وألفات الهمزة العالية ← ا
         0x0622 ||
         0x0623 ||
@@ -172,7 +188,7 @@ String normalizeSearchText(String input) {
     }
   }
   endLatinWord();
-  return String.fromCharCodes(buffer);
+  return String.fromCharCodes(buffer, 0, count);
 }
 
 bool _isWhitespace(int rune) =>

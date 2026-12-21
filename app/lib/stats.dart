@@ -34,6 +34,7 @@
 // أسبوع = آخر ٧ أيام مقابل الـ٧ التي قبلها، وشهر = آخر ٣٠ يومًا
 // مقابل الـ٣٠ التي قبلها.
 
+import 'dart:async' show Zone;
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -543,10 +544,18 @@ class MemoryStatsLogStore implements StatsLogStore {
 Future<void> _statsLogQueue = Future<void>.value();
 
 Future<void> _enqueueStatsLogOp(Future<void> Function() op) {
-  final run = _statsLogQueue.then((_) => op());
-  // فشل عملية لا يعطّل ما بعدها.
-  _statsLogQueue = run.catchError((Object _) {});
-  return run;
+  // الطابور يعمل في المنطقة الجذر لا منطقة المستدعي: عملية
+  // غير منتظرة (تسجيل جلسة تسميع) بدأت في منطقة زمن وهمي
+  // لاختبار ويدجت كانت تعلق عند انتهاء الاختبار وتسدّ الطابور
+  // لكل تسجيل لاحق في العملية نفسها (فشل CI 2026-12-21 في
+  // رحلة الورد بعد رحلة التسميع). في التطبيق الحقيقي منطقة
+  // واحدة أصلًا فلا يتغير سلوك.
+  return Zone.root.run(() {
+    final run = _statsLogQueue.then((_) => op());
+    // فشل عملية لا يعطّل ما بعدها.
+    _statsLogQueue = run.catchError((Object _) {});
+    return run;
+  });
 }
 
 /// تسجيل نشاط اليوم في السجل المحلي (نقطة الدمج لطبقات التسميع

@@ -286,7 +286,19 @@ void main() {
       expect(savedPlan.currentDay?.dayIndex, 2);
 
       // الإنجاز سُجّل مؤرخًا في سجل الإحصاء اليومي بآيات اليوم الأول.
-      final statsRaw = prefs.getString('isghaa.stats_log.v1');
+      // التسجيل غير متزامن على طابور السجل (ويعمل في المنطقة
+      // الجذر)، فلا تكفي ضخّات الزمن الوهمي: انتظار حقيقي
+      // محدود حتى يظهر المفتاح، بدل قراءة سباقية (فشل CI
+      // 2026-12-21 حين سبقته رحلة تسميع في الملف نفسه).
+      String? statsRaw;
+      for (var i = 0; i < 40 && statsRaw == null; i++) {
+        statsRaw = prefs.getString('isghaa.stats_log.v1');
+        if (statsRaw != null) break;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
       expect(statsRaw, isNotNull);
       final statsJson = jsonDecode(statsRaw!) as Map<String, dynamic>;
       final entries = statsJson['entries'] as List<dynamic>;
