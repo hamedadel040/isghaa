@@ -14,6 +14,7 @@ import 'dart:async';
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
+import 'session_tip.dart';
 import 'unified_search.dart';
 import 'i18n.dart';
 
@@ -207,13 +208,6 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
                 textAlign: TextAlign.center,
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'يُبنى مرة واحدة على جهازك من المصادر المحلية، ويمكنك كتابة ما تبحث عنه الآن وستظهر النتائج فور جهوزيته.'
-                  .tr(context.language),
-              style: theme.textTheme.bodyMedium,
-              textAlign: TextAlign.center,
-            ),
           ],
         ),
       ),
@@ -235,9 +229,6 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
           // إملاء لوحة مفاتيح النظام إن وُجد زر ميكروفون فيها؛
           // التطبيق نفسه لا يسجّل ولا يتعرّف على الصوت، ولا
           // يدّعي بحثًا صوتيًا (docs/voice-search.md).
-          helperText: 'يمكنك الإملاء بزر الميكروفون في لوحة مفاتيح جهازك إن وُجد؛ التطبيق نفسه لا يسجّل صوتك ولا يتعرّف عليه، لكن إملاء لوحة المفاتيح خدمة جهازك وقد يعالج الصوت خارج الجهاز بحسب إعداداتها.'
-              .tr(context.language),
-          helperMaxLines: 4,
           prefixIcon: const Icon(Icons.search),
           suffixIcon: _controller.text.isEmpty
               ? null
@@ -340,23 +331,20 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage> {
   ) {
     final theme = Theme.of(context);
     if (!hasQuery) {
-      final counts = index.entryCountsBySource;
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text(
-            'بحث واحد محلي في {0} مدخلًا، بلا شبكة. التشكيل وصور الألف والياء والتاء المربوطة لا تهم، ويفهم صيغ الكلمة (تعريف وجمع وضمائر)، وإن أخطأت حرفًا اقترح الأقرب موسومًا تقريبيًا.'
+          SessionTipCard(
+            id: 'search-intro',
+            text: 'بحث واحد محلي في {0} مدخلًا، بلا شبكة. التشكيل وصور الألف والياء والتاء المربوطة لا تهم، ويفهم صيغ الكلمة (تعريف وجمع وضمائر)، وإن أخطأت حرفًا اقترح الأقرب موسومًا تقريبيًا.'
                 .trf(context.language, [index.entryCount]),
-            style: theme.textTheme.bodyMedium,
           ),
-          const SizedBox(height: 16),
-          for (final source in SearchSource.values)
-            ListTile(
-              leading: Icon(_sourceIcon(source)),
-              title: Text(source.labelFor(context.language)),
-              trailing: Text(context.digits(counts[source] ?? 0)),
-              onTap: () => setState(() => _filter = source),
-            ),
+          SessionTipCard(
+            id: 'search-voice',
+            icon: Icons.mic_none_outlined,
+            text: 'يمكنك الإملاء بزر الميكروفون في لوحة مفاتيح جهازك إن وُجد؛ التطبيق نفسه لا يسجّل صوتك ولا يتعرّف عليه، لكن إملاء لوحة المفاتيح خدمة جهازك وقد يعالج الصوت خارج الجهاز بحسب إعداداتها.'
+                .tr(context.language),
+          ),
         ],
       );
     }

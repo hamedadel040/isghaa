@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'circles.dart';
 import 'i18n.dart';
+import 'session_tip.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم
 /// Material الحالي (نفس أسلوب صفحتَي «العائلة» و«الزكاة»).
@@ -607,7 +608,9 @@ class _CirclesPageState extends State<CirclesPage> {
                   onPressed: () => setState(() => _selectedCircleId = null),
                 ),
         ),
-        floatingActionButton: state == null
+        // حالة فارغة: فعل رئيسي واحد داخلها، لا زر عائم مكرر.
+        floatingActionButton:
+            state == null || (selected == null && state.circles.isEmpty)
             ? null
             : FloatingActionButton.extended(
                 onPressed: () => _guarded(
@@ -662,11 +665,14 @@ class _CirclesPageState extends State<CirclesPage> {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  Text(
-                    'الحلقات محلية على هذا الجهاز فقط حاليًا: بلا حسابات ولا دعوات ولا مزامنة بين الأجهزة، والمشرف يسجّل إنجاز كل عضو يدويًا هنا.'
+                  // الضروري مرة في الجلسة بدل جدار شرح ثابت قبل
+                  // قائمة الحلقات (الفعل الرئيسي).
+                  SessionTipCard(
+                    id: 'circles-local',
+                    icon: Icons.groups_outlined,
+                    text: 'الحلقات محلية على هذا الجهاز فقط حاليًا: بلا حسابات ولا دعوات ولا مزامنة بين الأجهزة، والمشرف يسجّل إنجاز كل عضو يدويًا هنا.'
                         .tr(context.language),
                   ),
-                  const SizedBox(height: 16),
                   if (selected == null)
                     ..._circleList(palette, state)
                   else
@@ -680,8 +686,21 @@ class _CirclesPageState extends State<CirclesPage> {
   List<Widget> _circleList(CirclesPalette palette, CirclesState state) {
     if (state.circles.isEmpty) {
       return [
+        const SizedBox(height: 48),
+        Icon(Icons.groups_outlined, size: 56, color: palette.muted),
+        const SizedBox(height: 16),
         Text(
           'لا حلقات بعد. أنشئ أول حلقة بزر «حلقة جديدة».'.tr(context.language),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: palette.muted, height: 1.6),
+        ),
+        const SizedBox(height: 20),
+        Center(
+          child: FilledButton.icon(
+            onPressed: () => _guarded(_createCircle),
+            icon: const Icon(Icons.add),
+            label: Text('حلقة جديدة'.tr(context.language)),
+          ),
         ),
       ];
     }

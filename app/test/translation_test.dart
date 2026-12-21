@@ -776,17 +776,23 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    // الرقائق صف أفقي واحد قابل للتمرير: البعيدة خارج
+    // الشاشة حتى يُمرَّر إليها، فوجودها يُفحص بلا offstage.
     expect(find.text('English'), findsWidgets);
-    expect(find.text('Bahasa Indonesia'), findsOneWidget);
-    expect(find.text('Türkçe'), findsOneWidget);
-    expect(find.text('اردو'), findsOneWidget);
-    expect(find.text('বাংলা'), findsOneWidget);
-    expect(find.text('Français'), findsOneWidget);
-    expect(find.text('Español'), findsOneWidget);
-    expect(find.text('中文'), findsOneWidget);
-    expect(find.text('日本語'), findsOneWidget);
-    expect(find.text('Русский'), findsOneWidget);
-    expect(find.text('Português'), findsOneWidget);
+    for (final label in [
+      'Bahasa Indonesia',
+      'Türkçe',
+      'اردو',
+      'বাংলা',
+      'Français',
+      'Español',
+      '中文',
+      '日本語',
+      'Русский',
+      'Português',
+    ]) {
+      expect(find.text(label, skipOffstage: false), findsOneWidget);
+    }
     expect(
       find.textContaining(
         byEdition[TranslationEdition.english]!.translationFor(112, 1)!.text,
@@ -794,6 +800,8 @@ void main() {
       findsOneWidget,
     );
 
+    await tester.ensureVisible(find.text('Bahasa Indonesia', skipOffstage: false));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Bahasa Indonesia'));
     await tester.pumpAndSettle();
     final indonesian = byEdition[TranslationEdition.indonesian]!;
@@ -804,6 +812,8 @@ void main() {
     expect(find.textContaining('1.0.1'), findsWidgets);
     expect(find.textContaining('QuranEnc.com'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Türkçe', skipOffstage: false));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Türkçe'));
     await tester.pumpAndSettle();
     final turkish = byEdition[TranslationEdition.turkish]!;
@@ -814,6 +824,8 @@ void main() {
     expect(find.textContaining('1.0.4'), findsWidgets);
     expect(find.textContaining('QuranEnc.com'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('اردو', skipOffstage: false));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('اردو'));
     await tester.pumpAndSettle();
     final urdu = byEdition[TranslationEdition.urdu]!;
@@ -854,6 +866,8 @@ void main() {
     expect(chipLabel.textDirection, TextDirection.rtl);
     expect(chipLabel.style!.fontFamily, urduFontFamily);
 
+    await tester.ensureVisible(find.text('বাংলা', skipOffstage: false));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('বাংলা'));
     await tester.pumpAndSettle();
     final bengali = byEdition[TranslationEdition.bengali]!;
@@ -883,6 +897,8 @@ void main() {
     expect((bengaliChip.textSpan! as TextSpan).locale, const Locale('bn'));
     expect(bengaliChip.style!.fontFamily, bengaliFontFamily);
 
+    await tester.ensureVisible(find.text('Français', skipOffstage: false));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Français'));
     await tester.pumpAndSettle();
     final french = byEdition[TranslationEdition.french]!;
@@ -900,6 +916,8 @@ void main() {
     expect(frenchChip.textDirection, TextDirection.ltr);
     expect((frenchChip.textSpan! as TextSpan).locale, const Locale('fr'));
 
+    await tester.ensureVisible(find.text('Español', skipOffstage: false));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Español'));
     await tester.pumpAndSettle();
     final spanish = byEdition[TranslationEdition.spanish]!;
@@ -917,6 +935,8 @@ void main() {
     expect(spanishChip.textDirection, TextDirection.ltr);
     expect((spanishChip.textSpan! as TextSpan).locale, const Locale('es'));
 
+    await tester.ensureVisible(find.text('中文', skipOffstage: false));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('中文'));
     await tester.pumpAndSettle();
     final chinese = byEdition[TranslationEdition.chinese]!;
@@ -938,6 +958,8 @@ void main() {
     expect(chineseChip.textDirection, TextDirection.ltr);
     expect((chineseChip.textSpan! as TextSpan).locale, const Locale('zh'));
 
+    await tester.ensureVisible(find.text('日本語', skipOffstage: false));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('日本語'));
     await tester.pumpAndSettle();
     final japanese = byEdition[TranslationEdition.japanese]!;
@@ -961,6 +983,8 @@ void main() {
     expect(japaneseChip.textDirection, TextDirection.ltr);
     expect((japaneseChip.textSpan! as TextSpan).locale, const Locale('ja'));
 
+    await tester.ensureVisible(find.text('Русский', skipOffstage: false));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Русский'));
     await tester.pumpAndSettle();
     final russian = byEdition[TranslationEdition.russian]!;
@@ -983,6 +1007,8 @@ void main() {
     expect(russianChip.textDirection, TextDirection.ltr);
     expect((russianChip.textSpan! as TextSpan).locale, const Locale('ru'));
 
+    await tester.ensureVisible(find.text('Português', skipOffstage: false));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Português'));
     await tester.pumpAndSettle();
     final portuguese = byEdition[TranslationEdition.portuguese]!;

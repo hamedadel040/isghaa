@@ -4,6 +4,7 @@ import 'accessibility.dart';
 import 'error_stats_page.dart';
 import 'mushaf_pages.dart' show quranFontFamily;
 import 'quran_data.dart';
+import 'session_tip.dart';
 import 'tajweed.dart';
 import 'i18n.dart';
 
@@ -165,12 +166,13 @@ class _TajweedPageState extends State<TajweedPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text(
-          'أحكام التجويد على رواية حفص، شرح مختصر بأمثلة من المصحف وتمارين فورية. لا يغني عن التلقي على معلم متقن.'
+        // الضروري فقط في كارت جلسة يختفي، والدروس هي الفعل
+        // الرئيسي فتتقدم على بطاقة الإحصاءات الثانوية.
+        SessionTipCard(
+          id: 'tajweed-intro',
+          text: 'أحكام التجويد على رواية حفص، شرح مختصر بأمثلة من المصحف وتمارين فورية. لا يغني عن التلقي على معلم متقن.'
               .tr(context.language),
-          style: theme.textTheme.bodyMedium,
         ),
-        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
@@ -196,26 +198,6 @@ class _TajweedPageState extends State<TajweedPage> {
               ]),
             ),
           ],
-        ),
-        const SizedBox(height: 16),
-        Card(
-          child: ListTile(
-            key: const ValueKey('tajweedOpenErrorStats'),
-            leading: Icon(
-              Icons.insights_outlined,
-              color: theme.colorScheme.primary,
-            ),
-            title: Text('إحصاءات ملحوظات التسميع'.tr(context.language)),
-            subtitle: Text(
-              'إحصاءات ملحوظات تسميعك ودرس كل نوع'.tr(context.language),
-            ),
-            trailing: Icon(context.language.forwardChevron, size: 16),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ErrorStatsPage(quran: quran, tajweed: data),
-              ),
-            ),
-          ),
         ),
         const SizedBox(height: 16),
         Wrap(
@@ -265,6 +247,27 @@ class _TajweedPageState extends State<TajweedPage> {
               onTap: () => setState(() => _openLessonId = lesson.id),
             ),
           ),
+        const SizedBox(height: 8),
+        Card(
+          child: ListTile(
+            key: const ValueKey('tajweedOpenErrorStats'),
+            leading: Icon(
+              Icons.insights_outlined,
+              color: theme.colorScheme.primary,
+            ),
+            title: Text('إحصاءات ملحوظات التسميع'.tr(context.language)),
+            subtitle: Text(
+              'إحصاءات ملحوظات تسميعك ودرس كل نوع'.tr(context.language),
+            ),
+            trailing: Icon(context.language.forwardChevron, size: 16),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ErrorStatsPage(quran: quran, tajweed: data),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         const SizedBox(height: 16),
         Text(data.attribution, style: theme.textTheme.bodySmall),
       ],

@@ -27,6 +27,14 @@ void main() {
     expect(find.text('سياسة الخصوصية (مسودة)'), findsOneWidget);
     expect(find.text('شروط الاستخدام (مسودة)'), findsOneWidget);
 
+    // أقسام المصادر مطوية؛ تُفتح كلها قبل فحص الإسنادات.
+    for (final tile in find.byType(ExpansionTile).evaluate()) {
+      await tester.ensureVisible(find.byWidget(tile.widget));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byWidget(tile.widget));
+      await tester.pumpAndSettle();
+    }
+
     // إسناد Tanzil وترخيصه وإشعار حقوق النشر الحرفي.
     expect(find.textContaining('Tanzil'), findsWidgets);
     expect(find.textContaining('CC BY 3.0'), findsWidgets);

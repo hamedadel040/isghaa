@@ -369,79 +369,14 @@ class _VolunteersPageState extends State<VolunteersPage> {
                   const SizedBox(height: 20),
                   _sectionTitle(
                     p,
-                    'الشيوخ وشارات الاعتماد'.tr(context.language),
+                    'الجلسات وغرف الانتظار'.tr(context.language),
                   ),
-                  if (state.sheikhs.isEmpty)
-                    _emptyText(
-                      p,
-                      'لا ملفات شخصية للشيوخ بعد.'.tr(context.language),
-                    ),
-                  for (final sheikh in state.sheikhs) ...[
-                    _card(
-                      p,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                sheikh.isFullyVerified
-                                    ? Icons.verified
-                                    : Icons.person_outline,
-                                color: sheikh.revoked
-                                    ? Theme.of(context).colorScheme.error
-                                    : p.accent,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  sheikh.displayName,
-                                  style: TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w800,
-                                    color: p.text,
-                                  ),
-                                ),
-                              ),
-                              Chip(
-                                label: Text(
-                                  sheikh.badgeLabelFor(context.language),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            sheikh.badgeDetailFor(context.language),
-                            style: TextStyle(color: p.muted, height: 1.6),
-                          ),
-                        ],
-                      ),
-                    ),
+                  if (state.sessions.isEmpty)
+                    _emptyText(p, 'لا جلسات مجدولة بعد.'.tr(context.language)),
+                  for (final session in state.sortedSessions) ...[
+                    _sessionCard(p, state, session),
                     const SizedBox(height: 10),
                   ],
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _sheikhNameController,
-                          decoration: InputDecoration(
-                            labelText: 'اسم شيخ متطوع جديد'.tr(
-                              context.language,
-                            ),
-                            helperText: 'يبدأ غير موثق؛ الاعتماد من اللجنة'.tr(
-                              context.language,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      FilledButton(
-                        onPressed: _addSheikh,
-                        child: Text('إضافة ملف شخصي'.tr(context.language)),
-                      ),
-                    ],
-                  ),
                   const SizedBox(height: 24),
                   _sectionTitle(p, 'جدولة جلسة'.tr(context.language)),
                   Builder(
@@ -569,23 +504,83 @@ class _VolunteersPageState extends State<VolunteersPage> {
                   const SizedBox(height: 24),
                   _sectionTitle(
                     p,
-                    'الجلسات وغرف الانتظار'.tr(context.language),
+                    'الشيوخ وشارات الاعتماد'.tr(context.language),
                   ),
-                  if (state.sessions.isEmpty)
-                    _emptyText(p, 'لا جلسات مجدولة بعد.'.tr(context.language)),
-                  for (final session in state.sortedSessions) ...[
-                    _sessionCard(p, state, session),
+                  if (state.sheikhs.isEmpty)
+                    _emptyText(
+                      p,
+                      'لا ملفات شخصية للشيوخ بعد.'.tr(context.language),
+                    ),
+                  for (final sheikh in state.sheikhs) ...[
+                    _card(
+                      p,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                sheikh.isFullyVerified
+                                    ? Icons.verified
+                                    : Icons.person_outline,
+                                color: sheikh.revoked
+                                    ? Theme.of(context).colorScheme.error
+                                    : p.accent,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  sheikh.displayName,
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    color: p.text,
+                                  ),
+                                ),
+                              ),
+                              Chip(
+                                label: Text(
+                                  sheikh.badgeLabelFor(context.language),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            sheikh.badgeDetailFor(context.language),
+                            style: TextStyle(color: p.muted, height: 1.6),
+                          ),
+                        ],
+                      ),
+                    ),
                     const SizedBox(height: 10),
                   ],
-                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _sheikhNameController,
+                          decoration: InputDecoration(
+                            labelText: 'اسم شيخ متطوع جديد'.tr(
+                              context.language,
+                            ),
+                            helperText: 'يبدأ غير موثق؛ الاعتماد من اللجنة'.tr(
+                              context.language,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      FilledButton(
+                        onPressed: _addSheikh,
+                        child: Text('إضافة ملف شخصي'.tr(context.language)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
                   _sectionTitle(
                     p,
                     'بلاغات الإساءة المحلية'.tr(context.language),
-                  ),
-                  _emptyText(
-                    p,
-                    'البلاغات محفوظة على هذا الجهاز فقط ولا تصل أي جهة بعد؛ حالات المراجعة هنا لتنظيمها حتى يصل الخادم.'
-                        .tr(context.language),
                   ),
                   if (state.reports.isEmpty)
                     _emptyText(p, 'لا بلاغات بعد.'.tr(context.language)),

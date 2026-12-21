@@ -119,6 +119,7 @@ class AboutPage extends StatelessWidget {
               ),
               _section(
                 p,
+                expandable: true,
                 icon: Icons.menu_book_outlined,
                 title: 'مصدر نص القرآن — Tanzil'.tr(context.language),
                 body: 'نص القرآن من مشروع Tanzil: النص العثماني إصدار 1.1 بخط مصحف المدينة (رواية حفص)، والبيانات الوصفية (أسماء السور وعدد الآيات والمكي/المدني وترتيب النزول وبدايات الأجزاء والصفحات) من ملف quran-data.xml إصدار 1.0.\nالمصدر: https://tanzil.net/download/\nالبيانات الوصفية: https://tanzil.net/res/text/metadata/quran-data.xml\nالترخيص: Creative Commons Attribution 3.0 (CC BY 3.0). شروطه: يجوز توزيع نسخ حرفية، ولا يجوز تغيير النص، ويجب ذكر المصدر (مشروع Tanzil) بوضوح مع رابط https://tanzil.net ليتتبع المستخدمون التحديثات، وإعادة إشعار حقوق النشر في الملفات التي تحتوي جزءًا معتبرًا من النص.'
@@ -130,6 +131,7 @@ class AboutPage extends StatelessWidget {
               ),
               _section(
                 p,
+                expandable: true,
                 icon: Icons.auto_stories_outlined,
                 title: 'مصدر الأذكار — OpenDua / حصن المسلم'.tr(
                   context.language,
@@ -147,6 +149,7 @@ class AboutPage extends StatelessWidget {
               ),
               _section(
                 p,
+                expandable: true,
                 icon: Icons.auto_stories_outlined,
                 title: 'مصدر الأحاديث — hadith-api'.tr(context.language),
                 body: 'الأربعون النووية والأربعون القدسية من مشروع fawazahmed0/hadith-api بترخيص The Unlicense (ملكية عامة)، منقولتان حرفيًا بإسنادهما كما نشرهما المصدر، والإسناد محفوظ أمانة علمية. المصدر: https://github.com/fawazahmed0/hadith-api (الفرع 1، طبعتا ara-nawawi وara-qudsi). يلزم مراجعة شرعية قبل الإطلاق.'
@@ -154,6 +157,7 @@ class AboutPage extends StatelessWidget {
               ),
               _section(
                 p,
+                expandable: true,
                 icon: Icons.translate_outlined,
                 title: 'مصدر التفسير — التفسير الميسر'.tr(context.language),
                 body: 'التفسير الميسر، الناشر مجمع الملك فهد لطباعة المصحف الشريف، عبر QuranEnc.com إصدار 1.0.1، منقول حرفيًا بلا تعديل مع نسبة الناشر والمصدر وذكر الإصدار وفق شروط QuranEnc، ويُحدَّث وفق أحدث إصدار قبل كل إصدار للتطبيق. المصدر: https://quranenc.com/ar/browse/arabic_moyassar (المفتاح arabic_moyassar). نص التفسير يبقى بشروط مصدره ولا ينتقل إلى AGPL.'
@@ -161,6 +165,7 @@ class AboutPage extends StatelessWidget {
               ),
               _section(
                 p,
+                expandable: true,
                 icon: Icons.menu_book_outlined,
                 title: 'مصدر روايات ورش وقالون والدوري — مجمع الملك فهد'.tr(
                   context.language,
@@ -170,6 +175,7 @@ class AboutPage extends StatelessWidget {
               ),
               _section(
                 p,
+                expandable: true,
                 icon: Icons.translate_outlined,
                 title: 'مصدر ترجمات المعاني — QuranEnc.com'.tr(
                   context.language,
@@ -179,6 +185,7 @@ class AboutPage extends StatelessWidget {
               ),
               _section(
                 p,
+                expandable: true,
                 icon: Icons.library_books_outlined,
                 title: 'مصدر المعرفة — السيرة والقصص والأسماء والأدعية'.tr(
                   context.language,
@@ -188,6 +195,7 @@ class AboutPage extends StatelessWidget {
               ),
               _section(
                 p,
+                expandable: true,
                 icon: Icons.font_download_outlined,
                 title: 'مصدر خط المصحف — Amiri Quran'.tr(context.language),
                 body: 'خط Amiri Quran إصدار 1.003 من خالد حسني / Alif Type، من الإصدار الرسمي لمشروع Amiri، بترخيص SIL Open Font License 1.1 (OFL-1.1) ونصه مدمج مع التطبيق. يُستخدم لنص الآيات فقط، ولا يخضع لترخيص AGPL الخاص بكود التطبيق، ولا يُباع منفردًا. وخط Noto Nastaliq Urdu إصدار 3.009 من مشروع Noto (The Noto Project Authors)، من إصداره الرسمي، بترخيص OFL-1.1 نفسه ونصه مدمج مع التطبيق، ويُستخدم لنص الترجمة الأردية فقط. وخط Noto Sans Bengali إصدار 3.011 من مشروع Noto أيضًا، من إصداره الرسمي، بترخيص OFL-1.1 نفسه ونصه مدمج مع التطبيق، ويُستخدم لنص الترجمة البنغالية فقط.'
@@ -195,6 +203,7 @@ class AboutPage extends StatelessWidget {
               ),
               _section(
                 p,
+                expandable: true,
                 icon: Icons.record_voice_over_outlined,
                 title: 'مصدر دروس التجويد'.tr(context.language),
                 body: 'شرح تعليمي مختصر من إعداد التطبيق مستند إلى المقدمة الجزرية لابن الجزري وتحفة الأطفال للجمزوري، وهما متنان من الملك العام، وأمثلة الآيات من نص المصحف المحلي. الشرح والتمارين من عمل التطبيق بترخيص AGPL، وأمثلة الآيات من نص Tanzil العثماني بترخيص CC BY 3.0 مع الإسناد. لا يغني عن التلقي على معلم.'
@@ -213,63 +222,75 @@ class AboutPage extends StatelessWidget {
     required String title,
     required String body,
     String? quote,
+    bool expandable = false,
   }) {
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SelectableText(
+          body,
+          style: TextStyle(color: p.text, fontSize: 14, height: 1.6),
+        ),
+        if (quote != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: p.primary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: SelectableText(
+                quote,
+                style: TextStyle(color: p.muted, fontSize: 12.5),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+    final heading = Row(
+      children: [
+        Icon(icon, color: p.primary, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: TextStyle(
+                color: p.text,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
+      padding: EdgeInsets.all(expandable ? 0 : 14),
       decoration: BoxDecoration(
         color: p.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: p.accent.withValues(alpha: 0.35)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: p.primary, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                // header: تنقّل قارئ الشاشة بين أقسام الإسنادات
-                // بالعناوين بدل قراءة الصفحة كلها تسلسليًا.
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      color: p.text,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
+      child: expandable
+          ? Material(
+              type: MaterialType.transparency,
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+                childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                title: heading,
+                children: [content],
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          SelectableText(
-            body,
-            style: TextStyle(color: p.text, fontSize: 14, height: 1.6),
-          ),
-          if (quote != null) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: p.primary.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Directionality(
-                textDirection: TextDirection.ltr,
-                child: SelectableText(
-                  quote,
-                  style: TextStyle(color: p.muted, fontSize: 12.5),
-                ),
-              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [heading, const SizedBox(height: 8), content],
             ),
-          ],
-        ],
-      ),
     );
   }
 }

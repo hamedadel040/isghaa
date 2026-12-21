@@ -161,8 +161,14 @@ void main() {
       tester,
     ) async {
       await pumpPage(tester);
+      // التنبيه المختصر ظاهر قبل أي طيّ.
       expect(find.textContaining('ليست فتوى'), findsWidgets);
       expect(find.textContaining('راجع عالمًا'), findsWidgets);
+      // الحدود والميراث تفصيل مطوي يُفتح عند الطلب.
+      for (final tile in find.byType(ExpansionTile).evaluate()) {
+        await tester.tap(find.byWidget(tile.widget));
+        await tester.pumpAndSettle();
+      }
 
       final noCalculator = find.byKey(
         const ValueKey('inheritance-no-calculator'),

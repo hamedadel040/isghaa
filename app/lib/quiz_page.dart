@@ -6,6 +6,7 @@ import 'accessibility.dart';
 import 'adhkar.dart';
 import 'quran_data.dart';
 import 'quiz.dart';
+import 'session_tip.dart';
 import 'i18n.dart';
 
 // شاشة المسابقات والاختبارات في «إصغاء»: عربية RTL كاملة.
@@ -334,12 +335,12 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text(
-          'اختبر حفظك بأسئلة مولّدة من المصحف والأذكار المحلية فقط، مع شرح فوري ومصدر كل سؤال.'
+        SessionTipCard(
+          id: 'quiz-intro',
+          icon: Icons.quiz_outlined,
+          text: 'اختبر حفظك بأسئلة مولّدة من المصحف والأذكار المحلية فقط، مع شرح فوري ومصدر كل سؤال.'
               .tr(context.language),
-          style: theme.textTheme.bodyLarge,
         ),
-        const SizedBox(height: 20),
         AccessibleHeading(
           'المستوى'.tr(context.language),
           style: theme.textTheme.titleMedium,
@@ -410,11 +411,17 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
           onChanged: (value) => setState(() => _timerEnabled = value),
         ),
         const SizedBox(height: 16),
-        FilledButton.icon(
-          key: const Key('quiz-start'),
-          onPressed: _start,
-          icon: const Icon(Icons.play_arrow),
-          label: Text('ابدأ المسابقة'.tr(context.language)),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            key: const Key('quiz-start'),
+            onPressed: _start,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, A11y.minTouchTarget),
+            ),
+            icon: const Icon(Icons.play_arrow),
+            label: Text('ابدأ المسابقة'.tr(context.language)),
+          ),
         ),
         if (!_history.isEmpty) ...[
           const SizedBox(height: 24),
@@ -451,21 +458,6 @@ class _QuizPageState extends State<QuizPage> with WidgetsBindingObserver {
                   ],
                 ),
               ),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final difficulty in QuizDifficulty.values)
-                  if (_history.best(difficulty: difficulty) case final record?)
-                    Chip(
-                      label: Text(
-                        '{0}: {1} نقطة'.trf(context.language, [
-                          difficulty.labelFor(context.language),
-                          record.score,
-                        ]),
-                      ),
-                    ),
-              ],
-            ),
             const SizedBox(height: 8),
             for (final record in _history.recent(5))
               ListTile(

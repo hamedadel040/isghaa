@@ -1095,6 +1095,8 @@ void main() {
         VolunteersState(sheikhs: [identityOnly(), fullyVerified()]),
       );
       expect(find.textContaining('لا بث صوت أو فيديو بعد'), findsOneWidget);
+      // الجلسات أولًا؛ شارات الاعتماد في قسم الشيوخ أسفل الجدولة.
+      await reveal(tester, find.text('شيخ موثق بالكامل'));
       expect(find.textContaining('لا إجازة موثقة'), findsWidgets);
       expect(find.text('شيخ موثق بالكامل'), findsOneWidget);
     });
@@ -1104,6 +1106,8 @@ void main() {
         tester,
         VolunteersState(sheikhs: [fullyVerified()]),
       );
+      // الجلسات أولًا، فنموذج الجدولة أسفلها.
+      await reveal(tester, find.widgetWithText(TextField, 'عنوان الجلسة'));
       await tester.enterText(
         find.widgetWithText(TextField, 'عنوان الجلسة'),
         'حلقة الفجر',
@@ -1112,7 +1116,13 @@ void main() {
       await tester.tap(find.byKey(const Key('schedule-submit')));
       await tester.pumpAndSettle();
       expect(find.textContaining('جُدولت «حلقة الفجر»'), findsWidgets);
-      await reveal(tester, find.text('حلقة الفجر'));
+      // الجلسة الجديدة في قسم الجلسات أعلى النموذج.
+      await tester.scrollUntilVisible(
+        find.text('حلقة الفجر'),
+        -250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('حلقة الفجر'), findsOneWidget);
       expect(find.text('قادمة'), findsOneWidget);
       final saved = await store.load();
@@ -1125,6 +1135,10 @@ void main() {
         VolunteersState(
           sheikhs: [SheikhProfile(id: 's', displayName: 'متطوع')],
         ),
+      );
+      await reveal(
+        tester,
+        find.textContaining('لا شيخ مؤهل للجدولة بعد').first,
       );
       expect(find.textContaining('لا شيخ مؤهل للجدولة بعد'), findsWidgets);
       await tester.enterText(
@@ -1230,9 +1244,10 @@ void main() {
     ) async {
       await pumpPage(tester, VolunteersState());
       expect(find.text('المتطوعون والجلسات المحلية'), findsOneWidget);
-      expect(find.textContaining('لا ملفات شخصية للشيوخ بعد'), findsOneWidget);
       await reveal(tester, find.textContaining('لا جلسات مجدولة بعد'));
       expect(find.textContaining('لا جلسات مجدولة بعد'), findsOneWidget);
+      await reveal(tester, find.textContaining('لا ملفات شخصية للشيوخ بعد'));
+      expect(find.textContaining('لا ملفات شخصية للشيوخ بعد'), findsOneWidget);
       await reveal(tester, find.textContaining('لا بلاغات بعد'));
       expect(find.textContaining('لا بلاغات بعد'), findsOneWidget);
     });

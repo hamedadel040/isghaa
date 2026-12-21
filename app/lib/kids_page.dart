@@ -628,12 +628,6 @@ class _KidsPageState extends State<KidsPage> {
             color: p.text,
           ),
         ),
-        const SizedBox(height: 6),
-        Text(
-          'حروف وكلمات وآيات من المصحف، وذكر قصير من الأذكار — كلها على هذا الجهاز.'
-              .tr(context.language),
-          style: TextStyle(fontSize: 17, height: 1.5, color: p.muted),
-        ),
         const SizedBox(height: 14),
         for (final (kind, icon, title) in _activityCards) ...[
           if (kind != KidsActivityKind.dhikrCount || _adhkar != null) ...[

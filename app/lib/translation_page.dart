@@ -283,33 +283,33 @@ class _TranslationPageState extends State<TranslationPage> {
       // الرجوع لطبعة مضمّنة (en/id) يعمل دون اتصال فورًا.
       body: Column(
         children: [
-          // قابلة للتمرير والانكماش عند تكبير الخط حتى لا
-          // تزاحم المحتوى/البوابة حتى الفيض.
-          Flexible(
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final edition in TranslationEdition.values)
-                      ChoiceChip(
-                        label: editionText(
-                          edition.label,
+          // صف أفقي واحد قابل للتمرير بدل التفاف الرقائق
+          // عدة صفوف تزاحم النص (نمط منتقي اللغة في
+          // Quran.com): المحتوى أولًا.
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Row(
+              children: [
+                for (final edition in TranslationEdition.values)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: ChoiceChip(
+                      label: editionText(
+                        edition.label,
+                        edition,
+                        style: editionTextStyle(
                           edition,
-                          style: editionTextStyle(
-                            edition,
-                            Theme.of(context).textTheme.labelLarge,
-                            sizeBump: 0,
-                            heightDelta: -0.3,
-                          ),
+                          Theme.of(context).textTheme.labelLarge,
+                          sizeBump: 0,
+                          heightDelta: -0.3,
                         ),
-                        selected: _edition == edition,
-                        onSelected: (_) => _selectEdition(edition),
                       ),
-                  ],
-                ),
-              ),
+                      selected: _edition == edition,
+                      onSelected: (_) => _selectEdition(edition),
+                    ),
+                  ),
+              ],
             ),
           ),
           Expanded(

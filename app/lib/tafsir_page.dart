@@ -21,6 +21,7 @@ class TafsirAyahView extends StatefulWidget {
     this.surahName,
     this.ayahText,
     this.data,
+    this.showHeading = true,
   });
 
   /// رقم السورة 1..114.
@@ -36,6 +37,11 @@ class TafsirAyahView extends StatefulWidget {
   final String? ayahText;
 
   final TafsirData? data;
+
+  /// العنوان «تفسير سورة… الآية…» لازم في اللوحة السفلية،
+  /// ومكرر في الصفحة الكاملة حيث المنتقي والعدّاد يعرّفان
+  /// الموضع؛ هناك يُخفى ليبدأ النص فورًا.
+  final bool showHeading;
 
   @override
   State<TafsirAyahView> createState() => _TafsirAyahViewState();
@@ -98,7 +104,8 @@ class _TafsirAyahViewState extends State<TafsirAyahView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AccessibleHeading(_title, style: theme.textTheme.titleMedium),
+          if (widget.showHeading)
+            AccessibleHeading(_title, style: theme.textTheme.titleMedium),
           if (widget.ayahText != null) ...[
             const SizedBox(height: 12),
             Text(
@@ -293,6 +300,7 @@ class _TafsirPageState extends State<TafsirPage> {
                           ? widget.ayahTextOf?.call(ayah)
                           : null,
                       data: data,
+                      showHeading: false,
                     ),
                   ),
                   if (count > 0)

@@ -291,16 +291,7 @@ class HadithDetailPage extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               const Divider(),
-              _MetaRow(
-                palette: p,
-                label: 'المجموعة'.tr(context.language),
-                value: hadith.categoryTitle.tr(context.language),
-              ),
-              _MetaRow(
-                palette: p,
-                label: 'رقم الحديث'.tr(context.language),
-                value: context.digits(hadith.number),
-              ),
+              // المجموعة والرقم في شريط العنوان أصلًا؛ لا تكرار.
               if (hadith.referenceBook != null &&
                   hadith.referenceHadith != null)
                 _MetaRow(

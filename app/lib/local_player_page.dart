@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'accessibility.dart' show LiveRegionText, ensureContrastOnAll;
 import 'audio_library.dart' show formatBytes;
 import 'local_player.dart';
+import 'session_tip.dart';
 import 'i18n.dart';
 
 /// ألوان بسيطة تُبنى من Palette التطبيق عند الربط، وإلا من ثيم
@@ -191,8 +192,16 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
-                _noteCard(p),
-                const SizedBox(height: 12),
+                SessionTipCard(
+                  id: 'local-player-note',
+                  icon: Icons.library_music_outlined,
+                  text: 'هذا المشغل لصوتك أنت: تسجيلاتك داخل التطبيق، ودروس مسجلة موجودة على جهازك، وملفات تختارها بنفسك فتُنسخ إلى مجلد التطبيق. لا توجد هنا تسجيلات قرّاء أو محتوى خارجي؛ ذلك ينتظر تراخيصه ومراجعته قبل أي إضافة.'
+                      .tr(context.language),
+                ),
+                if (c.current != null) ...[
+                  _nowPlayingCard(p, c),
+                  const SizedBox(height: 16),
+                ],
                 Row(
                   children: [
                     Expanded(
@@ -224,10 +233,6 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
                   const SizedBox(height: 10),
                   Text(_notice!, style: TextStyle(color: p.muted)),
                 ],
-                if (c.current != null) ...[
-                  const SizedBox(height: 16),
-                  _nowPlayingCard(p, c),
-                ],
                 const SizedBox(height: 20),
                 Text(
                   'ملفاتك المحلية ({0})'.trf(context.language, [
@@ -256,21 +261,6 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
             );
           },
         ),
-      ),
-    );
-  }
-
-  Widget _noteCard(LocalPlayerPalette p) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Text(
-        'هذا المشغل لصوتك أنت: تسجيلاتك داخل التطبيق، ودروس مسجلة موجودة على جهازك، وملفات تختارها بنفسك فتُنسخ إلى مجلد التطبيق. لا توجد هنا تسجيلات قرّاء أو محتوى خارجي؛ ذلك ينتظر تراخيصه ومراجعته قبل أي إضافة.'
-            .tr(context.language),
-        style: TextStyle(color: p.muted, height: 1.7),
       ),
     );
   }

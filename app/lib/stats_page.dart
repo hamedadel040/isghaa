@@ -200,22 +200,6 @@ class _StatsPageState extends State<StatsPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        SegmentedButton<StatsPeriod>(
-          segments: [
-            ButtonSegment(
-              value: StatsPeriod.week,
-              label: Text('أسبوعي'.tr(context.language)),
-            ),
-            ButtonSegment(
-              value: StatsPeriod.month,
-              label: Text('شهري'.tr(context.language)),
-            ),
-          ],
-          selected: {_period},
-          onSelectionChanged: (selection) =>
-              setState(() => _period = selection.first),
-        ),
-        const SizedBox(height: 16),
         summaryCard(
           'المحفوظ إجمالًا'.tr(context.language),
           '{0} من {1} آية'.trf(context.language, [
@@ -249,6 +233,22 @@ class _StatsPageState extends State<StatsPage> {
             ]),
           ),
         ],
+        const SizedBox(height: 16),
+        SegmentedButton<StatsPeriod>(
+          segments: [
+            ButtonSegment(
+              value: StatsPeriod.week,
+              label: Text('أسبوعي'.tr(context.language)),
+            ),
+            ButtonSegment(
+              value: StatsPeriod.month,
+              label: Text('شهري'.tr(context.language)),
+            ),
+          ],
+          selected: {_period},
+          onSelectionChanged: (selection) =>
+              setState(() => _period = selection.first),
+        ),
         const SizedBox(height: 16),
         Text(
           'تقرير {0}'.trf(context.language, [
@@ -325,32 +325,35 @@ class _StatsPageState extends State<StatsPage> {
             ]),
             _deltaLabel(report.sessionsDelta),
           ),
-          const SizedBox(height: 16),
-          Text(
-            'تفصيل الفترات الجزئية'.tr(context.language),
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          for (final bucket in report.buckets)
-            ListTile(
-              dense: true,
-              title: Text(
-                bucket.start == bucket.end
-                    ? _dateLabel(bucket.start)
-                    : '${_dateLabel(bucket.start)} – ${_dateLabel(bucket.end)}',
-              ),
-              subtitle: Text(
-                'حفظ {0} — ورد {1} — مراجعة {2} آية ({3} مرة) — {4} جلسة'.trf(
-                  context.language,
-                  [
-                    bucket.totals.memorizedAyahs,
-                    bucket.totals.wirdAyahs,
-                    bucket.totals.reviewAyahs,
-                    bucket.totals.reviews,
-                    bucket.totals.sessions,
-                  ],
-                ),
-              ),
+          const SizedBox(height: 8),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text(
+              'تفصيل الفترات الجزئية'.tr(context.language),
+              style: const TextStyle(fontWeight: FontWeight.bold),
             ),
+            children: [
+              for (final bucket in report.buckets)
+                ListTile(
+                  dense: true,
+                  title: Text(
+                    bucket.start == bucket.end
+                        ? _dateLabel(bucket.start)
+                        : '${_dateLabel(bucket.start)} – ${_dateLabel(bucket.end)}',
+                  ),
+                  subtitle: Text(
+                    'حفظ {0} — ورد {1} — مراجعة {2} آية ({3} مرة) — {4} جلسة'
+                        .trf(context.language, [
+                          bucket.totals.memorizedAyahs,
+                          bucket.totals.wirdAyahs,
+                          bucket.totals.reviewAyahs,
+                          bucket.totals.reviews,
+                          bucket.totals.sessions,
+                        ]),
+                  ),
+                ),
+            ],
+          ),
         ],
         const SizedBox(height: 16),
         Card(

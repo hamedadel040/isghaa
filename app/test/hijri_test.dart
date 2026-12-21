@@ -398,8 +398,14 @@ void main() {
       expect(find.text('التقويم الهجري'), findsOneWidget);
       expect(find.text('٨ رجب ١٤٤٨ هـ'), findsOneWidget);
 
+      // تصحيح الرؤية إعداد أسفل الصفحة بعد المناسبات والورد.
+      await tester.scrollUntilVisible(find.text('-١'), 300);
+      await tester.ensureVisible(find.text('-١'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('-١'));
       await tester.pump();
+      await tester.drag(find.byType(ListView), const Offset(0, 4000));
+      await tester.pumpAndSettle();
       expect(find.text('٧ رجب ١٤٤٨ هـ'), findsOneWidget);
 
       await tester.scrollUntilVisible(

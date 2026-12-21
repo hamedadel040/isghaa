@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'accessibility.dart';
 import 'knowledge.dart';
+import 'session_tip.dart';
 import 'i18n.dart';
 
 /// ألوان بسيطة للويدجت، تُبنى من Palette التطبيق عند الربط،
@@ -489,23 +490,14 @@ class _KnowledgeSectionPageState extends State<KnowledgeSectionPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (section.subtitle != null)
-                Text(
-                  section.subtitle!,
-                  style: TextStyle(
-                    color: p.text,
-                    fontWeight: FontWeight.w600,
-                    height: 1.6,
-                  ),
+              // العنوان الفرعي ظاهر في قائمة الأقسام أصلًا،
+              // وملاحظة المصدر/الصدق في كارت جلسة يختفي؛
+              // البحث والقائمة أولًا بلا جدار شرح.
+              if (section.note != null)
+                SessionTipCard(
+                  id: 'knowledge-note-${section.id}',
+                  text: section.note!,
                 ),
-              if (section.note != null) ...[
-                const SizedBox(height: 6),
-                Text(
-                  section.note!,
-                  style: TextStyle(color: p.muted, fontSize: 13, height: 1.6),
-                ),
-              ],
-              const SizedBox(height: 12),
               _SearchField(
                 palette: p,
                 controller: _searchController,
@@ -535,9 +527,22 @@ class _KnowledgeSectionPageState extends State<KnowledgeSectionPage> {
                 )
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  itemCount: results.length,
+                  // إسناد المصدر آخر القائمة (كنمط الأحاديث)
+                  // لا مثبّتًا أسفل الشاشة يأكلها في كل زيارة؛
+                  // ويبقى كاملًا في صفحة كل مدخل.
+                  itemCount:
+                      results.length + (section.attribution != null ? 1 : 0),
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
+                    if (index == results.length) {
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: _AttributionText(
+                          text: section.attribution!,
+                          palette: p,
+                        ),
+                      );
+                    }
                     final item = results[index];
                     final number = section.items.indexOf(item) + 1;
                     return Card(
@@ -579,11 +584,6 @@ class _KnowledgeSectionPageState extends State<KnowledgeSectionPage> {
                   },
                 ),
         ),
-        if (section.attribution != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-            child: _AttributionText(text: section.attribution!, palette: p),
-          ),
       ],
     );
   }
@@ -689,11 +689,7 @@ class KnowledgeDetailPage extends StatelessWidget {
                   label: 'المرجع'.tr(context.language),
                   value: item.reference!,
                 ),
-              _MetaRow(
-                palette: p,
-                label: 'القسم'.tr(context.language),
-                value: item.sectionTitle,
-              ),
+              // اسم القسم في شريط العنوان أصلًا؛ لا تكرار.
               if (attribution != null) ...[
                 const SizedBox(height: 16),
                 _AttributionText(text: attribution!, palette: p),

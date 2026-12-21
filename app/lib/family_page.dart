@@ -250,21 +250,6 @@ class _FamilyPageState extends State<FamilyPage> {
             : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                 children: [
-                  // الحساب الاختياري أولًا: ضيف كامل دائمًا،
-                  // والقسم خامل صراحةً في بناء غير مهيأ.
-                  AccountSection(
-                    palette: AccountPalette(
-                      surface: palette.surface,
-                      primary: palette.primary,
-                      accent: palette.accent,
-                      text: palette.text,
-                      muted: palette.muted,
-                    ),
-                    controller: widget.accountController,
-                    syncController: widget.progressSyncController,
-                    familySyncController: widget.familySyncController,
-                  ),
-                  const SizedBox(height: 20),
                   if (_noticeTemplate != null) ...[
                     Card(
                       color: palette.surface,
@@ -329,6 +314,22 @@ class _FamilyPageState extends State<FamilyPage> {
                     ),
                   for (final m in state.childrenByProgress)
                     _memberTile(palette, m),
+                  const SizedBox(height: 24),
+                  // الحساب الاختياري بعد العائلة المحلية: اللوحة
+                  // والأبناء هم الفعل الرئيسي، والضيف كامل دائمًا،
+                  // والقسم خامل صراحةً في بناء غير مهيأ.
+                  AccountSection(
+                    palette: AccountPalette(
+                      surface: palette.surface,
+                      primary: palette.primary,
+                      accent: palette.accent,
+                      text: palette.text,
+                      muted: palette.muted,
+                    ),
+                    controller: widget.accountController,
+                    syncController: widget.progressSyncController,
+                    familySyncController: widget.familySyncController,
+                  ),
                   const SizedBox(height: 24),
                   Text(
                     'بيانات العائلة المحلية هذه محفوظة على هذا الجهاز فقط ولا تُرفع أبدًا، حتى مع تسجيل الدخول. عائلة الخادم الاختيارية في قسم الحساب أعلاه مساحة مستقلة بأفعال صريحة وموافقة مشاركة لكل طفل. استخدم التصدير المحمي بكلمة مرور لنقل العائلة المحلية أو حفظ نسخة احتياطية.'

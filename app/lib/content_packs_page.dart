@@ -29,6 +29,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'content_packs.dart';
 import 'pack_content.dart';
+import 'session_tip.dart';
 import 'i18n.dart';
 
 /// رسالة المصدر الصريحة ما دام التنزيل مفعّلًا: من أين، وبأي
@@ -171,42 +172,27 @@ class ContentPacksPage extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Card(
-                color: scheme.surfaceContainerHighest,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        manager.downloadsEnabled
-                            ? Icons.cloud_download_outlined
-                            : Icons.info_outline,
-                        color: scheme.primary,
+              SessionTipCard(
+                id: manager.downloadsEnabled
+                    ? 'content-packs-source'
+                    : 'content-packs-unavailable',
+                icon: manager.downloadsEnabled
+                    ? Icons.cloud_download_outlined
+                    : Icons.info_outline,
+                text: manager.downloadsEnabled
+                    ? _t(
+                        context,
+                        kContentPacksSourceMessageAr,
+                        kContentPacksSourceMessageEn,
+                        kContentPacksSourceMessageId,
+                      )
+                    : _t(
+                        context,
+                        kContentPacksUnavailableMessageAr,
+                        kContentPacksUnavailableMessageEn,
+                        kContentPacksUnavailableMessageId,
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          manager.downloadsEnabled
-                              ? _t(
-                                  context,
-                                  kContentPacksSourceMessageAr,
-                                  kContentPacksSourceMessageEn,
-                                  kContentPacksSourceMessageId,
-                                )
-                              : _t(
-                                  context,
-                                  kContentPacksUnavailableMessageAr,
-                                  kContentPacksUnavailableMessageEn,
-                                  kContentPacksUnavailableMessageId,
-                                ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
-              const SizedBox(height: 12),
               _UsageHeader(manager: manager),
               const SizedBox(height: 16),
               _SectionTitle(
@@ -219,6 +205,17 @@ class ContentPacksPage extends StatelessWidget {
               ),
               for (final pack in translations)
                 PackTile(manager: manager, pack: pack),
+              const SizedBox(height: 8),
+              Text(
+                _t(
+                  context,
+                  'المصحف (حفص) والأذكار والصلاة مضمّنة وتعمل الآن دون اتصال؛ لن يُعرض بديل من لغة أو رواية أخرى مكان هذا المحتوى.',
+                  'The mushaf (Hafs), adhkar and prayer times are bundled and work now offline; no other language or riwaya will be shown in place of this content.',
+                  'Mushaf (Hafs), zikir, dan waktu salat terpasang dan bekerja sekarang secara luring; bahasa atau riwayat lain tidak akan ditampilkan menggantikan konten ini.',
+                ),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
               const SizedBox(height: 16),
               _SectionTitle(
                 _t(
@@ -394,17 +391,6 @@ class _PackRequiredViewState extends State<PackRequiredView> {
                   'Konten ini diunduh sekali lalu bekerja luring, agar aplikasi tetap kecil. Paket: ${pack.titleForCode(context.language.code)} (${formatPackBytes(pack.totalBytes)}).',
                 ),
                 textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _t(
-                  context,
-                  'المصحف (حفص) والأذكار والصلاة مضمّنة وتعمل الآن دون اتصال؛ لن يُعرض بديل من لغة أو رواية أخرى مكان هذا المحتوى.',
-                  'The mushaf (Hafs), adhkar and prayer times are bundled and work now offline; no other language or riwaya will be shown in place of this content.',
-                  'Mushaf (Hafs), zikir, dan waktu salat terpasang dan bekerja sekarang secara luring; bahasa atau riwayat lain tidak akan ditampilkan menggantikan konten ini.',
-                ),
-                textAlign: TextAlign.center,
-                style: TextStyle(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 12),
               PackTile(manager: manager, pack: pack),

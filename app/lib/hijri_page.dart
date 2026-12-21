@@ -25,6 +25,7 @@ import 'safe_prefs.dart';
 
 import 'hijri.dart';
 import 'i18n.dart';
+import 'session_tip.dart';
 
 /// ألوان بسيطة للويدجت، تُبنى من Palette التطبيق عند الربط،
 /// وإن لم تُمرَّر أُخذت من ثيم Material الحالي (نفس أسلوب بقية الصفحات).
@@ -442,33 +443,6 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
               ),
             ),
             const SizedBox(height: 12),
-            _sectionTitle(p, 'تصحيح الرؤية المحلية'.tr(context.language)),
-            Text(
-              'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-١»، وإن بدأ قبله بيوم اختر «+١»، فينضبط العرض والعدّ معًا.'
-                  .tr(context.language),
-              style: TextStyle(color: p.muted, fontSize: 13, height: 1.6),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final value in const [-1, 0, 1])
-                  ChoiceChip(
-                    label: Text(
-                      // الإشارة صريحة في الجهتين كما في النص الشارح
-                      // («-١»/«+١») وبأرقام لغة الواجهة.
-                      value == 0
-                          ? 'بلا تصحيح'.tr(context.language)
-                          : context.language.digits(
-                              value > 0 ? '+$value' : '$value',
-                            ),
-                    ),
-                    selected: _offsetDays == value,
-                    onSelected: (_) => _setOffset(value),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
             Card(
               color: p.surface,
               child: Padding(
@@ -528,8 +502,9 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
               color: p.surface,
               child: Column(
                 children: [
-                  for (var i = 0; i < upcoming.length; i++) ...[
-                    if (i > 0) const Divider(height: 1),
+                  // الأولى هي بطاقة «المناسبة القادمة» أعلاه؛ لا تكرار.
+                  for (var i = 1; i < upcoming.length; i++) ...[
+                    if (i > 1) const Divider(height: 1),
                     ListTile(
                       title: Text(
                         upcoming[i].occasion.nameForCode(context.language.code),
@@ -577,17 +552,17 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
               p,
               'ورد رمضان: ختمة على أيام الشهر'.tr(context.language),
             ),
-            Text(
-              countdown.isRamadan
+            SessionTipCard(
+              id: 'hijri-wird',
+              icon: Icons.menu_book_outlined,
+              text: countdown.isRamadan
                   ? 'توزيع مقترح على ما تبقى من رمضان شاملًا اليوم ({0} حسابيًا) من صفحات المصحف المدني (٦٠٤ صفحات).'
                         .trf(context.language, [
                           _daysCountLabel(wirdDays, context.language),
                         ])
                   : 'توزيع مقترح على أيام رمضان من صفحات المصحف المدني (٦٠٤ صفحات)؛ اختر ٢٩ احتياطًا إن ثبت الشهر تسعة وعشرين بالرؤية.'
                         .tr(context.language),
-              style: TextStyle(color: p.muted, fontSize: 13, height: 1.6),
             ),
-            const SizedBox(height: 10),
             if (!countdown.isRamadan) ...[
               Wrap(
                 spacing: 8,
@@ -698,6 +673,33 @@ class _HijriPageState extends State<HijriPage> with _MidnightRefresh {
                   ],
                 ),
               ),
+            ),
+            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            _sectionTitle(p, 'تصحيح الرؤية المحلية'.tr(context.language)),
+            SessionTipCard(
+              id: 'hijri-offset',
+              text: 'إن بدأ الشهر في بلدك بعد هذا الحساب بيوم اختر «-١»، وإن بدأ قبله بيوم اختر «+١»، فينضبط العرض والعدّ معًا.'
+                  .tr(context.language),
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final value in const [-1, 0, 1])
+                  ChoiceChip(
+                    label: Text(
+                      // الإشارة صريحة في الجهتين كما في النص الشارح
+                      // («-١»/«+١») وبأرقام لغة الواجهة.
+                      value == 0
+                          ? 'بلا تصحيح'.tr(context.language)
+                          : context.language.digits(
+                              value > 0 ? '+$value' : '$value',
+                            ),
+                    ),
+                    selected: _offsetDays == value,
+                    onSelected: (_) => _setOffset(value),
+                  ),
+              ],
             ),
             const SizedBox(height: 16),
             Card(

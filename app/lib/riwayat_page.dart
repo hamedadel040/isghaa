@@ -5,6 +5,7 @@ import 'content_packs_page.dart';
 import 'onboarding.dart';
 import 'pack_content.dart';
 import 'riwayat.dart';
+import 'session_tip.dart';
 import 'settings.dart'
     show MushafTextSettings, SettingsStore, SharedPrefsSettingsStore;
 import 'i18n.dart';
@@ -128,10 +129,13 @@ class _RiwayatPageState extends State<RiwayatPage> {
               ],
             ),
           ),
+          // تنبيه الصدق الضروري (حفص فقط للتصحيح) في كارت
+          // جلسة يختفي بدل فقرة ثابتة قبل النص في كل زيارة.
           Padding(
-            padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Text(
-              'قراءة يدوية بالرواية المختارة (ورش، قالون، الدوري). التصحيح بالذكاء الاصطناعي متاح لرواية حفص فقط حاليًا، حتى لا تُخطَّأ قراءة صحيحة برواية أخرى.'
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: SessionTipCard(
+              id: 'riwayat-manual',
+              text: 'قراءة يدوية بالرواية المختارة (ورش، قالون، الدوري). التصحيح بالذكاء الاصطناعي متاح لرواية حفص فقط حاليًا، حتى لا تُخطَّأ قراءة صحيحة برواية أخرى.'
                   .tr(context.language),
             ),
           ),

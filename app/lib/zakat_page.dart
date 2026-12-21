@@ -281,22 +281,22 @@ class _ZakatPageState extends State<ZakatPage> {
     );
   }
 
+  // تنبيه «ليست فتوى» ظاهر دائمًا قبل الحاسبة لكن مضغوط:
+  // سطر أيقونة ونص، لا بطاقة عنوان تسبق الفعل الرئيسي.
   Widget _noticeCard(ZakatPalette p) {
     return _card(
       p,
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _sectionTitle(
-            p,
-            'تنبيه قبل الحساب'.tr(context.language),
-            Icons.info_outline,
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'هذه حاسبة تقدير مساعدة لزكاة مال نقدي بسيط، وليست فتوى. أموال كعروض التجارة والديون والذهب والأسهم لها أحكام وتفاصيل لا تشملها. راجع عالمًا موثوقًا يعرف حالك قبل إخراج زكاتك، خاصة عند الشك.'
-                .tr(context.language),
-            style: TextStyle(color: p.text, height: 1.7),
+          Icon(Icons.info_outline, color: p.accent, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'هذه حاسبة تقدير مساعدة لزكاة مال نقدي بسيط، وليست فتوى. أموال كعروض التجارة والديون والذهب والأسهم لها أحكام وتفاصيل لا تشملها. راجع عالمًا موثوقًا يعرف حالك قبل إخراج زكاتك، خاصة عند الشك.'
+                  .tr(context.language),
+              style: TextStyle(color: p.text, height: 1.6),
+            ),
           ),
         ],
       ),
@@ -625,20 +625,23 @@ class _ZakatPageState extends State<ZakatPage> {
     );
   }
 
+  // الحدود التفصيلية مطوية: التنبيه المختصر أعلاه والنتيجة
+  // يقولان «ليست فتوى»، والتفصيل لمن يفتحه.
   Widget _limitationsCard(ZakatPalette p) {
     return _card(
       p,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _sectionTitle(
+      child: Material(
+        type: MaterialType.transparency,
+        child: ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(top: 4),
+          title: _sectionTitle(
             p,
             'حدود هذه الحاسبة'.tr(context.language),
             Icons.rule_outlined,
           ),
-          const SizedBox(height: 12),
-          _bulletList(p, zakatLimitations),
-        ],
+          children: [_bulletList(p, zakatLimitations)],
+        ),
       ),
     );
   }
@@ -649,57 +652,63 @@ class _ZakatPageState extends State<ZakatPage> {
       children: [
         _card(
           p,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _sectionTitle(
+          child: Material(
+            type: MaterialType.transparency,
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(top: 4),
+              title: _sectionTitle(
                 p,
                 'الميراث: لماذا لا توجد حاسبة؟'.tr(context.language),
                 Icons.balance_outlined,
               ),
-              const SizedBox(height: 10),
-              Text(
-                'لا توجد حاسبة ميراث في التطبيق حتى الآن، وهذا قرار مقصود: لن نقدّم حسابًا شرعيًا غير مراجع قد يظلم وارثًا. هذا القسم توثيق وشفافية فقط، بلا مدخلات ولا نتائج، وقسمة أي تركة حقيقية تُعرض على عالم أو جهة مختصة.'
-                    .tr(context.language),
-                key: const ValueKey('inheritance-no-calculator'),
-                style: TextStyle(color: p.text, height: 1.7),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'تعقيده الشرعي باختصار:'.tr(context.language),
-                style: TextStyle(fontWeight: FontWeight.w800, color: p.text),
-              ),
-              const SizedBox(height: 10),
-              _bulletList(p, inheritanceComplexity),
-            ],
+              children: [
+                Text(
+                  'لا توجد حاسبة ميراث في التطبيق حتى الآن، وهذا قرار مقصود: لن نقدّم حسابًا شرعيًا غير مراجع قد يظلم وارثًا. هذا القسم توثيق وشفافية فقط، بلا مدخلات ولا نتائج، وقسمة أي تركة حقيقية تُعرض على عالم أو جهة مختصة.'
+                      .tr(context.language),
+                  key: const ValueKey('inheritance-no-calculator'),
+                  style: TextStyle(color: p.text, height: 1.7),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'تعقيده الشرعي باختصار:'.tr(context.language),
+                  style: TextStyle(fontWeight: FontWeight.w800, color: p.text),
+                ),
+                const SizedBox(height: 10),
+                _bulletList(p, inheritanceComplexity),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 14),
         _card(
           p,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _sectionTitle(
+          child: Material(
+            type: MaterialType.transparency,
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(top: 4),
+              title: _sectionTitle(
                 p,
                 'ما يلزم قبل بناء حاسبة ميراث'.tr(context.language),
                 Icons.fact_check_outlined,
               ),
-              const SizedBox(height: 14),
-              Text(
-                'مراجعة شرعية:'.tr(context.language),
-                style: TextStyle(fontWeight: FontWeight.w800, color: p.text),
-              ),
-              const SizedBox(height: 10),
-              _bulletList(p, inheritanceShariaReviewChecklist),
-              const SizedBox(height: 8),
-              Text(
-                'مراجعة تقنية:'.tr(context.language),
-                style: TextStyle(fontWeight: FontWeight.w800, color: p.text),
-              ),
-              const SizedBox(height: 10),
-              _bulletList(p, inheritanceTechnicalReviewChecklist),
-            ],
+              children: [
+                Text(
+                  'مراجعة شرعية:'.tr(context.language),
+                  style: TextStyle(fontWeight: FontWeight.w800, color: p.text),
+                ),
+                const SizedBox(height: 10),
+                _bulletList(p, inheritanceShariaReviewChecklist),
+                const SizedBox(height: 8),
+                Text(
+                  'مراجعة تقنية:'.tr(context.language),
+                  style: TextStyle(fontWeight: FontWeight.w800, color: p.text),
+                ),
+                const SizedBox(height: 10),
+                _bulletList(p, inheritanceTechnicalReviewChecklist),
+              ],
+            ),
           ),
         ),
       ],
