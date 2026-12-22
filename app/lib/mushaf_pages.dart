@@ -499,6 +499,12 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
   Widget build(BuildContext context) {
     final p = MushafPagesPalette.of(context, widget.palette);
     final s = context.strings;
+    final scaler = MediaQuery.textScalerOf(context).scale(1);
+    // شاشة ضيقة (<360dp): بلاطات أعرض وأطول ونص يلفّ بدل
+    // القصّ، لأن البلاطة المكثفة (~64dp) تقصّ اسم السورة
+    // و«الآية N» حتى بخط 100%. الهاتف العادي (390) يبقى
+    // على الشبكة المكثفة 5 أعمدة كما هو.
+    final narrow = MediaQuery.sizeOf(context).width < 360;
     return SliverMainAxisGroup(
       slivers: [
         SliverToBoxAdapter(
@@ -531,14 +537,21 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
           // أكثر لا بلاطات ~300dp. الحدّ يكبر مع تكبير الخط
           // حتى لا يفيض اسم السورة داخل بلاطة صغيرة عند 200%.
           gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent:
-                72 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
+            // ضيقًا: الحدّ ينمو بمربع مقياس الخط حتى تنقص
+            // الأعمدة مع تكبيره (عمودان عند 100%، وعمود
+            // واحد عند 150%+) فلا يضيق نص البلاطة نسبيًا.
+            maxCrossAxisExtent: narrow
+                ? 140 * scaler * scaler
+                : 72 * scaler.clamp(1.0, 1.6),
             mainAxisSpacing: 8,
             crossAxisSpacing: 8,
             // ارتفاع صريح ينمو مع الخط: نسبة عرض ثابتة كانت تفيض
             // بعمود البلاطة عند 200% (رقم+سورة+آية مكبّرة).
-            mainAxisExtent:
-                90 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
+            // ضيقًا أطول ليتسع لاسم سورة ملفوف (أطول اسم
+            // إنجليزي 26 حرفًا) و«الآية N» بلا قصّ.
+            mainAxisExtent: narrow
+                ? 116 * scaler.clamp(1.0, 2.0)
+                : 90 * scaler.clamp(1.0, 2.0),
           ),
           itemCount: widget.data.pageCount,
           itemBuilder: (context, index) {
@@ -580,12 +593,19 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text(
-                            context.digits(page),
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              color: p.primary,
+                          // رقم الصفحة سطر واحد يُصغَّر عند الحاجة:
+                          // التفافه (٦٠٤ عند خط مكبّر في بلاطة
+                          // ضيقة) كان يفيض بعمود البلاطة.
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              context.digits(page),
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: p.primary,
+                              ),
                             ),
                           ),
                           const SizedBox(height: DsSpacing.xs),
@@ -595,17 +615,20 @@ class _MushafPagesSliverState extends State<MushafPagesSliver> {
                               surah.name,
                               surah.englishName,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            // ضيقًا يلفّ كاملًا داخل البلاطة
+                            // الأعرض/الأطول؛ عاديًا سطر واحد
+                            // في الشبكة المكثفة. التسمية الكاملة
+                            // لقارئ الشاشة في Semantics أعلاه.
+                            maxLines: narrow ? null : 1,
+                            overflow: narrow ? null : TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 11, color: p.text),
                           ),
                           Text(
                             s.fmt(s.ayahLabelTemplate, {'ayah': ayah}),
-                            // سطر واحد: الالتفاف في بلاطة ضيقة كان
-                            // يفيض بعمود البلاطة؛ التسمية الكاملة
-                            // لقارئ الشاشة في Semantics أعلاه.
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            maxLines: narrow ? null : 1,
+                            overflow: narrow ? null : TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 10, color: p.muted),
                           ),
                         ],

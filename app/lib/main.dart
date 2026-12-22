@@ -981,12 +981,21 @@ class _TodayWorshipCardState extends State<_TodayWorshipCard> {
     return SoftCard(
       palette: p,
       onTap: () => widget.onGo(4),
-      child: largeText
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: _children(context, p, morning, largeText: true),
-            )
-          : Row(children: _children(context, p, morning, largeText: false)),
+      // التكديس عند خط كبير أو عرض داخلي ضيق: صفّ واحد
+      // (أيقونة+صلاة+Chip أذكار) يفيض عند 280/320dp حتى
+      // بخط 100% لأن الـChip وحده يأخذ أكثر من نصف العرض،
+      // فلا يبقى للنص المرن ما يكفي أطول كلماته.
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked = largeText || constraints.maxWidth < 300;
+          return stacked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: _children(context, p, morning, stacked: true),
+                )
+              : Row(children: _children(context, p, morning, stacked: false));
+        },
+      ),
     );
   }
 
@@ -994,12 +1003,12 @@ class _TodayWorshipCardState extends State<_TodayWorshipCard> {
     BuildContext context,
     Palette p,
     bool morning, {
-    required bool largeText,
+    required bool stacked,
   }) {
     return [
       Icon(Icons.nightlight_outlined, color: p.accent, size: 26),
-      SizedBox(width: largeText ? 0 : 12, height: largeText ? 8 : 0),
-      if (largeText)
+      SizedBox(width: stacked ? 0 : 12, height: stacked ? 8 : 0),
+      if (stacked)
         FutureBuilder<NextPrayer>(
           future: _future,
           builder: (context, snapshot) {
@@ -1043,7 +1052,7 @@ class _TodayWorshipCardState extends State<_TodayWorshipCard> {
             },
           ),
         ),
-      SizedBox(width: largeText ? 0 : 8, height: largeText ? 8 : 0),
+      SizedBox(width: stacked ? 0 : 8, height: stacked ? 8 : 0),
       Chip(
         avatar: const Icon(Icons.favorite_border, size: 16),
         label: Text(
