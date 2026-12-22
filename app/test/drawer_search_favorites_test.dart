@@ -72,6 +72,15 @@ void main() {
     );
     expect(find.byKey(const ValueKey('drawerQuick-hadith')), findsOneWidget);
     final fav = find.byKey(const ValueKey('drawerFav-zakat'));
+    // صفوف الدرج تلفّ عنوانها/وصفها بدل قصّهما فطالت، وصف
+    // الزكاة صار أبعد من ذاكرة بناء القائمة؛ تمرير حتى يظهر
+    // بدل ensureVisible على عنصر لم يُبنَ بعد.
+    await tester.scrollUntilVisible(
+      fav,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.ensureVisible(fav);
     await tester.tapAt(tester.getCenter(fav));
     await tester.pump();

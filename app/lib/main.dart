@@ -3976,10 +3976,12 @@ class _AppDrawerState extends State<AppDrawer> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // بلا maxLines/ellipsis: عند خط 200% وعرض
+                        // ضيق كان العنوان والوصف يُقصّان صامتًا
+                        // فيفقد المستخدم اسم القسم؛ الصف ينمو
+                        // عموديًا ويلفّ النص بدل قصّه.
                         Text(
                           section.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -3988,8 +3990,6 @@ class _AppDrawerState extends State<AppDrawer> {
                         ),
                         Text(
                           section.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 13, color: p.muted),
                         ),
                       ],

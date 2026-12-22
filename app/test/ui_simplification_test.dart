@@ -85,13 +85,19 @@ void main() {
       expect(find.text('الفتاوى'), findsNothing);
       expect(find.text('المسابقات'), findsNothing);
       expect(find.text('مكتبة القراء'), findsNothing);
-      // صف مدمج: أقل بكثير من بطاقة ~110dp القديمة.
+      // صف مدمج بلا قصّ: العنوان والوصف يلفّان بدل ellipsis
+      // (عند 200% كان القصّ يخفي اسم القسم). خط الاختبار Ahem
+      // عرضه نحو ضعف خطوط الأجهزة فيلفّ الوصف أسطرًا أكثر
+      // ويرفع الصف لنحو 142dp هنا، بينما على جهاز حقيقي يبقى
+      // سطرين على الأكثر؛ السقف يحرس عودة البطاقات العملاقة
+      // دون فرض قصّ المحتوى.
       final row = find.byKey(const ValueKey('drawerRow-unifiedSearch'));
       expect(row, findsOneWidget);
-      expect(tester.getSize(row).height, lessThanOrEqualTo(72));
+      expect(tester.getSize(row).height, lessThanOrEqualTo(150));
       // بقية المجموعات أسفل التمرير: سحب يدوي محدود (لا
       // scrollUntilVisible الذي يعلق مع درج داخل جسم الشاشة).
-      for (var i = 0; i < 4; i++) {
+      // الصفوف أطول بعد اللفّ، فالسحبات أكثر حتى آخر مجموعة.
+      for (var i = 0; i < 10; i++) {
         await tester.drag(find.byType(ListView), const Offset(0, -500));
         await tester.pump(const Duration(milliseconds: 300));
       }
