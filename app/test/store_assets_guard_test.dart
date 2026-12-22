@@ -154,8 +154,12 @@ void main() {
     // حزم المحتوى: تنزيل اختياري مفعّل، لا «غير مفعّل».
     expect(privacy, isNot(contains('التنزيل غير مفعّل حاليًا')));
     expect(privacy, isNot(contains('downloading is not')));
-    // نفق التطوير debug فقط في النسختين.
-    expect(privacy, contains('في بناء debug فقط'));
-    expect(privacy, contains('In a debug build only'));
+    // خادم التجربة debug أو نسخة تجربة صريحة فقط في النسختين
+    // (بوابة trial_gate.dart)، لا debug وحده.
+    expect(privacy, contains('في بناء debug أو نسخة تجربة صريحة فقط'));
+    expect(
+      privacy,
+      contains('In a debug build or an explicit trial build only'),
+    );
   });
 }

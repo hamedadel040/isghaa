@@ -496,12 +496,16 @@ app documents, listed in the privacy inventory in Settings
   not the PIN itself), local memorization circles (names,
   members, achievement log), and local volunteer teachers and
   bookings.
-- A development-tunnel address and key if you enter them
-  yourself in a debug build only (section 4); classified
-  secret and never in backups, but in debug stored in plain
-  SharedPreferences, not an OS secret store. Profile/release
-  builds have no tunnel screen at all, and any address/key left
-  by an earlier debug install is wiped automatically.
+- A temporary analysis-trial server address and key if you
+  enter them yourself in a debug build or an explicit trial
+  build only (section 4); classified secret and never in
+  backups. The address is in SharedPreferences and the key in
+  the OS secret store (an older key in SharedPreferences is
+  migrated there, then wiped from it), with a separate secure
+  slot for the trial device identity, apart from the production
+  identity. The ordinary build has no trial screen at all, and
+  any address/key/identity left by an earlier trial install is
+  wiped automatically.
 - Audio files: your recordings in `recordings/`, files you
   picked for the local player copied into `audio/`, and local
   lessons in `lessons/` if present (section 3).
@@ -589,17 +593,20 @@ HTTPS backend address and refuses anything else locally before any
 upload; the production address must be documented here before
 launch.
 
-In a debug build only, if you enter a temporary
-development-tunnel address (such as a Kaggle session) and its
-key in developer settings yourself, they
-are stored only on your device and audio plus ayah range go to
-the address you chose, with an `X-API-Key` and an
-`Idempotency-Key` (which the current tunnel ignores), over
-HTTPS only. The connection test, at your tap, contacts the
-address with no key and no audio, revealing your IP as any
-network request does.
+In a debug build or an explicit trial build only, if you enter
+a temporary trial-server address (such as a Kaggle session you
+run yourself) and its key in "Analysis trial settings"
+yourself, they are stored only on your device and audio plus
+ayah range go to the address you chose, over HTTPS only, with
+an `X-API-Key` gateway key, a separate trial device identity,
+and an `Idempotency-Key`, under the backend contract itself
+(device registration, then an analysis job and its polling).
+With nothing entered, nothing is sent anywhere. The connection
+test, at your tap, contacts the address with the gateway key
+and no audio, revealing your IP as any network request does.
 That is not a production service and must not be presented to
-users as one.
+users as one, and a trial result feeds neither the memorization
+plan nor error statistics.
 
 ### 5. What the current backend does with audio and data
 
